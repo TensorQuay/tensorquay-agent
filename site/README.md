@@ -1,0 +1,40 @@
+# The documentation site
+
+A static site built from the repository's own Markdown: the install guide (`deploy/README.md`), the user and
+administrator's guides, the developer pages and help under `docs/`, the protocol reference and `CHANGELOG.md`. The
+pages stay where they are, so a pull request changes code and documents together, and every link between them works
+both on GitHub and on the site. The API reference is rendered from `crates/tqa-gateway/openapi.json` at build time.
+Nothing here is part of the product or its images.
+
+## Build
+
+```sh
+site/build.sh
+```
+
+It installs the pinned packages (`pnpm install --frozen-lockfile`; the only step that needs the network), renders the
+API pages, builds the site into `site/build/` and runs the link check. `pnpm run serve` in `site/` then shows the built
+site locally; `pnpm run start` serves a live preview while you edit.
+
+| Part | Where |
+|---|---|
+| Which pages are published | `site.config.mjs` (`sources`) |
+| The navigation | `sidebars.ts` |
+| Links to repository files that are not pages (an ADR, a source file) | `plugins/repo-links.mjs` points them at GitHub |
+| The API reference | `scripts/api-pages.mjs`, run by `scripts/prepare.mjs` into `generated/` (never committed) |
+| Search | `plugins/search/` writes `search-index.json` after the build; the search box searches it in the browser |
+| The link check | `scripts/check-links.mjs`: the built site, and the Markdown as GitHub shows it |
+
+A new page is a Markdown file in one of the published folders, added to `sidebars.ts`. It needs no front matter: its
+title is its first heading and its description its first paragraph.
+
+## Versions
+
+Each release gets its own copy of the site, built from its tag: the newest at the root, each release under
+`/v<version>/`, and `main` under `/next/`. A release build sets `TQA_DOCS_VERSION` (for example `18.2`),
+`TQA_DOCS_BASE_URL` (`/v18.2/`) and `TQA_DOCS_GIT_REF` (its tag, which links to repository files point at), and the
+release adds its version to `versions.json`, which fills the version menu.
+
+## Publishing
+
+Not set up. The site is not published until the Product Owner decides to publish it.
