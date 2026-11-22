@@ -10,8 +10,8 @@ const PARTS: Part[] = [
     title: "Get started",
     text: "Install on one Linux host or a Mac with Docker, create the first administrator and run a task.",
     links: [
-      ["Install", "/deploy"],
-      ["First administrator and task", "/deploy#first-administrator-route-and-task"],
+      ["Get started", "/docs/get-started"],
+      ["Install guide", "/deploy"],
     ],
   },
   {
@@ -73,8 +73,8 @@ export default function Home(): React.JSX.Element {
             a team sharing one machine, or one person with their own files and hardware.
           </p>
           <div className="tqa-home__actions">
-            <Link className="button button--primary button--lg" to="/deploy">
-              Install
+            <Link className="button button--primary button--lg" to="/docs/get-started">
+              Get started
             </Link>
             <Link className="button button--secondary button--lg" to="/docs/user-guide">
               Read the user guide

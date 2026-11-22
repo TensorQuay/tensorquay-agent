@@ -4,7 +4,7 @@ import Layout from "@theme/Layout";
 import Link from "@docusaurus/Link";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 import { useLocation } from "@docusaurus/router";
-import { loadIndex, search, snippet, type Hit } from "@site/src/components/search";
+import { find, loadIndex, sentence, whereOf, type Hit } from "@site/src/components/search";
 
 export default function SearchPage(): React.JSX.Element {
   const baseUrl = useBaseUrl("/");
@@ -16,7 +16,7 @@ export default function SearchPage(): React.JSX.Element {
   useEffect(() => {
     setHits(null);
     loadIndex(baseUrl)
-      .then((index) => setHits(search(index, query, 100)))
+      .then((index) => setHits(find(index, query, { limit: 100, perPage: 5 })))
       .catch(() => setFailed(true));
   }, [query, baseUrl]);
 
@@ -34,8 +34,11 @@ export default function SearchPage(): React.JSX.Element {
                 <Link to={hit.url} className="tqa-results__title">
                   {hit.heading || hit.page}
                 </Link>
-                <span className="tqa-results__where">{[hit.crumb, hit.heading ? hit.page : ""].filter(Boolean).join(" › ")}</span>
-                <p>{snippet(hit.text, query, 240)}</p>
+                <span className="tqa-results__where">{whereOf(hit)}</span>
+                <p>
+                  {sentence(hit.text, query, 240)}
+                  {hit.more > 0 && <em className="tqa-search__more"> And {hit.more} more like it.</em>}
+                </p>
               </li>
             ))}
           </ol>

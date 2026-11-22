@@ -35,6 +35,19 @@ Each release gets its own copy of the site, built from its tag: the newest at th
 `TQA_DOCS_BASE_URL` (`/v18.2/`) and `TQA_DOCS_GIT_REF` (its tag, which links to repository files point at), and the
 release adds its version to `versions.json`, which fills the version menu.
 
+## Licences
+
+The site's packages are held to the product's licence policy (ADR-0017) with the web app's checker:
+`pnpm run licenses` in `site/`. One package has no licence field, and its licence was read from its licence file
+instead:
+
+| Package | Why it is here | Its licence file | Licence |
+|---|---|---|---|
+| `require-like` 0.1.2 | Under `eval` 0.1.8, under `@docusaurus/core`; runs at build time only and never reaches a page | `node_modules/.pnpm/require-like@0.1.2/node_modules/require-like/License` (SHA-256 `c5ece09265dbd6335030832335dec72919b9ecfd4db126cb9bb9b8d023970304`): a 2011 copyright line for its author, then "Permission is hereby granted, free of charge, to any person obtaining a copy" | MIT |
+
+Accepted on that evidence: the package declares no licence in its metadata, but it carries no other licence. Any new
+finding is a reason to stop, not an addition to this table.
+
 ## Publishing
 
 Not set up. The site is not published until the Product Owner decides to publish it.

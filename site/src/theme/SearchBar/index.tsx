@@ -2,7 +2,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useHistory } from "@docusaurus/router";
 import useBaseUrl from "@docusaurus/useBaseUrl";
-import { loadIndex, search, snippet, type Hit } from "@site/src/components/search";
+import { find, loadIndex, sentence, whereOf, type Hit } from "@site/src/components/search";
 
 export default function SearchBar(): React.JSX.Element {
   const baseUrl = useBaseUrl("/");
@@ -37,7 +37,7 @@ export default function SearchBar(): React.JSX.Element {
     loadIndex(baseUrl)
       .then((index) => {
         if (current) {
-          setHits(search(index, query, 8));
+          setHits(find(index, query, { limit: 8 }));
           setActive(0);
           setFailed(false);
         }
@@ -110,8 +110,8 @@ export default function SearchBar(): React.JSX.Element {
                 onClick={() => go(hit.url)}
               >
                 <span className="tqa-search__title">{hit.heading || hit.page}</span>
-                <span className="tqa-search__where">{[hit.crumb, hit.heading ? hit.page : ""].filter(Boolean).join(" › ")}</span>
-                <span className="tqa-search__text">{snippet(hit.text, query)}</span>
+                <span className="tqa-search__where">{whereOf(hit)}</span>
+                <span className="tqa-search__text">{sentence(hit.text, query)}{hit.more > 0 && <em className="tqa-search__more"> and {hit.more} more like it</em>}</span>
               </li>
             ))}
           </ul>

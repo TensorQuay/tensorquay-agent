@@ -312,3 +312,7 @@ body {
 .tqa-home__part li + li {
   margin-top: 0.25rem;
 }
+.tqa-search__more {
+  color: var(--muted);
+  font-style: normal;
+}

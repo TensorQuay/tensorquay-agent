@@ -100,7 +100,8 @@ const config: Config = {
         {
           title: "Docs",
           items: [
-            { label: "Install", to: "/deploy" },
+            { label: "Get started", to: "/docs/get-started" },
+            { label: "Install guide", to: "/deploy" },
             { label: "User guide", to: "/docs/user-guide" },
             { label: "Administrator's guide", to: "/docs/admin-guide" },
           ],

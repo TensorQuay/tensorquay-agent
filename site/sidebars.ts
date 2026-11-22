@@ -9,6 +9,7 @@ const sidebars: SidebarsConfig = {
       type: "category",
       label: "Get started",
       collapsed: false,
+      link: { type: "doc", id: "docs/get-started" },
       items: [
         { type: "doc", id: "deploy/README", label: "Install" },
         { type: "link", label: "First administrator and task", href: "/deploy#first-administrator-route-and-task" },

@@ -11,6 +11,7 @@ export const repository = "https://github.com/TensorQuay/tensorquay-agent";
 
 /** The folders and files of the repository the site publishes, relative to its root. */
 export const sources = [
+  "docs/get-started.md",
   "deploy/README.md",
   "docs/user-guide",
   "docs/admin-guide",
