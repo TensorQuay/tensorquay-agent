@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -15,7 +16,7 @@ import { conversationId } from "../test/frames";
 import { LIMITS } from "../test/user";
 
 import { FilePreview } from "./FilePreview";
-import { FREEZE_MS, TICK_MS, useFreezeWatch } from "./freeze-watch";
+import { FREEZE_MS, heldPages, TICK_MS, useFreezeWatch } from "./freeze-watch";
 
 const base = `/api/v1/conversations/${conversationId}/site/p4ss/`;
 const busy =
@@ -26,6 +27,7 @@ let clock = 1_800_000_000_000;
 const visibility = { state: "visible" as DocumentVisibilityState };
 
 beforeEach(() => {
+  heldPages.clear();
   clock = 1_800_000_000_000;
   visibility.state = "visible";
   vi.spyOn(Date, "now").mockImplementation(() => clock);
@@ -104,8 +106,9 @@ const FROZE =
   "This page kept your browser busy for 8 seconds, so its scripts are off.";
 
 // WEB-U-538 (plan row 12, decided for 18.3 on 21 Nov 2026): a browser that runs a preview on the app's own thread
-// (WebKit) stops the app while the page is busy. Once the app's own ticks stop for over two seconds, the page is reloaded
-// with its scripts off and the panel says why, with Run scripts here and Open in a new tab. Judged by what happened,
+// (WebKit) stops the app while the page is busy. Once the app's own ticks stop for about a second (decided on 22 Nov
+// 2026), the page is reloaded with its scripts off and the panel says why, with Run scripts here and Open in a new tab;
+// the page then opens with its scripts off until they are run again or the file changes. Judged by what happened,
 // never by the browser's name: a hidden tab's throttling, or a pause under the bound, is not a freeze.
 describe("WEB-U-538 a preview that holds the app is stopped and says why", () => {
   it("says nothing while the app keeps its ticks", async () => {
@@ -114,6 +117,15 @@ describe("WEB-U-538 a preview that holds the app is stopped and says why", () =>
     for (let step = 0; step < 4; step++) await hold(TICK_MS);
     await hold(FREEZE_MS - TICK_MS);
     expect(onFreeze).not.toHaveBeenCalled();
+  });
+
+  it("calls a gap of about a second a freeze (decided on 22 Nov 2026), and a shorter pause not", async () => {
+    const onFreeze = vi.fn();
+    renderHook(() => useFreezeWatch(true, onFreeze));
+    await hold(900);
+    expect(onFreeze).not.toHaveBeenCalled();
+    await hold(1_500);
+    expect(onFreeze).toHaveBeenCalledTimes(1);
   });
 
   it("calls a gap over the bound a freeze, with its length", async () => {
@@ -174,6 +186,85 @@ describe("WEB-U-538 a preview that holds the app is stopped and says why", () =>
         "This page kept your browser busy for 3 seconds, so its scripts are off.",
       ),
     ).toBeTruthy();
+  });
+
+  it("opens a page that held the app with its scripts off the next time, saying why, until scripts run again", async () => {
+    show();
+    await waitFor(() =>
+      expect(frame().getAttribute("src")).toBe(`${base}site/busy.html`),
+    );
+    await hold(8_000);
+    expect(await screen.findByText(FROZE)).toBeTruthy();
+    cleanup();
+    // The second open: inert from its first frame, with the words and both ways on, and not held again.
+    show();
+    await waitFor(() =>
+      expect(frame().getAttribute("src")).toBe(`${base}site/busy.html`),
+    );
+    expect(frame().getAttribute("sandbox")).toBe("");
+    expect(screen.getByText(FROZE)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Open busy.html in a new tab" }),
+    ).toBeTruthy();
+    await hold(8_000);
+    expect(screen.getAllByText(FROZE)).toHaveLength(1);
+    // Run scripts here is the person's choice: it runs, and the next open runs again too.
+    fireEvent.click(screen.getByRole("button", { name: "Run scripts here" }));
+    expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
+    cleanup();
+    show();
+    await waitFor(() =>
+      expect(frame().getAttribute("src")).toBe(`${base}site/busy.html`),
+    );
+    expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
+    expect(screen.queryByText(FROZE)).toBeNull();
+  });
+
+  it("forgets a page that held the app once the file changes", async () => {
+    show();
+    await waitFor(() =>
+      expect(frame().getAttribute("src")).toBe(`${base}site/busy.html`),
+    );
+    await hold(8_000);
+    expect(await screen.findByText(FROZE)).toBeTruthy();
+    cleanup();
+    // The agent wrote the page again: a new version runs, as any other page does.
+    fetch.mockImplementation((input, init?: RequestInit) => {
+      const url = new URL(input as string, "http://localhost");
+      if (url.pathname.endsWith("/site") && init?.method === "POST")
+        return Promise.resolve(
+          Response.json(
+            {
+              pass: "p4ss",
+              folder: "site",
+              url: `${base}site/`,
+              expires_in_seconds: 900,
+              network: { any: false, hosts: [] },
+            } satisfies SitePass,
+            { status: 201 },
+          ),
+        );
+      return Promise.resolve(
+        Response.json(
+          {
+            path: "site/busy.html",
+            size: busy.length,
+            modified_at: "2026-01-01T00:01:00Z",
+            etag: "e2",
+            binary: false,
+            truncated: false,
+            text: busy,
+          } satisfies FileContent,
+          { status: 200 },
+        ),
+      );
+    });
+    show();
+    await waitFor(() =>
+      expect(frame().getAttribute("src")).toBe(`${base}site/busy.html`),
+    );
+    expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
+    expect(screen.queryByText(FROZE)).toBeNull();
   });
 
   it("is left alone by a page that runs no script", async () => {
