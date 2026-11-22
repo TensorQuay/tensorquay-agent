@@ -64,7 +64,8 @@ echo "$INPUT"   # uploads/sales.csv
 
 ## 4. Send the request
 
-Say what you want and where the result should go; name the uploaded files in `attachments`.
+Say what you want and where the result should go, and list the uploaded files in `attachments`: each one's `path`
+as the upload answered it (`uploads/…`), at most 32, each once.
 
 ```sh
 # Not yet run on a real install.
