@@ -10,7 +10,7 @@ the token's owner is an administrator.
 | [Call the agent from another system](call-from-another-system.md) | Start a task from a profile, upload its input, wait for the run's end and download the result files |
 | API reference | Every operation, its fields and its refusals: on the documentation site, rendered from [openapi.json](../../crates/tqa-gateway/openapi.json) |
 | [Protocol reference](../protocol-reference.md) | The frames and events a task's event stream carries |
-| [Building a connector](connectors.md) | A tool server outside the sandbox that the gateway calls with a credential (to be written) |
-| [Building a decision engine](decision-engines.md) | A service a task consults at each step (to be written) |
-| [Building an environment](environments.md) | An environment (sandbox template) with your own tools (to be written) |
+| [Building a connector](connectors.md) | A remote MCP server the gateway calls with a credential: what it must do, credentials, registration, limits; no OAuth |
+| [Building a decision engine](decision-engines.md) | The `decision/v1` protocol: the two consultation points, exposure, the decisions, fallback, budgets, the reference engine and ext-check |
+| [Building an environment](environments.md) | An image FROM Workstation or Minimal, what the gateway checks, registration by ID, the microVM root filesystem |
 | [Writing skills](skills.md) | Instructions and helper files the agent reads on demand: the format, the limits, where skills live, an example |
