@@ -5,23 +5,23 @@ these: the gateway and the runtime load no plugins of their own (ADR-0011).
 
 | Kind | Where it runs | Credentials | Set up in |
 |---|---|---|---|
-| Connector | A remote tool server (MCP), reached through the gateway | Held by the gateway, never seen by the agent | **Settings**, [Connectors](web-settings.md#connectors) |
+| Connector | A remote tool server (MCP), reached through the gateway | Held by the gateway, never seen by the agent | **Settings**, [Connectors](settings-environments.md#connectors) |
 | Tool server | A program inside the task's sandbox, speaking MCP over its standard input and output | None: it runs as the sandbox user, like `shell` | `[[mcp.servers]]` in `gateway.toml` |
 | Skill | Instructions and helper files the agent reads on demand | None | A skills directory (`[skills]` in `gateway.toml`) |
 
 Choose a connector for a service that needs a credential, such as an issue tracker. Choose a tool server for a local
 program that needs none. Tools are not approved one call at a time: the guardrail is the sandbox and its
-[Internet access](web-settings.md#internet-access) allow-list, which applies to extensions as it does to the built-in
+[Internet access](settings-internet-access.md#internet-access) allow-list, which applies to extensions as it does to the built-in
 tools.
 
 ## Connectors
 A connector is set up on its settings page, and its credential is a shared secret that must allow it (see
-[Who may use a shared key](web-settings.md#who-may-use-a-shared-key)); people may add their own credential instead. The
-gateway sends the credential on each call, so the agent never holds it. See [Connectors](web-settings.md#connectors)
-for the fields and [Keys](web-settings.md#keys-for-connectors) for people's own.
+[Who may use a shared key](settings-shared-keys.md#who-may-use-a-shared-key)); people may add their own credential instead. The
+gateway sends the credential on each call, so the agent never holds it. See [Connectors](settings-environments.md#connectors)
+for the fields and [Keys](settings-account.md#keys-for-connectors) for people's own.
 
 The gateway limits how many messages one person's tasks send through connectors: `calls_per_minute` under `[mcp]` in
-`gateway.toml`, 60 by default. An administrator can change it without a restart on the [Limits](web-settings.md#limits)
+`gateway.toml`, 60 by default. An administrator can change it without a restart on the [Limits](settings-limits.md#limits)
 page.
 
 ## Tool servers
@@ -63,7 +63,7 @@ The gateway reads `gateway.toml` when it starts, so restart it after a change. C
 A task gets the servers marked `enabled_by_default = true`, or those its profile chooses, within its environment. The
 task's owner may switch catalogue servers on or off through the API for its next run; a task made from a profile that
 sets its servers can only switch them off. On the Settings page, only administrators choose a profile's
-**Tool servers** (see [Agent profiles](web-settings.md#agent-profiles)).
+**Tool servers** (see [Agent profiles](settings-account.md#agent-profiles)).
 
 ### Test one first
 `tools/ext-check mcp stdio --template <image>` runs a server in a pinned image with no network, checks its handshake
@@ -86,7 +86,7 @@ the model and after the model answers, to narrow what the step may do: a cheaper
 (ADR-0013). It speaks `decision/v1`, and the gateway relays to it with the credential, so the agent never holds it.
 An outside multiple-choice service can also serve as one, choosing the model route before each step; the gateway
 translates for it (see [A multiple-choice service](decision-engines.md#a-multiple-choice-service)).
-An engine is defined in `gateway.toml`, on the [Decision engines](web-settings.md#decision-engines) settings page, or
+An engine is defined in `gateway.toml`, on the [Decision engines](settings-models.md#decision-engines) settings page, or
 through the administration API (`/api/v1/admin/decision/engines`). This example is illustrative:
 
 ```toml

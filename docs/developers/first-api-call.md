@@ -11,7 +11,7 @@ You need an account on an installation with at least one model route, `curl`, an
 
 In the web app, open **Settings › API tokens** and choose **Create token**: give it a **Name** and when it
 **Expires in**, then copy the token, which starts with `tqa_pat_`. It is shown once. The token acts as you, with your
-role, until it expires or you revoke it ([API tokens](../admin-guide/web-settings.md#api-tokens)). Creating a token
+role, until it expires or you revoke it ([API tokens](../admin-guide/settings-account.md#api-tokens)). Creating a token
 needs a signed-in browser session, so this step is always done in the web app.
 
 Keep the installation's address, the one you open in the browser, and the token in two variables:

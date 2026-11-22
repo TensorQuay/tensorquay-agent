@@ -36,7 +36,21 @@ const sidebars: SidebarsConfig = {
       label: "Administering",
       link: { type: "doc", id: "docs/admin-guide/README" },
       items: [
-        { type: "doc", id: "docs/admin-guide/web-settings", label: "Settings pages" },
+        {
+          type: "category",
+          label: "Settings pages",
+          link: { type: "doc", id: "docs/admin-guide/web-settings" },
+          items: [
+            { type: "doc", id: "docs/admin-guide/settings-account", label: "Your account" },
+            { type: "doc", id: "docs/admin-guide/settings-people", label: "People" },
+            { type: "doc", id: "docs/admin-guide/settings-models", label: "Models and decision engines" },
+            { type: "doc", id: "docs/admin-guide/settings-shared-keys", label: "Shared keys" },
+            { type: "doc", id: "docs/admin-guide/settings-internet-access", label: "Internet access" },
+            { type: "doc", id: "docs/admin-guide/settings-limits", label: "Limits" },
+            { type: "doc", id: "docs/admin-guide/settings-environments", label: "Environments and connectors" },
+            { type: "doc", id: "docs/admin-guide/settings-operations", label: "Operations" },
+          ],
+        },
         "docs/admin-guide/extensions",
         "docs/admin-guide/decision-engines",
         { type: "link", label: "Upgrades and backups", href: "/deploy#upgrading-to-a-new-release" },

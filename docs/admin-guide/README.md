@@ -42,10 +42,10 @@ front of each call:
 
 - The sandbox: Each task runs in its own environment with its own workspace, isolated from the host and from other
   tasks.
-- The network: An environment reaches only the hosts on [Internet access](web-settings.md#internet-access), and
+- The network: An environment reaches only the hosts on [Internet access](settings-internet-access.md#internet-access), and
   the agent is told which ones. Keep the list to what tasks need.
 - The credentials: keys and connector credentials stay in the gateway. A person adds their own key for an outside
-  service in [Keys](web-settings.md#keys), and the gateway puts it into that person's tasks' requests at the network
+  service in [Keys](settings-account.md#keys), and the gateway puts it into that person's tasks' requests at the network
   edge, so a task never holds it. A git host is an outside service like any other: tasks clone and push with plain
   `git` and the person's key. What a key allows is what a task can do with it, so choose keys narrowly:
   - Protect important branches on the git host, such as `main` and release branches. The gateway has no branch rules
@@ -194,7 +194,7 @@ own problems are named (`the configuration file does not exist`, `the configurat
 `configuration exceeds 64 KiB`, `the configuration file cannot be read`).
 
 ### Channels wake their agents (18.2)
-From 18.2 a channel wakes its agent members itself (see [Channels: waking agents](web-settings.md#channels-waking-agents-182)).
+From 18.2 a channel wakes its agent members itself (see [Channels: waking agents](settings-limits.md#channels-waking-agents-182)).
 Nothing new needs setting, but know these before the upgrade:
 
 - Channels spend from the upgrade on. From the first post after it, a post that concerns an agent starts its task,
@@ -242,7 +242,7 @@ first if you need a copy of those. The first start adds columns and indexes
 Workstation (and later Data) appears among the environments by itself at the first start that finds its image on the
 engine host, with its tools; nobody adds it or types an image ID. It needs images built with this version's
 `deploy/build-images.sh --workstation`. Environments you made, and those in `gateway.toml`, keep their names; see
-[Built-in environments](web-settings.md#built-in-environments).
+[Built-in environments](settings-environments.md#built-in-environments).
 
 ### Approvals are removed (ADR-0035)
 Runs no longer ask for approval (see [What the agent may do](#what-the-agent-may-do)). A `gateway.toml` that still has
@@ -265,7 +265,7 @@ version's runtime image and rebuild custom environments from it; the deployment 
 
 ### Secrets allow the routes and connectors that use them (2026-09-28)
 From this version a route or connector may use a shared secret only once the secret allows it (see
-[Who may use a shared key](web-settings.md#who-may-use-a-shared-key)). Existing routes and connectors keep the secrets they
+[Who may use a shared key](settings-shared-keys.md#who-may-use-a-shared-key)). Existing routes and connectors keep the secrets they
 already use: the upgrade allows each secret for exactly the routes and connectors naming it then, so nothing that
 worked stops working and nothing needs doing. Secrets created afterwards are used only by the routes and connectors an
 administrator allows, or a configuration file names.

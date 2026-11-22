@@ -191,7 +191,7 @@ of that forum, with every member reading the channel and the team deciding by vo
      - Stop.
    - **The guides** describe the app as it ships: the helper texts waited in `docs/planned/` and moved into the guides
      in slice 6 (DEV-PLAN Phase 10), with their labels in the app's copy: the
-     [user guide](../user-guide/helpers.md) and the [administrator's settings](../admin-guide/web-settings.md#helpers-v11).
+     [user guide](../user-guide/helpers.md) and the [administrator's settings](../admin-guide/settings-limits.md#helpers-v11).
 
 5. **Messages are stored, addressed and delivered once.**
    - **Storage is the channel's** (point 12). An agent team owns one channel of kind `agent_team`, created with the

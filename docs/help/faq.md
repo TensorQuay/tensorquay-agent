@@ -13,7 +13,7 @@ tasks slowly; helpers and the desktop need a GPU the model server uses, or a hos
 ([Running without a GPU](../user-guide/tasks.md#running-without-a-gpu), [Hardware](../../deploy/README.md#hardware)).
 
 **Which models can it use?** Any model server with the common chat-completions API, on your machine or hosted: an
-administrator adds each as a model route and checks it ([Models](../admin-guide/web-settings.md#models)).
+administrator adds each as a model route and checks it ([Models](../admin-guide/settings-models.md#models)).
 
 **How do I upgrade?** Read the release's notes first, then follow
 [Upgrading to a new release](../../deploy/README.md#upgrading-to-a-new-release); the administrator's guide lists what
@@ -26,7 +26,7 @@ are around the agent: its own sandbox, the network allow-list, and keys that sta
 ([What the agent may do](../admin-guide/README.md#what-the-agent-may-do)).
 
 **Can the agent reach the internet?** Only the sites an administrator allows under **Internet access**; anything else
-is refused and shown in the task ([Internet access](../admin-guide/web-settings.md#internet-access)).
+is refused and shown in the task ([Internet access](../admin-guide/settings-internet-access.md#internet-access)).
 
 **Does the agent see my keys?** No. A key for a web service stays in the gateway, which adds it to your tasks' requests
 at the network edge; the task never holds it ([Keys for web services](../user-guide/keys.md)).

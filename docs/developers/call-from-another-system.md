@@ -22,7 +22,7 @@ auth=(-H "Authorization: Bearer $TQA_TOKEN")
 
 ## 1. Choose the agent profile
 
-An [agent profile](../admin-guide/web-settings.md#agent-profiles) fixes what the task is: its instructions, model
+An [agent profile](../admin-guide/settings-account.md#agent-profiles) fixes what the task is: its instructions, model
 route, environment, tools, skills and limits. A system that does the same kind of work every time should use one, so
 that the work is set up once, in the web app, and not in the script. List the profiles the token's owner can use,
 with whether each is usable on this installation now:

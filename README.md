@@ -44,12 +44,12 @@ Settings › Models.
   ([A web page with its folder](docs/user-guide/files-and-changes.md#a-web-page-with-its-folder)).
 - **Local models first.** Any model server with the common chat-completions API, on your machine or hosted; prompt
   caching, a fallback for models with weak tool calling, budgets sized for small context windows
-  ([Models](docs/admin-guide/web-settings.md#models);
+  ([Models](docs/admin-guide/settings-models.md#models);
   [Running without a GPU](docs/user-guide/tasks.md#running-without-a-gpu)).
 - **For administrators: people, models and the network allow-list.** Accounts and roles, model routes with their
   keys, and the sites a sandbox may reach, with the ones it refused lately and Allow this site
-  ([People](docs/admin-guide/web-settings.md#people),
-  [Internet access](docs/admin-guide/web-settings.md#internet-access)).
+  ([People](docs/admin-guide/settings-people.md#people),
+  [Internet access](docs/admin-guide/settings-internet-access.md#internet-access)).
 - **Agent teams, experimental and off by default.** A task can lead helpers for work that splits; an administrator
   turns it on ([Helpers](docs/user-guide/helpers.md)).
 

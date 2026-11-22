@@ -93,7 +93,7 @@ daemon.
 
 ## Which skills a task is offered
 
-An [agent profile](../admin-guide/web-settings.md#add-or-edit-an-agent-profile) chooses under **Skills offered**:
+An [agent profile](../admin-guide/settings-account.md#add-or-edit-an-agent-profile) chooses under **Skills offered**:
 **All skills**, **No skills**, or **Only these skills** with their names. A profile whose tools leave out **Use skills**
 (the `skill` tool) offers no skills at all, since there would be no way to load one. A task without a profile is
 offered every skill it can see.
