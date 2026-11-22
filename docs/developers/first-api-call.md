@@ -120,6 +120,9 @@ operation's own codes are in the API reference.
 
 ## Next
 
+- [Call the agent from another system](call-from-another-system.md): the whole flow for a script or a workflow
+  product, from an agent profile and input files to the result files.
+
 - Stop a run: `POST /api/v1/conversations/{id}/runs/{run_id}/cancel`, with the `run_id` of its `run.started` event.
 - Give the agent a file: `POST /api/v1/conversations/{id}/uploads` stores it in the workspace's `uploads/` folder.
 - Read the files the agent wrote: `GET /api/v1/conversations/{id}/files` and `…/files/download`.

@@ -49,6 +49,7 @@ const sidebars: SidebarsConfig = {
       link: { type: "doc", id: "docs/developers/README" },
       items: [
         "docs/developers/first-api-call",
+        "docs/developers/call-from-another-system",
         { type: "link", label: "API reference", href: "/api" },
         "docs/developers/connectors",
         "docs/developers/decision-engines",
