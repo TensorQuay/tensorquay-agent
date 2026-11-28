@@ -136,10 +136,10 @@ test("WEB-U-066 channel membership, end and delete on the real stack", async ({
   ).json()) as { items: { claims: unknown[] }[] };
   const given = (await (
     await page.request.get(`/api/v1/channels/${id}/messages?since=0`)
-  ).json()) as { items: { body: { type: string; kind?: string } }[] };
+  ).json()) as { messages: { body: { type: string; kind?: string } }[] };
   const givenBack = {
     claims: tasks.items[0]?.claims.length,
-    notice: given.items.find((one) => one.body.type === "notice")?.body.kind,
+    notice: given.messages.find((one) => one.body.type === "notice")?.body.kind,
   };
   await page
     .getByRole("complementary", { name: "To-dos" })
