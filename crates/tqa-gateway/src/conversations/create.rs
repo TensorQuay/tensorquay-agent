@@ -49,7 +49,7 @@ pub(super) async fn create(
             .with_profile(chosen)?;
         let id = Uuid::now_v7();
         let configured = state.config.backend;
-        let backend = creation.new_backend(&mut transaction, configured).await?;
+        let backend = creation.new_backend(&mut transaction, state).await?;
         // An implicit workspace takes the conversation's id, so its directory is `workspaces/<id>` as before. A bound
         // workspace already has its directory; none is created before its access check. A microVM workspace is an
         // image its backend creates for the first sandbox, and nothing is created on the host for it here.

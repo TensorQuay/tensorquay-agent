@@ -85,7 +85,8 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
           onRetry={() => void read.refetch()}
         />
       ) : (
-        <Choice api={api} current={read.data} />
+        // A newer choice read (another administrator's, after a conflict) starts the form again from it.
+        <Choice key={read.data.version} api={api} current={read.data} />
       )}
     </PageSection>
   );

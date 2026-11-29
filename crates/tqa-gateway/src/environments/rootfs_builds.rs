@@ -104,25 +104,20 @@ async fn build_one(
             return false;
         }
     };
+    // Each step of a build is bounded on its own (the export and the pack by the build's bound, every engine call by
+    // the operation bound); a build the gateway's stop interrupts leaves its work directory to the next build's sweep.
     let built = tokio::select! {
         biased;
         () = state.cancel.cancelled() => return false,
-        built = tokio::time::timeout(
-            tqa_sandbox::firecracker::ROOTFS_BUILD_TIMEOUT + state.config.io_timeout(),
-            backend.build_rootfs(&files, image),
-        ) => built,
+        built = backend.build_rootfs(&files, image) => built,
     };
     match built {
-        Ok(Ok(_)) => true,
-        Ok(Err(error)) => {
+        Ok(_) => true,
+        Err(error) => {
             tracing::warn!(
                 code = error.code(),
                 "a microVM root filesystem build failed"
             );
-            false
-        }
-        Err(_) => {
-            tracing::warn!("a microVM root filesystem build ran out of time");
             false
         }
     }

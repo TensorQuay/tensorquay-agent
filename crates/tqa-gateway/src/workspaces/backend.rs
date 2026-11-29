@@ -85,20 +85,32 @@ pub(crate) async fn chosen(
         .transpose()
 }
 
-/// Where a new workspace runs: Docker for the Desktop environment; otherwise the administrators' choice, else the
-/// configuration's.
+/// Where a new workspace runs: Docker for the Desktop environment (refused where Docker doesn't run: an installation
+/// of microVMs alone); otherwise the administrators' choice, else the configuration's.
 ///
 /// # Errors
-/// As [`chosen`].
+/// `409 desktop_needs_docker` for a Desktop where Docker doesn't run, as [`chosen`].
 pub(crate) async fn for_new(
     connection: &mut PgConnection,
-    configured: SandboxBackend,
+    (configured, docker_runs): (SandboxBackend, bool),
     desktop: bool,
 ) -> Result<SandboxBackend, GatewayError> {
     if desktop {
-        return Ok(SandboxBackend::Docker);
+        return desktop_backend(docker_runs);
     }
     Ok(chosen(connection).await?.unwrap_or(configured))
+}
+
+/// A new Desktop workspace's backend: Docker, where Docker runs.
+///
+/// # Errors
+/// `409 desktop_needs_docker` on an installation of microVMs alone.
+fn desktop_backend(docker_runs: bool) -> Result<SandboxBackend, GatewayError> {
+    if docker_runs {
+        Ok(SandboxBackend::Docker)
+    } else {
+        Err(GatewayError::Conflict("desktop_needs_docker"))
+    }
 }
 
 /// A workspace's backend.

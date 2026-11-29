@@ -61,7 +61,16 @@ impl DockerBackend {
         )
         .await
         {
-            Ok(network) => owned_subnet(&network, &self.config.network_prefix)?,
+            Ok(network) => {
+                let existing = owned_subnet(&network, &self.config.network_prefix)?;
+                // A subnet set after the network was made is not silently ignored.
+                if subnet.is_some_and(|wanted| wanted != existing) {
+                    return Err(SandboxError::Preflight(
+                        "the microVM network exists with another subnet than [firecracker] subnet",
+                    ));
+                }
+                existing
+            }
             Err(SandboxError::NotFound) => self.create_vm_network(name, subnet).await?,
             Err(error) => return Err(error),
         };

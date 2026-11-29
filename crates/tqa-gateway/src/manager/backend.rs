@@ -10,6 +10,15 @@ use tqa_sandbox::{
     firecracker::FirecrackerBackend,
 };
 
+/// One listing of every engine (see [`Backend::listing`]).
+#[derive(Debug, Default)]
+pub(crate) struct Listed {
+    pub handles: Vec<tqa_sandbox::SandboxHandle>,
+    pub unreadable: Vec<tqa_sandbox::Unreadable>,
+    /// The kinds whose sandboxes weren't listed: unknown, not gone.
+    pub unlisted: Vec<BackendKind>,
+}
+
 pub(crate) struct Backend {
     /// A test's one engine, serving both kinds.
     injected: Option<Arc<dyn SandboxBackend>>,
@@ -164,6 +173,13 @@ impl Backend {
             .clone()
     }
 
+    fn firecracker_unready(&self) -> Option<&'static str> {
+        *self
+            .firecracker_unready
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Whether sandboxes of `backend` can start here; `configured` says whether the installation has a
     /// `[firecracker]` section. A test's engine serves Docker, and microVMs when the section is there.
     ///
@@ -189,14 +205,7 @@ impl Backend {
         if running {
             return Ok(());
         }
-        let reason = microvm
-            .then(|| {
-                *self
-                    .firecracker_unready
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner)
-            })
-            .flatten();
+        let reason = microvm.then(|| self.firecracker_unready()).flatten();
         Err(reason.unwrap_or("not_running"))
     }
 
@@ -242,31 +251,45 @@ impl Backend {
         engines
     }
 
-    /// Every engine's sandboxes, in one list; any engine that can't be listed fails the listing.
+    /// Every engine's listing, with the containers each couldn't read, in one, and the kinds left out: microVMs beside
+    /// Docker whose engine didn't connect or couldn't be listed now. Their sandboxes are unknown, never taken as gone,
+    /// and Docker's are never held up by them; the configured backend's failure fails the listing.
     ///
     /// # Errors
-    /// The first engine error.
-    pub async fn list(&self) -> Result<Vec<tqa_sandbox::SandboxHandle>, tqa_sandbox::SandboxError> {
-        let mut handles = Vec::new();
-        for engine in self.engines() {
-            handles.extend(engine.list().await?);
-        }
-        Ok(handles)
-    }
-
-    /// Every engine's listing, with the containers each couldn't read, in one.
-    ///
-    /// # Errors
-    /// The first engine error.
-    pub async fn listing(&self) -> Result<tqa_sandbox::Listing, tqa_sandbox::SandboxError> {
-        let mut all = tqa_sandbox::Listing {
-            handles: Vec::new(),
-            unreadable: Vec::new(),
-        };
-        for engine in self.engines() {
+    /// The configured backend's engine error.
+    pub async fn listing(&self) -> Result<Listed, tqa_sandbox::SandboxError> {
+        let mut all = Listed::default();
+        if let Some(engine) = &self.injected {
             let listing = engine.listing().await?;
+            all.handles = listing.handles;
+            all.unreadable = listing.unreadable;
+            return Ok(all);
+        }
+        if let Some(docker) = &self.docker {
+            let listing = docker.listing().await?;
             all.handles.extend(listing.handles);
             all.unreadable.extend(listing.unreadable);
+        }
+        match self.firecracker() {
+            Some(backend) => match backend.listing().await {
+                Ok(listing) => {
+                    all.handles.extend(listing.handles);
+                    all.unreadable.extend(listing.unreadable);
+                }
+                // The configured backend: its failure is the listing's.
+                Err(error) if self.docker.is_none() => return Err(error),
+                Err(error) => {
+                    tracing::warn!(
+                        code = error.code(),
+                        "microVMs beside Docker couldn't be listed; left out this time"
+                    );
+                    all.unlisted.push(BackendKind::Firecracker);
+                }
+            },
+            None if self.firecracker_unready().is_some() => {
+                all.unlisted.push(BackendKind::Firecracker);
+            }
+            None => {}
         }
         Ok(all)
     }

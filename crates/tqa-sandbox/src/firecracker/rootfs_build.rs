@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 use super::{FirecrackerBackend, engine::helper_labels};
 use crate::{ImageRef, SandboxError, docker::DockerImageFiles, template::runtime_sha256};
 
+/// The gateway's own work directories under the rootfs directory, apart from the host script's `.build-`.
+const WORK_PREFIX: &str = ".gateway-build-";
 /// One build's bound, as the host script's: a large image takes minutes to export and pack.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(30);
 /// The runtime binary inside every environment image.
@@ -55,9 +57,13 @@ impl FirecrackerBackend {
             .config
             .rootfs_dir
             .join(id.trim_start_matches("sha256:"));
-        if target.exists() {
+        // A ready build is kept; one that is outdated, differs from its manifest or names another image is rebuilt and
+        // replaced once the new one is whole.
+        if target.exists() && self.template_status(image).await? == super::RootfsStatus::Ready {
             return Ok(target);
         }
+        // A build this gateway stopped (a restart, a cancel) left its work directory: it goes before a new one starts.
+        self.sweep_work(&self.config.rootfs_dir).await;
         let config = image_config(&inspect)?;
         let epoch = source_date_epoch(inspect.created.as_deref())?;
         let revision = protocol_revision(&inspect)?;
@@ -137,8 +143,20 @@ impl FirecrackerBackend {
         for path in [&rootfs, &staged.join("manifest.json")] {
             read_only(path).await?;
         }
-        tokio::fs::rename(&staged, target).await.map_err(storage)?;
-        tracing::info!("built a microVM root filesystem");
+        // An earlier build in the way (outdated, mismatched, another image's) moves into the work directory, which goes
+        // after this; it comes back if the new one can't take its place.
+        let old = work.join("replaced");
+        let replaced = target.exists();
+        if replaced {
+            tokio::fs::rename(target, &old).await.map_err(storage)?;
+        }
+        if let Err(error) = tokio::fs::rename(&staged, target).await {
+            if replaced {
+                let _ = tokio::fs::rename(&old, target).await;
+            }
+            return Err(storage(error));
+        }
+        tracing::info!(replaced, "built a microVM root filesystem");
         Ok(())
     }
 
@@ -187,6 +205,25 @@ impl FirecrackerBackend {
             }),
             ..Default::default()
         })
+    }
+
+    /// Removes the work directories of builds that never finished; a failure is logged, never fatal.
+    async fn sweep_work(&self, rootfs_dir: &Path) {
+        let Ok(mut entries) = tokio::fs::read_dir(rootfs_dir).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if !entry.file_name().to_string_lossy().starts_with(WORK_PREFIX) {
+                continue;
+            }
+            let path = entry.path();
+            let _ = self.owned_by_gateway(&path, &[]).await;
+            if tokio::fs::remove_dir_all(&path).await.is_ok() {
+                tracing::info!("removed an unfinished rootfs build's work directory");
+            } else {
+                tracing::warn!("an unfinished rootfs build's work directory couldn't be removed");
+            }
+        }
     }
 
     /// Gives the work directory's files the gateway's owner (the storage root's), `read_only` among them 0444, through
@@ -539,7 +576,7 @@ async fn work_directory(rootfs_dir: &Path) -> Result<PathBuf, SandboxError> {
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let work = rootfs_dir.join(format!(".build-{stamp:x}"));
+    let work = rootfs_dir.join(format!("{WORK_PREFIX}{stamp:x}"));
     tokio::fs::create_dir(&work).await.map_err(storage)?;
     Ok(work)
 }

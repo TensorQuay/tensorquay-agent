@@ -360,13 +360,24 @@ impl SandboxManager {
         if records.len() > 4096 {
             return Err(GatewayError::Busy);
         }
-        let live = self.live_inventory(&records).await?;
+        let (live, unlisted) = self.live_inventory(&records).await?;
         for record in records {
             let id: ConversationId = record
                 .conversation_id
                 .to_string()
                 .parse()
                 .map_err(|_| GatewayError::StoreUnavailable)?;
+            // A microVM sandbox whose engine is unavailable now (beside Docker): unknown, not gone. Its record stays,
+            // holding its slot and its workspace, so nothing starts a second instance on the workspace's image; the
+            // next start that connects the engine finds it, keeps it or removes it.
+            let kind = match record.backend.as_str() {
+                "firecracker" => tqa_sandbox::BackendKind::Firecracker,
+                _ => tqa_sandbox::BackendKind::Docker,
+            };
+            if unlisted.contains(&kind) {
+                tracing::warn!(conversation_id = %id, "a microVM sandbox's engine is unavailable: its record is kept");
+                continue;
+            }
             if record.phase == "destroying" {
                 self.finish_retirement(&id, record.sandbox_id.as_deref())
                     .await?;
@@ -441,8 +452,14 @@ impl SandboxManager {
         }
         Ok(())
     }
-    async fn live_inventory(&self, records: &[Record]) -> Result<Vec<SandboxHandle>, GatewayError> {
-        let inventory = self.backend.list().await.map_err(failure("inventory"))?;
+    /// The sandboxes kept at start: this instance's live ones its records name; every other listed one goes. Also the
+    /// kinds that couldn't be listed (microVMs beside Docker whose engine is unavailable).
+    async fn live_inventory(
+        &self,
+        records: &[Record],
+    ) -> Result<(Vec<SandboxHandle>, Vec<tqa_sandbox::BackendKind>), GatewayError> {
+        let listed = self.backend.listing().await.map_err(failure("inventory"))?;
+        let (inventory, unlisted) = (listed.handles, listed.unlisted);
         let mut live = Vec::with_capacity(inventory.len());
         for handle in inventory {
             let owned = records.iter().any(|record| {
@@ -474,7 +491,7 @@ impl SandboxManager {
                 self.state_notice(&handle.conversation_id, SandboxState::Destroyed)?;
             }
         }
-        Ok(live)
+        Ok((live, unlisted))
     }
 }
 

@@ -457,7 +457,16 @@ pub(crate) async fn create(
         .contains(&tqa_types::Capability::Desktop);
     let backend = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut connection = state.pool.acquire().await?;
-        super::backend::for_new(&mut connection, state.config.backend, desktop).await
+        let docker_runs = state
+            .manager
+            .backend_ready(tqa_types::SandboxBackend::Docker)
+            .is_ok();
+        super::backend::for_new(
+            &mut connection,
+            (state.config.backend, docker_runs),
+            desktop,
+        )
+        .await
     })
     .await?;
     // A microVM workspace is an image the backend creates for its first sandbox.

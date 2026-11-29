@@ -42,3 +42,12 @@ fn gw_u_242_a_desktop_task_needs_a_docker_workspace() {
         Err(GatewayError::Conflict("desktop_needs_docker"))
     ));
 }
+
+#[test]
+fn gw_u_242_a_new_desktop_workspace_is_docker_where_docker_runs_and_refused_elsewhere() {
+    assert_eq!(desktop_backend(true).ok(), Some(SandboxBackend::Docker));
+    assert!(matches!(
+        desktop_backend(false),
+        Err(GatewayError::Conflict("desktop_needs_docker"))
+    ));
+}

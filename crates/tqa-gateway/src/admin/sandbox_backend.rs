@@ -91,7 +91,8 @@ pub(crate) async fn get(
             Ok((chosen, version, counts(&mut connection).await?))
         })
         .await?;
-    Ok(Json(view(&state, (chosen, version), workspaces).await).into_response())
+    let host = host(&state).await;
+    Ok(Json(view(&state, host, (chosen, version), workspaces)).into_response())
 }
 
 /// `PUT /api/v1/admin/sandbox-backend` `{default, version}`: where new workspaces run (`docker`, `firecracker`, or
@@ -117,10 +118,6 @@ pub(crate) async fn put(
         .as_deref()
         .map(|text| parse(text).ok_or(invalid("default", InvalidReason::ParameterInvalid)))
         .transpose()?;
-    // New workspaces must be able to start where they will run.
-    if ready(&state, wanted.unwrap_or(state.config.backend)).is_err() {
-        return Err(GatewayError::Conflict("backend_not_ready"));
-    }
     let request = serde_json::to_value(&write)?;
     let keyed = keyed(
         &headers,
@@ -128,12 +125,22 @@ pub(crate) async fn put(
         "PUT /api/v1/admin/sandbox-backend".to_owned(),
         &request,
     )?;
+    // This computer's side of the answer, read before the transaction: a root filesystem's read can take its own whole
+    // bound, which inside the write's would roll the choice back.
+    let here = host(&state).await;
     let written = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
         if let Some(keyed) = &keyed
             && let Some((_, cached)) = keyed.begin(&state, &mut transaction).await?
         {
             return Ok(Err(cached));
+        }
+        // A fresh choice must be able to start where new workspaces will run; following the configuration always
+        // can (the configured backend connected, or the gateway wouldn't run).
+        if let Some(backend) = wanted
+            && ready(&state, backend).is_err()
+        {
+            return Err(GatewayError::Conflict("backend_not_ready"));
         }
         let (before, version) = read(&mut transaction, true).await?;
         if version != write.version {
@@ -160,7 +167,7 @@ pub(crate) async fn put(
         )
         .await?;
         let workspaces = counts(&mut transaction).await?;
-        let answer = serde_json::to_value(view(&state, (wanted, after), workspaces).await)?;
+        let answer = serde_json::to_value(view(&state, here, (wanted, after), workspaces))?;
         if let Some(keyed) = &keyed {
             keyed
                 .record(&mut transaction, StatusCode::OK, &answer)
@@ -209,7 +216,12 @@ pub(crate) async fn build(
         .await?;
     Ok((
         StatusCode::ACCEPTED,
-        Json(view(&state, (chosen, version), workspaces).await),
+        Json(view(
+            &state,
+            host(&state).await,
+            (chosen, version),
+            workspaces,
+        )),
     )
         .into_response())
 }
@@ -255,11 +267,15 @@ fn ready(state: &State, backend: SandboxBackend) -> Result<(), &'static str> {
     state.manager.backend_ready(backend)
 }
 
-async fn view(
-    state: &State,
-    (chosen, version): (Option<SandboxBackend>, i64),
-    workspaces: Counts,
-) -> View {
+/// What the answer says about this computer: each backend's readiness and the environments' root filesystems. Read
+/// before any transaction: each root filesystem's read has its own bound, and a cold one hashes its whole image.
+struct Host {
+    docker: Readiness,
+    firecracker: Readiness,
+    environments: Vec<Environment>,
+}
+
+async fn host(state: &State) -> Host {
     let readiness = |backend| {
         let outcome = ready(state, backend);
         Readiness {
@@ -273,14 +289,27 @@ async fn view(
     } else {
         Vec::new()
     };
+    Host {
+        docker: readiness(SandboxBackend::Docker),
+        firecracker,
+        environments,
+    }
+}
+
+fn view(
+    state: &State,
+    host: Host,
+    (chosen, version): (Option<SandboxBackend>, i64),
+    workspaces: Counts,
+) -> View {
     View {
         default: name(chosen.unwrap_or(state.config.backend)),
         chosen: chosen.map(name),
         configured: name(state.config.backend),
         version,
-        docker: readiness(SandboxBackend::Docker),
-        firecracker,
-        environments,
+        docker: host.docker,
+        firecracker: host.firecracker,
+        environments: host.environments,
         workspaces,
     }
 }
