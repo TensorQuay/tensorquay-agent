@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-09-26), on the condition stated under Consequences
+Accepted (2026-09-26), on the condition stated under Consequences; amended 2026-11-29 (both backends side by side)
 
 ## Date
 
@@ -136,6 +136,42 @@ Alternatives rejected:
   socket and every workspace;
 - the metadata service for the token: it is reachable by any guest process over the network, and the token is
   visible through the VMM API.
+
+## Amendment: Docker and microVM sandboxes side by side, chosen on Settings (29 Nov 2026)
+
+The Product Owner asked for the microVM backend to be usable from the product: an administrator sees, and can
+change, where tasks run on Settings › Environments, not only in `gateway.toml`. A workspace is shared by several tasks
+of different environments in turn, and its storage follows the backend (a host folder for Docker, an ext4 image for a
+microVM, which has no shared filesystem), so the unit that runs in one or the other is the workspace (the design note
+`docs/design/microvm-switch.md`, option B, chosen on 29 Nov 2026).
+
+- **Each workspace records its backend** (migration 0112): `docker` or `firecracker`, fixed when it is made. A new
+  workspace takes the administrators' choice (one versioned row, audited under `sandboxes`), else `[runtime] backend`;
+  a fork or a helper's copy takes its source's; a task runs on its workspace's backend. An upgrade gives a used
+  workspace its tasks' backend, and the gateway's start gives an unused one the configured backend.
+- **The Desktop runs only in Docker:** a new Desktop workspace is a Docker one whatever is chosen, and a Desktop task
+  on a microVM workspace is refused before it starts (`409 desktop_needs_docker`).
+- **Both backends run in one gateway.** The configured backend must connect for the gateway to start; a `[firecracker]`
+  section beside Docker connects microVMs too, and a failed connect leaves the reason for the page, never a stopped
+  gateway. Each sandbox is created, watched and removed by the engine of its own kind; listings and sweeps cover both.
+- **MicroVMs beside Docker have their own network and instance.** On one sandbox network the two backends' sweeps took
+  each other's sandboxes: Docker's start-up network sweep retired every instance container without a network label
+  (every VM host) as legacy, and the microVM sweep removed every per-sandbox folder named after the network that it
+  did not own (Docker's token folders). Beside Docker, microVMs run on `[firecracker] network` (by default `[sandbox]
+  network` with `-vm`), which the gateway makes once, internal, from a free /24 that no network or route overlaps,
+  and attaches its own container to at the subnet's second address, the one address every VM's rules allow (unless
+  `gateway_address` names a network an administrator made). The network is labelled as the Docker instance's, so the
+  pool check counts it as its own, but never with the per-sandbox subnet label, so the network sweep never takes it.
+  An installation whose configured backend is microVMs keeps `[sandbox] network` and runs only them, as before.
+- **Root filesystems are built by the gateway,** through `FirecrackerBackend::build_rootfs`, the same steps as
+  `images/rootfs/build_rootfs.py` and the same bytes: when an administrator chooses microVMs or asks on the page, one
+  environment at a time, in the background. Beside Docker, the environment checks read root filesystems only when
+  microVMs are the configured backend, so an environment stays offered for Docker workspaces without one; a microVM
+  task in an environment without one fails to start, and the page says which are missing.
+- **What stays the same:** the escape boundary, the host's one root action, the per-VM confinement, and an existing
+  installation's behaviour until someone changes the choice. Moving an existing workspace between the backends comes
+  in 18.3.1.
+- Tests: GW-U-242, GW-U-243, GW-I-055, GW-I-403, GW-I-404, SBX-U-026, SBX-U-027, SBX-D-010, SBX-F-040, WEB-U-555.
 
 ## Links
 

@@ -1,6 +1,8 @@
 # Choosing Docker or microVM sandboxes from Settings
 
-**Status:** proposal for the product owner's decision (28 Nov 2026). No code until it is approved.
+**Status:** decided by the product owner on 29 Nov 2026: option B in 18.3.0, moving a workspace in 18.3.1. Built as ADR-0006's
+amendment of 29 Nov 2026, which records what the build found (the two backends' sweeps clash on one network, so
+microVMs beside Docker get a network of their own).
 **Asked for:** the product owner, 28 Nov 2026: "I want the microVM feature also out": an administrator sees, and can
 change, whether tasks run in Docker containers or in microVMs, from Settings › Environments, not only in
 `gateway.toml`.

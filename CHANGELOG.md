@@ -20,6 +20,21 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
+- **Choose where tasks run, Docker containers or microVMs, on Settings › Environments (GW-I-403, GW-I-404,
+  WEB-U-555).** "Where tasks run" says where new workspaces run, whether this computer is ready for microVMs (and, if
+  not, what to do, with the one root step named), each environment not yet ready for them, and how many workspaces
+  run on each; an administrator saves the choice after a confirm. Each workspace keeps the backend it was made with,
+  so existing workspaces run as before; a fork or a helper's copy takes its source's; the Desktop always gets a Docker
+  workspace, and a Desktop task on a microVM workspace is refused before it starts. `GET`/`PUT
+  /api/v1/admin/sandbox-backend`; migration 0112 adds `workspaces.backend`.
+- **Docker and microVM sandboxes run side by side (SBX-D-010, ADR-0006's amendment).** A `[firecracker]` section
+  beside `backend = "docker"` connects microVMs too, on a network of their own the gateway makes and joins; if they
+  can't connect at start, Docker's sandboxes run as before and the page says why. Before, an installation ran one
+  backend, chosen in `gateway.toml`.
+- **The gateway builds the environments' microVM root filesystems (SBX-F-040, GW-U-243).** Choosing microVMs, or
+  "Build them now", builds each environment's root filesystem in the background, one at a time, the same bytes as
+  `images/rootfs/build_rootfs.py`; the page says what is building and what failed. `POST
+  /api/v1/admin/sandbox-backend/rootfs`.
 - **A decision says the channel stays open (WEB-U-550).** Under a channel's newest decision, its owner or an
   administrator reads that the channel stays open and that its … menu ends it once the work is done. A decision ends
   its proposal, never the channel.
