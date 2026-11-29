@@ -16,7 +16,7 @@ use support::{TestResult, bounded, run};
 #[tokio::test]
 #[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
 async fn sbx_d_010_the_microvm_network_is_made_once_kept_and_counted_as_its_own() -> TestResult {
-    run(async |fixture| {
+    Box::pin(run(async |fixture| {
         let name = format!("{}-vm", fixture.prefix);
         let address = fixture.backend.ensure_vm_network(&name, None).await?;
         let network = bounded(fixture.docker.inspect_network(&name, None)).await?;
@@ -82,30 +82,8 @@ async fn sbx_d_010_the_microvm_network_is_made_once_kept_and_counted_as_its_own(
             .unwrap_or_default();
         assert!(!networks.contains(&name), "{networks:?}");
         fixture.backend.destroy(&handle).await?;
-        // A network another owner made under the name is refused, never adopted.
-        let foreign = format!("{}-vm-foreign", fixture.prefix);
-        bounded(
-            fixture
-                .docker
-                .create_network(bollard::models::NetworkCreateRequest {
-                    name: foreign.clone(),
-                    internal: Some(true),
-                    labels: Some(std::collections::HashMap::from([(
-                        "tqa.instance".to_owned(),
-                        fixture.prefix.clone(),
-                    )])),
-                    ..Default::default()
-                }),
-        )
-        .await?;
-        assert!(matches!(
-            fixture.backend.ensure_vm_network(&foreign, None).await,
-            Err(tqa_sandbox::SandboxError::Preflight(
-                "the microVM network belongs to another owner"
-            ))
-        ));
         Ok(())
-    })
+    }))
     .await
 }
 
@@ -131,6 +109,37 @@ async fn sbx_d_010_a_microvm_subnet_inside_the_pool_is_this_instances_own() -> T
             "the restart refused its own microVM subnet: {again:?}",
             again = again.err()
         );
+        Ok(())
+    })
+    .await
+}
+
+/// A same-named network another owner made is refused, never adopted.
+#[tokio::test]
+#[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
+async fn sbx_d_010_a_network_another_owner_made_is_refused() -> TestResult {
+    run(async |fixture| {
+        let foreign = format!("{}-vm-foreign", fixture.prefix);
+        bounded(
+            fixture
+                .docker
+                .create_network(bollard::models::NetworkCreateRequest {
+                    name: foreign.clone(),
+                    internal: Some(true),
+                    labels: Some(std::collections::HashMap::from([(
+                        "tqa.instance".to_owned(),
+                        fixture.prefix.clone(),
+                    )])),
+                    ..Default::default()
+                }),
+        )
+        .await?;
+        assert!(matches!(
+            fixture.backend.ensure_vm_network(&foreign, None).await,
+            Err(tqa_sandbox::SandboxError::Preflight(
+                "the microVM network belongs to another owner"
+            ))
+        ));
         Ok(())
     })
     .await
