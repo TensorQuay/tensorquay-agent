@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_backend, version FROM sandbox_backend_settings WHERE id=1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "default_backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sandbox_backend_settings",
+            "name": "default_backend"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sandbox_backend_settings",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "ce0de2e1e326f6e450884d603f865f535f908a403e9d91722b15f017a9fda3c5"
+}

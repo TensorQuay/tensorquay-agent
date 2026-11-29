@@ -202,6 +202,17 @@ where
 /// gateway. Build them with `SQLX_OFFLINE=true` (the committed query cache); otherwise the `sqlx` macros check every
 /// query against that URL's empty database at compile time and fail. For example:
 /// `SQLX_OFFLINE=true DATABASE_URL=$URL TQA_DATABASE_URL=$URL cargo nextest run -p tqa-gateway --run-ignored all`.
+/// The line that keeps Docker the fixture's configured backend beside a `[firecracker]` section.
+pub const BESIDE_DOCKER: &str = "# fixture: beside docker";
+
+/// Whether the fixture's configured backend is the microVMs': a `[firecracker]` section selects them, unless
+/// `# fixture: beside docker` keeps Docker with the section beside it (ADR-0006's amendment of 29 Nov 2026); the one
+/// fake engine then serves both kinds.
+fn microvm_configured(extra_config: &str) -> bool {
+    let has = |wanted: &str| extra_config.lines().any(|line| line.trim() == wanted);
+    has("[firecracker]") && !has(BESIDE_DOCKER)
+}
+
 pub fn require_database() -> TestResult {
     let value = std::env::var("TQA_DATABASE_URL")
         .map_err(|_| "ignored database tests require TQA_DATABASE_URL and DATABASE_URL")?;
@@ -243,9 +254,7 @@ impl Fixture {
         // configuration (Gate 8's SEC reruns); off by default.
         let forced = forced_firecracker(extra_config);
         let extra_config = forced.as_deref().unwrap_or(extra_config);
-        let firecracker = extra_config
-            .lines()
-            .any(|line| line.trim() == "[firecracker]");
+        let firecracker = microvm_configured(extra_config);
         let backend = if firecracker { "firecracker" } else { "docker" };
         let source = format!(
             "listen='127.0.0.1:0'\npublic_origin='{origin}'\nmodels_path='models.toml'\nstream_keepalive=1\n[runtime]\nbackend='{backend}'\nimage='example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n[storage]\nroot='{}'",

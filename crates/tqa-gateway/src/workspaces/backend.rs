@@ -71,10 +71,11 @@ pub(crate) async fn fill(
 pub(crate) async fn chosen(
     connection: &mut PgConnection,
 ) -> Result<Option<SandboxBackend>, GatewayError> {
-    let row = sqlx::query_scalar!("SELECT default_backend FROM sandbox_backend_settings WHERE id=1")
-        .fetch_optional(&mut *connection)
-        .await?
-        .flatten();
+    let row =
+        sqlx::query_scalar!("SELECT default_backend FROM sandbox_backend_settings WHERE id=1")
+            .fetch_optional(&mut *connection)
+            .await?
+            .flatten();
     row.as_deref()
         .map(|name| {
             parse(name).ok_or(GatewayError::Configuration(

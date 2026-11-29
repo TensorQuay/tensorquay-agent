@@ -23,7 +23,7 @@ impl SandboxManager {
     /// # Errors
     /// Fails closed when the engine cannot be listed or a legacy sandbox cannot be retired.
     pub(super) async fn reconcile_networks(&self) -> Result<(), GatewayError> {
-        let Some(docker) = &self.backend.docker else {
+        let Some(docker) = self.backend.docker() else {
             return Ok(());
         };
         let sweep = docker
@@ -36,7 +36,7 @@ impl SandboxManager {
                 "retiring a sandbox on the former shared network; its run resumes in an isolated one"
             );
             self.backend
-                .engine
+                .of(handle.kind)?
                 .destroy(handle)
                 .await
                 .map_err(failure("destroy"))?;
@@ -75,7 +75,8 @@ impl SandboxManager {
         let guard = &self.services.internal;
         let networks = async {
             self.backend
-                .engine
+                .primary()
+                .ok_or(crate::GatewayError::EngineUnavailable)?
                 .engine_networks()
                 .await
                 .map_err(|_| crate::GatewayError::EngineUnavailable)
@@ -233,7 +234,7 @@ impl SandboxManager {
     }
 
     async fn sweep_networks(&self) -> Vec<verdict::Finding> {
-        let Some(docker) = &self.backend.docker else {
+        let Some(docker) = self.backend.docker() else {
             return Vec::new();
         };
         let findings =
@@ -287,7 +288,7 @@ impl SandboxManager {
 
     /// Publishes the free subnets; a pool with room again ends an exhaustion episode.
     pub(super) fn report_pool(&self) {
-        let Some(docker) = &self.backend.docker else {
+        let Some(docker) = self.backend.docker() else {
             return;
         };
         if let Ok(free) = docker.pool_free() {

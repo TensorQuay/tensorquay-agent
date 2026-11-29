@@ -148,6 +148,9 @@ pub(crate) enum Handler {
     /// The Sandboxes page: the listing and an administrator's stop (the Sandboxes page design note).
     AdminSandboxes,
     AdminSandboxStop,
+    /// Where new workspaces run, Docker or microVMs (ADR-0006's amendment of 29 Nov 2026).
+    AdminSandboxBackend,
+    AdminSandboxBackendPut,
     AdminSecrets,
     AdminSecretPut,
     AdminSecretReminder,

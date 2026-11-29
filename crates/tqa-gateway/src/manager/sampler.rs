@@ -112,7 +112,9 @@ impl SandboxManager {
         let mut sampled = Vec::with_capacity(handles.len());
         let mut tasks = tokio::task::JoinSet::new();
         for (id, handle) in handles {
-            let engine = self.backend.engine.clone();
+            let Ok(engine) = self.backend.of(handle.kind) else {
+                continue;
+            };
             let limit = limit.clone();
             let timeout = self.config.io_timeout();
             tasks.spawn(async move {

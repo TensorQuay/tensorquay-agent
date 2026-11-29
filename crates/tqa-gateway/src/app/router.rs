@@ -276,6 +276,8 @@ fn admin_method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::AdminUsage => get(crate::admin::usage),
         Handler::AdminSandboxes => get(crate::admin::sandboxes),
         Handler::AdminSandboxStop => post(crate::admin::sandbox_stop),
+        Handler::AdminSandboxBackend => get(crate::admin::sandbox_backend::get),
+        Handler::AdminSandboxBackendPut => put(crate::admin::sandbox_backend::put),
         Handler::AdminSecrets => get(crate::admin::secrets),
         Handler::AdminSecretPut => put(crate::admin::secret_put),
         Handler::AdminSecretReminder => put(crate::admin::secret_remind),

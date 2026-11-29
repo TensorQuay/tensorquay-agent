@@ -75,9 +75,10 @@ fn gw_i_055_firecracker_section_matches_the_backend_and_fails_closed() {
         refused(&base("firecracker", "")),
         Some("runtime.backend = \"firecracker\" requires a [firecracker] section")
     );
+    let unaddressed = format!("[firecracker]\nvmm_image='sha256:{}'\n", "b".repeat(64));
     assert_eq!(
-        refused(&base("docker", &section(""))),
-        Some("[firecracker] applies only to runtime.backend = \"firecracker\"")
+        refused(&base("firecracker", &unaddressed)),
+        Some("[firecracker] gateway_address is required when runtime.backend = \"firecracker\"")
     );
     for (fields, reason) in [
         (
@@ -132,4 +133,71 @@ fn gw_i_055_firecracker_section_matches_the_backend_and_fails_closed() {
         refused(&literal),
         Some("the Firecracker backend needs a gateway host name in [sandbox] gateway_url")
     );
+}
+
+/// Beside Docker (ADR-0006's amendment of 29 Nov 2026): microVMs run on a network of their own, which the gateway makes
+/// unless an administrator's `gateway_address` says one exists; it never shares Docker's sandbox network.
+#[test]
+fn gw_i_055_firecracker_beside_docker_has_its_own_network() -> Result<(), Box<dyn Error>> {
+    let unaddressed = |fields: &str| {
+        format!(
+            "[firecracker]\nvmm_image='sha256:{}'\n{fields}",
+            "b".repeat(64)
+        )
+    };
+    let made = GatewayConfig::from_toml(&base("docker", &unaddressed("")))?;
+    let settings = made.firecracker.ok_or("no firecracker settings")?;
+    assert_eq!(settings.backend.network, "tqa-sandboxes-vm");
+    assert!(settings.own_network);
+    assert_eq!(settings.subnet, None);
+    let subnet =
+        tqa_sandbox::docker::Cidr::new(std::net::Ipv4Addr::new(10, 215, 9, 0), 24).ok_or("cidr")?;
+    let chosen = GatewayConfig::from_toml(&base(
+        "docker",
+        &unaddressed(&format!("subnet='{subnet}'\nnetwork='tqa-vms'")),
+    ))?;
+    let settings = chosen.firecracker.ok_or("no firecracker settings")?;
+    assert_eq!(settings.backend.network, "tqa-vms");
+    assert!(settings.own_network);
+    assert_eq!(settings.subnet, Some(subnet));
+    // An administrator's network: its address is given, and the gateway makes nothing.
+    let managed = GatewayConfig::from_toml(&base("docker", &section("")))?;
+    let settings = managed.firecracker.ok_or("no firecracker settings")?;
+    assert!(!settings.own_network);
+    assert_eq!(settings.backend.network, "tqa-sandboxes-vm");
+    // The configured microVM backend keeps the sandbox network and its pinned address, as before.
+    let configured = GatewayConfig::from_toml(&base("firecracker", &section("")))?;
+    assert!(
+        !configured
+            .firecracker
+            .ok_or("no firecracker settings")?
+            .own_network
+    );
+    for (fields, reason) in [
+        (
+            "network='tqa-sandboxes'",
+            "[firecracker] network must differ from [sandbox] network beside Docker sandboxes",
+        ),
+        (
+            "subnet='not-a-network'",
+            "[firecracker] subnet must be an IPv4 network, /16 through /29",
+        ),
+        (
+            "network='host'",
+            "[firecracker] network must be a dedicated network name",
+        ),
+    ] {
+        assert_eq!(
+            refused(&base("docker", &unaddressed(fields))),
+            Some(reason),
+            "{fields}"
+        );
+    }
+    assert_eq!(
+        refused(&base("docker", &section(&format!("subnet='{subnet}'")))),
+        Some(
+            "[firecracker] subnet applies only to a microVM network the gateway makes beside Docker"
+        )
+    );
+    Ok(())
 }

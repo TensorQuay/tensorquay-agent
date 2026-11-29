@@ -18,8 +18,7 @@ async fn send(
     cookie: &str,
     method: Method,
     path: &str,
-    body: Option<Value>,
-    key: Option<&str>,
+    (body, key): (Option<Value>, Option<&str>),
 ) -> Result<(u16, Value)> {
     let mut request = f
         .client
@@ -44,8 +43,7 @@ async fn workspace(f: &Fixture, cookie: &str, name: &str) -> Result<String> {
         cookie,
         Method::POST,
         "/api/v1/workspaces",
-        Some(json!({"name": name})),
-        None,
+        (Some(json!({"name": name})), None),
     )
     .await?;
     assert_eq!(status, 201, "{body}");
@@ -58,8 +56,7 @@ async fn task(f: &Fixture, cookie: &str, key: &str, body: Value) -> Result<(u16,
         cookie,
         Method::POST,
         "/api/v1/conversations",
-        Some(body),
-        Some(key),
+        (Some(body), Some(key)),
     )
     .await
 }
@@ -84,10 +81,12 @@ async fn task_backend(f: &Fixture, id: &str) -> Result<String> {
 
 /// What the administrators chose for new workspaces (Settings › Environments writes the same row).
 async fn choose(f: &Fixture, backend: Option<&str>) -> TestResult {
-    sqlx::query("UPDATE sandbox_backend_settings SET default_backend=$1, version=version+1 WHERE id=1")
-        .bind(backend)
-        .execute(&f.pool)
-        .await?;
+    sqlx::query(
+        "UPDATE sandbox_backend_settings SET default_backend=$1, version=version+1 WHERE id=1",
+    )
+    .bind(backend)
+    .execute(&f.pool)
+    .await?;
     Ok(())
 }
 
@@ -98,17 +97,32 @@ async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPoo
         let (_, cookie) = f.admin().await?;
         // Nothing chosen: the configured backend (the fixture's is Docker).
         let docker = workspace(f, &cookie, "Before").await?;
-        assert_eq!(workspace_backend(f, &docker).await?.as_deref(), Some("docker"));
+        assert_eq!(
+            workspace_backend(f, &docker).await?.as_deref(),
+            Some("docker")
+        );
 
         choose(f, Some("firecracker")).await?;
         let vm = workspace(f, &cookie, "After").await?;
-        assert_eq!(workspace_backend(f, &vm).await?.as_deref(), Some("firecracker"));
+        assert_eq!(
+            workspace_backend(f, &vm).await?.as_deref(),
+            Some("firecracker")
+        );
         // A task's own new workspace takes the choice too, and the task runs on it.
-        let (status, own) = task(f, &cookie, "own", json!({"title": "Own", "model_route": "local"})).await?;
+        let (status, own) = task(
+            f,
+            &cookie,
+            "own",
+            json!({"title": "Own", "model_route": "local"}),
+        )
+        .await?;
         assert_eq!(status, 201, "{own}");
         let own = own["id"].as_str().ok_or("id")?;
         assert_eq!(task_backend(f, own).await?, "firecracker");
-        assert_eq!(workspace_backend(f, own).await?.as_deref(), Some("firecracker"));
+        assert_eq!(
+            workspace_backend(f, own).await?.as_deref(),
+            Some("firecracker")
+        );
         // No folder is made on the host for a microVM workspace: its image comes with its first sandbox.
         let root = f.config_storage_root().join("workspaces");
         assert!(!root.join(&vm).exists());
@@ -124,7 +138,10 @@ async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPoo
         )
         .await?;
         assert_eq!(status, 201, "{on_docker}");
-        assert_eq!(task_backend(f, on_docker["id"].as_str().ok_or("id")?).await?, "docker");
+        assert_eq!(
+            task_backend(f, on_docker["id"].as_str().ok_or("id")?).await?,
+            "docker"
+        );
 
         // A fork takes its source's, whatever is chosen now.
         choose(f, Some("docker")).await?;
@@ -133,19 +150,24 @@ async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPoo
             &cookie,
             Method::POST,
             &format!("/api/v1/workspaces/{vm}/fork"),
-            Some(json!({"name": "Fork"})),
-            None,
+            (Some(json!({"name": "Fork"})), None),
         )
         .await?;
         assert_eq!(status, 202, "{fork}");
         let fork = fork["id"].as_str().ok_or("id")?;
-        assert_eq!(workspace_backend(f, fork).await?.as_deref(), Some("firecracker"));
+        assert_eq!(
+            workspace_backend(f, fork).await?.as_deref(),
+            Some("firecracker")
+        );
         assert!(!root.join(fork).exists());
 
         // Back to nothing chosen: the configured backend again.
         choose(f, None).await?;
         let later = workspace(f, &cookie, "Later").await?;
-        assert_eq!(workspace_backend(f, &later).await?.as_deref(), Some("docker"));
+        assert_eq!(
+            workspace_backend(f, &later).await?.as_deref(),
+            Some("docker")
+        );
         Ok(())
     })
     .await
@@ -241,10 +263,12 @@ async fn gw_i_403_an_upgrade_gives_every_workspace_a_backend(pool: PgPool) -> Te
         .await?;
     MIGRATOR.run(&pool).await?;
     let backend = async |id: uuid::Uuid| -> Result<Option<String>> {
-        Ok(sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
-            .bind(id)
-            .fetch_one(&pool)
-            .await?)
+        Ok(
+            sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await?,
+        )
     };
     assert_eq!(backend(used).await?.as_deref(), Some("firecracker"));
     // Only the configuration knows where an unused one ran: the gateway's start fills it.
@@ -257,10 +281,12 @@ async fn gw_i_403_an_upgrade_gives_every_workspace_a_backend(pool: PgPool) -> Te
     // The gateway closes the pool when it stops, so its start's fill is read while it runs.
     support::run(pool.clone(), async |f| {
         let backend = async |id: uuid::Uuid| -> Result<Option<String>> {
-            Ok(sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
-                .bind(id)
-                .fetch_one(&f.pool)
-                .await?)
+            Ok(
+                sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
+                    .bind(id)
+                    .fetch_one(&f.pool)
+                    .await?,
+            )
         };
         assert_eq!(backend(unused).await?.as_deref(), Some("docker"));
         assert_eq!(backend(used).await?.as_deref(), Some("firecracker"));

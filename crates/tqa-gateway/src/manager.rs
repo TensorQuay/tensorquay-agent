@@ -185,6 +185,8 @@ struct Slot {
     turns: held::Turns,
     // Set by the link when the runtime refused the turn in flight as busy; the worker puts it back.
     busy: AtomicBool,
+    // Where the task runs, once known (its sandbox's kind, or its task's record): what its notices name.
+    backend: Mutex<Option<tqa_types::SandboxBackend>>,
 }
 
 impl Slot {
@@ -202,6 +204,24 @@ impl Slot {
             retrying: AtomicBool::new(false),
             turns: held::Turns::default(),
             busy: AtomicBool::new(false),
+            backend: Mutex::new(None),
+        }
+    }
+
+    /// Where the task runs, as learned; its sandbox's kind first.
+    fn backend(&self) -> Option<tqa_types::SandboxBackend> {
+        let sandbox = self.handle.lock().ok().and_then(|handle| {
+            handle.as_ref().map(|handle| match handle.kind {
+                tqa_sandbox::BackendKind::Firecracker => tqa_types::SandboxBackend::Firecracker,
+                tqa_sandbox::BackendKind::Docker => tqa_types::SandboxBackend::Docker,
+            })
+        });
+        sandbox.or_else(|| self.backend.lock().ok().and_then(|backend| *backend))
+    }
+
+    fn learn_backend(&self, backend: tqa_types::SandboxBackend) {
+        if let Ok(mut known) = self.backend.lock() {
+            *known = Some(backend);
         }
     }
 
@@ -318,7 +338,8 @@ pub struct SandboxManager {
 }
 
 impl SandboxManager {
-    /// The microVM backend, as the source of each template's rootfs status (ADR-0032); `None` on Docker installs.
+    /// The microVM backend, as the source of each template's rootfs status (ADR-0032), when microVMs are the configured
+    /// backend.
     /// Starts the conversation's sandbox for a workspace files request (ADR-0030 D1): the ordinary admission, then the
     /// worker, which idles it out as usual. The caller has checked the requester may run the conversation.
     ///
@@ -335,7 +356,11 @@ impl SandboxManager {
     pub(crate) fn rootfs_source(
         &self,
     ) -> Option<Arc<tqa_sandbox::firecracker::FirecrackerBackend>> {
-        self.backend.firecracker.clone()
+        // Beside Docker an environment stays offered for Docker workspaces without a rootfs; its microVM readiness is
+        // said on Settings › Environments instead (ADR-0006's amendment of 29 Nov 2026).
+        (self.config.backend == tqa_types::SandboxBackend::Firecracker)
+            .then(|| self.backend.firecracker())
+            .flatten()
     }
 
     pub(crate) fn new(config: GatewayConfig, backend: Backend, services: Services) -> Arc<Self> {
@@ -350,6 +375,40 @@ impl SandboxManager {
             samples: sampler::Samples::default(),
             sweeps: Mutex::new(verdict::History::default()),
         })
+    }
+
+    /// Whether sandboxes of `backend` can start here, and the bounded reason when not (Settings › Environments).
+    ///
+    /// # Errors
+    /// The reason: `not_configured`, `not_running`, or why microVMs beside Docker didn't connect.
+    pub(crate) fn backend_ready(
+        &self,
+        backend: tqa_types::SandboxBackend,
+    ) -> Result<(), &'static str> {
+        self.backend
+            .ready(backend, self.config.firecracker.is_some())
+    }
+
+    /// An environment image's microVM root filesystem status, by its pin: `None` when microVMs don't run here or it
+    /// couldn't be read in time.
+    pub(crate) async fn rootfs_status(&self, image: &str) -> Option<&'static str> {
+        let backend = self.backend.firecracker()?;
+        let pin: tqa_sandbox::ImageRef = image.parse().ok()?;
+        let status = tokio::time::timeout(self.config.io_timeout(), backend.template_status(&pin))
+            .await
+            .ok()?
+            .ok()?;
+        Some(rootfs_code(status))
+    }
+
+    /// Where a task's sandbox runs, as its notices say it: as its slot learned it, else the configured backend (a task
+    /// runs on its workspace's backend, recorded on the task).
+    pub(crate) fn sandbox_backend(&self, id: &ConversationId) -> tqa_types::SandboxBackend {
+        self.slots
+            .lock()
+            .ok()
+            .and_then(|slots| slots.get(id).and_then(|slot| slot.backend()))
+            .unwrap_or(self.config.backend)
     }
 
     fn slot(&self, id: &ConversationId) -> Result<Arc<Slot>, GatewayError> {
@@ -568,5 +627,18 @@ const fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
         SandboxError::Timeout => "deadline exceeded",
         SandboxError::Cancelled => "cancelled",
         SandboxError::Capacity => "network pool exhausted",
+    }
+}
+
+/// A root filesystem status as the admin API names it.
+const fn rootfs_code(status: tqa_sandbox::firecracker::RootfsStatus) -> &'static str {
+    use tqa_sandbox::firecracker::RootfsStatus;
+    match status {
+        RootfsStatus::Ready => "ready",
+        RootfsStatus::Missing => "missing",
+        RootfsStatus::Outdated => "outdated",
+        RootfsStatus::Mismatch => "mismatch",
+        RootfsStatus::Foreign => "foreign",
+        RootfsStatus::Ambiguous => "ambiguous",
     }
 }

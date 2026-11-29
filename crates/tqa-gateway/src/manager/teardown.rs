@@ -183,7 +183,7 @@ impl SandboxManager {
             return Ok(false);
         };
         let listed = self
-            .bounded(async { self.backend.engine.list().await.map_err(failure("list")) })
+            .bounded(async { self.backend.list().await.map_err(failure("list")) })
             .await?;
         Ok(listed.iter().any(|listed| listed.id == handle.id))
     }

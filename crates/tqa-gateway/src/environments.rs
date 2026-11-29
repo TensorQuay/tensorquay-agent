@@ -8,7 +8,7 @@ pub use engine_check::check_template_image;
 pub(crate) use engine_check::{ENGINE_READ_TIMEOUT, EngineCheck};
 pub(crate) use images::{Images, keep_registering, register_built_ins};
 mod registry;
-pub(crate) use registry::{Binding, binding, choose, refresh};
+pub(crate) use registry::{Binding, binding, choose, listed, refresh};
 
 use crate::{GatewayError, app::State, auth::Authz};
 use axum::{Json, extract::State as AppState};

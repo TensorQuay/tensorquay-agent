@@ -69,19 +69,30 @@ impl SandboxManager {
         let (reservation, token) = self.services.tokens.reserve(id).await?;
         let result = async {
             let spec = self.spec(id, token).await?;
+            // A sandbox runs on its workspace's backend: a microVM for an image, a container for a folder.
+            let kind = match spec.workspace.source {
+                tqa_sandbox::WorkspaceSource::BlockImage(_) => {
+                    tqa_sandbox::BackendKind::Firecracker
+                }
+                _ => tqa_sandbox::BackendKind::Docker,
+            };
+            let engine = self.backend.of(kind)?;
+            slot.learn_backend(if kind == tqa_sandbox::BackendKind::Firecracker {
+                tqa_types::SandboxBackend::Firecracker
+            } else {
+                tqa_types::SandboxBackend::Docker
+            });
             // Refuse an image below the protocol floor before creating anything: its runtime would be refused at
             // the link handshake anyway (ADR-0026).
-            if let Some(docker) = &self.backend.docker {
+            if kind == tqa_sandbox::BackendKind::Docker
+                && let Some(docker) = self.backend.docker()
+            {
                 docker
                     .check_runtime_image(&spec.image)
                     .await
                     .map_err(failure("create"))?;
             }
-            let created = self
-                .backend
-                .engine
-                .create(spec, self.services.cancel.clone())
-                .await;
+            let created = engine.create(spec, self.services.cancel.clone()).await;
             let handle = match created {
                 // No free subnet: release the slot, then the admission record, so the work waits in the queue like any
                 // other. The record alone let admission count a free place while the table stayed full (PERF-020).
@@ -95,12 +106,7 @@ impl SandboxManager {
             self.report_pool();
             if let Err(error) = self.activate(&reservation, &handle).await {
                 // The backend owns private token-file cleanup along with its container.
-                let cleanup = self
-                    .backend
-                    .engine
-                    .destroy(&handle)
-                    .await
-                    .map_err(failure("destroy"));
+                let cleanup = engine.destroy(&handle).await.map_err(failure("destroy"));
                 cleanup?;
                 return Err(error);
             }
@@ -122,7 +128,7 @@ impl SandboxManager {
     ) -> Result<(), GatewayError> {
         let peer = self
             .backend
-            .engine
+            .of(handle.kind)?
             .address(handle)
             .await
             .map_err(failure("create"))?;
@@ -344,7 +350,7 @@ impl SandboxManager {
             .clone();
         if let Some(handle) = owned.as_ref() {
             self.services.tokens.revoke(&handle.id.parse()?).await?;
-            if let Err(error) = self.backend.engine.destroy(handle).await {
+            if let Err(error) = self.backend.of(handle.kind)?.destroy(handle).await {
                 // It may still exist: keep the slot and its record, and start nothing until a destroy succeeds.
                 slot.unconfirmed
                     .store(true, std::sync::atomic::Ordering::Release);

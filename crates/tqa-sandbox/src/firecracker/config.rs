@@ -92,6 +92,27 @@ impl FirecrackerBackendConfig {
     /// # Errors
     /// Returns `InvalidSpec` naming the first invalid field.
     pub fn validate(&self) -> Result<(), SandboxError> {
+        self.validate_unaddressed()?;
+        let gateway = self.gateway_address;
+        if gateway.is_unspecified()
+            || gateway.is_loopback()
+            || gateway.is_multicast()
+            || gateway.is_broadcast()
+        {
+            return Err(SandboxError::invalid(
+                "gateway_address",
+                "expected the gateway's unicast address on the internal network",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks every field but the gateway's address, without I/O: for a configuration whose network the gateway makes
+    /// itself, which learns that address when it attaches (beside Docker's sandboxes, ADR-0006's amendment).
+    ///
+    /// # Errors
+    /// Returns `InvalidSpec` naming the first invalid field.
+    pub fn validate_unaddressed(&self) -> Result<(), SandboxError> {
         if !(MIN_VMM_OVERHEAD..=MAX_VMM_OVERHEAD).contains(&self.vmm_overhead.bytes()) {
             return Err(SandboxError::invalid(
                 "vmm_overhead",
@@ -127,17 +148,6 @@ impl FirecrackerBackendConfig {
             return Err(SandboxError::invalid(
                 "gateway_ports",
                 "expected 1 through 8 distinct non-zero ports",
-            ));
-        }
-        let gateway = self.gateway_address;
-        if gateway.is_unspecified()
-            || gateway.is_loopback()
-            || gateway.is_multicast()
-            || gateway.is_broadcast()
-        {
-            return Err(SandboxError::invalid(
-                "gateway_address",
-                "expected the gateway's unicast address on the internal network",
             ));
         }
         if self.vmm_file_uid == 0 {

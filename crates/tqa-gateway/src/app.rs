@@ -937,7 +937,13 @@ async fn build_manager(
     let own = backend.is_none();
     let backend = match backend {
         Some(backend) => crate::manager::Backend::injected(backend),
-        None => step("sandbox backend", crate::manager::Backend::connect(config)).await?,
+        None => {
+            Box::pin(step(
+                "sandbox backend",
+                crate::manager::Backend::connect(config),
+            ))
+            .await?
+        }
     };
     // A fork the gateway was copying when it stopped has failed.
     step(

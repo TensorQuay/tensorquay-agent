@@ -60,6 +60,8 @@ struct Waiting {
     live: i64,
     /// Its environment declares `desktop`: it also waits for a free Desktop (`desktop.max_sessions`, ADR-0039).
     desktop: bool,
+    /// Where it runs: its workspace's backend, recorded on the task; its queued notice names it.
+    backend: tqa_types::SandboxBackend,
     /// Another task waits on the same workspace with an older turn, and its owner's cap would admit it: this one goes
     /// after it, as the workspace's hand-over orders turns (GW-I-258).
     behind: bool,
@@ -151,6 +153,10 @@ impl SandboxManager {
         let engines = self.enabled_engines();
         self.fail_missing_engines(&engines).await?;
         let waiting = self.waiting(&engines).await?;
+        let backends: HashMap<Uuid, tqa_types::SandboxBackend> = waiting
+            .iter()
+            .map(|entry| (entry.conversation, entry.backend))
+            .collect();
         let live = self.sandbox_count().await?;
         let mut desktops = self.live_desktops().await?;
         // One snapshot for the whole pass: an override applies from the next pass (ADR-0028).
@@ -231,7 +237,7 @@ impl SandboxManager {
             )
             .chain(desktop_positions(&desktop_waiting))
             .collect();
-        self.publish_positions(&positions)
+        self.publish_positions(&positions, &backends)
     }
 
     /// The waiting query flags `behind` by the per-user cap alone; whether an older waiter could really start (the
@@ -273,12 +279,12 @@ impl SandboxManager {
     /// refused at the link (ADR-0013). It waits again once the engine is back.
     async fn waiting(&self, engines: &[String]) -> Result<Vec<Waiting>, GatewayError> {
         self.bounded(async {
-            let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT i.conversation_id, MIN(i.created_at) AS first FROM idempotency i WHERE i.execution_status='queued' GROUP BY i.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(self.services.settings.current().limits.per_user))
+            let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT i.conversation_id, MIN(i.created_at) AS first FROM idempotency i WHERE i.execution_status='queued' GROUP BY i.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(self.services.settings.current().limits.per_user))
                 .fetch_all(&self.services.pool)
                 .await?;
             Ok(rows
                 .into_iter()
-                .map(|row| Waiting { conversation: row.conversation_id, owner: row.owner_id, live: row.live, behind: row.behind, desktop: row.desktop })
+                .map(|row| Waiting { conversation: row.conversation_id, owner: row.owner_id, live: row.live, behind: row.behind, desktop: row.desktop, backend: crate::workspaces::backend::parse(&row.backend).unwrap_or(self.config.backend) })
                 .collect())
         })
         .await
@@ -353,7 +359,11 @@ impl SandboxManager {
     }
 
     /// Publishes `queued` with the position, only when it changed.
-    fn publish_positions(&self, positions: &[(Uuid, QueuePosition)]) -> Result<(), GatewayError> {
+    fn publish_positions(
+        &self,
+        positions: &[(Uuid, QueuePosition)],
+        backends: &HashMap<Uuid, tqa_types::SandboxBackend>,
+    ) -> Result<(), GatewayError> {
         let mut published = self
             .admission
             .published
@@ -365,9 +375,13 @@ impl SandboxManager {
             .collect();
         for (id, ahead) in &current {
             if published.get(id) != Some(ahead) {
+                let backend = crate::conversations::uuid(id)
+                    .ok()
+                    .and_then(|uuid| backends.get(&uuid).copied())
+                    .unwrap_or(self.config.backend);
                 self.services
                     .events
-                    .control(id, queued_notice(id, self.config.backend, *ahead))?;
+                    .control(id, queued_notice(id, backend, *ahead))?;
             }
         }
         *published = current;

@@ -83,7 +83,8 @@ impl DockerBackend {
             };
             let created = tokio::time::timeout(
                 self.config.create_timeout,
-                self.docker.create_network(self.vm_network_request(name, subnet)),
+                self.docker
+                    .create_network(self.vm_network_request(name, subnet)),
             )
             .await
             .map_err(|_| SandboxError::Timeout)?;
@@ -208,7 +209,8 @@ impl DockerBackend {
 fn candidates() -> impl Iterator<Item = Cidr> {
     let (base, prefix) = CANDIDATES;
     let count = 1_u32 << (24 - prefix);
-    (0..count).filter_map(move |index| Cidr::new(Ipv4Addr::from(u32::from(base) + (index << 8)), 24))
+    (0..count)
+        .filter_map(move |index| Cidr::new(Ipv4Addr::from(u32::from(base) + (index << 8)), 24))
 }
 
 /// The gateway's address on a microVM network: the subnet's second, after the bridge.

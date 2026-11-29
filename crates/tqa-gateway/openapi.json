@@ -8112,6 +8112,172 @@
         }
       }
     },
+    "/api/v1/admin/sandbox-backend": {
+      "get": {
+        "operationId": "adminSandboxBackendGet",
+        "summary": "Read where new workspaces run",
+        "description": "Where new workspaces' tasks run (Docker containers or microVMs), whether each backend can start sandboxes on this computer, each environment's microVM root filesystem when microVMs are ready, and how many workspaces run on each backend. Existing workspaces keep the backend they were made with. Administrators only.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Where new workspaces run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxBackend"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "adminSandboxBackendPut",
+        "summary": "Set where new workspaces run",
+        "description": "The backend new workspaces take (docker, firecracker, or null to follow the configuration), with the version read. A Desktop workspace is always a Docker one. Administrators only; audited under sandboxes.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A retried write with the same key answers the same."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSandboxBackendWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxBackend"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: default is not docker, firecracker or null, or the body or version is invalid (see details)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict (stale version), or backend_not_ready: the chosen backend can't start sandboxes on this computer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was used with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/secrets": {
       "get": {
         "operationId": "adminSecrets",
@@ -23132,6 +23298,204 @@
         "required": [
           "stopping"
         ]
+      },
+      "AdminSandboxBackend": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "default",
+          "chosen",
+          "configured",
+          "version",
+          "docker",
+          "firecracker",
+          "environments",
+          "workspaces"
+        ],
+        "properties": {
+          "default": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "firecracker"
+            ],
+            "description": "Where new workspaces run now: the administrators' choice, else the configuration's."
+          },
+          "chosen": {
+            "description": "The administrators' saved choice; null follows the configuration.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "docker",
+              "firecracker",
+              null
+            ]
+          },
+          "configured": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "firecracker"
+            ],
+            "description": "The configuration's [runtime] backend."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "docker": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ready",
+              "reason"
+            ],
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "reason": {
+                "description": "Why the backend can't start sandboxes here: not_configured (no [firecracker] section), not_running, kvm (/dev/kvm doesn't open for the VM runner), vmm_image, kernel, tun, network, storage (no POSIX ACLs), engine (the container engine didn't answer), settings or other; null when ready.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "not_configured",
+                  "not_running",
+                  "kvm",
+                  "vmm_image",
+                  "kernel",
+                  "tun",
+                  "network",
+                  "storage",
+                  "engine",
+                  "settings",
+                  "other",
+                  null
+                ]
+              }
+            },
+            "description": "Whether Docker sandboxes can start here."
+          },
+          "firecracker": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ready",
+              "reason"
+            ],
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "reason": {
+                "description": "Why the backend can't start sandboxes here: not_configured (no [firecracker] section), not_running, kvm (/dev/kvm doesn't open for the VM runner), vmm_image, kernel, tun, network, storage (no POSIX ACLs), engine (the container engine didn't answer), settings or other; null when ready.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "not_configured",
+                  "not_running",
+                  "kvm",
+                  "vmm_image",
+                  "kernel",
+                  "tun",
+                  "network",
+                  "storage",
+                  "engine",
+                  "settings",
+                  "other",
+                  null
+                ]
+              }
+            },
+            "description": "Whether microVMs can start here."
+          },
+          "environments": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Each offered environment's microVM root filesystem, read when microVMs are ready; empty otherwise.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "display_name",
+                "rootfs"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "rootfs": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "missing",
+                    "outdated",
+                    "mismatch",
+                    "foreign",
+                    "ambiguous",
+                    "unknown"
+                  ],
+                  "description": "unknown: it couldn't be read in time."
+                }
+              }
+            }
+          },
+          "workspaces": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "docker",
+              "firecracker"
+            ],
+            "description": "The workspaces on each backend.",
+            "properties": {
+              "docker": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "firecracker": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "AdminSandboxBackendWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "default",
+          "version"
+        ],
+        "properties": {
+          "default": {
+            "description": "docker, firecracker, or null to follow the configuration.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "docker",
+              "firecracker",
+              null
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "AdminSecret": {
         "type": "object",

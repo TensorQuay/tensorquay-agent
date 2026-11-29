@@ -53,7 +53,10 @@ fn sbx_u_026_the_gateway_takes_the_address_after_the_bridge() -> TestResult {
     let tiny = Cidr::new(Ipv4Addr::new(10, 215, 7, 0), 30).ok_or("cidr")?;
     assert!(matches!(
         gateway_address(tiny),
-        Err(SandboxError::InvalidSpec { field: "network", .. })
+        Err(SandboxError::InvalidSpec {
+            field: "network",
+            ..
+        })
     ));
     Ok(())
 }
@@ -66,13 +69,25 @@ fn sbx_u_026_only_this_instances_internal_microvm_network_is_used() -> TestResul
     let foreign = |inspect: &NetworkInspect| {
         matches!(
             owned_subnet(inspect, "tqa-sandboxes"),
-            Err(SandboxError::Preflight("the microVM network belongs to another owner"))
+            Err(SandboxError::Preflight(
+                "the microVM network belongs to another owner"
+            ))
         )
     };
     // Another instance's, an unlabelled one, one whose label disagrees with its subnet, and one on the outside.
     assert!(foreign(&network("tqa-other", Some(&three), &three, true)));
     assert!(foreign(&network("tqa-sandboxes", None, &three, true)));
-    assert!(foreign(&network("tqa-sandboxes", Some(&four), &three, true)));
-    assert!(foreign(&network("tqa-sandboxes", Some(&three), &three, false)));
+    assert!(foreign(&network(
+        "tqa-sandboxes",
+        Some(&four),
+        &three,
+        true
+    )));
+    assert!(foreign(&network(
+        "tqa-sandboxes",
+        Some(&three),
+        &three,
+        false
+    )));
     Ok(())
 }

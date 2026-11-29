@@ -129,8 +129,11 @@ pub(crate) async fn create(
         (workspace, creation.workspace_quota()),
     )
     .await?;
-    let backend = crate::workspaces::backend::of(&mut *connection, bound, state.config.backend).await?;
-    creation.insert(&mut *connection, id, (bound, backend)).await?;
+    let backend =
+        crate::workspaces::backend::of(&mut *connection, bound, state.config.backend).await?;
+    creation
+        .insert(&mut *connection, id, (bound, backend))
+        .await?;
     Ok(MemberTask {
         conversation: id,
         workspace: bound,

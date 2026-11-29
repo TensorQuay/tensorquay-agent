@@ -22,6 +22,8 @@ struct Record {
     conversation_id: uuid::Uuid,
     sandbox_id: Option<String>,
     phase: String,
+    /// Where the task runs (its workspace's backend, recorded on the task).
+    backend: String,
 }
 
 impl SandboxManager {
@@ -35,7 +37,7 @@ impl SandboxManager {
         idle: &mut super::idle::Idle,
     ) -> Result<Recovery, GatewayError> {
         match self
-            .bounded(async { Ok(self.backend.engine.address(handle).await) })
+            .bounded(async { Ok(self.backend.of(handle.kind)?.address(handle).await) })
             .await?
         {
             Ok(_) => return Ok(Recovery::Present),
@@ -187,7 +189,7 @@ impl SandboxManager {
         super::teardown_begun(&handle.conversation_id, super::Teardown::Lost);
         self.services.tokens.revoke(&handle.id.parse()?).await?;
         self.backend
-            .engine
+            .of(handle.kind)?
             .destroy(handle)
             .await
             .map_err(failure("destroy"))?;
@@ -218,7 +220,7 @@ impl SandboxManager {
         loop {
             let ready = self
                 .backend
-                .engine
+                .of(replacement.kind)?
                 .wait_ready(
                     &replacement,
                     self.services.links.as_ref(),
@@ -311,7 +313,7 @@ impl SandboxManager {
             id,
             SandboxSummary {
                 recovery: Some(recovery),
-                ..SandboxSummary::new(self.config.backend, state)
+                ..SandboxSummary::new(self.sandbox_backend(id), state)
             },
         )
     }
@@ -321,7 +323,7 @@ impl SandboxManager {
         id: &ConversationId,
         state: SandboxState,
     ) -> Result<(), GatewayError> {
-        self.notice(id, SandboxSummary::new(self.config.backend, state))
+        self.notice(id, SandboxSummary::new(self.sandbox_backend(id), state))
     }
 
     fn notice(&self, id: &ConversationId, sandbox: SandboxSummary) -> Result<(), GatewayError> {
@@ -353,7 +355,7 @@ impl SandboxManager {
         // Networks first: a sandbox retired here is then found missing below, reset and resumed.
         Box::pin(self.reconcile_networks()).await?;
         let records=self.bounded(async {
-            sqlx::query_as!(Record,"SELECT conversation_id,sandbox_id,phase FROM sandbox_instances ORDER BY conversation_id LIMIT 4097").fetch_all(&self.services.pool).await.map_err(GatewayError::from)
+            sqlx::query_as!(Record,"SELECT s.conversation_id,s.sandbox_id,s.phase,c.backend FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id ORDER BY s.conversation_id LIMIT 4097").fetch_all(&self.services.pool).await.map_err(GatewayError::from)
         }).await?;
         if records.len() > 4096 {
             return Err(GatewayError::Busy);
@@ -371,6 +373,9 @@ impl SandboxManager {
                 continue;
             }
             let slot = self.slot(&id)?;
+            if let Some(backend) = crate::workspaces::backend::parse(&record.backend) {
+                slot.learn_backend(backend);
+            }
             let handle = live
                 .iter()
                 .find(|handle| {
@@ -437,12 +442,7 @@ impl SandboxManager {
         Ok(())
     }
     async fn live_inventory(&self, records: &[Record]) -> Result<Vec<SandboxHandle>, GatewayError> {
-        let inventory = self
-            .backend
-            .engine
-            .list()
-            .await
-            .map_err(failure("inventory"))?;
+        let inventory = self.backend.list().await.map_err(failure("inventory"))?;
         let mut live = Vec::with_capacity(inventory.len());
         for handle in inventory {
             let owned = records.iter().any(|record| {
@@ -451,7 +451,7 @@ impl SandboxManager {
                     && record.phase == "live"
             });
             let running = if owned {
-                match self.backend.engine.address(&handle).await {
+                match self.backend.of(handle.kind)?.address(&handle).await {
                     Ok(_) => true,
                     Err(tqa_sandbox::SandboxError::NotFound) => false,
                     Err(error) => return Err(failure("inventory")(error)),
@@ -466,7 +466,7 @@ impl SandboxManager {
             super::teardown_begun(&handle.conversation_id, super::Teardown::Reconcile);
             self.services.tokens.revoke(&handle.id.parse()?).await?;
             self.backend
-                .engine
+                .of(handle.kind)?
                 .destroy(&handle)
                 .await
                 .map_err(failure("destroy"))?;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT conversation_id,sandbox_id,phase FROM sandbox_instances ORDER BY conversation_id LIMIT 4097",
+  "query": "SELECT s.conversation_id,s.sandbox_id,s.phase,c.backend FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id ORDER BY s.conversation_id LIMIT 4097",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "phase"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "backend"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "f4a793c2a5e28ee0b203fd77252ef8d473eab27f1115d26439bb4f335b396422"
+  "hash": "e2178a1f1dae79f029d0a2c9b161750cc4e8462f88666acac16d8dfddd94d542"
 }

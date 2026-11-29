@@ -78,7 +78,9 @@ pub(super) async fn tree(
             super::holder::runtime(state, user, id, (workspace.id, start)).await?,
         ))
     } else {
-        Ok(Tree::Directory(state.storage.workspace(workspace.id).await?))
+        Ok(Tree::Directory(
+            state.storage.workspace(workspace.id).await?,
+        ))
     }
 }
 

@@ -18,7 +18,10 @@ fn gw_u_242_a_workspace_without_a_backend_runs_on_the_configured_one() -> Result
         stored(None, SandboxBackend::Firecracker)?,
         SandboxBackend::Firecracker
     );
-    assert_eq!(stored(None, SandboxBackend::Docker)?, SandboxBackend::Docker);
+    assert_eq!(
+        stored(None, SandboxBackend::Docker)?,
+        SandboxBackend::Docker
+    );
     assert_eq!(
         stored(Some("docker"), SandboxBackend::Firecracker)?,
         SandboxBackend::Docker
