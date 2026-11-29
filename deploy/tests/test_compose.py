@@ -253,7 +253,14 @@ class RetireTests(unittest.TestCase):
         self.assertEqual(calls[0], compose.COMPOSE + ["stop", "--timeout", "10", "gateway"])
         self.assertEqual(calls[1], ["docker", "ps", "-aq", "--filter", "label=tqa.instance=owned-sandboxes"])
         self.assertEqual(calls[2], ["docker", "rm", "--force", "a" * 12])
-        self.assertEqual(calls[4], ["docker", "network", "rm", "a" * 12])
+        # The VM hosts of microVMs beside Docker, an instance of their own, then both kinds of network.
+        self.assertEqual(calls[3], ["docker", "ps", "-aq", "--filter", "label=tqa.instance=owned-sandboxes-vm"])
+        self.assertEqual(calls[4], ["docker", "rm", "--force", "a" * 12])
+        self.assertEqual(calls[6], ["docker", "network", "rm", "a" * 12])
+        self.assertEqual(calls[7], ["docker", "network", "ls", "-q", "--filter", "label=tqa.vm_subnet", "--filter",
+                                    "label=tqa.instance=owned-sandboxes"])
+        self.assertEqual(calls[8], ["docker", "network", "rm", "a" * 12])
+        self.assertEqual(len(calls), 9)
 
     def test_per_sandbox_networks_are_removed_after_the_containers_with_the_same_label(self):
         calls = []
@@ -266,9 +273,10 @@ class RetireTests(unittest.TestCase):
 
         with patch.object(compose, "command", side_effect=command), redirect_stderr(io.StringIO()):
             self.assertIsInstance(compose.retire(dict(self.ENV), None, configuration=["compose"]), OSError)
-        self.assertEqual(calls[2], ["docker", "network", "ls", "-q", "--filter", "label=tqa.subnet", "--filter", "label=tqa.instance=owned-sandboxes"])
-        self.assertEqual(calls[3], ["docker", "network", "rm", "b" * 12, "c" * 64])
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[3], ["docker", "network", "ls", "-q", "--filter", "label=tqa.subnet", "--filter", "label=tqa.instance=owned-sandboxes"])
+        self.assertEqual(calls[4], ["docker", "network", "rm", "b" * 12, "c" * 64])
+        self.assertEqual(calls[6], ["docker", "network", "rm", "b" * 12, "c" * 64])
+        self.assertEqual(len(calls), 7)
 
     def test_no_network_is_removed_when_none_is_labelled_for_this_installation(self):
         calls = []
@@ -280,6 +288,7 @@ class RetireTests(unittest.TestCase):
         with patch.object(compose, "command", side_effect=command):
             self.assertIsNone(compose.retire(dict(self.ENV), None, configuration=["compose"]))
         self.assertEqual([call[:3] for call in calls], [["compose", "stop", "--timeout"], ["docker", "ps", "-aq"],
+                                                         ["docker", "ps", "-aq"], ["docker", "network", "ls"],
                                                          ["docker", "network", "ls"]])
 
     def test_unexpected_identifiers_are_never_removed_and_the_first_failure_stays(self):
