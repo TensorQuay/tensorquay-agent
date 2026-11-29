@@ -12,6 +12,14 @@ pub(crate) mod rootfs_builds;
 pub(crate) use registry::{Binding, binding, choose, listed, refresh};
 pub(crate) use rootfs_builds::RootfsBuilds;
 
+/// Whether an environment declares `desktop`: it runs only in Docker (ADR-0039 section 10).
+pub(crate) fn desktop(template: &crate::config::Template) -> bool {
+    template
+        .environment()
+        .capabilities
+        .contains(&tqa_types::Capability::Desktop)
+}
+
 use crate::{GatewayError, app::State, auth::Authz};
 use axum::{Json, extract::State as AppState};
 use serde::Serialize;

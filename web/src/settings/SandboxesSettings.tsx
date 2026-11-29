@@ -433,16 +433,16 @@ function Row({
         ) : null}
       </td>
       <td>
-        <span className="cell-whole">{row.environment.display_name}</span>
-        {mixed && (
-          <span className="cell-note sandboxes-detail">
-            {t(
-              row.backend === "firecracker"
-                ? "sandboxes.inMicroVm"
-                : "sandboxes.inDocker",
-            )}
-          </span>
-        )}
+        {/* Both kinds on the page: the kind follows the environment's name, one line, as "Workstation · microVM". */}
+        <span className="cell-whole">
+          {mixed
+            ? `${row.environment.display_name} · ${t(
+                row.backend === "firecracker"
+                  ? "sandboxes.inMicroVm"
+                  : "sandboxes.inDocker",
+              )}`
+            : row.environment.display_name}
+        </span>
       </td>
       <td className="numeric">
         {/* CPU over memory, one line each: the two measures share a column so the table fits 600 px. */}

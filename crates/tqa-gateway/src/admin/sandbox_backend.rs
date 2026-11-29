@@ -327,8 +327,10 @@ fn view(
 /// couldn't be read in time.
 async fn rootfs(state: &State) -> Vec<Environment> {
     let snapshot = state.settings.current();
+    // The Desktop runs only in Docker: it never needs, nor gets, a microVM root filesystem.
     let templates: Vec<_> = crate::environments::listed(&snapshot)
         .into_iter()
+        .filter(|template| !crate::environments::desktop(template))
         .take(MAX_ENVIRONMENTS)
         .collect();
     // In parallel: a cold read hashes a whole image, so one after another would add them up.

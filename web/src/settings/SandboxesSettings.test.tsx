@@ -384,7 +384,7 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
       ),
     ).toBeVisible();
     // One kind only: no row repeats it.
-    expect(screen.queryByText("microVM")).toBeNull();
+    expect(screen.queryByText(/ · microVM$/)).toBeNull();
   });
 
   // Both backends side by side (ADR-0006's amendment of 29 Nov 2026; WEB-U-556): said once, and on each row.
@@ -401,8 +401,9 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
         "Sandboxes run as Docker containers and as microVMs; each row says which. A microVM's memory is what it holds.",
       ),
     ).toBeVisible();
-    expect(screen.getByText("microVM")).toBeVisible();
-    expect(screen.getByText("Docker container")).toBeVisible();
+    // The kind follows the environment's name on one line.
+    expect(screen.getByText("Minimal · microVM")).toBeVisible();
+    expect(screen.getByText("Minimal · Docker container")).toBeVisible();
   });
 
   it("shows the empty state with no action", async () => {

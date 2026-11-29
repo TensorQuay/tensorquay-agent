@@ -195,6 +195,23 @@ async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult
         let (_, cookie) = f.admin().await?;
         choose(f, Some("firecracker")).await?;
 
+        // The Desktop never needs a microVM root filesystem: it isn't among the environments microVMs build.
+        let (status, view) = send(
+            f,
+            &cookie,
+            Method::GET,
+            "/api/v1/admin/sandbox-backend",
+            (None, None),
+        )
+        .await?;
+        assert_eq!(status, 200, "{view}");
+        let names: Vec<&str> = view["environments"]
+            .as_array()
+            .ok_or("environments")?
+            .iter()
+            .filter_map(|item| item["name"].as_str())
+            .collect();
+        assert_eq!(names, ["workstation"], "{view}");
         // A new Desktop workspace is a Docker one, whatever is chosen.
         let (status, desktop) = task(
             f,

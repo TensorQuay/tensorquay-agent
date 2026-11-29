@@ -54,13 +54,14 @@ impl RootfsBuilds {
     }
 }
 
-/// The pins of every enabled environment's image (offered or still waiting for its check): what microVMs may need.
+/// The pins of every enabled environment's image (offered or still waiting for its check) that can run in a microVM:
+/// the Desktop runs only in Docker, so it never gets a root filesystem.
 fn enabled_images(state: &State) -> Vec<String> {
     let snapshot = state.settings.current();
     let mut images: Vec<String> = snapshot
         .templates
         .iter()
-        .filter(|stored| stored.enabled)
+        .filter(|stored| stored.enabled && !super::desktop(&stored.template))
         .map(|stored| stored.template.environment().digest.clone())
         .filter(|image| !image.is_empty())
         .collect();
