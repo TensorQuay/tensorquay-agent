@@ -272,7 +272,8 @@ async fn gw_i_123_an_engine_gone_before_the_link_retires_the_sandbox_once_and_vi
             .action(&path, &cookie, Some("engine-1"), &json!({"text":"start"}))
             .await?;
         assert_eq!(accepted.status(), 202, "accepted while the engine exists");
-        let token = sandbox(f, id, 1).await?;
+        // The first sandbox's credential, once the gateway has bound it: its link upgrade is refused before that.
+        let token = f.started_sandbox_token(id).await?;
         // An administrator disables the engine before the runtime links.
         set_enabled(f, &cookie, false, 1).await?;
         let (status, body) = dial(f, &token, tqa_types::PROTOCOL_REVISION).await?;

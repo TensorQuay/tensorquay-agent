@@ -509,6 +509,37 @@ impl Fixture {
             .create_for_user(owner, "Fixture", "local")
             .await
     }
+    /// The runtime token of the sandbox the gateway started for `id`, once that start has bound it (bounded). The
+    /// backend holds the token from `create`, but the gateway accepts it only after the bind that follows; and that
+    /// bind replaces any token a test minted for the conversation meanwhile (GW-I-397's 401, about once in 15 runs on
+    /// a busy host). A test that posts to a task and then calls as its runtime calls with this token.
+    pub async fn started_sandbox_token(
+        &self,
+        id: &ConversationId,
+    ) -> Result<SecretString, Box<dyn std::error::Error>> {
+        tokio::time::timeout(DEADLINE, self.wait_for_bound_token(id))
+            .await
+            .map_err(|_| "the task's sandbox never bound its token")?
+    }
+
+    async fn wait_for_bound_token(
+        &self,
+        id: &ConversationId,
+    ) -> Result<SecretString, Box<dyn std::error::Error>> {
+        let uuid = uuid::Uuid::parse_str(id.as_str())?;
+        loop {
+            let bound: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT sandbox_id FROM runtime_tokens WHERE conversation_id = $1",
+            )
+            .bind(uuid)
+            .fetch_optional(&self.pool)
+            .await?;
+            if let Some(token) = bound.flatten().and_then(|_| self.backend.token(id)) {
+                return Ok(token);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     /// Waits (bounded) until the conversation has no sandbox instance record. A retirement (an environment switch,
     /// for one) runs in the background, and admission refuses a new start until it has released the record.
     pub async fn until_released(&self, id: &ConversationId) -> TestResult {
