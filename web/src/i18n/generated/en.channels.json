@@ -147,7 +147,7 @@
     "channels.tasks": "To-dos",
     "channels.noTasks": "No to-dos yet.",
     "channels.openPlaces": "{count, plural, one {Open · # place} other {Open · # places}}",
-    "channels.claimedOf": "{count} of {limit} places taken",
+    "channels.claimedOf": "{limit, plural, one {{count} of # place taken} other {{count} of # places taken}}",
     "channels.working": "Working",
     "channels.modeMessage": "Message",
     "channels.modePropose": "Propose",

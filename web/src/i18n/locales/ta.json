@@ -1442,7 +1442,7 @@
     "channels.tasks": "செய்ய வேண்டியவை",
     "channels.noTasks": "இன்னும் செய்ய வேண்டியவை எதுவும் இல்லை.",
     "channels.openPlaces": "{count, plural, one {திறந்தது · # இடம்} other {திறந்தது · # இடங்கள்}}",
-    "channels.claimedOf": "{limit} இடங்களில் {count} இடங்கள் எடுக்கப்பட்டன",
+    "channels.claimedOf": "{limit, plural, one {# இடத்தில் {count} இடம் எடுக்கப்பட்டது} other {# இடங்களில் {count, plural, one {# இடம் எடுக்கப்பட்டது} other {# இடங்கள் எடுக்கப்பட்டன}}}}",
     "channels.working": "பணிபுரிவது",
     "channels.modeMessage": "செய்தி",
     "channels.modePropose": "முன்மொழி",
