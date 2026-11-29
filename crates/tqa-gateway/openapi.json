@@ -23126,6 +23126,14 @@
           "screen_held": {
             "type": "boolean",
             "description": "A person holds the sandbox's screen now (a Take over in progress); its Stop is then refused as working. Always false without a desktop."
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "firecracker"
+            ],
+            "description": "Where it runs: its workspace's backend (Docker container or microVM)."
           }
         },
         "required": [
@@ -23141,7 +23149,8 @@
           "usage",
           "can_stop",
           "stop_refusal",
-          "screen_held"
+          "screen_held",
+          "backend"
         ]
       },
       "AdminSandboxLeftBehind": {
@@ -23191,7 +23200,8 @@
             "enum": [
               "docker",
               "firecracker"
-            ]
+            ],
+            "description": "The installation's configured backend ([runtime] backend); each sandbox names its own, and Settings \u203a Environments says where new workspaces run."
           },
           "limits": {
             "type": "object",

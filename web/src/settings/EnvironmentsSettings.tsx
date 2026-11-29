@@ -73,7 +73,7 @@ export function EnvironmentsSettings({
 }: {
   me: User;
   api: TemplatesApi;
-  /** Where new workspaces run, Docker or microVMs (ADR-0006's amendment of 29 Nov 2026), shown above the list. */
+  /** Where new workspaces run, Docker or microVMs (ADR-0006's amendment of 29 Nov 2026), its own part below the list. */
   backend?: SandboxBackendApi | undefined;
 }) {
   const t = useT();
@@ -81,8 +81,8 @@ export function EnvironmentsSettings({
     return <p className="muted">{t("environments.adminsOnly")}</p>;
   return (
     <div className="stack">
-      {backend && <WhereTasksRun api={backend} />}
       <Environments api={api} />
+      {backend && <WhereTasksRun api={backend} />}
     </div>
   );
 }

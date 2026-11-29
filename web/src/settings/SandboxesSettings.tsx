@@ -194,10 +194,12 @@ function Sandboxes({
   // The first page's next token until Show more has read on from it.
   const after = more.length > 0 ? moreAfter : data.next_after;
   const rows = [...data.items, ...more];
+  // Both kinds on the page (ADR-0006's amendment of 29 Nov 2026): each row says which it is.
+  const mixed = new Set(rows.map((row) => row.backend)).size > 1;
   const now = clock();
   return (
     <div className="stack">
-      <Summary data={data} t={t} />
+      <Summary data={data} rows={rows} t={t} />
       {/* Quiet, always there and live, so a failed 10 s read is heard once, as Status does it. */}
       <p role="status" className="type-small muted">
         {listing.isError ? t("sandboxes.readFailed") : null}
@@ -234,6 +236,7 @@ function Sandboxes({
                 <Row
                   key={row.conversation_id}
                   row={row}
+                  mixed={mixed}
                   own={row.owner.id === me.id}
                   measured={data.totals.usage !== null}
                   pending={
@@ -306,7 +309,15 @@ function Sandboxes({
  * Under the page's name, like every Settings page (reviewed on 18 Nov 2026): one muted line (running of slots, the
  * desktops, the use against what's set aside), how many wait when any do, and how sandboxes run, muted.
  */
-function Summary({ data, t }: { data: SandboxListing; t: Translate }) {
+function Summary({
+  data,
+  rows,
+  t,
+}: {
+  data: SandboxListing;
+  rows: SandboxRow[];
+  t: Translate;
+}) {
   const { totals, limits } = data;
   const full = totals.in_use >= limits.slots;
   const used = totals.usage;
@@ -352,19 +363,24 @@ function Summary({ data, t }: { data: SandboxListing; t: Translate }) {
           {t("sandboxes.waiting", { count: totals.waiting })}
         </p>
       )}
-      <p className="type-small muted">
-        {t(
-          data.backend === "firecracker"
-            ? "sandboxes.runsMicroVm"
-            : "sandboxes.runsDocker",
-        )}
-      </p>
+      <p className="type-small muted">{t(runsKey(data, rows))}</p>
     </div>
   );
 }
 
+/** Where the sandboxes run, said once: by what runs now, else by the installation's backend. */
+function runsKey(data: SandboxListing, rows: SandboxRow[]): MessageKey {
+  const kinds = new Set(rows.map((row) => row.backend));
+  if (kinds.size > 1) return "sandboxes.runsBoth";
+  const only = rows[0]?.backend ?? data.backend;
+  return only === "firecracker"
+    ? "sandboxes.runsMicroVm"
+    : "sandboxes.runsDocker";
+}
+
 function Row({
   row,
+  mixed,
   own,
   measured,
   pending,
@@ -372,6 +388,8 @@ function Row({
   onStop,
 }: {
   row: SandboxRow;
+  /** Both kinds are on the page: the row says which it is. */
+  mixed: boolean;
   own: boolean;
   /** Whether any sandbox has been measured: before the first sample every row says "Measuring…". */
   measured: boolean;
@@ -416,6 +434,15 @@ function Row({
       </td>
       <td>
         <span className="cell-whole">{row.environment.display_name}</span>
+        {mixed && (
+          <span className="cell-note sandboxes-detail">
+            {t(
+              row.backend === "firecracker"
+                ? "sandboxes.inMicroVm"
+                : "sandboxes.inDocker",
+            )}
+          </span>
+        )}
       </td>
       <td className="numeric">
         {/* CPU over memory, one line each: the two measures share a column so the table fits 600 px. */}

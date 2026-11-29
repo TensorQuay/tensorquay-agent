@@ -6,7 +6,11 @@ import { egressRoute } from "./egress.mjs";
 import { enginesRoute } from "./engines.mjs";
 import { limitsRoute } from "./limits.mjs";
 import { listed, routesRoute } from "./routes.mjs";
-import { sandboxesReadiness, sandboxesRoute } from "./sandboxes.mjs";
+import {
+  sandboxBackendRoute,
+  sandboxesReadiness,
+  sandboxesRoute,
+} from "./sandboxes.mjs";
 import { seededMap } from "./state.mjs";
 import { agentTeamsRoute } from "./teams.mjs";
 import { templateDiagnostics, templatesRoute } from "./templates.mjs";
@@ -420,6 +424,7 @@ export async function adminRoute(
   if (await enginesRoute(url, method, read, key, answer)) return true;
   if (await templatesRoute(url, method, read, key, answer)) return true;
   if (await sandboxesRoute(url, method, key, request, answer)) return true;
+  if (await sandboxBackendRoute(url, method, read, key, answer)) return true;
   // The configured tool servers a shared profile may bring (WEB-U-059).
   if (url.pathname === "/api/v1/admin/mcp/servers" && method === "GET")
     json(response, 200, {

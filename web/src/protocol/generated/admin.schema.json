@@ -1778,6 +1778,13 @@
         },
         "screen_held": {
           "type": "boolean"
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "docker",
+            "firecracker"
+          ]
         }
       },
       "required": [
@@ -1793,7 +1800,8 @@
         "usage",
         "can_stop",
         "stop_refusal",
-        "screen_held"
+        "screen_held",
+        "backend"
       ]
     },
     "AdminSandboxBackend": {
