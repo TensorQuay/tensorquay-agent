@@ -438,19 +438,26 @@ def retire(env, failure, *, configuration=COMPOSE):
 
 
 def _retire(env, failure, configuration):
-    label = "label=tqa.instance=" + env["TQA_SANDBOX_NETWORK"]
-    def remove(listing, removal, kind):
-        identities = command(listing + ["--filter", label], env, capture=True).stdout.split()
+    network = env["TQA_SANDBOX_NETWORK"]
+    label = "label=tqa.instance=" + network
+    def remove(listing, removal, kind, scope=label):
+        identities = command(listing + ["--filter", scope], env, capture=True).stdout.split()
         if not all(re.fullmatch(r"[0-9a-f]{12,64}", value) for value in identities):
             raise ValueError("Unexpected sandbox " + kind + " identifier")
         if identities:
             command(removal + identities, env)
     actions = (lambda: command(configuration + ["stop", "--timeout", "10", "gateway"], env),
                lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force"], "container"),
+               # With microVMs beside Docker, their VM hosts are an instance of their own, `<network>-vm` (29 Nov 2026:
+               # five were left running, their deleted disks held open, 12 GB).
+               lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force"], "VM host", label + "-vm"),
                # Only the gateway's per-sandbox networks carry tqa.subnet; Compose's own sandbox network shares the
                # instance label, and `compose down` removes it once nothing is attached.
                lambda: remove(["docker", "network", "ls", "-q", "--filter", "label=tqa.subnet"], ["docker", "network", "rm"],
-                              "network"))
+                              "network"),
+               # The microVMs' own network beside Docker carries tqa.vm_subnet; nothing else removes it.
+               lambda: remove(["docker", "network", "ls", "-q", "--filter", "label=tqa.vm_subnet"],
+                              ["docker", "network", "rm"], "VM network"))
     for action in actions:
         try:
             action()
