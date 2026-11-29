@@ -15,6 +15,7 @@ pub(crate) mod manifest;
 mod preflight;
 mod probe;
 
+mod rootfs_build;
 mod rules;
 #[cfg(test)]
 mod test_support;
@@ -24,3 +25,4 @@ pub use config::{FirecrackerBackendConfig, VMM_CONTAINER_UID};
 pub use engine::NetworkState;
 pub use manifest::RootfsStatus;
 pub use preflight::{HostProbe, Preflight, run as preflight};
+pub use rootfs_build::BUILD_TIMEOUT as ROOTFS_BUILD_TIMEOUT;

@@ -64,12 +64,12 @@ done"#;
 
 /// The microVM backend over a container engine.
 pub struct FirecrackerBackend {
-    config: FirecrackerBackendConfig,
-    engine: Arc<dyn Engine>,
+    pub(super) config: FirecrackerBackendConfig,
+    pub(super) engine: Arc<dyn Engine>,
     kernel: Kernel,
     verified: Arc<Verified>,
     /// The storage root's owner; helper containers create images as this identity, so the backend owns them.
-    owner: (u32, u32),
+    pub(super) owner: (u32, u32),
     /// Sandboxes being created: their directories exist before their containers, so a listing never sweeps them.
     creating: std::sync::Mutex<std::collections::HashSet<String>>,
     /// How a start's engine calls are retried while the engine is too busy to answer (SBX-F-028, SBX-F-030), inside
