@@ -15,6 +15,7 @@ import {
   gatewayEnginesFor,
   gatewayLimitsFor,
   gatewayRoutesFor,
+  gatewaySandboxBackendFor,
   gatewayTemplatesFor,
 } from "./gateway";
 import { fieldsOf } from "./routes";
@@ -51,6 +52,7 @@ function setup(...answers: Response[]) {
     connectors: gatewayConnectorsFor(client),
     engines: gatewayEnginesFor(client),
     templates: gatewayTemplatesFor(client),
+    backend: gatewaySandboxBackendFor(client),
     sent,
   };
 }
@@ -727,6 +729,70 @@ describe("WEB-U-047 the templates admin client", () => {
     expect(sent(2)).toMatchObject({
       url: "/api/v1/admin/templates/minimal/check",
       method: "POST",
+    });
+  });
+});
+
+// Settings › Environments, "Where tasks run" (ADR-0006's amendment of 29 Nov 2026; WEB-U-555): read, save with the
+// version read and a key, build the microVM file systems; an answer off the contract is refused.
+describe("WEB-U-555 the where-tasks-run client", () => {
+  const view = {
+    default: "docker",
+    chosen: null,
+    configured: "docker",
+    version: 0,
+    docker: { ready: true, reason: null },
+    firecracker: { ready: true, reason: null },
+    environments: [
+      { name: "workstation", display_name: "Workstation", rootfs: "missing" },
+    ],
+    workspaces: { docker: 2, firecracker: 0 },
+  } as const;
+
+  it("reads, saves and builds on the gateway's paths", async () => {
+    const saved = {
+      ...view,
+      default: "firecracker",
+      chosen: "firecracker",
+      version: 1,
+    } as const;
+    const building = {
+      ...saved,
+      environments: [{ ...view.environments[0], rootfs: "building" }],
+    } as const;
+    const { backend, sent } = setup(
+      Response.json(view),
+      Response.json(saved),
+      Response.json(building, { status: 202 }),
+    );
+    expect(await backend.sandboxBackend()).toEqual(view);
+    expect(sent(0)).toMatchObject({
+      url: "/api/v1/admin/sandbox-backend",
+      method: "GET",
+    });
+    expect(
+      await backend.putSandboxBackend(
+        { default: "firecracker", version: 0 },
+        "key-7",
+      ),
+    ).toEqual(saved);
+    expect(sent(1)).toEqual({
+      url: "/api/v1/admin/sandbox-backend",
+      method: "PUT",
+      key: "key-7",
+      body: { default: "firecracker", version: 0 },
+    });
+    expect(await backend.buildRootfs()).toEqual(building);
+    expect(sent(2)).toMatchObject({
+      url: "/api/v1/admin/sandbox-backend/rootfs",
+      method: "POST",
+    });
+  });
+
+  it("refuses an answer that does not match the contract", async () => {
+    const { backend } = setup(Response.json({ ...view, default: "kata" }));
+    await expect(backend.sandboxBackend()).rejects.toMatchObject({
+      code: "invalid_response",
     });
   });
 });
