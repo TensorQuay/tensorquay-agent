@@ -1,0 +1,270 @@
+//! GW-I-403: where a workspace's tasks run (ADR-0006's amendment of 29 Nov 2026). A new workspace takes the
+//! administrators' choice, else the configured backend, and keeps it; a task runs on its workspace's backend; a fork
+//! takes its source's; a Desktop task runs only in Docker (a new Desktop workspace is a Docker one, and a microVM
+//! workspace refuses it); and an upgrade gives every workspace a backend: its tasks', else the configured one.
+#[path = "support/fixture.rs"]
+mod support;
+
+use reqwest::Method;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use support::{Fixture, TestResult};
+use tqa_gateway::MIGRATOR;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+async fn send(
+    f: &Fixture,
+    cookie: &str,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+    key: Option<&str>,
+) -> Result<(u16, Value)> {
+    let mut request = f
+        .client
+        .request(method, f.url(path))
+        .header("origin", f.origin())
+        .header("cookie", cookie);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    if let Some(key) = key {
+        request = request.header("idempotency-key", key);
+    }
+    let response = request.send().await?;
+    let status = response.status().as_u16();
+    let text = response.text().await?;
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+async fn workspace(f: &Fixture, cookie: &str, name: &str) -> Result<String> {
+    let (status, body) = send(
+        f,
+        cookie,
+        Method::POST,
+        "/api/v1/workspaces",
+        Some(json!({"name": name})),
+        None,
+    )
+    .await?;
+    assert_eq!(status, 201, "{body}");
+    Ok(body["id"].as_str().ok_or("id")?.to_owned())
+}
+
+async fn task(f: &Fixture, cookie: &str, key: &str, body: Value) -> Result<(u16, Value)> {
+    send(
+        f,
+        cookie,
+        Method::POST,
+        "/api/v1/conversations",
+        Some(body),
+        Some(key),
+    )
+    .await
+}
+
+async fn workspace_backend(f: &Fixture, id: &str) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1::uuid")
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await?,
+    )
+}
+
+async fn task_backend(f: &Fixture, id: &str) -> Result<String> {
+    Ok(
+        sqlx::query_scalar("SELECT backend FROM conversations WHERE id=$1::uuid")
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await?,
+    )
+}
+
+/// What the administrators chose for new workspaces (Settings › Environments writes the same row).
+async fn choose(f: &Fixture, backend: Option<&str>) -> TestResult {
+    sqlx::query("UPDATE sandbox_backend_settings SET default_backend=$1, version=version+1 WHERE id=1")
+        .bind(backend)
+        .execute(&f.pool)
+        .await?;
+    Ok(())
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (_, cookie) = f.admin().await?;
+        // Nothing chosen: the configured backend (the fixture's is Docker).
+        let docker = workspace(f, &cookie, "Before").await?;
+        assert_eq!(workspace_backend(f, &docker).await?.as_deref(), Some("docker"));
+
+        choose(f, Some("firecracker")).await?;
+        let vm = workspace(f, &cookie, "After").await?;
+        assert_eq!(workspace_backend(f, &vm).await?.as_deref(), Some("firecracker"));
+        // A task's own new workspace takes the choice too, and the task runs on it.
+        let (status, own) = task(f, &cookie, "own", json!({"title": "Own", "model_route": "local"})).await?;
+        assert_eq!(status, 201, "{own}");
+        let own = own["id"].as_str().ok_or("id")?;
+        assert_eq!(task_backend(f, own).await?, "firecracker");
+        assert_eq!(workspace_backend(f, own).await?.as_deref(), Some("firecracker"));
+        // No folder is made on the host for a microVM workspace: its image comes with its first sandbox.
+        let root = f.config_storage_root().join("workspaces");
+        assert!(!root.join(&vm).exists());
+        assert!(!root.join(own).exists());
+        assert!(root.join(&docker).is_dir());
+
+        // An existing workspace keeps its backend after the choice changed: its task runs where it does.
+        let (status, on_docker) = task(
+            f,
+            &cookie,
+            "on-docker",
+            json!({"title": "On Docker", "model_route": "local", "workspace_id": docker}),
+        )
+        .await?;
+        assert_eq!(status, 201, "{on_docker}");
+        assert_eq!(task_backend(f, on_docker["id"].as_str().ok_or("id")?).await?, "docker");
+
+        // A fork takes its source's, whatever is chosen now.
+        choose(f, Some("docker")).await?;
+        let (status, fork) = send(
+            f,
+            &cookie,
+            Method::POST,
+            &format!("/api/v1/workspaces/{vm}/fork"),
+            Some(json!({"name": "Fork"})),
+            None,
+        )
+        .await?;
+        assert_eq!(status, 202, "{fork}");
+        let fork = fork["id"].as_str().ok_or("id")?;
+        assert_eq!(workspace_backend(f, fork).await?.as_deref(), Some("firecracker"));
+        assert!(!root.join(fork).exists());
+
+        // Back to nothing chosen: the configured backend again.
+        choose(f, None).await?;
+        let later = workspace(f, &cookie, "Later").await?;
+        assert_eq!(workspace_backend(f, &later).await?.as_deref(), Some("docker"));
+        Ok(())
+    })
+    .await
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult {
+    let image = format!("sha256:{}", "d".repeat(64));
+    let templates = format!(
+        "[[templates]]\nname='workstation'\ndisplay_name='Workstation'\nimage='{image}'\ncapabilities=['shell']\n\
+         default=true\n[[templates]]\nname='desktop'\ndisplay_name='Desktop'\nimage='{image}'\n\
+         capabilities=['shell','browser','desktop']\n"
+    );
+    support::run_configured(pool, None, &templates, async |f| {
+        let (_, cookie) = f.admin().await?;
+        choose(f, Some("firecracker")).await?;
+
+        // A new Desktop workspace is a Docker one, whatever is chosen.
+        let (status, desktop) = task(
+            f,
+            &cookie,
+            "desktop",
+            json!({"title": "Desktop", "model_route": "local", "template": "desktop"}),
+        )
+        .await?;
+        assert_eq!(status, 201, "{desktop}");
+        let desktop = desktop["id"].as_str().ok_or("id")?;
+        assert_eq!(task_backend(f, desktop).await?, "docker");
+        assert_eq!(workspace_backend(f, desktop).await?.as_deref(), Some("docker"));
+
+        // A Desktop task on a microVM workspace is refused before anything starts, and leaves nothing behind.
+        let vm = workspace(f, &cookie, "Files").await?;
+        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+            .fetch_one(&f.pool)
+            .await?;
+        let (status, refused) = task(
+            f,
+            &cookie,
+            "desktop-on-vm",
+            json!({"title": "Desktop", "model_route": "local", "template": "desktop", "workspace_id": vm}),
+        )
+        .await?;
+        assert_eq!(status, 409, "{refused}");
+        assert_eq!(refused["error"]["code"], "desktop_needs_docker", "{refused}");
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+            .fetch_one(&f.pool)
+            .await?;
+        assert_eq!(before, after);
+
+        // Any other environment runs on that workspace.
+        let (status, other) = task(
+            f,
+            &cookie,
+            "other-on-vm",
+            json!({"title": "Other", "model_route": "local", "workspace_id": vm}),
+        )
+        .await?;
+        assert_eq!(status, 201, "{other}");
+        assert_eq!(task_backend(f, other["id"].as_str().ok_or("id")?).await?, "firecracker");
+        Ok(())
+    })
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_403_an_upgrade_gives_every_workspace_a_backend(pool: PgPool) -> TestResult {
+    support::require_database()?;
+    MIGRATOR.run_to(111, &pool).await?;
+    let (owner, used, unused) = (
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+    );
+    sqlx::query("INSERT INTO users (id, email, password_hash, role) VALUES ($1, 'upgrade@example.invalid', 'fixture-hash', 'admin')")
+        .bind(owner)
+        .execute(&pool)
+        .await?;
+    for workspace in [used, unused] {
+        sqlx::query("INSERT INTO workspaces (id, owner_id, name) VALUES ($1, $2, 'W')")
+            .bind(workspace)
+            .bind(owner)
+            .execute(&pool)
+            .await?;
+    }
+    // The used workspace's task ran in a microVM: an install's tasks all record its one backend.
+    sqlx::query("INSERT INTO conversations (id, owner_id, title, model_route, backend, workspace_id) VALUES ($1, $2, 'T', 'local', 'firecracker', $3)")
+        .bind(uuid::Uuid::now_v7())
+        .bind(owner)
+        .bind(used)
+        .execute(&pool)
+        .await?;
+    MIGRATOR.run(&pool).await?;
+    let backend = async |id: uuid::Uuid| -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await?)
+    };
+    assert_eq!(backend(used).await?.as_deref(), Some("firecracker"));
+    // Only the configuration knows where an unused one ran: the gateway's start fills it.
+    assert_eq!(backend(unused).await?, None);
+    let chosen: Option<String> =
+        sqlx::query_scalar("SELECT default_backend FROM sandbox_backend_settings WHERE id=1")
+            .fetch_one(&pool)
+            .await?;
+    assert_eq!(chosen, None);
+    // The gateway closes the pool when it stops, so its start's fill is read while it runs.
+    support::run(pool.clone(), async |f| {
+        let backend = async |id: uuid::Uuid| -> Result<Option<String>> {
+            Ok(sqlx::query_scalar("SELECT backend FROM workspaces WHERE id=$1")
+                .bind(id)
+                .fetch_one(&f.pool)
+                .await?)
+        };
+        assert_eq!(backend(unused).await?.as_deref(), Some("docker"));
+        assert_eq!(backend(used).await?.as_deref(), Some("firecracker"));
+        Ok(())
+    })
+    .await
+}
