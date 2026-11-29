@@ -116,6 +116,11 @@ async fn call(f: &Fixture, conversation: &tqa_types::ConversationId) -> Result<(
             std::net::Ipv4Addr::LOCALHOST.into(),
         )
         .await?;
+    relay_as(f, &token).await
+}
+
+/// A model call through the relay as the sandbox whose runtime token this is.
+async fn relay_as(f: &Fixture, token: &secrecy::SecretString) -> Result<(u16, Value)> {
     let response = f
         .client
         .post(f.url("/relay/r/local/chat/completions"))
@@ -128,6 +133,35 @@ async fn call(f: &Fixture, conversation: &tqa_types::ConversationId) -> Result<(
     let code = serde_json::from_str::<Value>(&text)
         .map_or(Value::Null, |body| body["error"]["code"].clone());
     Ok((status, code))
+}
+
+/// The runtime token of the sandbox the gateway started for `conversation`, once its start has bound it. A message to a
+/// task starts its sandbox, and that start's bind replaces any token minted for the task meanwhile, so a test that
+/// both posts and calls as the task calls with this one (GW-I-397 got 401 when the bind landed between a mint and its
+/// call, about once in 15 runs on a busy host).
+async fn started_sandbox_token(
+    f: &Fixture,
+    conversation: &tqa_types::ConversationId,
+) -> Result<secrecy::SecretString> {
+    let id = Uuid::parse_str(conversation.as_str())?;
+    tokio::time::timeout(support::DEADLINE, async {
+        loop {
+            let bound: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT sandbox_id FROM runtime_tokens WHERE conversation_id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&f.pool)
+            .await?;
+            if bound.flatten().is_some()
+                && let Some(token) = f.backend.token(conversation)
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(token);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the task's sandbox never bound its token")?
 }
 
 /// The team's spend once it reaches `tokens` (the meter writes after the answer ends).
@@ -776,13 +810,15 @@ async fn gw_i_397_at_its_share_a_helper_is_marked_stopped_before_its_turns_are_d
                 .await?)
         };
         assert_eq!(status().await?, "queued");
-        assert_eq!(call(f, &t.member).await?.0, 200, "40 %");
+        // The message started the helper's sandbox: call as it, so no token minted here races its bind.
+        let token = started_sandbox_token(f, &t.member).await?;
+        assert_eq!(relay_as(f, &token).await?.0, 200, "40 %");
         let mut held = f.pool.begin().await?;
         sqlx::query("SELECT state FROM agent_team_members WHERE conversation_id = $1 FOR UPDATE")
             .bind(member)
             .execute(&mut *held)
             .await?;
-        assert_eq!(call(f, &t.member).await?.0, 200, "80 %: past the helpers' 50 %");
+        assert_eq!(relay_as(f, &token).await?.0, 200, "80 %: past the helpers' 50 %");
         // The share's stop waits for the held row at its mark.
         tokio::time::timeout(support::DEADLINE, async {
             while !sqlx::query_scalar::<_, bool>(
