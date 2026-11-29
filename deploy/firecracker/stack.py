@@ -6,6 +6,8 @@ gateway configured as deploy/firecracker/README.md describes. Rootless; nothing 
 Run from the repository root, one stack at a time on the host (a rootless Docker daemon stalls under concurrent stacks):
     TQA_DOCKER_TESTS=1 TQA_VMM_IMAGE=<tqa-vmm image> TQA_FC_KERNEL_DIR=<kernel dir> python3 deploy/firecracker/stack.py smoke
 Optional: TQA_FC_ROOTFS_DIR (a rootfs cache to copy from), TQA_RUNTIME_IMAGE, TQA_GATEWAY_IMAGE, TQA_FAKE_MODEL_IMAGE.
+The `beside` case keeps Docker the configured backend with microVMs beside it (ADR-0006's amendment of 29 Nov 2026):
+no overlay, no pinned address, and the gateway builds the root filesystem itself.
 """
 import ipaddress
 import json
@@ -93,6 +95,16 @@ def firecracker_config(text, vmm_image, gateway_address, workspace_quota=WORKSPA
             + "\n[workspaces]\nquota_bytes=" + str(workspace_quota) + "\n")
 
 
+def beside_config(text, vmm_image, workspace_quota=WORKSPACE_QUOTA):
+    """gateway.toml with microVMs beside Docker (ADR-0006's amendment of 29 Nov 2026): Docker stays the configured
+    backend and the section names only the VM host image, so the gateway makes the microVMs' own network and joins it;
+    the workspace quota keeps a new workspace image small."""
+    if "backend='docker'" not in text or "[firecracker]" in text:
+        raise ValueError("expected the Docker installation's gateway.toml")
+    return (text + "[firecracker]\nvmm_image=" + json.dumps(vmm_image)
+            + "\n[workspaces]\nquota_bytes=" + str(workspace_quota) + "\n")
+
+
 def cached_rootfs(cache, runtime, vmm_image):
     """The cached rootfs directory for `runtime` when it was built by this VM host image, else None."""
     if cache is None:
@@ -106,7 +118,7 @@ def cached_rootfs(cache, runtime, vmm_image):
     return directory if current else None
 
 
-def artefacts(storage, env, runtime, vmm_image):
+def artefacts(storage, env, runtime, vmm_image, *, kernel_only=False):
     """The kernel and the runtime's rootfs where the gateway's defaults look: storage.root/kernel and /images."""
     kernel = Path(env["TQA_FC_KERNEL_DIR"])
     (storage / "kernel").mkdir()
@@ -114,6 +126,8 @@ def artefacts(storage, env, runtime, vmm_image):
         shutil.copy2(kernel / name, storage / "kernel" / name)
     images = storage / "images"
     images.mkdir()
+    if kernel_only:
+        return
     cached = cached_rootfs(env.get("TQA_FC_ROOTFS_DIR"), runtime, vmm_image)
     if cached is not None:
         compose.command(["cp", "-a", "--sparse=always", str(cached), str(images / cached.name)], env, timeout=600)
@@ -125,9 +139,10 @@ def artefacts(storage, env, runtime, vmm_image):
 class Stack:
     """One disposable installation on the microVM backend, driven through the public API."""
 
-    def __init__(self, directory, env):
-        self.directory, self.env = directory, env
-        self.configuration = demo.COMPOSE + OVERLAY
+    def __init__(self, directory, env, *, beside=False):
+        self.directory, self.env, self.beside = directory, env, beside
+        # Beside Docker the stack is a Docker one: no pinned address on the sandbox network, no overlay.
+        self.configuration = demo.COMPOSE + ([] if beside else OVERLAY)
 
     def prepare(self, scenario, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA):
         """Writes the installation and the fake model's scenario, then starts the stack. `sandbox_settings` are extra
@@ -136,7 +151,7 @@ class Stack:
         for name in ("TQA_GATEWAY_IMAGE", "TQA_WEB_IMAGE", "TQA_FAKE_MODEL_IMAGE"):
             compose.required_image(self.env, name)
         # First, so that tearing down after any failure can still interpolate the overlay.
-        self.gateway_address = claim_network(self.env)
+        self.gateway_address = None if self.beside else claim_network(self.env)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -146,15 +161,18 @@ class Stack:
         vm_host_under_test(self.env, vmm_image)
         compose.ownership(self.directory, self.env)
         config = self.directory / "gateway.toml"
-        text = firecracker_config(config.read_text(), vmm_image, self.gateway_address, workspace_quota)
+        text = (beside_config(config.read_text(), vmm_image, workspace_quota) if self.beside
+                else firecracker_config(config.read_text(), vmm_image, self.gateway_address, workspace_quota))
         compose.write(config, text.replace("[sandbox]\n", "[sandbox]\n" + sandbox_settings, 1) + appended)
-        artefacts(self.directory / "storage", self.env, runtime, vmm_image)
+        # Beside Docker the gateway builds the root filesystems itself; only the kernel is put in place.
+        artefacts(self.directory / "storage", self.env, runtime, vmm_image, kernel_only=self.beside)
         compose.write(self.directory / "scenario.json", json.dumps(scenario_for(scenario, self.gateway_address)))
         compose.write(self.directory.parent / "scenario.yml", json.dumps({"services": {"fake-model": {
             "command": ["--scenario", "/scenarios/firecracker.json"],
             "volumes": [{"type": "bind", "source": str(self.directory / "scenario.json"),
                          "target": "/scenarios/firecracker.json", "read_only": True}]}}}))
-        self.configuration = demo.COMPOSE + OVERLAY + ["-f", str(self.directory.parent / "scenario.yml")]
+        self.configuration = (demo.COMPOSE + ([] if self.beside else OVERLAY)
+                              + ["-f", str(self.directory.parent / "scenario.yml")])
         compose.ownership(self.directory, self.env, "1000:1000")
         self.origin = "http://127.0.0.1:" + str(port)
         self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
@@ -183,9 +201,14 @@ class Stack:
         self.request("/api/v1/auth/bootstrap", dict(account, token=self.env["TQA_BOOTSTRAP_TOKEN"]))
         self.request("/api/v1/auth/login", account)
 
+    def vm_network(self):
+        """The microVMs' network: the sandbox network itself, or beside Docker their own one (`-vm`)."""
+        return self.env["TQA_SANDBOX_NETWORK"] + ("-vm" if self.beside else "")
+
     def vm_hosts(self):
         """The running VM host containers of this installation, by the backend's instance label."""
-        output = compose.command(["docker", "ps", "-q", "--filter", "label=tqa.instance=" + self.env["TQA_SANDBOX_NETWORK"]],
+        output = compose.command(["docker", "ps", "-q", "--filter", "label=tqa.backend=firecracker",
+                                  "--filter", "label=tqa.instance=" + self.vm_network()],
                                  self.env, capture=True).stdout
         return output.split()
 
@@ -243,7 +266,8 @@ def dump_exited(configuration, env, *, failed, run=compose.command, out=print):
         out("--- {} exited; last {} log lines ---\n{}".format(service, LOG_TAIL_LINES, compose.redact(logs, env)))
 
 
-def run(case, scenario, check, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA):
+def run(case, scenario, check, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA, *,
+        beside=False):
     """Starts a disposable stack for `scenario`, runs `check(stack)`, and always tears the stack down."""
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
         raise SystemExit("Firecracker stack tests require TQA_DOCKER_TESTS=1 (and a prepared KVM host)")
@@ -252,7 +276,7 @@ def run(case, scenario, check, sandbox_settings="", appended="", workspace_quota
     compose.preflight(env)
     temporary = tempfile.TemporaryDirectory(prefix="tqa-firecracker-")
     directory = compose.installation(temporary)
-    stack, failure, prepared = Stack(directory, env), None, False
+    stack, failure, prepared = Stack(directory, env, beside=beside), None, False
     recording = directory.parent / "vm-hosts"
     recording.mkdir()
     recorder = VmHostRecorder(env, recording)
@@ -646,14 +670,117 @@ def start_failure(stack):
           flush=True)
 
 
-CASES = {"smoke": (SMOKE, smoke), "oom": (OOM, oom), "start-failure": (START_FAILURE, start_failure)}
+# Two turns, each one shell call and an answer: the fake model answers by the turn within its conversation, so a Docker
+# task and a microVM task share it.
+BESIDE = {"model": "fixture", "responses": [
+    {"events": [{"type": "tool_call", "name": "shell", "split_into": 1, "arguments": {"command": "uname -r"}}],
+     "usage": {"prompt_tokens": 10, "completion_tokens": 10}},
+    {"events": [{"type": "text", "text": "Done."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"events": [{"type": "tool_call", "name": "shell", "split_into": 1, "arguments": {"command": "uname -r"}}],
+     "usage": {"prompt_tokens": 30, "completion_tokens": 10}},
+    {"events": [{"type": "text", "text": "Done again."}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}}]}
+
+
+def completed_runs(stack, conversation, count, seconds=300):
+    """Stored events once `count` runs completed (bounded); a failed run fails at once."""
+    import time
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        stored = events(stack, conversation)
+        kinds = [frame.get("event", {}).get("type") for frame in stored]
+        assert "run.failed" not in kinds, timeline(stored)
+        if kinds.count("run.completed") >= count:
+            return stored
+        time.sleep(0.5)
+    raise AssertionError("{} completed runs not within {} s: {}".format(
+        count, seconds, timeline(events(stack, conversation))))
+
+
+def kernel_of(stored):
+    """The last shell call's output: the kernel the task's sandbox ran on."""
+    return tool_results(stored)[-1]["content"].strip().splitlines()[-1].strip()
+
+
+def turn(stack, conversation, count):
+    stack.request("/api/v1/conversations/{}/messages".format(conversation),
+                  {"text": "Which kernel?", "attachments": []})
+    return kernel_of(completed_runs(stack, conversation, count))
+
+
+def backend_view(stack, seconds=1200):
+    """Where new workspaces run, read until no root filesystem is building (the gateway builds them one at a time)."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        view = stack.request("/api/v1/admin/sandbox-backend")
+        if all(item["rootfs"] != "building" for item in view["environments"]) or time.monotonic() > deadline:
+            return view
+        time.sleep(5)
+
+
+def beside(stack):
+    """GW-I-405: Docker and microVM sandboxes side by side in one installation (ADR-0006's amendment of 29 Nov 2026),
+    through the public API: the gateway makes the microVMs' network and builds their root filesystem itself; a Docker
+    task and a microVM task run at once, each where its workspace runs; a recreated gateway keeps both sandboxes (no
+    sweep takes the other backend's), and both tasks run again."""
+    stack.sign_in()
+    ready = stack.request("/readyz?detail=1")
+    assert ready["ready"] is True and ready["sandbox"]["backend"] == "docker", ready
+    view = stack.request("/api/v1/admin/sandbox-backend")
+    assert view["docker"] == {"ready": True, "reason": None}, view
+    assert view["firecracker"] == {"ready": True, "reason": None}, view
+    network = json.loads(compose.command(["docker", "network", "inspect", stack.vm_network()], stack.env,
+                                         capture=True).stdout)[0]
+    assert network["Internal"] is True and "tqa.vm_subnet" in network["Labels"], network["Labels"]
+    host_kernel = subprocess.run(["uname", "-r"], capture_output=True, text=True, check=True).stdout.strip()
+    # A Docker task first: its workspace was made before microVMs were chosen.
+    docker_task = stack.request("/api/v1/conversations", {"title": "In Docker", "model_route": "local"})["id"]
+    assert turn(stack, docker_task, 1) == host_kernel, "the Docker task ran on the host kernel"
+    assert stack.vm_hosts() == [], "no microVM for a Docker task"
+    # MicroVMs chosen: the gateway builds every environment's root filesystem, then a new task runs in a microVM.
+    chosen = stack.request("/api/v1/admin/sandbox-backend", {"default": "firecracker", "version": view["version"]},
+                           method="PUT")
+    assert chosen["default"] == "firecracker", chosen
+    built = backend_view(stack)
+    assert built["environments"] and all(item["rootfs"] == "ready" for item in built["environments"]), built
+    vm_task = stack.request("/api/v1/conversations", {"title": "In a microVM", "model_route": "local"})["id"]
+    assert turn(stack, vm_task, 1).startswith("6.18"), "the microVM task ran on the guest kernel"
+    hosts = stack.vm_hosts()
+    assert len(hosts) == 1, hosts
+    listing = stack.request("/api/v1/admin/sandboxes")
+    kinds = sorted(item["backend"] for item in listing["items"])
+    assert kinds == ["docker", "firecracker"], listing["items"]
+    # A recreated gateway (an upgrade's): it joins the microVM network again at its address, and neither backend's
+    # sweep takes the other's sandboxes.
+    compose.command(stack.configuration + ["up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout",
+                                           "120", "gateway"], stack.env, timeout=240)
+    stack.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    stack.request("/api/v1/auth/login", {"email": "firecracker@example.invalid",
+                                         "password": stack.env["TQA_STACK_PASSWORD"]})
+    assert stack.vm_hosts() == hosts, "the microVM survived the gateway's restart"
+    after = sorted(item["backend"] for item in stack.request("/api/v1/admin/sandboxes")["items"])
+    assert after == ["docker", "firecracker"], after
+    assert turn(stack, docker_task, 2) == host_kernel, "the Docker task ran again on the host kernel"
+    assert turn(stack, vm_task, 2).startswith("6.18"), "the microVM task ran again in its microVM"
+    print("GW-I-405: a Docker task and a microVM task ran side by side, and again after the gateway was recreated",
+          flush=True)
+
+
+CASES = {"smoke": (SMOKE, smoke), "oom": (OOM, oom), "start-failure": (START_FAILURE, start_failure),
+         "beside": (BESIDE, beside)}
+# Cases that run with Docker as the configured backend and microVMs beside it.
+BESIDE_CASES = {"beside"}
 
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:
         raise SystemExit("usage: stack.py {" + ",".join(CASES) + "}")
     scenario, check = CASES[sys.argv[1]]
-    run(sys.argv[1], scenario, check)
+    if sys.argv[1] in BESIDE_CASES:
+        # Both tasks keep their sandboxes through the root filesystem's build and the restart.
+        run(sys.argv[1], scenario, check, sandbox_settings="idle_seconds=3600\n", beside=True)
+    else:
+        run(sys.argv[1], scenario, check)
 
 
 if __name__ == "__main__":
