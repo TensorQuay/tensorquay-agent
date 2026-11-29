@@ -397,6 +397,7 @@ impl Gateway {
             team_changes: crate::teams::changed::Changes::default(),
             telemetry,
             environment_images: crate::environments::Images::default(),
+            rootfs_builds: crate::environments::RootfsBuilds::default(),
             purge: crate::purge::Purge::default(),
             reconciler: crate::teams::reconciler::Nudge::default(),
             cancel,

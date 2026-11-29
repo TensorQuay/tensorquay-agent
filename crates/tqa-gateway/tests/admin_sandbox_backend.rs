@@ -74,6 +74,15 @@ async fn gw_i_404_without_microvms_only_docker_can_be_chosen(pool: PgPool) -> Te
         assert_eq!(refused["error"]["code"], "backend_not_ready");
         let (status, _) = put(f, &member, json!({"default": "docker", "version": 0})).await?;
         assert_eq!(status, 403);
+        // No microVMs: nothing to build them with.
+        let rootfs = format!("{PATH}/rootfs");
+        let (status, refused) = call(f, &admin, Method::POST, (&rootfs, None, None)).await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &json!("backend_not_ready"))
+        );
+        let (status, _) = call(f, &member, Method::POST, (&rootfs, None, None)).await?;
+        assert_eq!(status, 403);
         let audited: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM admin_audit WHERE area='sandboxes' AND item='backend'",
         )
@@ -157,6 +166,17 @@ async fn gw_i_404_a_ready_backend_is_chosen_with_its_version_and_the_next_worksp
         assert_eq!(backend.as_deref(), Some("firecracker"));
         let (_, view) = call(f, &admin, Method::GET, (PATH, None, None)).await?;
         assert_eq!(view["workspaces"], json!({"docker": 0, "firecracker": 1}));
+
+        // Builds are asked for; the answer is the page's view, accepted.
+        let (status, asked) = call(
+            f,
+            &admin,
+            Method::POST,
+            (&format!("{PATH}/rootfs"), None, None),
+        )
+        .await?;
+        assert_eq!(status, 202, "{asked}");
+        assert_eq!(asked["default"], "firecracker");
 
         // Back to following the configuration.
         let (status, configured) = put(f, &admin, json!({"default": null, "version": 1})).await?;

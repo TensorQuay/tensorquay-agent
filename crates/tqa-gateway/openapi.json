@@ -8278,6 +8278,74 @@
         }
       }
     },
+    "/api/v1/admin/sandbox-backend/rootfs": {
+      "post": {
+        "operationId": "adminSandboxBackendRootfs",
+        "summary": "Build the environments' microVM root filesystems",
+        "description": "Builds, in the background and one at a time, the microVM root filesystem of every offered environment that isn't ready; the answer and later reads say building, then ready or failed. Choosing microVMs starts the same builds. Administrators only.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "Builds started; the answer is where new workspaces run, with each environment's root filesystem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxBackend"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "backend_not_ready: microVMs don't run on this computer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/secrets": {
       "get": {
         "operationId": "adminSecrets",
@@ -23438,6 +23506,8 @@
                   "type": "string",
                   "enum": [
                     "ready",
+                    "building",
+                    "failed",
                     "missing",
                     "outdated",
                     "mismatch",
@@ -23445,7 +23515,7 @@
                     "ambiguous",
                     "unknown"
                   ],
-                  "description": "unknown: it couldn't be read in time."
+                  "description": "building: a build runs now; failed: the last build failed (the gateway's log says why); unknown: it couldn't be read in time."
                 }
               }
             }

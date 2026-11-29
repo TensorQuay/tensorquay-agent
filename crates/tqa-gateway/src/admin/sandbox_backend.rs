@@ -56,7 +56,8 @@ struct Readiness {
 struct Environment {
     name: String,
     display_name: String,
-    /// `ready`, `missing`, `outdated`, `mismatch`, `foreign`, `ambiguous` or `unknown` (it couldn't be read).
+    /// `ready`, `building`, `failed` (the last build), `missing`, `outdated`, `mismatch`, `foreign`, `ambiguous` or
+    /// `unknown` (it couldn't be read).
     rootfs: &'static str,
 }
 
@@ -174,8 +175,43 @@ pub(crate) async fn put(
         Ok(Ok(answer))
     })
     .await?;
+    let started =
+        written.is_ok() && wanted.unwrap_or(state.config.backend) == SandboxBackend::Firecracker;
     let (Ok(answer) | Err(answer)) = written;
+    // MicroVMs chosen: every environment not ready for them is built in the background, said by the next read.
+    if started {
+        crate::environments::rootfs_builds::start_missing(&state).await;
+    }
     Ok((StatusCode::OK, Json(answer)).into_response())
+}
+
+/// `POST /api/v1/admin/sandbox-backend/rootfs`: builds every offered environment's microVM root filesystem that isn't
+/// ready, in the background, one at a time; the answer says what is building.
+///
+/// # Errors
+/// `403` for anyone but an administrator, `409 backend_not_ready` while microVMs don't run here, store failure.
+pub(crate) async fn build(
+    AppState(state): AppState<Arc<State>>,
+    Authz(user): Authz,
+) -> Result<Response, GatewayError> {
+    require_admin(&user)?;
+    if ready(&state, SandboxBackend::Firecracker).is_err() {
+        return Err(GatewayError::Conflict("backend_not_ready"));
+    }
+    let started = crate::environments::rootfs_builds::start_missing(&state).await;
+    tracing::info!(user_id = %user.id, started, "microVM root filesystem builds asked for");
+    let (chosen, version, workspaces) =
+        crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+            let mut connection = state.pool.acquire().await?;
+            let (chosen, version) = read(&mut connection, false).await?;
+            Ok((chosen, version, counts(&mut connection).await?))
+        })
+        .await?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(view(&state, (chosen, version), workspaces).await),
+    )
+        .into_response())
 }
 
 /// The saved choice and its version (the migration writes the row), locked for a write when `lock`.
@@ -258,11 +294,15 @@ async fn rootfs(state: &State) -> Vec<Environment> {
         .into_iter()
         .take(MAX_ENVIRONMENTS)
     {
-        let rootfs = state
-            .manager
-            .rootfs_status(&template.environment().digest)
-            .await
-            .unwrap_or("unknown");
+        let image = &template.environment().digest;
+        let rootfs = match state.manager.rootfs_status(image).await {
+            Some("ready") => "ready",
+            other => match state.rootfs_builds.of(image) {
+                Some(crate::environments::rootfs_builds::Build::Building) => "building",
+                Some(crate::environments::rootfs_builds::Build::Failed) => "failed",
+                None => other.unwrap_or("unknown"),
+            },
+        };
         found.push(Environment {
             name: template.name().to_owned(),
             display_name: template.display_name().to_owned(),

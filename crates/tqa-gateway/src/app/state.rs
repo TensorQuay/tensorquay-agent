@@ -63,6 +63,8 @@ pub(crate) struct State {
     pub telemetry: Arc<Telemetry>,
     /// Where the engine's environment images are read from (the built-in environments design).
     pub environment_images: crate::environments::Images,
+    /// The microVM root filesystems this gateway builds (ADR-0006's amendment of 29 Nov 2026).
+    pub rootfs_builds: crate::environments::RootfsBuilds,
     /// Wakes the background purge of deleted tasks and workspaces (delete means gone).
     pub purge: crate::purge::Purge,
     /// Wakes the agent teams' reconciler when a stop is left to it (the lead's `done`, the budget).

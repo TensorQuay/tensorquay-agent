@@ -377,6 +377,14 @@ impl SandboxManager {
         })
     }
 
+    /// The microVM backend when it runs here, configured or beside Docker: what builds environments' root
+    /// filesystems.
+    pub(crate) fn microvm_backend(
+        &self,
+    ) -> Option<Arc<tqa_sandbox::firecracker::FirecrackerBackend>> {
+        self.backend.firecracker()
+    }
+
     /// Whether sandboxes of `backend` can start here, and the bounded reason when not (Settings › Environments).
     ///
     /// # Errors

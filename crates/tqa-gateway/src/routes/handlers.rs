@@ -151,6 +151,7 @@ pub(crate) enum Handler {
     /// Where new workspaces run, Docker or microVMs (ADR-0006's amendment of 29 Nov 2026).
     AdminSandboxBackend,
     AdminSandboxBackendPut,
+    AdminSandboxBackendRootfs,
     AdminSecrets,
     AdminSecretPut,
     AdminSecretReminder,
