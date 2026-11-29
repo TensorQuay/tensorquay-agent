@@ -678,7 +678,10 @@ BESIDE = {"model": "fixture", "responses": [
     {"events": [{"type": "text", "text": "Done."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"events": [{"type": "tool_call", "name": "shell", "split_into": 1, "arguments": {"command": "uname -r"}}],
      "usage": {"prompt_tokens": 30, "completion_tokens": 10}},
-    {"events": [{"type": "text", "text": "Done again."}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}}]}
+    {"events": [{"type": "text", "text": "Done again."}], "usage": {"prompt_tokens": 40, "completion_tokens": 10}},
+    {"events": [{"type": "tool_call", "name": "shell", "split_into": 1, "arguments": {"command": "uname -r"}}],
+     "usage": {"prompt_tokens": 50, "completion_tokens": 10}},
+    {"events": [{"type": "text", "text": "Done a third time."}], "usage": {"prompt_tokens": 60, "completion_tokens": 10}}]}
 
 
 def completed_runs(stack, conversation, count, seconds=300):
@@ -718,6 +721,26 @@ def backend_view(stack, seconds=1200):
         time.sleep(5)
 
 
+def recreate_gateway(stack):
+    """An upgrade's recreate of the gateway, then a fresh sign-in."""
+    compose.command(stack.configuration + ["up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout",
+                                           "120", "gateway"], stack.env, timeout=240)
+    stack.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    stack.request("/api/v1/auth/login", {"email": "firecracker@example.invalid",
+                                         "password": stack.env["TQA_STACK_PASSWORD"]})
+
+
+def move_kernel(stack, away):
+    """Takes the guest kernel away from where the gateway's microVMs look for it (or puts it back), as the
+    installation's uid, so the next start can't connect them."""
+    kernel = stack.directory / "storage" / "kernel"
+    source, target = (kernel / "vmlinux", kernel / "vmlinux.away") if away else (kernel / "vmlinux.away",
+                                                                               kernel / "vmlinux")
+    compose.command(["docker", "run", "--rm", "--network", "none", "--user", "1000:1000", "--mount",
+                     "type=bind,source={0},target={0}".format(kernel), "busybox:latest", "mv", str(source),
+                     str(target)], stack.env, timeout=60)
+
+
 def beside(stack):
     """GW-I-405: Docker and microVM sandboxes side by side in one installation (ADR-0006's amendment of 29 Nov 2026),
     through the public API: the gateway makes the microVMs' network and builds their root filesystem itself; a Docker
@@ -752,17 +775,30 @@ def beside(stack):
     assert kinds == ["docker", "firecracker"], listing["items"]
     # A recreated gateway (an upgrade's): it joins the microVM network again at its address, and neither backend's
     # sweep takes the other's sandboxes.
-    compose.command(stack.configuration + ["up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout",
-                                           "120", "gateway"], stack.env, timeout=240)
-    stack.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
-    stack.request("/api/v1/auth/login", {"email": "firecracker@example.invalid",
-                                         "password": stack.env["TQA_STACK_PASSWORD"]})
+    recreate_gateway(stack)
     assert stack.vm_hosts() == hosts, "the microVM survived the gateway's restart"
     after = sorted(item["backend"] for item in stack.request("/api/v1/admin/sandboxes")["items"])
     assert after == ["docker", "firecracker"], after
     assert turn(stack, docker_task, 2) == host_kernel, "the Docker task ran again on the host kernel"
     assert turn(stack, vm_task, 2).startswith("6.18"), "the microVM task ran again in its microVM"
-    print("GW-I-405: a Docker task and a microVM task ran side by side, and again after the gateway was recreated",
+    # MicroVMs unavailable at a start (the guest kernel gone): the gateway runs Docker's sandboxes and says why; the
+    # running microVM and its record are kept, unknown rather than gone, so nothing starts a second one on its image.
+    move_kernel(stack, away=True)
+    recreate_gateway(stack)
+    unready = stack.request("/api/v1/admin/sandbox-backend")
+    assert unready["firecracker"] == {"ready": False, "reason": "kernel"}, unready["firecracker"]
+    assert stack.vm_hosts() == hosts, "the microVM kept running while its engine was unavailable"
+    kept = sorted(item["backend"] for item in stack.request("/api/v1/admin/sandboxes")["items"])
+    assert kept == ["docker", "firecracker"], kept
+    assert turn(stack, docker_task, 3) == host_kernel, "Docker's sandboxes ran while microVMs were unavailable"
+    # The kernel back: the next start finds the microVM again, keeps it, and its task runs on.
+    move_kernel(stack, away=False)
+    recreate_gateway(stack)
+    assert stack.request("/api/v1/admin/sandbox-backend")["firecracker"]["ready"] is True
+    assert stack.vm_hosts() == hosts, "the microVM was found again, not replaced"
+    assert turn(stack, vm_task, 3).startswith("6.18"), "the microVM task ran on once its engine was back"
+    print("GW-I-405: a Docker task and a microVM task ran side by side, and again after the gateway was recreated; "
+          "with microVMs unavailable the microVM was kept and Docker ran on, and once back the microVM task ran on",
           flush=True)
 
 
