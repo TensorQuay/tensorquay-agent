@@ -92,3 +92,36 @@ Where tasks run
 2. **Release:** 18.3.0 with B (around 12 December), or 18.3.0 with the small items plus the "Where tasks run" line
    only (around 2 December), and B in 18.4.0?
 3. **Moving a workspace:** in the first release of B, or right after?
+
+## 7. Research again (29 Nov 2026, the product owner's ask)
+
+**What decides the design is storage, and Firecracker has no shared folders.** Kata Containers' hypervisor table lists
+"No filesystem sharing (virtio-fs not supported)" for Firecracker, and virtio-fs for QEMU, Cloud Hypervisor and
+Dragonball. firecracker-containerd gives VMs extra files only as drive images, "NOT generic bind-mount-like support,
+which would require something more like virtiofs". So with Firecracker a workspace is a disk image, as ours is.
+
+**How others mix backends.** Kubernetes picks the runtime per pod (RuntimeClass: runc, gVisor, Kata), because the
+runtimes share storage. Docker Sandboxes runs each agent in a microVM that sees the host folder directly through
+virtio-fs. Firecracker platforms (E2B, Fly) keep each sandbox's files on its own block device and reach them through
+an agent inside the VM, as our gateway does through the runtime.
+
+**What that means for the options.**
+- **B (per workspace, new workspaces first)** stays the only option that keeps Firecracker, keeps Desktop working on a
+  microVM install (Desktop tasks get Docker workspaces) and needs no downtime. Its cost is permanent: two backends live
+  side by side (sweeps, admission, the 19 file paths), so the backend must be one lookup per workspace, not scattered.
+- **A (per install, convert everything)** keeps one backend per install, the architecture and tests as they are, and is
+  about a week. But on a microVM install Desktop stops working for everyone, and switching needs a maintenance window.
+  A fresh install that picks microVMs at setup behaves the same under A and B.
+- **D (new): replace Firecracker with Cloud Hypervisor and virtio-fs.** Workspaces stay folders for both backends, so a
+  switch per environment becomes easy and the Files panel works the same everywhere, as Docker Sandboxes and Kata do.
+  But it changes the VMM: a host daemon (virtiofsd) per VM widens the attack surface Firecracker was chosen to keep
+  small, and every microVM suite, the KVM gate and PERF-011/012 must be redone. Weeks, not for 18.3.0.
+- **C (per environment on Firecracker)** remains the worst: shared workspaces would need B plus rules.
+
+**Recommendation unchanged: B in 18.3.0, moving a workspace in 18.3.1** (the owner's choice, 29 Nov). D is the path
+if a per-environment choice is wanted later.
+
+Sources: https://kata-containers.github.io/kata-containers/design/virtualization ·
+https://github.com/firecracker-microvm/firecracker-containerd/blob/master/docs/drive-mounts-proposal.md ·
+https://docs.docker.com/ai/sandboxes/architecture/ · https://www.kubernetes.dev/resources/keps/585/ ·
+https://e2b.dev/docs/filesystem
