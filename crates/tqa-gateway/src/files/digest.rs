@@ -175,7 +175,7 @@ pub(super) fn woken(opener: Option<&ServerFrame>) -> bool {
 
 /// A run of the task completed: writes its digest in the background when long-term memory is on.
 pub(crate) fn after_run(state: &Arc<State>, id: &ConversationId) {
-    if !state.config.memory.enabled || state.config.uses_block_images() {
+    if !state.config.memory.enabled {
         return;
     }
     let (state, id) = (Arc::clone(state), id.clone());
@@ -194,7 +194,7 @@ pub(crate) fn after_run(state: &Arc<State>, id: &ConversationId) {
 /// The task has a new title (the model named it, or its person renamed it): its digest's first line follows. Never
 /// an error for the caller: a digest that kept its old title is logged, and the next run rewrites it.
 pub(crate) async fn title_changed(state: &State, id: &ConversationId, title: &str) {
-    if !state.config.memory.enabled || state.config.uses_block_images() {
+    if !state.config.memory.enabled {
         return;
     }
     let renamed = tokio::time::timeout(DEADLINE, rename(state, id, title.to_owned())).await;
@@ -232,13 +232,16 @@ async fn task(state: &State, conversation: Uuid) -> Result<Option<Task>, Gateway
         &state.cancel,
         crate::workspaces::of_conversation(&state.pool, conversation),
     )
-    .await?
-    .id;
+    .await?;
+    // A microVM workspace is an image the gateway never reads: its tasks keep no digest (ADR-0041).
+    if workspace.block_images() {
+        return Ok(None);
+    }
     Ok(Some(Task {
         title: row.title,
         owner: row.owner_id,
         created: row.created_at.date(),
-        workspace,
+        workspace: workspace.id,
     }))
 }
 

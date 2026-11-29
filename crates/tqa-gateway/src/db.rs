@@ -128,7 +128,9 @@ pub(crate) async fn migrate(
         MIGRATOR
             .run(pool)
             .await
-            .map_err(|_| GatewayError::StoreUnavailable)
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        crate::workspaces::backend::fill(pool, config.backend).await?;
+        Ok(())
     })
     .await
 }
@@ -145,6 +147,8 @@ async fn migrate_alone(
             .run(&mut connection)
             .await
             .map_err(|_| GatewayError::StoreUnavailable)?;
+        // Workspaces an earlier release made, that no task used, run where that release ran them (migration 0112).
+        crate::workspaces::backend::fill(&mut connection, config.backend).await?;
         connection.close().await.map_err(GatewayError::from)
     })
     .await

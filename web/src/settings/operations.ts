@@ -123,6 +123,18 @@ export const settingsOperations = {
     path: "/api/v1/admin/limits/{key}",
   },
   adminAgentTeams: { method: "GET", path: "/api/v1/admin/agent-teams" },
+  adminSandboxBackend: {
+    method: "GET",
+    path: "/api/v1/admin/sandbox-backend",
+  },
+  adminSandboxBackendPut: {
+    method: "PUT",
+    path: "/api/v1/admin/sandbox-backend",
+  },
+  adminSandboxBackendRootfs: {
+    method: "POST",
+    path: "/api/v1/admin/sandbox-backend/rootfs",
+  },
   adminAgentTeamsPut: { method: "PUT", path: "/api/v1/admin/agent-teams" },
   adminRoutes: { method: "GET", path: "/api/v1/admin/routes" },
   adminRoutesExport: { method: "GET", path: "/api/v1/admin/routes/export" },

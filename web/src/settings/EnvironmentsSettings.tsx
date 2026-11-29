@@ -20,6 +20,7 @@ import {
   NOTICE_KEY,
   offered,
   type EnvironmentItem,
+  type SandboxBackendApi,
   type TemplatesApi,
 } from "./admin/templates";
 import {
@@ -37,6 +38,7 @@ import { EnvironmentRootfsMissing } from "./EnvironmentRootfsMissing";
 import { LoadFailure } from "./LoadFailure";
 import { RowMenu } from "./RowMenu";
 import { hasScanLimit, SecretFiles, secretFilesWords } from "./SecretFiles";
+import { WhereTasksRun } from "./WhereTasksRun";
 
 const KEY = ENVIRONMENTS_KEY;
 /** While a check is pending, the list asks again: often at first, then less, and not past the checker's own backoff. */
@@ -67,14 +69,22 @@ type Open =
 export function EnvironmentsSettings({
   me,
   api,
+  backend,
 }: {
   me: User;
   api: TemplatesApi;
+  /** Where new workspaces run, Docker or microVMs (ADR-0006's amendment of 29 Nov 2026), its own part below the list. */
+  backend?: SandboxBackendApi | undefined;
 }) {
   const t = useT();
   if (me.role !== "admin")
     return <p className="muted">{t("environments.adminsOnly")}</p>;
-  return <Environments api={api} />;
+  return (
+    <div className="stack">
+      <Environments api={api} />
+      {backend && <WhereTasksRun api={backend} />}
+    </div>
+  );
 }
 
 function Environments({ api }: { api: TemplatesApi }) {

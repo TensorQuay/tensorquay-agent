@@ -98,6 +98,8 @@ pub(crate) struct Item {
     /// A person holds its screen now (a Take over in progress): the page says so, where a Stop is refused as
     /// `working` (18.2.2, GW-I-399). Never true for a sandbox without a desktop.
     screen_held: bool,
+    /// Where it runs, `docker` or `firecracker`: its workspace's backend (ADR-0006's amendment of 29 Nov 2026).
+    backend: &'static str,
 }
 
 impl Item {
@@ -133,6 +135,7 @@ impl Item {
             can_stop: refusal(state, false, false).is_none(),
             stop_refusal: refusal(state, false, false),
             screen_held: false,
+            backend: "docker",
         }
     }
 }
@@ -297,6 +300,7 @@ struct Row {
     /// Pinned, or a Desktop whose sign-in is kept: it stops at its lifetime, not after its idle window.
     kept_on: bool,
     work_waiting: bool,
+    backend: String,
 }
 
 /// The running sandboxes (at most `max_live`) and the tasks waiting for a slot, read in one transaction.
@@ -312,7 +316,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
              COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL \
                        ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'), false) AS \"working!\", \
              EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id \
-                     AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\" \
+                     AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\", c.backend \
              FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id \
              LEFT JOIN templates t ON t.name=c.template ORDER BY s.created_at, s.conversation_id LIMIT $1",
             max_live
@@ -337,6 +341,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
             desktop: row.desktop,
             kept_on: row.pinned || (row.keep_sign_in && row.desktop),
             work_waiting: row.work_waiting,
+            backend: row.backend,
         })
         .collect();
         let waiting = sqlx::query_scalar!(
@@ -405,6 +410,8 @@ fn item(
         can_stop: stop_refusal.is_none(),
         stop_refusal,
         screen_held,
+        backend: crate::workspaces::backend::parse(&row.backend)
+            .map_or("docker", crate::workspaces::backend::name),
     })
 }
 

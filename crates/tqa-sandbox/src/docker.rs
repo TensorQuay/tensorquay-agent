@@ -21,6 +21,7 @@ mod revision;
 mod runtime_state;
 mod sandbox_network;
 mod token;
+mod vm_network;
 mod workspace;
 
 pub use backend::DockerBackend;

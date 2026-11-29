@@ -64,12 +64,12 @@ done"#;
 
 /// The microVM backend over a container engine.
 pub struct FirecrackerBackend {
-    config: FirecrackerBackendConfig,
-    engine: Arc<dyn Engine>,
+    pub(super) config: FirecrackerBackendConfig,
+    pub(super) engine: Arc<dyn Engine>,
     kernel: Kernel,
     verified: Arc<Verified>,
     /// The storage root's owner; helper containers create images as this identity, so the backend owns them.
-    owner: (u32, u32),
+    pub(super) owner: (u32, u32),
     /// Sandboxes being created: their directories exist before their containers, so a listing never sweeps them.
     creating: std::sync::Mutex<std::collections::HashSet<String>>,
     /// How a start's engine calls are retried while the engine is too busy to answer (SBX-F-028, SBX-F-030), inside
@@ -149,6 +149,23 @@ impl FirecrackerBackend {
     /// Returns `Preflight` naming what is missing or different, or `RuntimeTooOld`.
     pub async fn template_ready(&self, image: &crate::ImageRef) -> Result<(), SandboxError> {
         self.verified_rootfs(image).await.map(|_| ())
+    }
+
+    /// Whether a build of the image's root filesystem is on disk, read without verifying it: a cheap answer for placing a
+    /// new workspace (ADR-0006's amendment of 29 Nov 2026); [`Self::template_status`] verifies.
+    ///
+    /// # Errors
+    /// A timeout or a failure to read the storage.
+    pub async fn template_built(&self, image: &crate::ImageRef) -> Result<bool, SandboxError> {
+        let Some(located) = self.located(image).await? else {
+            return Ok(false);
+        };
+        let manifest = self
+            .config
+            .rootfs_dir
+            .join(located.digest().trim_start_matches("sha256:"))
+            .join("manifest.json");
+        Ok(tokio::fs::try_exists(&manifest).await.unwrap_or(false))
     }
 
     /// The status of a template's rootfs for the admin API (ADR-0032): create's checks plus whether the configured VM

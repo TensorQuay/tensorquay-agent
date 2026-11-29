@@ -12,9 +12,10 @@ backend passes the same sandbox contract as Docker mode (TEST-PLAN §11). This g
   delegated to that account, and a subordinate uid range of at least 10000 ids (`/etc/subuid`).
 - A storage root on a filesystem with POSIX ACLs (ext4, xfs or btrfs). Every per-VM file stays owned by the gateway,
   which grants the VMM access through one ACL entry per file.
-- One sandbox backend per install. A gateway runs either Docker or Firecracker sandboxes, never both on one sandbox
-  network. Both backends label their containers with the same instance, so a Docker backend's reconciliation would
-  treat Firecracker VM hosts as orphans. A conversation never changes backend.
+- Docker and Firecracker sandboxes can run side by side (since 18.3.0, ADR-0006's amendment): each workspace records
+  its backend when it is made, and an administrator chooses where new workspaces run on Settings › Environments. They
+  never share a sandbox network: beside Docker, microVMs run on a network of their own (section 4). A conversation
+  never changes backend, and the Desktop runs only in Docker.
 - Host kernels 5.10, 6.1 and 6.18 are the ones Firecracker tests. Others work on a best-effort basis, and `--check` warns.
 
 ## 2. Host setup: the one root action
@@ -127,6 +128,28 @@ The gateway README ("Configuration") lists every `[firecracker]` setting and its
 default of 10000 in the supported topology. A gateway run directly on the host sees the VMM as the subordinate range
 start plus 9999 and must set that number. The backend also refuses to start in that case, because its storage helpers
 would create files it does not own.
+
+### Beside Docker (both backends in one installation)
+
+On an installation whose configured backend is Docker, a `[firecracker]` section is enough: the gateway makes the
+microVMs' own internal network (`[sandbox] network` with `-vm`, from a free /24 of the 10.215/16 range that no network or
+route overlaps, or the `subnet` you set) and attaches its container at the subnet's second address. No compose change
+is needed, and Docker's sandboxes keep their own networks.
+
+```toml
+[runtime]
+backend = "docker"                        # where new workspaces run until an administrator chooses otherwise
+
+[firecracker]
+vmm_image = "sha256:<the tqa-vmm image ID>"
+# network = "tqa-sandboxes-vm"            # the default
+# subnet = "<a private /24 of your choice>"  # only for a network the gateway makes
+```
+
+The host still needs its one root action (section 2) and the VM host image and guest kernel (section 3). The root
+filesystems are built by the gateway: Settings › Environments › Where tasks run shows whether this computer is ready
+for microVMs, saving "microVMs" builds every environment's root filesystem, and "Build them now" builds the ones still
+missing. If microVMs can't connect at start, the gateway runs Docker's sandboxes as before and the page says why.
 
 ## 5. Start and verify
 

@@ -427,6 +427,21 @@ pub(crate) const ROUTES: &[Route] = &[
     },
     Route {
         method: "GET",
+        path: "/api/v1/admin/sandbox-backend",
+        handler: Handler::AdminSandboxBackend,
+    },
+    Route {
+        method: "PUT",
+        path: "/api/v1/admin/sandbox-backend",
+        handler: Handler::AdminSandboxBackendPut,
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/admin/sandbox-backend/rootfs",
+        handler: Handler::AdminSandboxBackendRootfs,
+    },
+    Route {
+        method: "GET",
         path: "/api/v1/admin/secrets",
         handler: Handler::AdminSecrets,
     },

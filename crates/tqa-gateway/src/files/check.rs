@@ -63,16 +63,17 @@ pub(crate) async fn check_attachments(
     .await
 }
 
-/// On a microVM install, makes sure a runtime can answer a message's attachment check before the action's
-/// transaction takes the task's row: the owner's sandbox is started here when none is live (ADR-0030). Best effort:
-/// a failure leaves the check itself to answer, after the replay lookup, so a replayed key keeps its first answer.
+/// For a microVM workspace, makes sure a runtime can answer a message's attachment check before the action's
+/// transaction takes the task's row: the owner's sandbox is started here when none is live (ADR-0030); a Docker
+/// workspace's folder needs nothing. Best effort: a failure leaves the check itself to answer, after the replay
+/// lookup, so a replayed key keeps its first answer.
 pub(crate) async fn prepare_attachments(
     state: &State,
     user: &User,
     id: &ConversationId,
     attachments: &[String],
 ) {
-    if attachments.is_empty() || !state.config.uses_block_images() {
+    if attachments.is_empty() || !on_microvm(state, id).await {
         return;
     }
     if let Err(error) = super::endpoints::tree(state, user, id, (true, false)).await {
@@ -81,4 +82,23 @@ pub(crate) async fn prepare_attachments(
             "no runtime for the attachment check yet"
         );
     }
+}
+
+/// Whether the task runs on a microVM workspace (its recorded backend), read without touching the workspace.
+async fn on_microvm(state: &State, id: &ConversationId) -> bool {
+    let Ok(conversation) = crate::conversations::uuid(id) else {
+        return false;
+    };
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        Ok(sqlx::query_scalar!(
+            "SELECT backend FROM conversations WHERE id=$1",
+            conversation
+        )
+        .fetch_optional(&state.pool)
+        .await?)
+    })
+    .await
+    .ok()
+    .flatten()
+    .is_some_and(|backend| backend == "firecracker")
 }

@@ -508,12 +508,6 @@ impl GatewayConfig {
     pub const fn metrics_listen(&self) -> Option<SocketAddr> {
         self.metrics_listen
     }
-    /// Whether workspaces and runtime state are block images (the microVM backend): the one test every gateway path
-    /// uses, so directory handling and backend selection cannot drift apart.
-    pub(crate) const fn uses_block_images(&self) -> bool {
-        self.firecracker.is_some()
-    }
-
     /// The configured backend's stable name, as readiness and conversations report it.
     pub(crate) const fn backend_name(&self) -> &'static str {
         match self.backend {

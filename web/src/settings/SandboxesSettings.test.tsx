@@ -59,6 +59,7 @@ function row(
     can_stop: true,
     stop_refusal: null,
     screen_held: false,
+    backend: "docker",
     ...overrides,
   };
 }
@@ -365,12 +366,44 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
   });
 
   it("names the microVM backend's memory for what it is", async () => {
-    show(fake([listing({ backend: "firecracker" })]));
+    const vm = (item: SandboxRow) => ({
+      ...item,
+      backend: "firecracker" as const,
+    });
+    show(
+      fake([
+        listing({
+          backend: "firecracker",
+          items: [WORKING, STARTING, IDLE, KEPT].map(vm),
+        }),
+      ]),
+    );
     expect(
       await screen.findByText(
         "Sandboxes run as microVMs. Memory is what each microVM holds.",
       ),
     ).toBeVisible();
+    // One kind only: no row repeats it.
+    expect(screen.queryByText(/ · microVM$/)).toBeNull();
+  });
+
+  // Both backends side by side (ADR-0006's amendment of 29 Nov 2026; WEB-U-556): said once, and on each row.
+  it("says when both kinds run, and which each row is (WEB-U-556)", async () => {
+    show(
+      fake([
+        listing({
+          items: [WORKING, { ...IDLE, backend: "firecracker" }],
+        }),
+      ]),
+    );
+    expect(
+      await screen.findByText(
+        "Sandboxes run as Docker containers and as microVMs; each row says which. A microVM's memory is what it holds.",
+      ),
+    ).toBeVisible();
+    // The kind follows the environment's name on one line.
+    expect(screen.getByText("Minimal · microVM")).toBeVisible();
+    expect(screen.getByText("Minimal · Docker container")).toBeVisible();
   });
 
   it("shows the empty state with no action", async () => {

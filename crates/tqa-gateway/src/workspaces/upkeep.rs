@@ -39,14 +39,17 @@ pub(crate) fn measure_later(
 ) {
     let (pool, storage) = (pool.clone(), storage.clone());
     tasks.spawn(async move {
-        let Ok(Some(workspace)) =
-            sqlx::query_scalar!("SELECT workspace_id FROM conversations WHERE id=$1", conversation)
-                .fetch_optional(&pool)
-                .await
+        let Ok(Some(row)) = sqlx::query!(
+            "SELECT workspace_id, backend FROM conversations WHERE id=$1",
+            conversation
+        )
+        .fetch_optional(&pool)
+        .await
         else {
             return;
         };
-        let bytes = if storage.block_images() {
+        let workspace = row.workspace_id;
+        let bytes = if row.backend == "firecracker" {
             // A microVM workspace is an image the gateway never reads: its allocation on the host disk is the measure.
             storage.image_allocation(workspace).await
         } else {
@@ -159,14 +162,16 @@ pub(crate) fn start(state: &Arc<State>) {
 /// # Errors
 /// A store or storage failure.
 pub(crate) async fn recover(pool: &PgPool, storage: &Storage) -> Result<(), GatewayError> {
-    let failed = sqlx::query_scalar!(
-        "UPDATE workspaces SET state='failed', updated_at=CURRENT_TIMESTAMP WHERE state='forking' RETURNING id"
+    let failed = sqlx::query!(
+        "UPDATE workspaces SET state='failed', updated_at=CURRENT_TIMESTAMP WHERE state='forking' RETURNING id, backend"
     )
     .fetch_all(pool)
     .await?;
-    for workspace in failed {
+    for row in failed {
+        let workspace = row.id;
         storage.remove_workspace_tree(workspace).await?;
-        if !storage.block_images() {
+        // A failed Docker fork keeps its empty directory for a later delete; a microVM fork never had one.
+        if row.backend.as_deref() != Some("firecracker") {
             storage.workspace(workspace).await?;
         }
         tracing::warn!(workspace_id = %workspace, "interrupted workspace fork marked failed");

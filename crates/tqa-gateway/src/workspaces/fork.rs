@@ -40,9 +40,15 @@ pub(crate) async fn fork(
     let source = id(&source)?;
     let name = valid_name(&body.name)?.to_owned();
     let fork = Uuid::now_v7();
-    // A microVM workspace is one image file the copy creates; a Docker one is a directory created now.
-    let block_images = state.config.uses_block_images();
-    let path = if block_images {
+    // A fork runs where its source does. A microVM workspace is one image file the copy creates; a Docker one is a
+    // directory created now.
+    let source_backend = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        super::backend::of(&state.pool, source, state.config.backend),
+    )
+    .await?;
+    let path = if source_backend == tqa_types::SandboxBackend::Firecracker {
         None
     } else {
         Some(state.storage.workspace(fork).await?)
@@ -91,7 +97,7 @@ pub(crate) async fn begin(
 ) -> Result<(Option<i64>, bool), GatewayError> {
     access(connection, owner, source).await?;
     let row = sqlx::query!(
-        "SELECT state, source_url, quota_bytes, EXISTS(SELECT 1 FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=w.id) AS \"live!\" FROM workspaces w WHERE id=$1 FOR SHARE",
+        "SELECT state, source_url, quota_bytes, backend, EXISTS(SELECT 1 FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=w.id) AS \"live!\" FROM workspaces w WHERE id=$1 FOR SHARE",
         source
     )
     .fetch_one(&mut *connection)
@@ -100,9 +106,10 @@ pub(crate) async fn begin(
         return Err(GatewayError::Conflict("workspace_not_ready"));
     }
     sqlx::query!(
-        // A fork keeps its source's quota (the environment sizes design).
-        "INSERT INTO workspaces (id, owner_id, name, source_url, state, forked_from, fork_consistent, quota_bytes, kind) VALUES ($1,$2,$3,$4,'forking',$5,$6,$7,$8)",
-        fork, owner, name, row.source_url, source, !row.live, row.quota_bytes, kind.as_str()
+        // A fork keeps its source's quota (the environment sizes design) and backend: its files are copied as they
+        // are stored, a folder or an image (ADR-0006's amendment of 29 Nov 2026).
+        "INSERT INTO workspaces (id, owner_id, name, source_url, state, forked_from, fork_consistent, quota_bytes, kind, backend) VALUES ($1,$2,$3,$4,'forking',$5,$6,$7,$8,$9)",
+        fork, owner, name, row.source_url, source, !row.live, row.quota_bytes, kind.as_str(), row.backend
     )
     .execute(&mut *connection)
     .await?;
@@ -118,7 +125,13 @@ pub(crate) async fn copy(
     (source, fork): (Uuid, Uuid),
     quota: u64,
 ) -> Result<(), GatewayError> {
-    if state.config.uses_block_images() {
+    let backend = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        super::backend::of(&state.pool, fork, state.config.backend),
+    )
+    .await?;
+    if backend == tqa_types::SandboxBackend::Firecracker {
         copy_image_in_background(state, (source, fork), quota).await
     } else {
         copy_in_background(state, (source, fork), quota);
@@ -208,7 +221,9 @@ async fn record(state: &State, fork: Uuid, copied: Option<u64>) -> Result<(), Ga
         // Nothing is left behind: the partial copy goes. A directory fork keeps its empty directory for a later
         // delete; an image fork never had one.
         state.storage.remove_workspace_tree(fork).await?;
-        if !state.config.uses_block_images() {
+        if super::backend::of(&state.pool, fork, state.config.backend).await?
+            == tqa_types::SandboxBackend::Docker
+        {
             state.storage.workspace(fork).await?;
         }
         sqlx::query!("UPDATE workspaces SET state='failed', updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND state='forking'", fork)

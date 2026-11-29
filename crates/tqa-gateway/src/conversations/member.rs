@@ -129,7 +129,11 @@ pub(crate) async fn create(
         (workspace, creation.workspace_quota()),
     )
     .await?;
-    creation.insert(&mut *connection, id, bound).await?;
+    let backend =
+        crate::workspaces::backend::of(&mut *connection, bound, state.config.backend).await?;
+    creation
+        .insert(&mut *connection, id, (bound, backend))
+        .await?;
     Ok(MemberTask {
         conversation: id,
         workspace: bound,
@@ -174,12 +178,13 @@ async fn place(
 ) -> Result<(Uuid, Option<(Uuid, u64)>, Option<bool>), GatewayError> {
     match workspace {
         WorkspaceMode::MyFiles => {
-            let bound = crate::workspaces::bind(
+            let configured = state.config.backend;
+            let (bound, _) = crate::workspaces::bind(
                 connection,
                 lead.owner_id,
                 (Some(lead.workspace_id), quota),
-                id,
-                title,
+                (configured, configured),
+                (id, title),
             )
             .await?;
             Ok((bound, None, None))

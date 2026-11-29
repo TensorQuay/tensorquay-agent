@@ -39,18 +39,18 @@ pub(super) async fn workspace(
 }
 
 /// The task's workspace id and directory when the caller may read it (or write, for uploads). Directory workspaces
-/// only: microVM installs answer `files_unavailable` (uploads and run changes, until their slices land).
+/// only: a microVM workspace answers `files_unavailable` (uploads and run changes, until their slices land).
 pub(super) async fn workspace_of(
     state: &State,
     user: uuid::Uuid,
     id: &ConversationId,
     write: bool,
 ) -> Result<(uuid::Uuid, PathBuf), GatewayError> {
-    if state.config.uses_block_images() {
+    let workspace = access(state, user, id, write).await?;
+    if workspace.block_images() {
         return Err(GatewayError::FilesUnavailable);
     }
-    let workspace = access(state, user, id, write).await?;
-    Ok((workspace, state.storage.workspace(workspace).await?))
+    Ok((workspace.id, state.storage.workspace(workspace.id).await?))
 }
 
 /// Where a task's workspace is read.
@@ -73,12 +73,14 @@ pub(super) async fn tree(
     (start, write): (bool, bool),
 ) -> Result<Tree, GatewayError> {
     let workspace = access(state, user.id, id, write).await?;
-    if state.config.uses_block_images() {
+    if workspace.block_images() {
         Ok(Tree::Runtime(
-            super::holder::runtime(state, user, id, (workspace, start)).await?,
+            super::holder::runtime(state, user, id, (workspace.id, start)).await?,
         ))
     } else {
-        Ok(Tree::Directory(state.storage.workspace(workspace).await?))
+        Ok(Tree::Directory(
+            state.storage.workspace(workspace.id).await?,
+        ))
     }
 }
 
@@ -88,7 +90,7 @@ pub(super) async fn access(
     user: uuid::Uuid,
     id: &ConversationId,
     write: bool,
-) -> Result<uuid::Uuid, GatewayError> {
+) -> Result<workspaces::Binding, GatewayError> {
     let conversation = crate::conversations::uuid(id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let binding = workspaces::of_conversation(&state.pool, conversation).await?;
@@ -99,7 +101,7 @@ pub(super) async fn access(
                 "a write share is required to upload",
             ));
         }
-        Ok(binding.id)
+        Ok(binding)
     })
     .await
 }
@@ -454,23 +456,23 @@ pub(crate) async fn upload(
     if declared.is_some_and(|length| length > limits.per_file) {
         return Err(GatewayError::UploadTooLarge);
     }
-    if state.config.uses_block_images() {
-        let Tree::Runtime(link) = tree(&state, &user, &id, (true, true)).await? else {
-            return Err(GatewayError::FilesUnavailable);
-        };
-        let name = upload::sanitise(&query.name);
-        let stored =
-            super::linked::upload(&state, &link, &name, body.into_data_stream(), limits).await?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(UploadResponse {
-                path: stored.path,
-                name: stored.name,
-                size: stored.size,
-            }),
-        ));
-    }
-    let root = workspace(&state, user.id, &id, true).await?;
+    let root = match tree(&state, &user, &id, (true, true)).await? {
+        Tree::Directory(root) => root,
+        Tree::Runtime(link) => {
+            let name = upload::sanitise(&query.name);
+            let stored =
+                super::linked::upload(&state, &link, &name, body.into_data_stream(), limits)
+                    .await?;
+            return Ok((
+                StatusCode::CREATED,
+                Json(UploadResponse {
+                    path: stored.path,
+                    name: stored.name,
+                    size: stored.size,
+                }),
+            ));
+        }
+    };
     let mut chunks = Vec::new();
     let mut received: u64 = 0;
     let mut stream = body.into_data_stream();

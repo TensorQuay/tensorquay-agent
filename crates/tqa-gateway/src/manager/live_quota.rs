@@ -144,7 +144,8 @@ impl SandboxManager {
         let Some(interval) = self.config.workspaces.live_check else {
             return Ok(false);
         };
-        if self.config.uses_block_images() {
+        // A microVM's workspace is an image the gateway never reads; its own size bounds it.
+        if slot.on_microvm() {
             return Ok(false);
         }
         let Some(run) = idle.active().cloned() else {

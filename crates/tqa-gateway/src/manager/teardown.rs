@@ -183,9 +183,13 @@ impl SandboxManager {
             return Ok(false);
         };
         let listed = self
-            .bounded(async { self.backend.engine.list().await.map_err(failure("list")) })
+            .bounded(async { self.backend.listing().await.map_err(failure("list")) })
             .await?;
-        Ok(listed.iter().any(|listed| listed.id == handle.id))
+        // A kind that couldn't be listed (microVMs beside Docker): its sandbox is unknown, so it is taken as present.
+        if listed.unlisted.contains(&handle.kind) {
+            return Ok(true);
+        }
+        Ok(listed.handles.iter().any(|listed| listed.id == handle.id))
     }
 }
 

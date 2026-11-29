@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_backend FROM sandbox_backend_settings WHERE id=1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "default_backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sandbox_backend_settings",
+            "name": "default_backend"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4423ad634fb8aa4cd70214a4c0fe7563c11139425c389979a3ff441b3e4f06a7"
+}

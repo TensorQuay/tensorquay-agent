@@ -17,9 +17,10 @@ defaults:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # On a 2-core runner the checks take about 13 minutes and the browser suite 25 to 31, more on a slow day: a
-    # 45-minute limit cut one run at its last test.
-    timeout-minutes: 75
+    # On a 2-core runner the checks take about 13 minutes and the browser suite 55 to 61 now (1,002 tests), more on a
+    # slow day: a 45-minute limit cut one run at its last test, and on 29 Nov 2026 a 75-minute one cut a run whose
+    # browser suite had passed its last test (every test about 40 % slower than the run before).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

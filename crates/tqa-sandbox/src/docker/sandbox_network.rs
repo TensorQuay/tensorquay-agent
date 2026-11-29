@@ -202,7 +202,7 @@ impl DockerBackend {
     /// `Preflight` naming the problem (never a value beyond the conflicting network), or transport errors.
     pub(super) async fn prepare_networks(&self) -> Result<(), SandboxError> {
         self.check_gateway_container().await?;
-        let (own, subnets) = self.network_inventory().await?;
+        let (own, vm, subnets) = self.network_inventory().await?;
         let (allocator, ignored) = super::pool::Allocator::rebuild(
             self.config.network_pool,
             own.iter().map(String::as_str),
@@ -213,8 +213,10 @@ impl DockerBackend {
                 "labelled sandbox networks outside the pool were ignored"
             );
         }
+        // The microVM network is this instance's too: never a foreign overlap, though no sandbox takes its subnet.
         let owned = own
             .iter()
+            .chain(&vm)
             .filter_map(|text| Cidr::parse(text))
             .collect::<std::collections::BTreeSet<_>>();
         let routes = tokio::fs::read_to_string("/proc/net/route")
@@ -270,14 +272,16 @@ impl DockerBackend {
     }
 
     /// This instance's per-sandbox subnets (from labels) and every Docker network's IPAM subnets.
-    async fn network_inventory(&self) -> Result<(Vec<String>, Vec<String>), SandboxError> {
+    async fn network_inventory(
+        &self,
+    ) -> Result<(Vec<String>, Vec<String>, Vec<String>), SandboxError> {
         let networks = io::request(
             self.config.operation_timeout,
             self.docker
                 .list_networks(None::<bollard::query_parameters::ListNetworksOptions>),
         )
         .await?;
-        let mut own = Vec::new();
+        let (mut own, mut vm) = (Vec::new(), Vec::new());
         let mut subnets = Vec::new();
         for network in &networks {
             let labels = network.labels.as_ref();
@@ -285,6 +289,12 @@ impl DockerBackend {
                 == Some(&self.config.network_prefix);
             if ours && let Some(subnet) = labels.and_then(|labels| labels.get(SUBNET_LABEL)) {
                 own.push(subnet.clone());
+            }
+            if ours
+                && let Some(subnet) =
+                    labels.and_then(|labels| labels.get(super::vm_network::VM_SUBNET_LABEL))
+            {
+                vm.push(subnet.clone());
             }
             subnets.extend(
                 network
@@ -296,7 +306,7 @@ impl DockerBackend {
                     .filter_map(|config| config.subnet.clone()),
             );
         }
-        Ok((own, subnets))
+        Ok((own, vm, subnets))
     }
 
     fn allocate(&self) -> Result<Cidr, SandboxError> {
@@ -317,7 +327,7 @@ impl DockerBackend {
 }
 
 /// Docker's answer when an explicit subnet overlaps an existing network.
-fn overlapping(error: &bollard::errors::Error) -> bool {
+pub(super) fn overlapping(error: &bollard::errors::Error) -> bool {
     matches!(
         error,
         bollard::errors::Error::DockerResponseServerError { status_code: 403, message }

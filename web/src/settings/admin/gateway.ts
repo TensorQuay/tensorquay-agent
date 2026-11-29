@@ -11,7 +11,7 @@ import type { EnginesApi } from "./decision-engines";
 import type { EgressApi } from "./egress";
 import type { LimitsApi } from "./limits";
 import type { RoutesApi } from "./routes";
-import type { TemplatesApi } from "./templates";
+import type { SandboxBackendApi, TemplatesApi } from "./templates";
 
 /** Adds one route, connector or engine to who may use a secret, on the secret's current version. */
 async function allowFor(
@@ -150,6 +150,16 @@ export function gatewayTemplatesFor(client: ApiClient): TemplatesApi {
   };
 }
 
+/** Where new workspaces run, on one client (Settings › Environments). */
+export function gatewaySandboxBackendFor(client: ApiClient): SandboxBackendApi {
+  const on = adminRequests(client);
+  return {
+    sandboxBackend: on.sandboxBackend,
+    putSandboxBackend: on.putSandboxBackend,
+    buildRootfs: on.buildRootfs,
+  };
+}
+
 /** The administration pages' APIs: the gateway client. Tests pass the fakes in src/test instead. */
 export const gatewayAdmin: AdminApi = gatewayAdminFor(api);
 export const gatewayRoutes: RoutesApi = gatewayRoutesFor(api);
@@ -157,4 +167,6 @@ export const gatewayEgress: EgressApi = gatewayEgressFor(api);
 export const gatewayLimits: LimitsApi = gatewayLimitsFor(api);
 export const gatewayConnectors: ConnectorsApi = gatewayConnectorsFor(api);
 export const gatewayTemplates: TemplatesApi = gatewayTemplatesFor(api);
+export const gatewaySandboxBackend: SandboxBackendApi =
+  gatewaySandboxBackendFor(api);
 export const gatewayEngines: EnginesApi = gatewayEnginesFor(api);

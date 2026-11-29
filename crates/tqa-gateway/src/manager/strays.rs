@@ -31,7 +31,7 @@ impl SandboxManager {
     pub async fn sweep_containers(&self, now: SystemTime) -> Result<ContainerSweep, GatewayError> {
         let budget = self.config.sandbox.create_budget();
         let listed = self
-            .bounded(async { self.backend.engine.listing().await.map_err(failure("list")) })
+            .bounded(async { self.backend.listing().await.map_err(failure("list")) })
             .await?;
         let mut sweep = ContainerSweep::default();
         // A container the listing couldn't read (its labels malformed) can't be checked against a record: it is counted
@@ -107,7 +107,7 @@ impl SandboxManager {
         super::teardown_begun(&handle.conversation_id, super::Teardown::Stray);
         self.services.tokens.revoke(&handle.id.parse()?).await?;
         self.backend
-            .engine
+            .of(handle.kind)?
             .destroy(handle)
             .await
             .map_err(failure("destroy"))?;

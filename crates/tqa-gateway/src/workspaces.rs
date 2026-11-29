@@ -1,6 +1,7 @@
 //! Workspaces as owned entities (FR-30, ARCHITECTURE §4.6). A conversation binds to one workspace for
 //! its whole life; the sandbox mounts that workspace's directory. The owner may share it `read` (see, read files,
 //! fork) or `write` (also bind one's own conversations and run on it). Administrators see metadata only.
+pub(crate) mod backend;
 mod copy;
 mod endpoints;
 pub(crate) mod fork;
@@ -68,8 +69,10 @@ pub(crate) async fn access(
     }
 }
 
-/// Binds a new conversation to a workspace inside its creation transaction. Without a requested workspace, an
-/// implicit one is created with the conversation's own id, so its directory is `workspaces/<conversation id>`.
+/// Binds a new conversation to a workspace inside its creation transaction, and answers the workspace and where its
+/// tasks run. Without a requested workspace, an implicit one is created with the conversation's own id, so its
+/// directory is `workspaces/<conversation id>`, on `new` (the caller's [`backend::for_new`]); a requested one keeps its
+/// own (`configured` for one from before migration 0112 that the start hasn't filled).
 ///
 /// # Errors
 /// `404` or `403` from [`access`] (a read share cannot bind), or a store failure.
@@ -77,9 +80,9 @@ pub(crate) async fn bind(
     connection: &mut PgConnection,
     owner: Uuid,
     (requested, quota): (Option<Uuid>, u64),
-    conversation: Uuid,
-    title: &str,
-) -> Result<Uuid, GatewayError> {
+    (new, configured): (tqa_types::SandboxBackend, tqa_types::SandboxBackend),
+    (conversation, title): (Uuid, &str),
+) -> Result<(Uuid, tqa_types::SandboxBackend), GatewayError> {
     if let Some(workspace) = requested {
         if !access(connection, owner, workspace).await?.may_bind() {
             return Err(GatewayError::Forbidden(
@@ -93,19 +96,23 @@ pub(crate) async fn bind(
         if state != "ready" {
             return Err(GatewayError::Conflict("workspace_not_ready"));
         }
-        return Ok(workspace);
+        return Ok((
+            workspace,
+            backend::of(&mut *connection, workspace, configured).await?,
+        ));
     }
     let name: String = title.chars().take(100).collect();
     sqlx::query!(
-        "INSERT INTO workspaces (id, owner_id, name, quota_bytes) VALUES ($1,$2,$3,$4)",
+        "INSERT INTO workspaces (id, owner_id, name, quota_bytes, backend) VALUES ($1,$2,$3,$4,$5)",
         conversation,
         owner,
         name,
-        stored_quota(quota)?
+        stored_quota(quota)?,
+        backend::name(new)
     )
     .execute(&mut *connection)
     .await?;
-    Ok(conversation)
+    Ok((conversation, new))
 }
 
 /// The disk a workspace created for `template` gets: the environment's own, or the installation's default, within the
@@ -138,6 +145,15 @@ pub(crate) struct Binding {
     pub id: Uuid,
     pub source_url: Option<String>,
     pub quota_bytes: Option<i64>,
+    /// Where the task runs: its workspace's backend, recorded on the task when it was made.
+    pub backend: tqa_types::SandboxBackend,
+}
+
+impl Binding {
+    /// Whether the workspace is a microVM's image, which the gateway never mounts or reads, rather than a folder.
+    pub(crate) fn block_images(&self) -> bool {
+        self.backend == tqa_types::SandboxBackend::Firecracker
+    }
 }
 
 /// Looks up a conversation's workspace and records its use.
@@ -149,7 +165,7 @@ pub(crate) async fn of_conversation(
     conversation: Uuid,
 ) -> Result<Binding, GatewayError> {
     let row = sqlx::query!(
-        "UPDATE workspaces w SET last_used_at=CURRENT_TIMESTAMP FROM conversations c WHERE c.id=$1 AND c.state<>'deleted' AND w.id=c.workspace_id RETURNING w.id, w.source_url, w.quota_bytes",
+        "UPDATE workspaces w SET last_used_at=CURRENT_TIMESTAMP FROM conversations c WHERE c.id=$1 AND c.state<>'deleted' AND w.id=c.workspace_id RETURNING w.id, w.source_url, w.quota_bytes, c.backend",
         conversation
     )
     .fetch_optional(pool)
@@ -159,6 +175,9 @@ pub(crate) async fn of_conversation(
         id: row.id,
         source_url: row.source_url,
         quota_bytes: row.quota_bytes,
+        backend: backend::parse(&row.backend).ok_or(GatewayError::Configuration(
+            "a task records an unknown sandbox backend",
+        ))?,
     })
 }
 

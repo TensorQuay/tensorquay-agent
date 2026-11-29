@@ -38,6 +38,31 @@ class Configuration(unittest.TestCase):
                 self.assertNotIn("workspace_bytes", text)
         self.assertLess(stack.WORKSPACE_QUOTA, 10 << 30, "a test workspace needs little; the default quota is 10 GiB")
 
+    def test_beside_docker_the_section_names_only_the_vm_host_image(self):
+        # GW-I-405 (unit): Docker stays the configured backend; without gateway_address the gateway makes the microVMs'
+        # own network and joins it (ADR-0006's amendment of 29 Nov 2026).
+        text = stack.beside_config(DOCKER_CONFIG, VMM)
+        self.assertIn("backend='docker'", text)
+        parsed = tomllib.loads(text)
+        self.assertEqual(parsed["firecracker"], {"vmm_image": VMM})
+        self.assertEqual(parsed["workspaces"], {"quota_bytes": stack.WORKSPACE_QUOTA})
+        for text in (DOCKER_CONFIG.replace("docker", "firecracker"), DOCKER_CONFIG + "[firecracker]\n"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                stack.beside_config(text, VMM)
+
+    def test_beside_docker_only_the_kernel_is_put_in_place(self):
+        # The gateway builds the root filesystems itself beside Docker; the kernel is the one artefact it needs.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kernel, storage = root / "kernel", root / "storage"
+            kernel.mkdir()
+            storage.mkdir()
+            for name in ("vmlinux", "manifest.json"):
+                (kernel / name).write_text(name)
+            stack.artefacts(storage, {"TQA_FC_KERNEL_DIR": str(kernel)}, RUNTIME, VMM, kernel_only=True)
+            self.assertEqual(sorted(path.name for path in (storage / "kernel").iterdir()), ["manifest.json", "vmlinux"])
+            self.assertEqual(list((storage / "images").iterdir()), [])
+
     def test_only_a_docker_installation_is_converted_once(self):
         for text in (DOCKER_CONFIG.replace("docker", "firecracker"), DOCKER_CONFIG + "[firecracker]\n"):
             with self.subTest(text=text), self.assertRaises(ValueError):

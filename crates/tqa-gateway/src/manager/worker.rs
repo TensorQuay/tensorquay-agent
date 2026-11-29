@@ -126,7 +126,10 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         handle: &tqa_sandbox::SandboxHandle,
     ) -> Result<(), tqa_sandbox::SandboxError> {
-        let ready = self.backend.engine.wait_ready(
+        let engine = self.backend.of(handle.kind).map_err(|_| {
+            tqa_sandbox::SandboxError::Preflight("the sandbox's backend doesn't run here")
+        })?;
+        let ready = engine.wait_ready(
             handle,
             self.services.links.as_ref(),
             self.config.sandbox.ready(),

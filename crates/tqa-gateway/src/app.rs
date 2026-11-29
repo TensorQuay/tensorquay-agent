@@ -397,6 +397,7 @@ impl Gateway {
             team_changes: crate::teams::changed::Changes::default(),
             telemetry,
             environment_images: crate::environments::Images::default(),
+            rootfs_builds: crate::environments::RootfsBuilds::default(),
             purge: crate::purge::Purge::default(),
             reconciler: crate::teams::reconciler::Nudge::default(),
             cancel,
@@ -881,6 +882,8 @@ fn start_background(gateway: &Gateway, own_backend: bool) {
     if own_backend {
         start_built_ins(gateway);
         start_engine_checks(gateway);
+        // MicroVMs where new workspaces run: their environments' root filesystems are built (ADR-0006's amendment).
+        crate::environments::rootfs_builds::when_microvms_are_the_default(&gateway.state);
     }
 }
 
@@ -937,7 +940,13 @@ async fn build_manager(
     let own = backend.is_none();
     let backend = match backend {
         Some(backend) => crate::manager::Backend::injected(backend),
-        None => step("sandbox backend", crate::manager::Backend::connect(config)).await?,
+        None => {
+            Box::pin(step(
+                "sandbox backend",
+                crate::manager::Backend::connect(config),
+            ))
+            .await?
+        }
     };
     // A fork the gateway was copying when it stopped has failed.
     step(

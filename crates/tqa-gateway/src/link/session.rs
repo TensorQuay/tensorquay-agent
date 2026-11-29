@@ -65,7 +65,7 @@ pub(super) fn notice(
         ServerFrame::SessionReady {
             conversation_id: conversation.clone(),
             resumed,
-            sandbox: SandboxSummary::new(state.config.backend, sandbox),
+            sandbox: SandboxSummary::new(state.manager.sandbox_backend(conversation), sandbox),
             queue: None,
         },
     )

@@ -370,8 +370,10 @@ impl Engine for DockerEngine {
                 self.docker.stop_container(name, Some(stop)),
             )
             .await;
+        // Its anonymous volumes go with it (a rootfs build's unpacked tree); named ones are never touched.
         let remove = RemoveContainerOptions {
             force: true,
+            v: true,
             ..Default::default()
         };
         match self

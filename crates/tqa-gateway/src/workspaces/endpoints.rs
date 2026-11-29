@@ -446,24 +446,35 @@ pub(crate) async fn create(
     }
     profile_usable(&state, &user, body.profile).await?;
     let workspace = Uuid::now_v7();
-    // On the microVM backend the workspace is an image the backend creates for its first sandbox.
-    let path = if state.config.uses_block_images() {
+    // Its disk is its environment's, and stays with it (the environment sizes design); it runs where new workspaces
+    // run, a Desktop's in Docker (ADR-0006's amendment of 29 Nov 2026).
+    let snapshot = state.settings.current();
+    let template = crate::environments::choose(&snapshot, body.template.as_deref())?;
+    let quota = crate::workspaces::quota_for(&state.config, template);
+    let desktop = template
+        .environment()
+        .capabilities
+        .contains(&tqa_types::Capability::Desktop);
+    let here = super::backend::here(&state, &template.environment().digest).await;
+    let backend = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        super::backend::for_new(&mut connection, here, desktop).await
+    })
+    .await?;
+    // A microVM workspace is an image the backend creates for its first sandbox.
+    let path = if backend == tqa_types::SandboxBackend::Firecracker {
         None
     } else {
         Some(state.storage.workspace(workspace).await?)
     };
-    // Its disk is its environment's, and stays with it (the environment sizes design).
-    let quota = crate::workspaces::quota_for(
-        &state.config,
-        crate::environments::choose(&state.settings.current(), body.template.as_deref())?,
-    );
     let inserted = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         sqlx::query!(
-            "INSERT INTO workspaces (id, owner_id, name, quota_bytes) VALUES ($1,$2,$3,$4)",
+            "INSERT INTO workspaces (id, owner_id, name, quota_bytes, backend) VALUES ($1,$2,$3,$4,$5)",
             workspace,
             user.id,
             name,
-            crate::workspaces::stored_quota(quota)?
+            crate::workspaces::stored_quota(quota)?,
+            super::backend::name(backend)
         )
         .execute(&state.pool)
         .await?;

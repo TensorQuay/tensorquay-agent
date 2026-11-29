@@ -167,6 +167,48 @@ fn check_body(image: &str, instance: &str) -> ContainerCreateBody {
     }
 }
 
+impl DockerImageFiles {
+    /// Writes the filesystem of a never-started, network-less container of `image` to `file` as one tar, within
+    /// `bound`, then removes the container (a microVM rootfs build, ADR-0006's amendment of 29 Nov 2026). A partial
+    /// file is removed on failure.
+    ///
+    /// # Errors
+    /// `ImageNotFound`, `Timeout`, engine or storage failures.
+    pub async fn export_filesystem(
+        &self,
+        image: &str,
+        file: &std::path::Path,
+        bound: Duration,
+    ) -> Result<(), SandboxError> {
+        let container = self.create_stopped(image).await?;
+        let written = tokio::time::timeout(bound, self.write_export(&container, file))
+            .await
+            .unwrap_or(Err(SandboxError::Timeout));
+        let removed = self.remove_named(&container).await;
+        if written.is_err() {
+            let _ = tokio::fs::remove_file(file).await;
+        }
+        written.and(removed)
+    }
+
+    /// Streams the container's export into a new `file`.
+    async fn write_export(
+        &self,
+        container: &str,
+        file: &std::path::Path,
+    ) -> Result<(), SandboxError> {
+        use tokio::io::AsyncWriteExt as _;
+        let failed = |_| SandboxError::Backend("the rootfs export couldn't be written".into());
+        let mut out = tokio::fs::File::create(file).await.map_err(failed)?;
+        let mut stream = self.docker.export_container(container);
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| io::map_error(&error))?;
+            out.write_all(&chunk).await.map_err(failed)?;
+        }
+        out.flush().await.map_err(failed)
+    }
+}
+
 #[async_trait]
 impl ImageFiles for DockerImageFiles {
     async fn create_stopped(&self, image: &str) -> Result<String, SandboxError> {

@@ -354,6 +354,24 @@ pub(crate) async fn done(
     ended(&state, conversation, (&key, &run), result).await
 }
 
+/// A helper's copy runs where its source does: a Docker copy's directory is made here, as the fork route makes it
+/// before its transaction; a microVM copy is an image the copy creates.
+///
+/// # Errors
+/// Store or storage failure.
+async fn copy_directory(state: &State, copy: Uuid) -> Result<(), GatewayError> {
+    let backend = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        crate::workspaces::backend::of(&state.pool, copy, state.config.backend),
+    )
+    .await?;
+    if backend == tqa_types::SandboxBackend::Docker {
+        state.storage.workspace(copy).await?;
+    }
+    Ok(())
+}
+
 /// `POST /runtime/teams/members` (`start_member`, slice 2): the run's conversation starts a member and leads from
 /// then on. In one transaction: the member task (the lead's settings, or a profile narrowed to them), its workspace (an
 /// own copy, or the lead's), the team with its first member, the member cap, and the brief stored as an `assign` to
@@ -432,10 +450,7 @@ pub(crate) async fn start(
         tracing::warn!(member = %member, code = error.code(), "a helper's first turn wasn't sent");
     }
     if let Some((source, copy, quota)) = fork {
-        // A Docker copy's directory is made here, as the fork route makes it before its transaction.
-        if !state.config.uses_block_images() {
-            state.storage.workspace(copy).await?;
-        }
+        copy_directory(&state, copy).await?;
         // A helper brought back with a fresh copy lets go of the old one first (ADR-0034's rounds amendment, A3).
         if let Some((helper, _)) = replaced
             && let Ok(helper) = helper.to_string().parse()

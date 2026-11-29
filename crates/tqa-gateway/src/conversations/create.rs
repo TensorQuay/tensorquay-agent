@@ -48,11 +48,17 @@ pub(super) async fn create(
             .with_template(state, template.as_deref())?
             .with_profile(chosen)?;
         let id = Uuid::now_v7();
+        let configured = state.config.backend;
+        // The environment is known only here (a profile may name it); the check is cheap (whether a build is on disk).
+        let here = creation.here(state).await;
+        let backend = creation.new_backend(&mut transaction, here).await?;
         // An implicit workspace takes the conversation's id, so its directory is `workspaces/<id>` as before. A bound
-        // workspace already has its directory; none is created before its access check. On the microVM backend the
-        // workspace is an image the backend creates for the first sandbox, and nothing is created on the host here.
+        // workspace already has its directory; none is created before its access check. A microVM workspace is an
+        // image its backend creates for the first sandbox, and nothing is created on the host for it here.
         let path = match input.workspace_id {
-            None if !state.config.uses_block_images() => Some(state.storage.workspace(id).await?),
+            None if backend == tqa_types::SandboxBackend::Docker => {
+                Some(state.storage.workspace(id).await?)
+            }
             _ => None,
         };
         let prepared = async {
@@ -60,8 +66,8 @@ pub(super) async fn create(
                 &mut transaction,
                 creation.owner(),
                 (input.workspace_id, creation.workspace_quota()),
-                id,
-                creation.title(),
+                (backend, configured),
+                (id, creation.title()),
             )
             .await?;
             let conversation = creation.insert(&mut transaction, id, workspace).await?;

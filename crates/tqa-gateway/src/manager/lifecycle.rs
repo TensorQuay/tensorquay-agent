@@ -69,19 +69,30 @@ impl SandboxManager {
         let (reservation, token) = self.services.tokens.reserve(id).await?;
         let result = async {
             let spec = self.spec(id, token).await?;
+            // A sandbox runs on its workspace's backend: a microVM for an image, a container for a folder.
+            let kind = match spec.workspace.source {
+                tqa_sandbox::WorkspaceSource::BlockImage(_) => {
+                    tqa_sandbox::BackendKind::Firecracker
+                }
+                _ => tqa_sandbox::BackendKind::Docker,
+            };
+            let engine = self.backend.of(kind)?;
+            slot.learn_backend(if kind == tqa_sandbox::BackendKind::Firecracker {
+                tqa_types::SandboxBackend::Firecracker
+            } else {
+                tqa_types::SandboxBackend::Docker
+            });
             // Refuse an image below the protocol floor before creating anything: its runtime would be refused at
             // the link handshake anyway (ADR-0026).
-            if let Some(docker) = &self.backend.docker {
+            if kind == tqa_sandbox::BackendKind::Docker
+                && let Some(docker) = self.backend.docker()
+            {
                 docker
                     .check_runtime_image(&spec.image)
                     .await
                     .map_err(failure("create"))?;
             }
-            let created = self
-                .backend
-                .engine
-                .create(spec, self.services.cancel.clone())
-                .await;
+            let created = engine.create(spec, self.services.cancel.clone()).await;
             let handle = match created {
                 // No free subnet: release the slot, then the admission record, so the work waits in the queue like any
                 // other. The record alone let admission count a free place while the table stayed full (PERF-020).
@@ -95,12 +106,7 @@ impl SandboxManager {
             self.report_pool();
             if let Err(error) = self.activate(&reservation, &handle).await {
                 // The backend owns private token-file cleanup along with its container.
-                let cleanup = self
-                    .backend
-                    .engine
-                    .destroy(&handle)
-                    .await
-                    .map_err(failure("destroy"));
+                let cleanup = engine.destroy(&handle).await.map_err(failure("destroy"));
                 cleanup?;
                 return Err(error);
             }
@@ -122,7 +128,7 @@ impl SandboxManager {
     ) -> Result<(), GatewayError> {
         let peer = self
             .backend
-            .engine
+            .of(handle.kind)?
             .address(handle)
             .await
             .map_err(failure("create"))?;
@@ -188,11 +194,11 @@ impl SandboxManager {
     /// gateway never mounts or reads those, ARCHITECTURE §4.5).
     async fn storage(
         &self,
-        (workspace, quota): (uuid::Uuid, u64),
+        (workspace, quota, block_images): (uuid::Uuid, u64, bool),
         conversation: uuid::Uuid,
     ) -> Result<(WorkspaceSource, StateMount, Option<tqa_sandbox::ByteSize>), GatewayError> {
         let storage = &self.services.storage;
-        if self.config.firecracker.is_some() {
+        if block_images {
             // A new image holds the workspace's own quota: the backend adds ext4's metadata (SBX-F-025). Existing
             // images keep their size.
             let quota = tqa_sandbox::ByteSize::new(quota).map_err(|_| {
@@ -228,10 +234,14 @@ impl SandboxManager {
         .await
     }
 
-    /// The read-only skills tiers: the install tier and the conversation owner's own tier, never a sharer's. The
-    /// microVM backend mounts none until it has a block image of the trees.
-    async fn skills(&self, conversation: uuid::Uuid) -> Result<SkillsMounts, GatewayError> {
-        if self.config.uses_block_images() {
+    /// The read-only skills tiers: the install tier and the conversation owner's own tier, never a sharer's. A
+    /// microVM mounts none until it has a block image of the trees.
+    async fn skills(
+        &self,
+        conversation: uuid::Uuid,
+        block_images: bool,
+    ) -> Result<SkillsMounts, GatewayError> {
+        if block_images {
             return Ok(SkillsMounts::default());
         }
         let owner = self.owner(conversation).await?;
@@ -256,8 +266,10 @@ impl SandboxManager {
             ))
             .await?;
         let quota = crate::workspaces::quota(&self.config, bound.quota_bytes);
-        let (workspace, state, disk) = self.storage((bound.id, quota), uuid).await?;
-        let skills = self.skills(uuid).await?;
+        let (workspace, state, disk) = self
+            .storage((bound.id, quota, bound.block_images()), uuid)
+            .await?;
+        let skills = self.skills(uuid, bound.block_images()).await?;
         // Boxed: its transaction would otherwise enlarge every create future (clippy::large_futures).
         Box::pin(self.bounded(crate::environments::refresh(&self.services.pool, uuid))).await?;
         let binding = self
@@ -338,7 +350,7 @@ impl SandboxManager {
             .clone();
         if let Some(handle) = owned.as_ref() {
             self.services.tokens.revoke(&handle.id.parse()?).await?;
-            if let Err(error) = self.backend.engine.destroy(handle).await {
+            if let Err(error) = self.backend.of(handle.kind)?.destroy(handle).await {
                 // It may still exist: keep the slot and its record, and start nothing until a destroy succeeds.
                 slot.unconfirmed
                     .store(true, std::sync::atomic::Ordering::Release);

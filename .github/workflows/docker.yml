@@ -51,7 +51,8 @@ jobs:
         # The ephemeral runner can assign credential-file ownership to sandbox uid 1000.
         run: |
           skip='binary(firecracker_contract) | binary(firecracker_density) | binary(firecracker_guest)'
-          skip+=' | binary(firecracker_kvm) | test(sbx_f_014_ruleset_loads_in_the_vm_host_image)'
+          skip+=' | binary(firecracker_kvm) | binary(firecracker_rootfs_build)'
+          skip+=' | test(sbx_f_014_ruleset_loads_in_the_vm_host_image)'
           skip+=' | binary(runtime_image) | binary(runtime_recovery) | binary(runtime_posture) | binary(template_files)'
           skip+=' | test(sec_010_a_process_storm_stops_at_the_pids_limit) | test(sbx_c_023_a_sandbox_reaches_its_own_loopback)'
           skip+=' | test(sbx_c_020_the_desktop_runs_as_the_sandbox_user)'

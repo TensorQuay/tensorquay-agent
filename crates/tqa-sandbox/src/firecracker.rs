@@ -15,6 +15,7 @@ pub(crate) mod manifest;
 mod preflight;
 mod probe;
 
+mod rootfs_build;
 mod rules;
 #[cfg(test)]
 mod test_support;

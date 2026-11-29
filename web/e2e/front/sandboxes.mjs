@@ -3,7 +3,7 @@
 // readiness detail's leak verdict. A seeded store: each test starts from the four sandboxes below. The scenario cookie
 // fixture_sandboxes=empty answers no sandbox; =amber adds a network the sweeps left behind; =long gives the other
 // owners long addresses.
-import { seededMap } from "./state.mjs";
+import { onReset, seededMap } from "./state.mjs";
 
 const GIB = 2 ** 30;
 /** The signed-in administrator (fixtures.mjs's `user`) owns the kept-on Desktop, so its row reads "You". */
@@ -38,6 +38,7 @@ const seed = [
     can_stop: false,
     stop_refusal: "working",
     screen_held: false,
+    backend: "docker",
   },
   {
     conversation_id: "0195d8c0-0000-7000-8000-00000000c002",
@@ -56,6 +57,7 @@ const seed = [
     can_stop: false,
     stop_refusal: "starting",
     screen_held: false,
+    backend: "docker",
   },
   {
     conversation_id: "0195d8c0-0000-7000-8000-00000000c003",
@@ -74,6 +76,7 @@ const seed = [
     can_stop: true,
     stop_refusal: null,
     screen_held: false,
+    backend: "docker",
   },
   {
     conversation_id: "0195d8c0-0000-7000-8000-00000000c004",
@@ -93,6 +96,7 @@ const seed = [
     can_stop: true,
     stop_refusal: null,
     screen_held: false,
+    backend: "docker",
   },
 ];
 const rows = seededMap(seed.map((row) => [row.conversation_id, row]));
@@ -251,9 +255,70 @@ export async function sandboxesRoute(url, method, key, request, answer) {
     can_stop: false,
     stop_refusal: "stopping",
     screen_held: false,
+    backend: "docker",
     stops_at: null,
   });
   setTimeout(() => rows.delete(stop), 1500);
   answer.ok(202, { stopping: true });
   return true;
+}
+
+/**
+ * Where new workspaces run (Settings › Environments, ADR-0006's amendment of 29 Nov 2026): Docker by default, this
+ * computer ready for microVMs, one environment's microVM file system missing. Saving microVMs, or asking to build,
+ * builds the missing one at once (the fake has no minutes to wait). Back to the seed at every reset.
+ */
+const backendSeed = () => ({
+  default: "docker",
+  chosen: null,
+  configured: "docker",
+  version: 0,
+  docker: { ready: true, reason: null },
+  firecracker: { ready: true, reason: null },
+  environments: [
+    { name: "workstation", display_name: "Workstation", rootfs: "ready" },
+    { name: "minimal", display_name: "Minimal", rootfs: "missing" },
+  ],
+  workspaces: { docker: 3, firecracker: 0 },
+});
+let backend = backendSeed();
+onReset(() => {
+  backend = backendSeed();
+});
+
+const built = () =>
+  backend.environments.map((item) => ({ ...item, rootfs: "ready" }));
+
+/** Answers /api/v1/admin/sandbox-backend*; returns false for any other path. */
+export async function sandboxBackendRoute(url, method, read, key, answer) {
+  if (url.pathname === "/api/v1/admin/sandbox-backend" && method === "GET") {
+    answer.ok(200, backend);
+    return true;
+  }
+  if (url.pathname === "/api/v1/admin/sandbox-backend" && method === "PUT") {
+    const write = await read();
+    if (write.version !== backend.version) {
+      answer.refuse(409, "conflict");
+      return true;
+    }
+    const chosen = write.default;
+    backend = {
+      ...backend,
+      chosen,
+      default: chosen ?? backend.configured,
+      version: backend.version + 1,
+      environments: chosen === "firecracker" ? built() : backend.environments,
+    };
+    answer.ok(200, backend);
+    return true;
+  }
+  if (
+    url.pathname === "/api/v1/admin/sandbox-backend/rootfs" &&
+    method === "POST"
+  ) {
+    backend = { ...backend, environments: built() };
+    answer.ok(202, backend);
+    return true;
+  }
+  return false;
 }

@@ -78,6 +78,8 @@ if [[ "$kvm" == true ]]; then
     run_gate G-13-stack python3 deploy/firecracker/stack.py smoke
     run_gate G-13-oom python3 deploy/firecracker/stack.py oom
     run_gate G-13-start-failure python3 deploy/firecracker/stack.py start-failure
+    # Docker and microVM sandboxes side by side (GW-I-405, ADR-0006's amendment of 29 Nov 2026).
+    run_gate G-13-beside python3 deploy/firecracker/stack.py beside
     run_gate G-13-egress python3 deploy/firecracker/contract.py egress
     run_gate G-13-escape python3 deploy/firecracker/contract.py escape
     run_gate G-13-full python3 deploy/firecracker/contract.py full

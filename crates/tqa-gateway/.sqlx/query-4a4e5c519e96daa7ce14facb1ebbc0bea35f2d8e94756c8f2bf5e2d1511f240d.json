@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE workspaces w SET last_used_at=CURRENT_TIMESTAMP FROM conversations c WHERE c.id=$1 AND c.state<>'deleted' AND w.id=c.workspace_id RETURNING w.id, w.source_url, w.quota_bytes",
+  "query": "UPDATE workspaces w SET last_used_at=CURRENT_TIMESTAMP FROM conversations c WHERE c.id=$1 AND c.state<>'deleted' AND w.id=c.workspace_id RETURNING w.id, w.source_url, w.quota_bytes, c.backend",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "quota_bytes"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "backend"
+          }
+        }
       }
     ],
     "parameters": {
@@ -45,8 +56,9 @@
     "nullable": [
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "e57245d9f81f15534d1c74e9bf6fe62730bf1c5494e51b1b6ebf68cc2ec8738c"
+  "hash": "4a4e5c519e96daa7ce14facb1ebbc0bea35f2d8e94756c8f2bf5e2d1511f240d"
 }

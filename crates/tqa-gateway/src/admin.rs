@@ -12,6 +12,7 @@ pub(crate) use route_input::display_name_clean as route_display_name_clean;
 pub(crate) use route_input::name_valid as route_name_valid;
 mod environment_images;
 mod routes;
+pub(crate) mod sandbox_backend;
 mod sandboxes;
 mod secrets;
 mod templates;
