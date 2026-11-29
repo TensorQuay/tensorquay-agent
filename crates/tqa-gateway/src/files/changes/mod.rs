@@ -108,9 +108,8 @@ async fn snapshot(
     id: &ConversationId,
 ) -> Result<(), GatewayError> {
     let conversation = crate::conversations::uuid(id)?;
-    let workspace = crate::workspaces::of_conversation(&services.pool, conversation)
-        .await?
-        .id;
+    let binding = crate::workspaces::of_conversation(&services.pool, conversation).await?;
+    let workspace = binding.id;
     let previous = store::latest(&services.pool, workspace).await?;
     let after_seq = store::last_seq(&services.pool, conversation).await?;
     let mut limits = limits(&config.files);
@@ -119,7 +118,7 @@ async fn snapshot(
     let walk = Duration::from_secs(config.files.snapshot_seconds) * 3 / 4;
     limits.deadline = Some(std::time::Instant::now() + walk);
     let storage_root = config.storage_root.clone();
-    let (snapshot, manifest) = if config.uses_block_images() {
+    let (snapshot, manifest) = if binding.block_images() {
         // The message is about to be delivered, so the conversation's runtime is live (ADR-0030).
         let read_root = storage_root.clone();
         let previous = blocking(move || {

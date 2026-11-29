@@ -188,11 +188,11 @@ impl SandboxManager {
     /// gateway never mounts or reads those, ARCHITECTURE §4.5).
     async fn storage(
         &self,
-        (workspace, quota): (uuid::Uuid, u64),
+        (workspace, quota, block_images): (uuid::Uuid, u64, bool),
         conversation: uuid::Uuid,
     ) -> Result<(WorkspaceSource, StateMount, Option<tqa_sandbox::ByteSize>), GatewayError> {
         let storage = &self.services.storage;
-        if self.config.firecracker.is_some() {
+        if block_images {
             // A new image holds the workspace's own quota: the backend adds ext4's metadata (SBX-F-025). Existing
             // images keep their size.
             let quota = tqa_sandbox::ByteSize::new(quota).map_err(|_| {
@@ -228,10 +228,14 @@ impl SandboxManager {
         .await
     }
 
-    /// The read-only skills tiers: the install tier and the conversation owner's own tier, never a sharer's. The
-    /// microVM backend mounts none until it has a block image of the trees.
-    async fn skills(&self, conversation: uuid::Uuid) -> Result<SkillsMounts, GatewayError> {
-        if self.config.uses_block_images() {
+    /// The read-only skills tiers: the install tier and the conversation owner's own tier, never a sharer's. A
+    /// microVM mounts none until it has a block image of the trees.
+    async fn skills(
+        &self,
+        conversation: uuid::Uuid,
+        block_images: bool,
+    ) -> Result<SkillsMounts, GatewayError> {
+        if block_images {
             return Ok(SkillsMounts::default());
         }
         let owner = self.owner(conversation).await?;
@@ -256,8 +260,10 @@ impl SandboxManager {
             ))
             .await?;
         let quota = crate::workspaces::quota(&self.config, bound.quota_bytes);
-        let (workspace, state, disk) = self.storage((bound.id, quota), uuid).await?;
-        let skills = self.skills(uuid).await?;
+        let (workspace, state, disk) = self
+            .storage((bound.id, quota, bound.block_images()), uuid)
+            .await?;
+        let skills = self.skills(uuid, bound.block_images()).await?;
         // Boxed: its transaction would otherwise enlarge every create future (clippy::large_futures).
         Box::pin(self.bounded(crate::environments::refresh(&self.services.pool, uuid))).await?;
         let binding = self

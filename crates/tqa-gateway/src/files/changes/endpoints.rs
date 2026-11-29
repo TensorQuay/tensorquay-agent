@@ -60,7 +60,8 @@ async fn compared(
     {
         return Err(GatewayError::NotFound);
     }
-    let workspace = access(state, user.id, id, false).await?;
+    let binding = access(state, user.id, id, false).await?;
+    let (workspace, block_images) = (binding.id, binding.block_images());
     let conversation = crate::conversations::uuid(id)?;
     let bounds = crate::io::bounded(
         state.config.io_timeout(),
@@ -80,7 +81,7 @@ async fn compared(
     .await?;
     let after = match after {
         Some(after) => Arc::new(after),
-        None => live_manifest(state, user, (id, workspace), &before).await?,
+        None => live_manifest(state, user, (id, workspace, block_images), &before).await?,
     };
     Ok(Compared {
         before,
@@ -96,13 +97,13 @@ async fn compared(
 async fn live_manifest(
     state: &State,
     user: &User,
-    (id, workspace): (&ConversationId, Uuid),
+    (id, workspace, block_images): (&ConversationId, Uuid, bool),
     before: &Manifest,
 ) -> Result<Arc<Manifest>, GatewayError> {
     let mut limits = super::limits(&state.config.files);
     limits.deadline = Some(std::time::Instant::now() + state.config.io_timeout());
     let previous = before.clone();
-    if state.config.uses_block_images() {
+    if block_images {
         let link = crate::files::holder::runtime(state, user, id, (workspace, true)).await?;
         let via = super::linked::Via {
             links: &state.links,

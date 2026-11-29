@@ -49,7 +49,6 @@ async fn gw_i_057_block_image_storage_never_touches_a_workspace_tree()
         "b".repeat(64)
     ))?;
     let storage = Storage::prepare(&config, CancellationToken::new()).await?;
-    assert!(storage.block_images());
     let id = uuid::Uuid::now_v7();
     let image = storage.workspace_image(id).await?;
     assert_eq!(
@@ -64,12 +63,15 @@ async fn gw_i_057_block_image_storage_never_touches_a_workspace_tree()
             .await
             .is_some_and(|bytes| bytes >= 8192)
     );
-    // A same-named directory is never followed or removed on this backend; only the image goes.
+    // A same-named directory is never followed or removed beside an image; only the image goes.
     std::fs::create_dir(storage.workspace_path(id))?;
     std::fs::write(storage.workspace_path(id).join("keep"), b"x")?;
     storage.remove_workspace_tree(id).await?;
     assert!(!image.exists());
     assert!(storage.workspace_path(id).join("keep").exists());
+    // Without an image, the workspace is a Docker one (both backends run side by side): its tree goes.
+    storage.remove_workspace_tree(id).await?;
+    assert!(!storage.workspace_path(id).exists());
     storage.remove_workspace_tree(id).await?;
     Ok(())
 }

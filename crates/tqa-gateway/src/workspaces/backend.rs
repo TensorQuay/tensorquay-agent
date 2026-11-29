@@ -1,0 +1,132 @@
+//! Where a workspace's tasks run (ADR-0006's amendment of 29 Nov 2026): in Docker containers or in microVMs. A
+//! workspace's storage follows its backend (a host folder, or an ext4 image only a microVM mounts) and several tasks use
+//! it in turn, so the workspace records its backend when it is made and keeps it (migration 0112). A task runs on its
+//! workspace's backend; a fork or a helper's copy takes its source's.
+//!
+//! New workspaces take the installation's choice: an administrator's on Settings › Environments, else the
+//! configuration's `[runtime] backend`. A workspace made for the Desktop environment is always a Docker one, because
+//! the Desktop runs only in containers (ADR-0039 section 10).
+use crate::GatewayError;
+use sqlx::PgConnection;
+use tqa_types::SandboxBackend;
+use uuid::Uuid;
+
+/// A backend's stored name, as the `backend` columns hold it.
+pub(crate) const fn name(backend: SandboxBackend) -> &'static str {
+    match backend {
+        SandboxBackend::Firecracker => "firecracker",
+        _ => "docker",
+    }
+}
+
+/// The backend a stored name means; `None` for any other text.
+pub(crate) fn parse(name: &str) -> Option<SandboxBackend> {
+    match name {
+        "docker" => Some(SandboxBackend::Docker),
+        "firecracker" => Some(SandboxBackend::Firecracker),
+        _ => None,
+    }
+}
+
+/// A workspace's stored backend. A workspace from before migration 0112 that no task had used has none until the
+/// gateway's start fills it ([`fill`]); it runs on the configured backend, as it always did.
+fn stored(value: Option<&str>, configured: SandboxBackend) -> Result<SandboxBackend, GatewayError> {
+    value.map_or(Ok(configured), |name| {
+        parse(name).ok_or(GatewayError::Configuration(
+            "a workspace records an unknown sandbox backend",
+        ))
+    })
+}
+
+/// Gives every workspace without a backend the configured one, before the gateway serves: those are the workspaces
+/// an earlier release made that no task had used yet, and they ran on the one backend that release had.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn fill(
+    executor: impl sqlx::PgExecutor<'_>,
+    configured: SandboxBackend,
+) -> Result<u64, GatewayError> {
+    let filled = sqlx::query!(
+        "UPDATE workspaces SET backend=$1 WHERE backend IS NULL",
+        name(configured)
+    )
+    .execute(executor)
+    .await?
+    .rows_affected();
+    if filled > 0 {
+        tracing::info!(
+            workspaces = filled,
+            backend = name(configured),
+            "workspaces without a recorded backend took the configured one"
+        );
+    }
+    Ok(filled)
+}
+
+/// The administrators' choice for new workspaces, when one is saved (`None`: the configuration's applies).
+///
+/// # Errors
+/// Storage failure, or a stored name this gateway doesn't know.
+pub(crate) async fn chosen(
+    connection: &mut PgConnection,
+) -> Result<Option<SandboxBackend>, GatewayError> {
+    let row = sqlx::query_scalar!("SELECT default_backend FROM sandbox_backend_settings WHERE id=1")
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten();
+    row.as_deref()
+        .map(|name| {
+            parse(name).ok_or(GatewayError::Configuration(
+                "the saved sandbox backend is unknown",
+            ))
+        })
+        .transpose()
+}
+
+/// Where a new workspace runs: Docker for the Desktop environment; otherwise the administrators' choice, else the
+/// configuration's.
+///
+/// # Errors
+/// As [`chosen`].
+pub(crate) async fn for_new(
+    connection: &mut PgConnection,
+    configured: SandboxBackend,
+    desktop: bool,
+) -> Result<SandboxBackend, GatewayError> {
+    if desktop {
+        return Ok(SandboxBackend::Docker);
+    }
+    Ok(chosen(connection).await?.unwrap_or(configured))
+}
+
+/// A workspace's backend.
+///
+/// # Errors
+/// `404` for a workspace that doesn't exist, storage failure.
+pub(crate) async fn of(
+    executor: impl sqlx::PgExecutor<'_>,
+    workspace: Uuid,
+    configured: SandboxBackend,
+) -> Result<SandboxBackend, GatewayError> {
+    let row = sqlx::query_scalar!("SELECT backend FROM workspaces WHERE id=$1", workspace)
+        .fetch_optional(executor)
+        .await?
+        .ok_or(GatewayError::NotFound)?;
+    stored(row.as_deref(), configured)
+}
+
+/// Whether a task of an environment declaring `desktop` may run on a workspace of `backend`: only in Docker.
+///
+/// # Errors
+/// `409 desktop_needs_docker` for a microVM workspace.
+pub(crate) fn admits_desktop(backend: SandboxBackend, desktop: bool) -> Result<(), GatewayError> {
+    if desktop && backend == SandboxBackend::Firecracker {
+        return Err(GatewayError::Conflict("desktop_needs_docker"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "backend_tests.rs"]
+mod tests;

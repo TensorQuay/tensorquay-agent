@@ -26,19 +26,23 @@ use crate::{GatewayError, app::State};
 pub(crate) enum Workspace {
     /// Its directory on the host (Docker).
     Directory(PathBuf),
-    /// The task's own live runtime (microVM installs): the task is running, since it is the one calling.
+    /// The task's own live runtime (a microVM workspace): the task is running, since it is the one calling.
     Runtime(ConversationId),
 }
 
 /// The workspace of `conversation`, a task that is running now.
 ///
 /// # Errors
-/// `409 files_unavailable` on the microVM when its runtime isn't linked; `404` for a deleted task; store failures.
+/// `409 files_unavailable` for a microVM workspace whose runtime isn't linked; `404` for a deleted task; store failures.
 pub(crate) async fn workspace(
     state: &State,
     conversation: Uuid,
 ) -> Result<Workspace, GatewayError> {
-    if state.config.uses_block_images() {
+    let binding = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        crate::workspaces::of_conversation(&state.pool, conversation).await
+    })
+    .await?;
+    if binding.block_images() {
         let id: ConversationId = conversation
             .to_string()
             .parse()
@@ -49,10 +53,6 @@ pub(crate) async fn workspace(
             Err(GatewayError::FilesUnavailable)
         };
     }
-    let binding = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        crate::workspaces::of_conversation(&state.pool, conversation).await
-    })
-    .await?;
     Ok(Workspace::Directory(
         state.storage.workspace(binding.id).await?,
     ))

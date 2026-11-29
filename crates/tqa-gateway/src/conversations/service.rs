@@ -15,20 +15,21 @@ pub(crate) async fn create_owned(
 ) -> Result<Conversation, GatewayError> {
     let creation = Creation::new(state, owner, title, route)?.with_template(state, None)?;
     let id = Uuid::now_v7();
-    // On the microVM backend the workspace is an image the backend creates; nothing is created on the host here.
-    let path = if state.config.uses_block_images() {
-        None
-    } else {
-        Some(state.storage.workspace(id).await?)
-    };
+    let configured = state.config.backend;
+    let mut path = None;
     let created = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
+        let backend = creation.new_backend(&mut transaction, configured).await?;
+        // A microVM workspace is an image its backend creates; nothing is made on the host for it here.
+        if backend == SandboxBackend::Docker {
+            path = Some(state.storage.workspace(id).await?);
+        }
         let workspace = crate::workspaces::bind(
             &mut transaction,
             owner,
             (None, creation.workspace_quota()),
-            id,
-            creation.title(),
+            (backend, configured),
+            (id, creation.title()),
         )
         .await?;
         let conversation = creation.insert(&mut transaction, id, workspace).await?;
@@ -52,8 +53,9 @@ pub(super) struct Creation<'a> {
     owner: Uuid,
     title: &'a str,
     route: &'a str,
-    backend: &'static str,
     template: String,
+    /// The environment declares `desktop`, which runs only in Docker (ADR-0039 section 10).
+    desktop: bool,
     digest: String,
     /// The install catalogue's enabled-by-default MCP servers; a profile's set once profiles exist (GW-I-025).
     mcp_servers: Vec<String>,
@@ -74,19 +76,14 @@ impl<'a> Creation<'a> {
     ) -> Result<Self, GatewayError> {
         let title = valid_title(title)?;
         allowed_route(state, route)?;
-        let backend = match state.config.backend {
-            SandboxBackend::Docker => "docker",
-            SandboxBackend::Firecracker => "firecracker",
-            _ => return Err(GatewayError::Configuration("unsupported runtime backend")),
-        };
         let mcp_servers = state.config.mcp.defaults();
         let connectors = default_connectors(state, mcp_servers.len());
         Ok(Self {
             owner,
             title,
             route,
-            backend,
             template: String::new(),
+            desktop: false,
             digest: String::new(),
             mcp_servers,
             connectors,
@@ -140,6 +137,10 @@ impl<'a> Creation<'a> {
         let template = crate::environments::choose(&snapshot, name)?;
         template.name().clone_into(&mut self.template);
         self.digest.clone_from(&template.environment().digest);
+        self.desktop = template
+            .environment()
+            .capabilities
+            .contains(&tqa_types::Capability::Desktop);
         self.workspace_quota = crate::workspaces::quota_for(&state.config, template);
         Ok(self)
     }
@@ -149,13 +150,31 @@ impl<'a> Creation<'a> {
         self.workspace_quota
     }
 
-    /// Inserts the conversation bound to `workspace` (the caller may bind it: see `crate::workspaces::bind`).
+    /// Where a workspace created for this conversation runs (see [`crate::workspaces::backend::for_new`]).
+    ///
+    /// # Errors
+    /// Storage failure.
+    pub(super) async fn new_backend(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        configured: SandboxBackend,
+    ) -> Result<SandboxBackend, GatewayError> {
+        crate::workspaces::backend::for_new(connection, configured, self.desktop).await
+    }
+
+    /// Inserts the conversation bound to `workspace`, which runs on `backend` (the caller may bind it: see
+    /// `crate::workspaces::bind`): a task runs on its workspace's backend, and a Desktop task only on a Docker one.
+    ///
+    /// # Errors
+    /// `409 desktop_needs_docker` for a Desktop task on a microVM workspace, storage failure.
     pub(super) async fn insert(
         &self,
         connection: &mut sqlx::PgConnection,
         id: Uuid,
-        workspace: Uuid,
+        (workspace, backend): (Uuid, SandboxBackend),
     ) -> Result<Conversation, GatewayError> {
+        crate::workspaces::backend::admits_desktop(backend, self.desktop)?;
+        let backend = crate::workspaces::backend::name(backend);
         let (profile_id, profile_version, profile) = self
             .profile
             .clone()
@@ -164,7 +183,7 @@ impl<'a> Creation<'a> {
             });
         let record = sqlx::query_as!(Record,
             "INSERT INTO conversations (id, owner_id, title, model_route, backend, template, template_digest, workspace_id, mcp_servers, connectors, profile_id, profile_version, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\"",
-            id, self.owner, self.title, self.route, self.backend, self.template, self.digest, workspace, &self.mcp_servers, &self.connectors, profile_id, profile_version, profile).fetch_one(connection).await?;
+            id, self.owner, self.title, self.route, backend, self.template, self.digest, workspace, &self.mcp_servers, &self.connectors, profile_id, profile_version, profile).fetch_one(connection).await?;
         record.try_into()
     }
 

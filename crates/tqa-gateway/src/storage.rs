@@ -20,9 +20,7 @@ pub(crate) struct Storage {
     root: Arc<PathBuf>,
     timeout: std::time::Duration,
     cancel: CancellationToken,
-    /// Workspaces are `workspaces/<id>.ext4` images (the microVM backend); the gateway never mounts or reads them.
-    block_images: bool,
-    /// The resolved install tier of read-only skills; `None` when not configured or on the microVM backend.
+    /// The resolved install tier of read-only skills; `None` when not configured. Only Docker sandboxes mount it.
     skills_install: Option<Arc<PathBuf>>,
 }
 
@@ -44,13 +42,12 @@ impl Storage {
             root: Arc::new(root),
             timeout: config.io_timeout(),
             cancel,
-            block_images: config.uses_block_images(),
             skills_install: None,
         })
     }
 
     /// Resolves `[skills] root` against this storage root and the installation's secret and configuration files. It is
-    /// checked on every backend but mounted only by Docker, so the microVM backend keeps no install tier.
+    /// checked on every backend but mounted only by Docker sandboxes.
     pub async fn with_skills(
         mut self,
         config: &GatewayConfig,
@@ -71,7 +68,7 @@ impl Storage {
             crate::skills::resolve_install_tier(root, &protected),
         )
         .await?;
-        self.skills_install = (!self.block_images).then(|| Arc::new(resolved));
+        self.skills_install = Some(Arc::new(resolved));
         Ok(self)
     }
 
@@ -103,11 +100,6 @@ impl Storage {
         Some(metadata.blocks().saturating_mul(512))
     }
 
-    /// Whether workspaces are block images rather than directories.
-    pub const fn block_images(&self) -> bool {
-        self.block_images
-    }
-
     /// A workspace's directory, without creating it.
     pub fn workspace_path(&self, id: uuid::Uuid) -> PathBuf {
         self.root.join("workspaces").join(id.to_string())
@@ -122,25 +114,23 @@ impl Storage {
         Ok(path)
     }
 
-    /// Removes a deleted workspace's directory tree. Symbolic links inside it are removed, never followed.
+    /// Removes a deleted workspace's files: a microVM workspace's image when there is one (the image is the workspace:
+    /// a same-named directory is never followed or removed then, and nothing inside the image is read), otherwise a
+    /// Docker workspace's directory tree, whose symbolic links are removed, never followed. Only the gateway writes
+    /// under its private storage root, and it makes an image only for a microVM workspace and a directory only for a
+    /// Docker one.
     ///
     /// # Errors
     /// A storage failure or the bound elapsing.
     pub async fn remove_workspace_tree(&self, id: uuid::Uuid) -> Result<(), GatewayError> {
         let path = self.root.join("workspaces").join(id.to_string());
-        if self.block_images {
-            // The image is the workspace; there is no tree, and nothing inside it is read.
-            let image = path.with_extension("ext4");
-            return crate::io::bounded(self.timeout, &self.cancel, async {
-                match tokio::fs::remove_file(&image).await {
-                    Ok(()) => Ok(()),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(GatewayError::from(error)),
-                }
-            })
-            .await;
-        }
+        let image = path.with_extension("ext4");
         crate::io::bounded(self.timeout, &self.cancel, async {
+            match tokio::fs::remove_file(&image).await {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(GatewayError::from(error)),
+            }
             match tokio::fs::remove_dir_all(&path).await {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

@@ -205,6 +205,15 @@ impl Slot {
         }
     }
 
+    /// Whether the sandbox is a microVM (its workspace an image the gateway never reads); `false` without one.
+    fn on_microvm(&self) -> bool {
+        self.handle.lock().is_ok_and(|handle| {
+            handle
+                .as_ref()
+                .is_some_and(|handle| handle.kind == tqa_sandbox::BackendKind::Firecracker)
+        })
+    }
+
     /// Serves nothing: no sandbox, no worker, no turn in flight, and no teardown whose sandbox may still exist
     /// (`unconfirmed`, or a retry running). A switch, a refusal or a busy turn only means something beside a sandbox,
     /// so one left on a slot without one doesn't keep it.
