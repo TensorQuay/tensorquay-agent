@@ -409,6 +409,17 @@ impl SandboxManager {
         Some(rootfs_code(status))
     }
 
+    /// Whether a build of an environment image's microVM root filesystem is on disk, unverified (placing a new
+    /// workspace): `None` when microVMs don't run here or it couldn't be read in time.
+    pub(crate) async fn rootfs_built(&self, image: &str) -> Option<bool> {
+        let backend = self.backend.firecracker()?;
+        let pin: tqa_sandbox::ImageRef = image.parse().ok()?;
+        tokio::time::timeout(self.config.io_timeout(), backend.template_built(&pin))
+            .await
+            .ok()?
+            .ok()
+    }
+
     /// Where a task's sandbox runs, as its notices say it: as its slot learned it, else the configured backend (a task
     /// runs on its workspace's backend, recorded on the task).
     pub(crate) fn sandbox_backend(&self, id: &ConversationId) -> tqa_types::SandboxBackend {

@@ -2724,6 +2724,7 @@
     "environments.where.counts": "Không gian làm việc trong container Docker: {docker} · trong microVM: {microvm}",
     "environments.where.desktop": "Desktop chỉ chạy trong container Docker, nên tác vụ Desktop luôn nhận không gian làm việc Docker.",
     "environments.where.save": "Lưu",
+    "environments.where.followConfiguration": "Theo cấu hình ({where})",
     "environments.where.saved": "Các không gian làm việc mới giờ chạy trong {where}.",
     "environments.where.confirmTitle": "Chạy các không gian làm việc mới trong {where}?",
     "environments.where.confirmBody": "Các không gian làm việc hiện có tiếp tục chạy ở nơi của chúng. Tác vụ Desktop vẫn dùng không gian làm việc Docker.",

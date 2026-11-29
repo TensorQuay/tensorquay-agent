@@ -882,6 +882,8 @@ fn start_background(gateway: &Gateway, own_backend: bool) {
     if own_backend {
         start_built_ins(gateway);
         start_engine_checks(gateway);
+        // MicroVMs where new workspaces run: their environments' root filesystems are built (ADR-0006's amendment).
+        crate::environments::rootfs_builds::when_microvms_are_the_default(&gateway.state);
     }
 }
 

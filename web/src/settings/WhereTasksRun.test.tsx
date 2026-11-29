@@ -27,26 +27,31 @@ function fake(
   current: SandboxBackend,
   put?: SandboxBackendApi["putSandboxBackend"],
 ) {
-  const saved: SandboxBackendApi["putSandboxBackend"] = (write) =>
-    Promise.resolve({
-      ...current,
-      default: write.default ?? current.configured,
+  // The gateway's view: a save is what the next read answers.
+  let latest = current;
+  const saved: SandboxBackendApi["putSandboxBackend"] = (write) => {
+    latest = {
+      ...latest,
+      default: write.default ?? latest.configured,
       chosen: write.default,
-      version: current.version + 1,
-    });
+      version: latest.version + 1,
+    };
+    return Promise.resolve(latest);
+  };
   return {
-    sandboxBackend: vi.fn(() => Promise.resolve(current)),
+    sandboxBackend: vi.fn(() => Promise.resolve(latest)),
     putSandboxBackend: vi.fn(put ?? saved),
-    buildRootfs: vi.fn(() =>
-      Promise.resolve({
-        ...current,
-        environments: current.environments.map((item) =>
+    buildRootfs: vi.fn(() => {
+      latest = {
+        ...latest,
+        environments: latest.environments.map((item) =>
           item.rootfs === "ready"
             ? item
             : { ...item, rootfs: "building" as const },
         ),
-      }),
-    ),
+      };
+      return Promise.resolve(latest);
+    }),
   };
 }
 
@@ -187,5 +192,41 @@ describe("WEB-U-555 where tasks run", () => {
     expect(api.buildRootfs).toHaveBeenCalledTimes(1);
     // Nothing left to start: the button goes while they build.
     expect(screen.queryByRole("button", { name: "Build them now" })).toBeNull();
+  });
+
+  it("hands a saved choice back to the configuration after a confirm, and the word stays after the read", async () => {
+    const api = fake(
+      backend({
+        chosen: "firecracker",
+        default: "firecracker",
+        version: 2,
+        firecracker: READY,
+      }),
+    );
+    show(api);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Follow the configuration (Docker containers)",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Run new workspaces in Docker containers?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("New workspaces now run in Docker containers."),
+    ).toBeVisible();
+    expect(api.putSandboxBackend).toHaveBeenCalledWith(
+      { default: null, version: 2 },
+      expect.any(String),
+    );
+    // The answer's newer version starts the form again; the confirmation is still said.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.getByText("New workspaces now run in Docker containers."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^Follow the configuration/ }),
+    ).toBeNull();
   });
 });

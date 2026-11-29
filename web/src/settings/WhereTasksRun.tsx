@@ -65,6 +65,8 @@ function refusal(error: Error): MessageKey {
  */
 export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
   const t = useT();
+  // Here, not in the form: a save reads the choice again, which starts the form anew, and the word stays.
+  const [notice, setNotice] = useState<string | null>(null);
   const read = useQuery({
     queryKey: SANDBOX_BACKEND_KEY,
     queryFn: ({ signal }) => api.sandboxBackend(signal),
@@ -86,7 +88,13 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
         />
       ) : (
         // A newer choice read (another administrator's, after a conflict) starts the form again from it.
-        <Choice key={read.data.version} api={api} current={read.data} />
+        <Choice
+          key={read.data.version}
+          api={api}
+          current={read.data}
+          notice={notice}
+          onNotice={setNotice}
+        />
       )}
     </PageSection>
   );
@@ -95,38 +103,44 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
 function Choice({
   api,
   current,
+  notice,
+  onNotice: setNotice,
 }: {
   api: SandboxBackendApi;
   current: SandboxBackend;
+  notice: string | null;
+  onNotice: (notice: string | null) => void;
 }) {
   const t = useT();
   const cache = useQueryClient();
   const name = useId();
   const [selected, setSelected] = useState<SandboxBackendName>(current.default);
-  const [asking, setAsking] = useState(false);
+  // What the open confirm saves: a backend, or `null` to follow the configuration; `undefined` while none is open.
+  const [asking, setAsking] = useState<SandboxBackendName | null | undefined>(
+    undefined,
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [buildError, setBuildError] = useState(false);
   const readiness = (backend: SandboxBackendName) =>
     backend === "docker" ? current.docker : current.firecracker;
   const ready = readiness(selected).ready;
   const changed = selected !== current.default;
-  async function save() {
+  async function save(target: SandboxBackendName | null) {
     setPending(true);
     setError(null);
     try {
       const saved = await api.putSandboxBackend(
-        { default: selected, version: current.version },
+        { default: target, version: current.version },
         newActionKey(),
+      );
+      setAsking(undefined);
+      setNotice(
+        t("environments.where.saved", { where: t(LABELS[saved.default]) }),
       );
       cache.setQueryData(SANDBOX_BACKEND_KEY, saved);
       // Choosing microVMs starts their builds after the answer: the next read shows them.
       void cache.invalidateQueries({ queryKey: SANDBOX_BACKEND_KEY });
-      setAsking(false);
-      setNotice(
-        t("environments.where.saved", { where: t(LABELS[saved.default]) }),
-      );
     } catch (failure) {
       const refused = failure instanceof Error ? failure : new Error("refused");
       setError(refused);
@@ -231,23 +245,37 @@ function Choice({
           disabled={!changed || !ready}
           onClick={() => {
             setError(null);
-            setAsking(true);
+            setAsking(selected);
           }}
         >
           {t("environments.where.save")}
         </Button>
+        {/* A saved choice overrides gateway.toml; this hands the choice back to it. */}
+        {current.chosen !== null && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setError(null);
+              setAsking(null);
+            }}
+          >
+            {t("environments.where.followConfiguration", {
+              where: t(LABELS[current.configured]),
+            })}
+          </Button>
+        )}
       </div>
-      {asking && (
+      {asking !== undefined && (
         <ConfirmDialog
           title={t("environments.where.confirmTitle", {
-            where: t(LABELS[selected]),
+            where: t(LABELS[asking ?? current.configured]),
           })}
           confirm={t("environments.where.save")}
           pending={pending}
           error={error}
           errorCopy={(failure) => t(refusal(failure))}
-          onConfirm={() => void save()}
-          onClose={() => setAsking(false)}
+          onConfirm={() => void save(asking)}
+          onClose={() => setAsking(undefined)}
         >
           <p>{t("environments.where.confirmBody")}</p>
         </ConfirmDialog>

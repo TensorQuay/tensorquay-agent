@@ -51,3 +51,21 @@ fn gw_u_242_a_new_desktop_workspace_is_docker_where_docker_runs_and_refused_else
         Err(GatewayError::Conflict("desktop_needs_docker"))
     ));
 }
+
+#[test]
+fn gw_u_242_a_new_workspace_runs_where_its_tasks_can_start_now() {
+    let here = |microvm_ready, docker_runs| Here {
+        configured: SandboxBackend::Docker,
+        docker_runs,
+        microvm_ready,
+    };
+    let (docker, vm) = (SandboxBackend::Docker, SandboxBackend::Firecracker);
+    // The choice where it can start.
+    assert_eq!(place(vm, here(true, true)), vm);
+    assert_eq!(place(docker, here(true, true)), docker);
+    // MicroVMs not ready (or the environment without a root filesystem): Docker, where it runs.
+    assert_eq!(place(vm, here(false, true)), docker);
+    // Docker not running (microVMs alone): microVMs, even when not ready; nothing else could start it.
+    assert_eq!(place(docker, here(true, false)), vm);
+    assert_eq!(place(vm, here(false, false)), vm);
+}

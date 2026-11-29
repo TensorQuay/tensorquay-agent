@@ -2725,6 +2725,7 @@
     "environments.where.counts": "Docker கொள்கலன்களில் உள்ள பணியிடங்கள்: {docker} · microVM-களில்: {microvm}",
     "environments.where.desktop": "டெஸ்க்டாப் Docker கொள்கலன்களில் மட்டுமே இயங்கும், எனவே டெஸ்க்டாப் பணிக்கு எப்போதும் Docker பணியிடம் கிடைக்கும்.",
     "environments.where.save": "சேமி",
+    "environments.where.followConfiguration": "கட்டமைப்பைப் பின்பற்று ({where})",
     "environments.where.saved": "புதிய பணியிடங்கள் இப்போது {where}-இல் இயங்குகின்றன.",
     "environments.where.confirmTitle": "புதிய பணியிடங்களை {where}-இல் இயக்கவா?",
     "environments.where.confirmBody": "ஏற்கனவே உள்ள பணியிடங்கள் இருக்கும் இடத்திலேயே தொடர்ந்து இயங்கும். டெஸ்க்டாப் பணிகள் தொடர்ந்து Docker பணியிடங்களைப் பயன்படுத்தும்.",

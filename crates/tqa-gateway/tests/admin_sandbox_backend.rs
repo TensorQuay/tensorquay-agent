@@ -148,6 +148,13 @@ async fn gw_i_404_a_ready_backend_is_chosen_with_its_version_and_the_next_worksp
         )
         .await?;
         assert_eq!(status, 400);
+        // A body without the choice never clears it: refused, naming the field.
+        let (status, missing) = put(f, &admin, json!({"version": 1})).await?;
+        assert_eq!(status, 400, "{missing}");
+        assert_eq!(
+            missing["error"]["details"][0]["field"], "default",
+            "{missing}"
+        );
 
         // The next new workspace runs in a microVM, and the count says so.
         let (status, workspace) = call(

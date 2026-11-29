@@ -417,7 +417,11 @@ pub(crate) fn source_date_epoch(created: Option<&str>) -> Result<i64, SandboxErr
     let (stamp, zone) = if let Some(stamp) = text.strip_suffix('Z') {
         (stamp, 0)
     } else {
-        let at = text.len().checked_sub(6).ok_or_else(malformed)?;
+        let at = text
+            .len()
+            .checked_sub(6)
+            .filter(|at| text.is_char_boundary(*at))
+            .ok_or_else(malformed)?;
         let (stamp, zone) = text.split_at(at);
         let sign = match zone.as_bytes().first() {
             Some(b'+') => 1,

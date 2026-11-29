@@ -8,7 +8,15 @@ mod support;
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{Fixture, TestResult};
+use support::{BESIDE_DOCKER, Fixture, TestResult};
+
+/// The microVMs beside Docker, so a microVM workspace can be made (the fixture's one engine serves both).
+fn beside() -> String {
+    format!(
+        "{BESIDE_DOCKER}\n[firecracker]\nvmm_image='sha256:{}'\n",
+        "b".repeat(64)
+    )
+}
 use tqa_gateway::MIGRATOR;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -93,7 +101,7 @@ async fn choose(f: &Fixture, backend: Option<&str>) -> TestResult {
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPool) -> TestResult {
-    support::run(pool, async |f| {
+    support::run_configured(pool, None, &beside(), async |f| {
         let (_, cookie) = f.admin().await?;
         // Nothing chosen: the configured backend (the fixture's is Docker).
         let docker = workspace(f, &cookie, "Before").await?;
@@ -180,7 +188,8 @@ async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult
     let templates = format!(
         "[[templates]]\nname='workstation'\ndisplay_name='Workstation'\nimage='{image}'\ncapabilities=['shell']\n\
          default=true\n[[templates]]\nname='desktop'\ndisplay_name='Desktop'\nimage='{image}'\n\
-         capabilities=['shell','browser','desktop']\n"
+         capabilities=['shell','browser','desktop']\n{}",
+        beside()
     );
     support::run_configured(pool, None, &templates, async |f| {
         let (_, cookie) = f.admin().await?;
@@ -228,6 +237,38 @@ async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult
         .await?;
         assert_eq!(status, 201, "{other}");
         assert_eq!(task_backend(f, other["id"].as_str().ok_or("id")?).await?, "firecracker");
+        Ok(())
+    })
+    .await
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_403_a_choice_that_cant_start_now_places_new_workspaces_where_they_can(
+    pool: PgPool,
+) -> TestResult {
+    // MicroVMs chosen, but not set up here (no [firecracker] section): a workspace keeps its backend for good, so a new
+    // one goes where its tasks can start, Docker, rather than where none ever would.
+    support::run(pool, async |f| {
+        let (_, cookie) = f.admin().await?;
+        choose(f, Some("firecracker")).await?;
+        let placed = workspace(f, &cookie, "Placed").await?;
+        assert_eq!(
+            workspace_backend(f, &placed).await?.as_deref(),
+            Some("docker")
+        );
+        let (status, own) = task(
+            f,
+            &cookie,
+            "placed-task",
+            json!({"title": "Own", "model_route": "local"}),
+        )
+        .await?;
+        assert_eq!(status, 201, "{own}");
+        assert_eq!(
+            task_backend(f, own["id"].as_str().ok_or("id")?).await?,
+            "docker"
+        );
         Ok(())
     })
     .await

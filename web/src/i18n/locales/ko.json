@@ -2724,6 +2724,7 @@
     "environments.where.counts": "Docker 컨테이너의 작업 공간: {docker} · microVM의 작업 공간: {microvm}",
     "environments.where.desktop": "데스크톱은 Docker 컨테이너에서만 실행되므로 데스크톱 작업은 항상 Docker 작업 공간을 사용합니다.",
     "environments.where.save": "저장",
+    "environments.where.followConfiguration": "구성 파일 따르기({where})",
     "environments.where.saved": "이제 새 작업 공간은 {where}에서 실행됩니다.",
     "environments.where.confirmTitle": "새 작업 공간을 {where}에서 실행할까요?",
     "environments.where.confirmBody": "기존 작업 공간은 지금 있는 곳에서 계속 실행됩니다. 데스크톱 작업은 계속 Docker 작업 공간을 사용합니다.",

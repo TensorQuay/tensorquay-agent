@@ -2721,6 +2721,7 @@
     "environments.where.counts": "Ruang kerja dalam bekas Docker: {docker} · dalam microVM: {microvm}",
     "environments.where.desktop": "Desktop hanya berjalan dalam bekas Docker, jadi tugas Desktop sentiasa mendapat ruang kerja Docker.",
     "environments.where.save": "Simpan",
+    "environments.where.followConfiguration": "Ikut konfigurasi ({where})",
     "environments.where.saved": "Ruang kerja baharu kini berjalan dalam {where}.",
     "environments.where.confirmTitle": "Jalankan ruang kerja baharu dalam {where}?",
     "environments.where.confirmBody": "Ruang kerja sedia ada terus berjalan di tempatnya. Tugas Desktop masih menggunakan ruang kerja Docker.",

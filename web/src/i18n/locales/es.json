@@ -2717,6 +2717,7 @@
     "environments.where.counts": "Espacios de trabajo en contenedores Docker: {docker} · en microVM: {microvm}",
     "environments.where.desktop": "El Escritorio solo se ejecuta en contenedores Docker, así que una tarea de Escritorio siempre recibe un espacio de trabajo Docker.",
     "environments.where.save": "Guardar",
+    "environments.where.followConfiguration": "Seguir la configuración ({where})",
     "environments.where.saved": "Los espacios de trabajo nuevos ahora se ejecutan en {where}.",
     "environments.where.confirmTitle": "¿Ejecutar los espacios de trabajo nuevos en {where}?",
     "environments.where.confirmBody": "Los espacios de trabajo existentes siguen ejecutándose donde están. Las tareas de Escritorio siguen usando espacios de trabajo Docker.",

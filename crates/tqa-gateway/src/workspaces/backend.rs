@@ -92,13 +92,62 @@ pub(crate) async fn chosen(
 /// `409 desktop_needs_docker` for a Desktop where Docker doesn't run, as [`chosen`].
 pub(crate) async fn for_new(
     connection: &mut PgConnection,
-    (configured, docker_runs): (SandboxBackend, bool),
+    here: Here,
     desktop: bool,
 ) -> Result<SandboxBackend, GatewayError> {
     if desktop {
-        return desktop_backend(docker_runs);
+        return desktop_backend(here.docker_runs);
     }
-    Ok(chosen(connection).await?.unwrap_or(configured))
+    let wanted = chosen(connection).await?.unwrap_or(here.configured);
+    let placed = place(wanted, here);
+    if placed != wanted {
+        tracing::info!(
+            wanted = name(wanted),
+            placed = name(placed),
+            "a new workspace runs where its tasks can start now"
+        );
+    }
+    Ok(placed)
+}
+
+/// What decides where a new workspace runs, beside the saved choice: this computer now.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Here {
+    pub(crate) configured: SandboxBackend,
+    pub(crate) docker_runs: bool,
+    /// Whether microVMs run here and the workspace's environment has a root filesystem built (or it can't be told now).
+    pub(crate) microvm_ready: bool,
+}
+
+/// Reads [`Here`] for a workspace of the environment pinned as `image`.
+pub(crate) async fn here(state: &crate::app::State, image: &str) -> Here {
+    let manager = &state.manager;
+    let microvm_runs = manager.backend_ready(SandboxBackend::Firecracker).is_ok();
+    // Whether a build is on disk, unverified: cheap, so a new task never waits on hashing an image. An outdated build
+    // counts as there; the page offers to build it again.
+    let built = if microvm_runs {
+        manager.rootfs_built(image).await
+    } else {
+        None
+    };
+    Here {
+        configured: state.config.backend,
+        docker_runs: manager.backend_ready(SandboxBackend::Docker).is_ok(),
+        microvm_ready: microvm_runs && built.unwrap_or(true),
+    }
+}
+
+/// The wanted backend where its tasks can start now, else the other one where they can: a workspace keeps its backend
+/// for good, so one made where nothing can start its tasks (microVMs not ready, or its environment without a root
+/// filesystem yet) would never run.
+const fn place(wanted: SandboxBackend, here: Here) -> SandboxBackend {
+    match wanted {
+        SandboxBackend::Firecracker if !here.microvm_ready && here.docker_runs => {
+            SandboxBackend::Docker
+        }
+        SandboxBackend::Docker if !here.docker_runs => SandboxBackend::Firecracker,
+        other => other,
+    }
 }
 
 /// A new Desktop workspace's backend: Docker, where Docker runs.

@@ -2733,6 +2733,7 @@
     "environments.where.counts": "Docker 容器中的工作区：{docker} · microVM 中的工作区：{microvm}",
     "environments.where.desktop": "桌面只能在 Docker 容器中运行，因此桌面任务总是使用 Docker 工作区。",
     "environments.where.save": "保存",
+    "environments.where.followConfiguration": "遵循配置文件（{where}）",
     "environments.where.saved": "新工作区现在在{where}中运行。",
     "environments.where.confirmTitle": "在{where}中运行新工作区？",
     "environments.where.confirmBody": "现有工作区继续在原来的位置运行。桌面任务仍使用 Docker 工作区。",

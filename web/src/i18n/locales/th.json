@@ -2723,6 +2723,7 @@
     "environments.where.counts": "พื้นที่ทำงานในคอนเทนเนอร์ Docker: {docker} · ใน microVM: {microvm}",
     "environments.where.desktop": "เดสก์ท็อปรันได้เฉพาะในคอนเทนเนอร์ Docker งานเดสก์ท็อปจึงได้พื้นที่ทำงาน Docker เสมอ",
     "environments.where.save": "บันทึก",
+    "environments.where.followConfiguration": "ทำตามการกำหนดค่า ({where})",
     "environments.where.saved": "ตอนนี้พื้นที่ทำงานใหม่จะรันใน {where}",
     "environments.where.confirmTitle": "รันพื้นที่ทำงานใหม่ใน {where} ใช่ไหม",
     "environments.where.confirmBody": "พื้นที่ทำงานที่มีอยู่จะรันต่อในที่เดิม งานเดสก์ท็อปยังใช้พื้นที่ทำงาน Docker",

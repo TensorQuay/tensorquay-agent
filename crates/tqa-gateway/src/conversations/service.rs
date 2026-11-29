@@ -16,10 +16,11 @@ pub(crate) async fn create_owned(
     let creation = Creation::new(state, owner, title, route)?.with_template(state, None)?;
     let id = Uuid::now_v7();
     let configured = state.config.backend;
+    let here = creation.here(state).await;
     let mut path = None;
     let created = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
-        let backend = creation.new_backend(&mut transaction, state).await?;
+        let backend = creation.new_backend(&mut transaction, here).await?;
         // A microVM workspace is an image its backend creates; nothing is made on the host for it here.
         if backend == SandboxBackend::Docker {
             path = Some(state.storage.workspace(id).await?);
@@ -150,6 +151,11 @@ impl<'a> Creation<'a> {
         self.workspace_quota
     }
 
+    /// This computer as a new workspace for this conversation's environment finds it, read before any transaction.
+    pub(super) async fn here(&self, state: &State) -> crate::workspaces::backend::Here {
+        crate::workspaces::backend::here(state, &self.digest).await
+    }
+
     /// Where a workspace created for this conversation runs (see [`crate::workspaces::backend::for_new`]).
     ///
     /// # Errors
@@ -157,15 +163,9 @@ impl<'a> Creation<'a> {
     pub(super) async fn new_backend(
         &self,
         connection: &mut sqlx::PgConnection,
-        state: &State,
+        here: crate::workspaces::backend::Here,
     ) -> Result<SandboxBackend, GatewayError> {
-        let docker_runs = state.manager.backend_ready(SandboxBackend::Docker).is_ok();
-        crate::workspaces::backend::for_new(
-            connection,
-            (state.config.backend, docker_runs),
-            self.desktop,
-        )
-        .await
+        crate::workspaces::backend::for_new(connection, here, self.desktop).await
     }
 
     /// Inserts the conversation bound to `workspace`, which runs on `backend` (the caller may bind it: see

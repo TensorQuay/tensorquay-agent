@@ -2714,6 +2714,7 @@
     "environments.where.counts": "Espaces de travail dans des conteneurs Docker : {docker} · dans des microVM : {microvm}",
     "environments.where.desktop": "Le Bureau ne s'exécute que dans des conteneurs Docker : une tâche Bureau reçoit donc toujours un espace de travail Docker.",
     "environments.where.save": "Enregistrer",
+    "environments.where.followConfiguration": "Suivre la configuration ({where})",
     "environments.where.saved": "Les nouveaux espaces de travail s'exécutent désormais dans {where}.",
     "environments.where.confirmTitle": "Exécuter les nouveaux espaces de travail dans {where} ?",
     "environments.where.confirmBody": "Les espaces de travail existants continuent de s'exécuter là où ils sont. Les tâches Bureau utilisent toujours des espaces de travail Docker.",

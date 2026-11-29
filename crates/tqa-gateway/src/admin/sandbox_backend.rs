@@ -54,6 +54,9 @@ struct Readiness {
 
 #[derive(Debug, Serialize)]
 struct Environment {
+    /// Its image's pin, which a build is asked for by; never in the answer.
+    #[serde(skip)]
+    image: String,
     name: String,
     display_name: String,
     /// `ready`, `building`, `failed` (the last build), `missing`, `outdated`, `mismatch`, `foreign`, `ambiguous` or
@@ -108,16 +111,7 @@ pub(crate) async fn put(
     body: Bytes,
 ) -> Result<Response, GatewayError> {
     require_admin(&user)?;
-    let write: Write =
-        serde_json::from_slice(&body).map_err(|_| invalid("body", InvalidReason::BodyInvalid))?;
-    if write.version < 0 {
-        return Err(invalid("version", InvalidReason::VersionInvalid));
-    }
-    let wanted = write
-        .default
-        .as_deref()
-        .map(|text| parse(text).ok_or(invalid("default", InvalidReason::ParameterInvalid)))
-        .transpose()?;
+    let (write, wanted) = parse_write(&body)?;
     let request = serde_json::to_value(&write)?;
     let keyed = keyed(
         &headers,
@@ -182,12 +176,11 @@ pub(crate) async fn put(
         Ok(Ok(answer))
     })
     .await?;
-    let started =
-        written.is_ok() && wanted.unwrap_or(state.config.backend) == SandboxBackend::Firecracker;
+    let fresh = written.is_ok();
     let (Ok(answer) | Err(answer)) = written;
     // MicroVMs chosen: every environment not ready for them is built in the background, said by the next read.
-    if started {
-        crate::environments::rootfs_builds::start_missing(&state).await;
+    if fresh {
+        crate::environments::rootfs_builds::when_microvms_are_the_default(&state);
     }
     Ok((StatusCode::OK, Json(answer)).into_response())
 }
@@ -205,7 +198,23 @@ pub(crate) async fn build(
     if ready(&state, SandboxBackend::Firecracker).is_err() {
         return Err(GatewayError::Conflict("backend_not_ready"));
     }
-    let started = crate::environments::rootfs_builds::start_missing(&state).await;
+    // One round of reads: the environments' state now, then a build for each one not ready, said as building.
+    let mut here = host(&state).await;
+    let missing: Vec<String> = here
+        .environments
+        .iter()
+        .filter(|item| !matches!(item.rootfs, "ready" | "building"))
+        .map(|item| item.image.clone())
+        .collect();
+    let started = crate::environments::rootfs_builds::start(&state, missing.clone());
+    for item in &mut here.environments {
+        if missing.contains(&item.image)
+            && state.rootfs_builds.of(&item.image)
+                == Some(crate::environments::rootfs_builds::Build::Building)
+        {
+            item.rootfs = "building";
+        }
+    }
     tracing::info!(user_id = %user.id, started, "microVM root filesystem builds asked for");
     let (chosen, version, workspaces) =
         crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
@@ -318,27 +327,60 @@ fn view(
 /// couldn't be read in time.
 async fn rootfs(state: &State) -> Vec<Environment> {
     let snapshot = state.settings.current();
-    let mut found = Vec::new();
-    for template in crate::environments::listed(&snapshot)
+    let templates: Vec<_> = crate::environments::listed(&snapshot)
         .into_iter()
         .take(MAX_ENVIRONMENTS)
-    {
-        let image = &template.environment().digest;
-        let rootfs = match state.manager.rootfs_status(image).await {
-            Some("ready") => "ready",
-            other => match state.rootfs_builds.of(image) {
-                Some(crate::environments::rootfs_builds::Build::Building) => "building",
-                Some(crate::environments::rootfs_builds::Build::Failed) => "failed",
-                None => other.unwrap_or("unknown"),
-            },
-        };
-        found.push(Environment {
+        .collect();
+    // In parallel: a cold read hashes a whole image, so one after another would add them up.
+    let reads = futures::future::join_all(templates.iter().map(|template| {
+        let image = template.environment().digest.clone();
+        async move {
+            let rootfs = match state.manager.rootfs_status(&image).await {
+                Some("ready") => "ready",
+                other => match state.rootfs_builds.of(&image) {
+                    Some(crate::environments::rootfs_builds::Build::Building) => "building",
+                    Some(crate::environments::rootfs_builds::Build::Failed) => "failed",
+                    None => other.unwrap_or("unknown"),
+                },
+            };
+            (image, rootfs)
+        }
+    }))
+    .await;
+    templates
+        .into_iter()
+        .zip(reads)
+        .map(|(template, (image, rootfs))| Environment {
+            image,
             name: template.name().to_owned(),
             display_name: template.display_name().to_owned(),
             rootfs,
-        });
+        })
+        .collect()
+}
+
+/// The write and the backend it names: `default` required (`null` follows the configuration), the version not negative.
+///
+/// # Errors
+/// `400 invalid_request` naming the field.
+fn parse_write(body: &[u8]) -> Result<(Write, Option<SandboxBackend>), GatewayError> {
+    let fields: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(body).map_err(|_| invalid("body", InvalidReason::BodyInvalid))?;
+    // `default` is required: a body without it never clears a saved choice by accident (`null` does, said as such).
+    if !fields.contains_key("default") {
+        return Err(invalid("default", InvalidReason::ValueEmpty));
     }
-    found
+    let write: Write = serde_json::from_value(serde_json::Value::Object(fields))
+        .map_err(|_| invalid("body", InvalidReason::BodyInvalid))?;
+    if write.version < 0 {
+        return Err(invalid("version", InvalidReason::VersionInvalid));
+    }
+    let wanted = write
+        .default
+        .as_deref()
+        .map(|text| parse(text).ok_or(invalid("default", InvalidReason::ParameterInvalid)))
+        .transpose()?;
+    Ok((write, wanted))
 }
 
 fn invalid(field: &'static str, reason: InvalidReason) -> GatewayError {

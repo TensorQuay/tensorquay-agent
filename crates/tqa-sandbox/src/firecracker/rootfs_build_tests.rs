@@ -109,6 +109,8 @@ fn sbx_u_027_the_revision_uuid_and_time_come_out_as_the_host_script_computes_the
         "2026-11-29T12:00:00",
         "2026-13-01T00:00:00Z",
         "2026-11-29T12:00:00.Z",
+        // The offset's place falls inside a character: refused, never a panic.
+        "2026-11-29T12:00\u{e9}+0000",
     ] {
         assert!(source_date_epoch(Some(created)).is_err(), "{created}");
     }
