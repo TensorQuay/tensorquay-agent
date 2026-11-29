@@ -83,10 +83,7 @@ impl FirecrackerBackend {
         (work, target): (&Path, &Path),
         (config, epoch, revision): (&serde_json::Value, i64, u16),
     ) -> Result<(), SandboxError> {
-        let mut image_json = serde_json::to_string_pretty(config).map_err(|_| {
-            SandboxError::Backend("the image configuration couldn't be written".into())
-        })?;
-        image_json.push('\n');
+        let image_json = script_json(config)?;
         tokio::fs::write(work.join("image.json"), image_json)
             .await
             .map_err(storage)?;
@@ -237,6 +234,44 @@ pub(crate) struct BuildResult {
     pub(crate) runtime_sha256: String,
     pub(crate) init_sha256: String,
     pub(crate) e2fsprogs: String,
+}
+
+/// `image.json` as the host script writes it (`json.dumps(..., indent=2)` and a newline): its fields in the script's
+/// order and every non-ASCII character escaped, so the tree, and so the build, is the script's byte for byte.
+///
+/// # Errors
+/// `Backend` when it can't be written.
+pub(crate) fn script_json(config: &serde_json::Value) -> Result<String, SandboxError> {
+    #[derive(serde::Serialize)]
+    struct Ordered<'a> {
+        user: &'a serde_json::Value,
+        env: &'a serde_json::Value,
+        working_dir: &'a serde_json::Value,
+        entrypoint: &'a serde_json::Value,
+        cmd: &'a serde_json::Value,
+    }
+    let ordered = Ordered {
+        user: &config["user"],
+        env: &config["env"],
+        working_dir: &config["working_dir"],
+        entrypoint: &config["entrypoint"],
+        cmd: &config["cmd"],
+    };
+    let text = serde_json::to_string_pretty(&ordered)
+        .map_err(|_| SandboxError::Backend("the image configuration couldn't be written".into()))?;
+    let mut ascii = String::with_capacity(text.len() + 1);
+    for character in text.chars() {
+        if character.is_ascii() {
+            ascii.push(character);
+        } else {
+            let mut units = [0_u16; 2];
+            for unit in character.encode_utf16(&mut units) {
+                let _ = write!(ascii, "\\u{unit:04x}");
+            }
+        }
+    }
+    ascii.push('\n');
+    Ok(ascii)
 }
 
 /// The process configuration an exported filesystem loses, which the guest init reads (`tqa-vm-init`).

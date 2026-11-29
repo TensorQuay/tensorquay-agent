@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use bollard::models::{ImageConfig, ImageInspect};
 
 use super::{
-    BuildResult, fs_uuid, image_config, manifest, parse_result, protocol_revision,
+    BuildResult, fs_uuid, image_config, manifest, parse_result, protocol_revision, script_json,
     source_date_epoch,
 };
 use crate::{
@@ -187,5 +187,21 @@ fn sbx_u_027_the_manifest_written_is_one_the_backend_takes_as_ready() -> TestRes
         status(directory.path(), &pin, Some(ID), &Verified::default()),
         RootfsStatus::Outdated
     );
+    Ok(())
+}
+
+#[test]
+fn sbx_u_027_image_json_is_the_scripts_byte_for_byte() -> TestResult {
+    let mut image = inspect("1000:1000", &["/usr/local/bin/tqa-runtime"], None);
+    if let Some(config) = image.config.as_mut() {
+        config.env = Some(vec!["GREETING=h\u{e9}llo \u{1f30d}".into()]);
+    }
+    // Python: json.dumps({"user", "env", "working_dir", "entrypoint", "cmd"}, indent=2) + "\n".
+    let expected = concat!(
+        "{\n  \"user\": \"1000:1000\",\n  \"env\": [\n    \"GREETING=h\\u00e9llo \\ud83c\\udf0d\"\n  ],\n",
+        "  \"working_dir\": \"/\",\n  \"entrypoint\": [\n    \"/usr/local/bin/tqa-runtime\"\n  ],\n",
+        "  \"cmd\": []\n}\n"
+    );
+    assert_eq!(script_json(&image_config(&image)?)?, expected);
     Ok(())
 }
