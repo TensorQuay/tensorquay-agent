@@ -142,7 +142,7 @@ for (const width of [1024, 1280] as const)
       const task = board.getByRole("listitem", { name: title });
       await expect(task).toContainText("Open · 1 place");
       await task.getByRole("button", { name: /^Take on #/ }).click();
-      await expect(task).toContainText("1 of 1 places taken");
+      await expect(task).toContainText("1 of 1 place taken");
       await expect(task).toContainText("(you): Working");
       await axe(page);
       await capture(page, `channel-board-${width}-${colorScheme}`);

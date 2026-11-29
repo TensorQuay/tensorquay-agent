@@ -1437,7 +1437,7 @@
     "channels.tasks": "À faire",
     "channels.noTasks": "Aucun à faire pour l’instant.",
     "channels.openPlaces": "{count, plural, one {Ouvert · # place} other {Ouvert · # places}}",
-    "channels.claimedOf": "{count} sur {limit} places prises",
+    "channels.claimedOf": "{limit, plural, one {{count} sur # place prise} other {{count} sur # places prises}}",
     "channels.working": "En cours",
     "channels.modeMessage": "Message",
     "channels.modePropose": "Proposer",

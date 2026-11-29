@@ -1440,7 +1440,7 @@
     "channels.tasks": "Por hacer",
     "channels.noTasks": "Aún no hay tareas por hacer.",
     "channels.openPlaces": "{count, plural, one {Abierto · # lugar} other {Abierto · # lugares}}",
-    "channels.claimedOf": "{count} de {limit} lugares ocupados",
+    "channels.claimedOf": "{limit, plural, one {{count} de # lugar ocupado} other {{count} de # lugares ocupados}}",
     "channels.working": "Trabajando",
     "channels.modeMessage": "Mensaje",
     "channels.modePropose": "Proponer",

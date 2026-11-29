@@ -15,6 +15,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   conversations summarised early or cut off. The field now says "Not set (32,768 assumed)" and why setting the real
   window from the provider's model page matters.
 - **The Japanese words for a to-do whose places were all taken** no longer carry Chinese characters.
+- **A to-do with one place says "1 of 1 place taken" (WEB-U-554),** not "1 of 1 places taken", in English, Spanish,
+  French and Tamil.
 
 ### Added
 

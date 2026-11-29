@@ -170,3 +170,44 @@ describe("WEB-U-201 one way to write a size", () => {
     expect(named).toEqual([]);
   });
 });
+
+// TEST: WEB-U-554
+// WEB-U-554 (18.3.0): a to-do's taken places agree in number with its limit, where the language marks it: "1 of 1
+// place taken", never "1 of 1 places" (the stack's give-back step found it, 28 Nov 2026); Tamil also agrees with the
+// count taken.
+describe("WEB-U-554 one place in the claimed count", () => {
+  const said = (code: string, count: number, limit: number) => {
+    const messages = (
+      JSON.parse(readFileSync(join(LOCALES, `${code}.json`), "utf8")) as {
+        messages: Record<string, string>;
+      }
+    ).messages;
+    return formatMessage(
+      messages["channels.claimedOf"] ?? "",
+      { count, limit },
+      code,
+    );
+  };
+  it("words one place in the singular and more in the plural", () => {
+    expect(
+      ["en", "es", "fr", "ta"].map((code) => [
+        said(code, 1, 1),
+        said(code, 1, 3),
+        said(code, 2, 3),
+      ]),
+    ).toEqual([
+      ["1 of 1 place taken", "1 of 3 places taken", "2 of 3 places taken"],
+      [
+        "1 de 1 lugar ocupado",
+        "1 de 3 lugares ocupados",
+        "2 de 3 lugares ocupados",
+      ],
+      ["1 sur 1 place prise", "1 sur 3 places prises", "2 sur 3 places prises"],
+      [
+        "1 இடத்தில் 1 இடம் எடுக்கப்பட்டது",
+        "3 இடங்களில் 1 இடம் எடுக்கப்பட்டது",
+        "3 இடங்களில் 2 இடங்கள் எடுக்கப்பட்டன",
+      ],
+    ]);
+  });
+});
