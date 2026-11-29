@@ -156,6 +156,7 @@ export function gatewaySandboxBackendFor(client: ApiClient): SandboxBackendApi {
   return {
     sandboxBackend: on.sandboxBackend,
     putSandboxBackend: on.putSandboxBackend,
+    buildRootfs: on.buildRootfs,
   };
 }
 

@@ -38,6 +38,12 @@ const MICROVM_REASONS: Record<Reason, MessageKey> = {
   other: "environments.where.notRunning",
 };
 
+/** How often the page reads again while a build runs. */
+const BUILD_POLL_MS = 5_000;
+
+const names = (items: SandboxBackend["environments"]) =>
+  items.map((item) => item.display_name).join(", ");
+
 const LABELS: Record<SandboxBackendName, MessageKey> = {
   docker: "environments.where.docker",
   firecracker: "environments.where.microvm",
@@ -63,6 +69,11 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
     queryKey: SANDBOX_BACKEND_KEY,
     queryFn: ({ signal }) => api.sandboxBackend(signal),
     retry: false,
+    // While a microVM file system builds, the page reads again until it is ready or failed.
+    refetchInterval: (query) =>
+      query.state.data?.environments.some((item) => item.rootfs === "building")
+        ? BUILD_POLL_MS
+        : false,
   });
   return (
     <PageSection title={t("environments.where.title")}>
@@ -95,6 +106,7 @@ function Choice({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [buildError, setBuildError] = useState(false);
   const readiness = (backend: SandboxBackendName) =>
     backend === "docker" ? current.docker : current.firecracker;
   const ready = readiness(selected).ready;
@@ -108,6 +120,8 @@ function Choice({
         newActionKey(),
       );
       cache.setQueryData(SANDBOX_BACKEND_KEY, saved);
+      // Choosing microVMs starts their builds after the answer: the next read shows them.
+      void cache.invalidateQueries({ queryKey: SANDBOX_BACKEND_KEY });
       setAsking(false);
       setNotice(
         t("environments.where.saved", { where: t(LABELS[saved.default]) }),
@@ -123,9 +137,23 @@ function Choice({
     }
   }
   const microvm = current.firecracker;
-  const waiting = current.environments.filter(
-    (item) => item.rootfs !== "ready",
+  const building = current.environments.filter(
+    (item) => item.rootfs === "building",
   );
+  const failed = current.environments.filter(
+    (item) => item.rootfs === "failed",
+  );
+  const waiting = current.environments.filter(
+    (item) => !["ready", "building", "failed"].includes(item.rootfs),
+  );
+  async function build() {
+    setBuildError(false);
+    try {
+      cache.setQueryData(SANDBOX_BACKEND_KEY, await api.buildRootfs());
+    } catch {
+      setBuildError(true);
+    }
+  }
   return (
     <div className="stack">
       <p className="type-small muted">{t("environments.where.intro")}</p>
@@ -157,11 +185,31 @@ function Choice({
       {!current.docker.ready && (
         <p className="type-small">{t("environments.where.dockerNotRunning")}</p>
       )}
+      {microvm.ready && building.length > 0 && (
+        <p className="type-small" role="status">
+          {t("environments.where.building", { names: names(building) })}
+        </p>
+      )}
+      {microvm.ready && failed.length > 0 && (
+        <p className="type-small">
+          {t("environments.where.buildFailed", { names: names(failed) })}
+        </p>
+      )}
       {microvm.ready && waiting.length > 0 && (
         <p className="type-small">
-          {t("environments.where.rootfsWaiting", {
-            names: waiting.map((item) => item.display_name).join(", "),
-          })}
+          {t("environments.where.rootfsWaiting", { names: names(waiting) })}
+        </p>
+      )}
+      {microvm.ready && waiting.length + failed.length > 0 && (
+        <div className="settings-controls">
+          <Button variant="secondary" onClick={() => void build()}>
+            {t("environments.where.build")}
+          </Button>
+        </div>
+      )}
+      {buildError && (
+        <p className="type-small" role="alert">
+          {t("environments.where.buildRefused")}
         </p>
       )}
       <p className="type-small muted">

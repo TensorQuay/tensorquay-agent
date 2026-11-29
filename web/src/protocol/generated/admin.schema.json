@@ -1928,6 +1928,8 @@
                 "type": "string",
                 "enum": [
                   "ready",
+                  "building",
+                  "failed",
                   "missing",
                   "outdated",
                   "mismatch",

@@ -37,6 +37,16 @@ function fake(
   return {
     sandboxBackend: vi.fn(() => Promise.resolve(current)),
     putSandboxBackend: vi.fn(put ?? saved),
+    buildRootfs: vi.fn(() =>
+      Promise.resolve({
+        ...current,
+        environments: current.environments.map((item) =>
+          item.rootfs === "ready"
+            ? item
+            : { ...item, rootfs: "building" as const },
+        ),
+      }),
+    ),
   };
 }
 
@@ -151,5 +161,31 @@ describe("WEB-U-555 where tasks run", () => {
       ),
     ).toBeVisible();
     expect(api.sandboxBackend).toHaveBeenCalledTimes(2);
+  });
+
+  it("builds the environments not ready for microVMs and says what is building and what failed", async () => {
+    const api = fake(
+      backend({
+        firecracker: READY,
+        environments: [
+          { name: "workstation", display_name: "Workstation", rootfs: "ready" },
+          { name: "office", display_name: "Office", rootfs: "missing" },
+          { name: "data", display_name: "Data", rootfs: "failed" },
+        ],
+      }),
+    );
+    show(api);
+    expect(
+      await screen.findByText(/^The last build failed for: Data\./),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Build them now" }));
+    expect(
+      await screen.findByText(
+        "Building the microVM file system for: Office, Data. Each one takes a few minutes.",
+      ),
+    ).toBeVisible();
+    expect(api.buildRootfs).toHaveBeenCalledTimes(1);
+    // Nothing left to start: the button goes while they build.
+    expect(screen.queryByRole("button", { name: "Build them now" })).toBeNull();
   });
 });

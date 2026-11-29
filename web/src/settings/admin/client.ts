@@ -371,6 +371,11 @@ function templateRequests(client: ApiClient) {
         (answer) => parseAdminApi(answer, "AdminSandboxBackend"),
         { body: JSON.stringify(write), key: idempotency },
       ),
+    /** Builds every environment's microVM root filesystem that isn't ready, in the background (202). */
+    buildRootfs: () =>
+      client.request(settingsEndpoint("adminSandboxBackendRootfs"), (answer) =>
+        parseAdminApi(answer, "AdminSandboxBackend"),
+      ),
     templates: (signal?: AbortSignal) =>
       client.request(
         settingsEndpoint("adminTemplates"),

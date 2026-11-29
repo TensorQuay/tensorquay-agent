@@ -85,6 +85,8 @@ export type SandboxBackendApi = {
     write: { default: SandboxBackendName | null; version: number },
     key: string,
   ): Promise<SandboxBackend>;
+  /** Builds the environments' microVM root filesystems that aren't ready, in the background. */
+  buildRootfs(): Promise<SandboxBackend>;
 };
 
 export type TemplatesApi = {
