@@ -1796,6 +1796,195 @@
         "screen_held"
       ]
     },
+    "AdminSandboxBackend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "chosen",
+        "configured",
+        "version",
+        "docker",
+        "firecracker",
+        "environments",
+        "workspaces"
+      ],
+      "properties": {
+        "default": {
+          "type": "string",
+          "enum": [
+            "docker",
+            "firecracker"
+          ],
+          "description": "Where new workspaces run now: the administrators' choice, else the configuration's."
+        },
+        "chosen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "docker",
+            "firecracker",
+            null
+          ]
+        },
+        "configured": {
+          "type": "string",
+          "enum": [
+            "docker",
+            "firecracker"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "docker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ready",
+            "reason"
+          ],
+          "properties": {
+            "ready": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "not_configured",
+                "not_running",
+                "kvm",
+                "vmm_image",
+                "kernel",
+                "tun",
+                "network",
+                "storage",
+                "engine",
+                "settings",
+                "other",
+                null
+              ]
+            }
+          }
+        },
+        "firecracker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ready",
+            "reason"
+          ],
+          "properties": {
+            "ready": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "not_configured",
+                "not_running",
+                "kvm",
+                "vmm_image",
+                "kernel",
+                "tun",
+                "network",
+                "storage",
+                "engine",
+                "settings",
+                "other",
+                null
+              ]
+            }
+          }
+        },
+        "environments": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "display_name",
+              "rootfs"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "rootfs": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "missing",
+                  "outdated",
+                  "mismatch",
+                  "foreign",
+                  "ambiguous",
+                  "unknown"
+                ]
+              }
+            }
+          }
+        },
+        "workspaces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "docker",
+            "firecracker"
+          ],
+          "properties": {
+            "docker": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "firecracker": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "AdminSandboxBackendWrite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default",
+        "version"
+      ],
+      "properties": {
+        "default": {
+          "description": "docker, firecracker, or null to follow the configuration.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "docker",
+            "firecracker",
+            null
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "AdminSandboxLeftBehind": {
       "type": "object",
       "additionalProperties": false,

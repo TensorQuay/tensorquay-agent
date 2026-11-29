@@ -9,6 +9,7 @@ import type {
   AdminSecretConsumers,
   AdminSecretReminder,
   AdminSecretWrite,
+  AdminSandboxBackendWrite,
   AgentTeamSettingsWrite,
   SecretConsumer,
 } from "../../protocol/generated/api";
@@ -356,6 +357,20 @@ function connectorRequests(client: ApiClient) {
 /** The environment (template) registry (slice 4, ADR-0032): checks run on the gateway, results come in the list. */
 function templateRequests(client: ApiClient) {
   return {
+    /** Where new workspaces run, each backend's readiness and the workspaces on each (ADR-0006's amendment). */
+    sandboxBackend: (signal?: AbortSignal) =>
+      client.request(
+        settingsEndpoint("adminSandboxBackend"),
+        (value) => parseAdminApi(value, "AdminSandboxBackend"),
+        { signal },
+      ),
+    /** Saves where new workspaces run (`null` follows the configuration), with the version read. */
+    putSandboxBackend: (write: AdminSandboxBackendWrite, idempotency: string) =>
+      client.request(
+        settingsEndpoint("adminSandboxBackendPut"),
+        (answer) => parseAdminApi(answer, "AdminSandboxBackend"),
+        { body: JSON.stringify(write), key: idempotency },
+      ),
     templates: (signal?: AbortSignal) =>
       client.request(
         settingsEndpoint("adminTemplates"),

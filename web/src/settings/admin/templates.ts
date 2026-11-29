@@ -3,6 +3,7 @@
  * page depends on the `TemplatesApi` interface; the gateway client implements it and tests pass an in-memory fake.
  */
 import type {
+  AdminSandboxBackend,
   AdminTemplate,
   AdminTemplates,
   AdminTemplateWrite,
@@ -70,6 +71,21 @@ export const checking = (item: EnvironmentItem) =>
   item.check.state === "unchecked" &&
   (item.check.checked_version === null ||
     item.check.checked_version < item.version);
+
+/** Where tasks run (ADR-0006's amendment of 29 Nov 2026): its query, shared with the Sandboxes page. */
+export const SANDBOX_BACKEND_KEY = ["admin-sandbox-backend"];
+export type SandboxBackend = AdminSandboxBackend;
+export type SandboxBackendName = AdminSandboxBackend["default"];
+
+/** Where new workspaces run: Docker containers or microVMs, with each one's readiness. */
+export type SandboxBackendApi = {
+  sandboxBackend(signal?: AbortSignal): Promise<SandboxBackend>;
+  /** Saves the choice (`null` follows the configuration) with the version read. */
+  putSandboxBackend(
+    write: { default: SandboxBackendName | null; version: number },
+    key: string,
+  ): Promise<SandboxBackend>;
+};
 
 export type TemplatesApi = {
   environments(signal?: AbortSignal): Promise<EnvironmentList>;
