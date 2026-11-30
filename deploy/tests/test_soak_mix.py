@@ -57,6 +57,8 @@ class OptionTests(unittest.TestCase):
             soak_mix.check_mix(options, backend="docker", model="real")
         with self.assertRaisesRegex(AuditError, "Docker"):
             soak_mix.check_mix(options, backend="firecracker", model="fake")
+        # Beside Docker the mix's tasks stay in Docker; only the microVM slots' own are made in microVMs.
+        self.assertIsNone(soak_mix.check_mix(options, backend="beside", model="fake"))
 
 
 class ScenarioTests(unittest.TestCase):
