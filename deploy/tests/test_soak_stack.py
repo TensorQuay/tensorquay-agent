@@ -369,6 +369,21 @@ class BesideTests(unittest.TestCase):
         docker.backend, docker.env = "docker", stack.env
         self.assertEqual(docker.instances(), ["tqa-x-sandboxes"])
 
+    def test_each_backends_sandboxes_are_counted_measured_or_not_once_settled(self):
+        stack, _, _ = self.stack([])
+        items = [{"backend": "firecracker", "started_at": "1970-01-01T00:00:00.123456789Z", "usage": None},
+                 {"backend": "firecracker", "started_at": "1970-01-01T00:00:00Z", "usage": {"memory_bytes": 1}},
+                 {"backend": "docker", "started_at": "1970-01-01T00:00:00Z", "usage": {"memory_bytes": 1}},
+                 {"backend": "docker", "started_at": "1970-01-01T00:01:50Z", "usage": None}]
+        stack.request = lambda path, body=None: {"items": items}
+        self.assertEqual(stack.sandbox_usage(120.0), {"firecracker": {"measured": 1, "unmeasured": 1},
+                                                      "docker": {"measured": 1, "unmeasured": 0}})
+
+        def refused(path, body=None):
+            raise OSError("refused")
+        stack.request = refused
+        self.assertIsNone(stack.sandbox_usage(120.0))
+
     def test_beside_keeps_the_docker_compose_files(self):
         from pathlib import Path
         stack = soak_stack.Stack(Path("/tmp/soak-x/installation"), {}, Path("/tmp/soak-x/out"), backend="beside")

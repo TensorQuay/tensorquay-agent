@@ -21,7 +21,7 @@ from soak_mix_audit import MixProbe
 from soak_orphans import parse_rows
 import soak_real
 import demo
-from soak_audit import require
+from soak_audit import require, timestamp_seconds
 from soak_chaos import (DATABASE_QUERY, PROCESS_HELPER, database_sample, observer_arguments, process_sample,
                         runtime_identity)
 from soak_scenario import RESPONSES, scenario
@@ -40,6 +40,9 @@ ALREADY_DONE = re.compile(r"is not running|is already paused|is not paused|is no
 # long to start a container, and a slow sample is better than a missed one.
 RESOURCE_COMMAND_SECONDS = 90
 POOL_SANDBOXES = 16  # compose.prepare's /24 pool of /29 networks
+# A sandbox's use is measured within a few seconds of its start (Settings › Sandboxes shows it); past this, a
+# sandbox still unmeasured counts as such in the beside run's readings.
+USAGE_SETTLED_SECONDS = 60
 # The demo's services, where the mix's lane model takes its definition from (soak_mix.lane_service).
 DEMO_COMPOSE = Path(__file__).resolve().parents[1] / "compose" / "demo.yml"
 
@@ -724,7 +727,26 @@ class Stack:
         process = process_sample(self.helper(arguments + ["-c", PROCESS_HELPER]))
         database = database_sample(self.command(["docker", "exec", self.database, "psql", "-U", "tqa", "-d", "gateway",
                                                  "-At", "-c", DATABASE_QUERY], timeout=RESOURCE_COMMAND_SECONDS))
-        return {"at": time.time(), **process, **database}
+        sample = {"at": time.time(), **process, **database}
+        if self.backend == "beside":
+            sample["sandbox_usage"] = self.sandbox_usage(sample["at"])
+        return sample
+
+    def sandbox_usage(self, now, settled=USAGE_SETTLED_SECONDS):
+        """Settings › Sandboxes' usage per backend: of the sandboxes started at least `settled` seconds ago, how many
+        show their use measured and how many still say it isn't. None when the listing can't be read now (a fault's
+        outage); the sample itself still counts."""
+        try:
+            items = self.request("/api/v1/admin/sandboxes")["items"]
+        except (OSError, urllib.error.URLError, RuntimeError, ValueError, KeyError):
+            return None
+        usage = {}
+        for item in items:
+            if now - timestamp_seconds(item["started_at"]) < settled:
+                continue
+            counts = usage.setdefault(item["backend"], {"measured": 0, "unmeasured": 0})
+            counts["measured" if item.get("usage") is not None else "unmeasured"] += 1
+        return usage
 
     def logs(self, identity, since="0"):
         result = compose.command(["docker", "logs", "--since", str(since), "--tail", "10000", identity],

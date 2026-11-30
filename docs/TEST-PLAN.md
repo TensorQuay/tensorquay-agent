@@ -2002,6 +2002,7 @@ Which rows run on both runtime backends:
 | SOAK-002 | P0 | Reconnect chaos | Drop client streams and runtime links every 30–120 s for 24 h | Every event delivered exactly once |
 | SOAK-003 | P0 | Gateway restarts | Restart every 2 h | Every run resumes; no lost events |
 | SOAK-004 | P1 | Sandbox kills | Kill random sandboxes every 15 min | Runs resume; taps, chroots, containers and volumes reconciled |
+| SOAK-005 | P0 | MicroVMs beside Docker, 24 h (18.3.0, ADR-0006's amendment of 29 Nov 2026) | SOAK-001…004 on one installation with `[firecracker]` beside Docker (`deploy/tests/soak.py --backend beside`): the odd slots' tasks made in microVMs (the default switched and back, one task at a time), the even slots', agent teams' and Desktop tasks' in Docker; link cuts on Docker slots only, no disk fault (the storage root holds the kernel and root filesystems); each reading counts each backend's sandboxes with their use measured or not | As SOAK-001…004, for both backends' tasks; every task made where it was meant to run; the default Docker again after each switch |
 
 ## 16. End to end (E2E)
 The task set lives in `tests/e2e/tasks/`: about 20 small repositories with a task description and an automated check
