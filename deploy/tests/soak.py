@@ -1,6 +1,7 @@
 """SOAK-001…003: 2 h (SOAK-002 short) or 24 h, eight conversations with two independent clients each, seeded
 reconnect chaos and gateway restarts. Over a long run each conversation slot starts a new conversation (a generation)
-before its script or message cap runs out; the retiring one gets the same receipt and run checks as the end."""
+before its script or message cap runs out; the retiring one gets the same receipt and run checks as the end.
+SOAK-005: `--backend beside` runs the same with microVMs beside Docker in one installation, the odd slots in microVMs."""
 import argparse
 import concurrent.futures
 import json
