@@ -151,6 +151,10 @@ class Stack:
             # The real network is drawn in to_microvm, once the engine is asked (firecracker/stack.py claim_network).
             self.env.update(microvm.UNDRAWN)
             self.configuration = demo.COMPOSE + microvm.OVERLAY + ["-f", str(directory.parent / "soak.json")]
+        # Beside Docker (18.3.0): every new task's workspace is made where the installation's default says, so the
+        # microVM slots' tasks are made with the default switched to microVMs and back, one task at a time
+        # (create_conversation); `sandbox_backend` is that setting's last answer (its version guards each switch).
+        self.creation_lock, self.sandbox_backend = threading.RLock(), None
         self.jar = http.cookiejar.CookieJar()
         self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         # The harness's session: the gateway ends it session_ttl after sign-in (24 h by default) however much it is
@@ -250,6 +254,8 @@ class Stack:
         self.configure(rehearsal)
         if self.backend == "firecracker":
             self.to_microvm()
+        elif self.backend == "beside":
+            self.microvms_beside()
         # Read now: once the folder is the gateway's (1000:1000), this user can't read gateway.toml (soak 5, 8 Oct).
         gateway_toml = (self.directory / "gateway.toml").read_text()
         self.ready_wait_seconds = ready_wait(gateway_toml)
@@ -264,7 +270,7 @@ class Stack:
             overlay = self.directory.parent / "soak.json"
             rendered = json.loads(self.command(self.configuration + ["config", "--format", "json"]))
             compose.write(overlay, json.dumps(no_swap(json.loads(overlay.read_text()), rendered)))
-        wait = "120" if self.backend == "firecracker" else "60"
+        wait = "60" if self.backend == "docker" else "120"
         self.start_services(wait)
         self.gateway = self.service("gateway")
         self.database = self.service("postgres")
@@ -277,6 +283,8 @@ class Stack:
         self.request("/api/v1/auth/bootstrap", dict(account, token=self.env["TQA_BOOTSTRAP_TOKEN"]))
         self.account = account
         self.sign_in()
+        if self.backend == "beside":
+            self.build_microvm_rootfs()
 
     def start_services(self, wait):
         """`compose up`; when it fails, every service's log is kept in the evidence first (startup.log), since a
@@ -326,6 +334,89 @@ class Stack:
         gateway = microvm.claim_network(self.env)
         compose.write(config, microvm.firecracker_config(config.read_text(), vmm_image, gateway))
         microvm.artefacts(self.directory / "storage", self.env, self.images["runtime"], vmm_image)
+
+    def microvms_beside(self):
+        """MicroVMs beside Docker (ADR-0006's amendment of 29 Nov 2026): Docker stays the configured backend, the
+        section names the pinned VM host, and only the kernel is put in place; the gateway makes the microVMs' network
+        and builds the root filesystems itself (build_microvm_rootfs)."""
+        microvm = firecracker_stack()
+        vmm_image = microvm.image_id(self.env["TQA_VMM_IMAGE"], self.env)
+        microvm.vm_host_under_test(self.env, vmm_image)
+        self.images["vmm"] = vmm_image
+        config = self.directory / "gateway.toml"
+        compose.write(config, microvm.beside_config(config.read_text(), vmm_image))
+        microvm.artefacts(self.directory / "storage", self.env, self.images["runtime"], vmm_image, kernel_only=True)
+
+    def build_microvm_rootfs(self):
+        """Before the first task: both engines ready, microVMs chosen once so the gateway builds every environment's
+        root filesystem (one at a time, bounded), then Docker again, so a task is made in a microVM only on purpose."""
+        view = self.request("/api/v1/admin/sandbox-backend")
+        require(view["docker"]["ready"] and view["firecracker"]["ready"], "both backends ready beside each other: "
+                "docker {}, microVM {}".format(view["docker"], view["firecracker"]))
+        self.sandbox_backend = view
+        self.choose_backend("firecracker")
+        deadline = time.monotonic() + 1200
+        while True:
+            view = self.request("/api/v1/admin/sandbox-backend")
+            if all(item["rootfs"] != "building" for item in view["environments"]) or time.monotonic() > deadline:
+                break
+            time.sleep(5)
+        built = {item["name"]: item["rootfs"] for item in view["environments"]}
+        require(built and all(state == "ready" for state in built.values()),
+                "every environment's microVM root filesystem built: {}".format(built))
+        self.images["microvm_rootfs"] = built
+        self.choose_backend("docker")
+
+    def choose_backend(self, backend, seconds=300):
+        """Where new workspaces run, saved with the last answer's version; retried through a fault's outage (bounded),
+        since a default left on microVMs would put the next team's or Desktop's task there."""
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                if self.sandbox_backend is None or self.sandbox_backend.get("default") == backend:
+                    self.sandbox_backend = self.request("/api/v1/admin/sandbox-backend")
+                if self.sandbox_backend["default"] != backend:
+                    self.sandbox_backend = self.put("/api/v1/admin/sandbox-backend",
+                                                    {"default": backend, "version": self.sandbox_backend["version"]})
+                require(self.sandbox_backend["default"] == backend, "the default did not change to " + backend)
+                return
+            except (OSError, urllib.error.URLError, RuntimeError, ValueError) as error:
+                self.sandbox_backend = None
+                require(time.monotonic() < deadline, "could not set where new workspaces run to {}: {}".format(
+                    backend, error))
+                time.sleep(5)
+
+    def create_conversation(self, body, backend):
+        """A new task whose workspace runs on `backend`: beside Docker, a microVM one is made with the default switched
+        to microVMs and back (under the lock every task creation takes, so no other task lands there meanwhile)."""
+        if self.backend != "beside":
+            return self.request("/api/v1/conversations", body)
+        with self.creation_lock:
+            if backend == "firecracker":
+                self.choose_backend("firecracker")
+            try:
+                conversation = self.request("/api/v1/conversations", body)
+            finally:
+                if backend == "firecracker":
+                    self.choose_backend("docker")
+        require(conversation.get("backend") == backend, "the task's workspace runs on {}, not {}".format(
+            conversation.get("backend"), backend))
+        return conversation
+
+    def instances(self):
+        """This installation's sandbox instance labels: beside Docker, the VM hosts are an instance of their own."""
+        network = self.env["TQA_SANDBOX_NETWORK"]
+        return [network, network + "-vm"] if self.backend == "beside" else [network]
+
+    def sandbox_ids(self, conversation=None, every=False):
+        """The conversation's sandbox containers (or every one of this installation's), on either backend."""
+        identities = []
+        for instance in self.instances():
+            arguments = ["docker", "ps", "-aq" if every else "-q", "--filter", "label=tqa.instance=" + instance]
+            if conversation is not None:
+                arguments += ["--filter", "label=tqa.conversation=" + conversation]
+            identities += self.command(arguments).split()
+        return identities
 
     def configure(self, rehearsal):
         # The renewal rehearsal (SOAK-001): a shortened session, as gateway.toml's first line,
@@ -381,14 +472,26 @@ class Stack:
     def request(self, path, body=None):
         """One API call. A 401 means the session ended (it lasts session_ttl from sign-in, not from use): it signs in
         again and retries once; a 401 after that, or on the sign-in calls themselves, stands."""
+        if path == "/api/v1/conversations" and body is not None:
+            # Every new task (the slots', the mix's teams and Desktops) waits while a microVM slot's task is made
+            # beside Docker, so none lands in a microVM by the switched default (create_conversation).
+            with self.creation_lock:
+                return self.authorized(lambda: self.call(path, body), path)
+        return self.authorized(lambda: self.call(path, body), path)
+
+    def put(self, path, body):
+        """A PUT, signed in again after a 401 as `request` does."""
+        return self.authorized(lambda: self.call(path, body, method="PUT"), path)
+
+    def authorized(self, attempt, path):
         stale = self.cookie
         try:
-            return self.call(path, body)
+            return attempt()
         except urllib.error.HTTPError as error:
             if error.code != 401 or path.startswith("/api/v1/auth/") or self.account is None:
                 raise
         self.renew(stale)
-        return self.call(path, body)
+        return attempt()
 
     def delete(self, path):
         """A DELETE, answered 204; a 401 signs in again as `request` does."""
@@ -414,11 +517,11 @@ class Stack:
         """The mix audit's listings now (soak_mix_audit), with the helper tasks the team lane saw."""
         return MixProbe(self, self.desktop["id"] if self.desktop else None, compose.TOYBOX)(helpers)
 
-    def call(self, path, body=None):
+    def call(self, path, body=None, method=None):
         headers = {"Origin": self.origin, "Content-Type": "application/json"}
         if body is not None:
             headers["Idempotency-Key"] = secrets.token_hex(16)
-        request = urllib.request.Request(self.origin + path, headers=headers,
+        request = urllib.request.Request(self.origin + path, headers=headers, method=method,
                                          data=None if body is None else json.dumps(body).encode())
         with self.client.open(request, timeout=15) as response:
             data = response.read(1048577)
@@ -462,8 +565,7 @@ class Stack:
         return json.loads(self.engine(["docker", "inspect", identity]))[0]
 
     def sandbox(self, conversation):
-        identity = self.command(["docker", "ps", "-q", "--filter", "label=tqa.instance=" + self.env["TQA_SANDBOX_NETWORK"],
-                                 "--filter", "label=tqa.conversation=" + conversation])
+        identity = "\n".join(self.sandbox_ids(conversation))
         record = self.inspect(identity)
         require(record["State"]["Running"], "runtime is no longer running")
         prior = self.runtimes.setdefault(conversation, record["Id"])
@@ -531,8 +633,7 @@ class Stack:
 
     def replacement(self, conversation, killed):
         """The running runtime that replaced `killed`, or None yet."""
-        identity = self.command(["docker", "ps", "-q", "--filter", "label=tqa.instance=" + self.env["TQA_SANDBOX_NETWORK"],
-                                 "--filter", "label=tqa.conversation=" + conversation])
+        identity = "\n".join(self.sandbox_ids(conversation))
         if not identity:
             return None
         record = self.inspect(identity)
@@ -567,7 +668,7 @@ class Stack:
         """What this installation holds now: sandbox containers, admission rows, per-sandbox networks, volumes."""
         label = "label=tqa.instance=" + self.env["TQA_SANDBOX_NETWORK"]
         containers = []
-        for identity in self.command(["docker", "ps", "-aq", "--filter", label]).split():
+        for identity in self.sandbox_ids(every=True):
             record = self.inspect(identity)
             containers.append({"id": record["Id"][:12], "state": record["State"]["Status"],
                                "conversation": record["Config"]["Labels"].get("tqa.conversation", ""),

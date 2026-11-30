@@ -69,7 +69,8 @@ def check_mix(options, backend, model):
                 "{} takes whole minutes from 2 to 60".format(name))
     if options.on:
         require(model == "fake", "agent teams and Desktop tasks in the mix are scripted: they need the fake model")
-        require(backend == "docker", "agent teams and Desktop tasks in the mix run on Docker only")
+        # Beside Docker, new workspaces stay in Docker but for the microVM slots' own (soak_stack.create_conversation).
+        require(backend in ("docker", "beside"), "agent teams and Desktop tasks in the mix run on Docker only")
 
 
 def call(name, arguments, split_into=1):

@@ -19,7 +19,7 @@ import compose
 import demo
 from soak_audit import ReceiptLog, RunAudit, require, timestamp_seconds
 from soak_chaos import restart_times, schedule
-from soak_disruptions import GLOBAL, backend_kinds, disruptions
+from soak_disruptions import GLOBAL, backend_kinds, disruptions, link_slots, slot_backend
 from soak_growth import verdict
 import soak_mix
 import soak_real
@@ -183,7 +183,8 @@ class Soak:
         restarts = restart_times(self.seconds, options.rehearsal)
         kinds = planned_kinds(options.backend, options.exclude)
         planned = [] if options.reconnect_only else disruptions(options.seed, self.seconds, options.rehearsal,
-                                                                  self.slots, restarts, kinds)
+                                                                  self.slots, restarts, kinds,
+                                                                  cut_slots=link_slots(options.backend, self.slots))
         self.plan = schedule(options.seed, self.seconds, options.rehearsal, slots=self.slots, restarts=restarts,
                              disruptions=planned)
         self.kinds = FAULT_KINDS if options.reconnect_only else FAULT_KINDS | frozenset(kinds)
@@ -253,8 +254,9 @@ class Soak:
     def open_conversation(self, index):
         """A new conversation in slot `index`, with its two clients, its audits and its first message."""
         generation = self.generation[index]
-        conversation = self.stack.request("/api/v1/conversations", {
-            "title": "Soak {} generation {}".format(index, generation), "model_route": "local"})["id"]
+        conversation = self.stack.create_conversation(
+            {"title": "Soak {} generation {}".format(index, generation), "model_route": "local"},
+            slot_backend(self.options.backend, index))["id"]
         self.conversations[index] = conversation
         real = self.options.model == "real"
         audit = RunAudit(scripted_tools=not real)
@@ -547,11 +549,11 @@ class Soak:
             self.log("runtime_unpaused", fault=fault)
         if sum(client.snapshots for client in clients) <= fault["snapshots"]:
             return False
-        logged = False
-        if self.options.backend == "docker":
+        logged, backend = False, slot_backend(self.options.backend, target)
+        if backend == "docker":
             runtime = self.stack.sandbox(conversation)["Id"]
             logged = "runtime link disconnected; durable frames await replay" in self.stack.logs(runtime, fault["timestamp"])
-        return link_witnessed(self.options.backend, fault["gateway_link_closed"], logged, snapshots_grew=True)
+        return link_witnessed(backend, fault["gateway_link_closed"], logged, snapshots_grew=True)
 
     def database_back(self, fault):
         if fault["window"][1] == float("inf"):
@@ -852,8 +854,9 @@ def main():
                         help="2 (SOAK-002 short), 8 (the microVM run) or 24 (SOAK-001…003)")
     parser.add_argument("--model", choices=("fake", "real"), default="fake",
                         help="real: TQA_SOAK_MODEL_URL and TQA_SOAK_MODEL_NAME name an endpoint the operator started")
-    parser.add_argument("--backend", choices=("docker", "firecracker"), default="docker",
-                        help="firecracker needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR (deploy/firecracker)")
+    parser.add_argument("--backend", choices=("docker", "firecracker", "beside"), default="docker",
+                        help="firecracker needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR (deploy/firecracker); "
+                             "beside: microVMs beside Docker, the odd slots in microVMs, with the same needs")
     parser.add_argument("--conversations", type=int, choices=(4, 8), default=8)
     parser.add_argument("--storage-mib", type=int, default=64,
                         help="the storage root's bounded tmpfs, in MiB, for disk_full")
