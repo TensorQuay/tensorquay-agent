@@ -72,10 +72,12 @@ docker build -f images/vmm/Dockerfile --target vmm -t tqa-vmm .
 docker image inspect -f '{{.Id}}' tqa-vmm          # the ID for [firecracker] vmm_image
 
 # The pinned guest kernel (vmlinux plus manifest.json), built into a folder of yours, then copied into
-# <storage.root>/kernel as the gateway's user (uid 10000), who owns the storage root of an installation made by
-# deploy/install.sh (the service account can't write there).
+# <storage.root>/kernel as the gateway's user (uid 1000 in its container), who owns the storage root of an
+# installation (deploy/install.sh and the install guide's step 2 give it the folder; the service account can't write
+# there).
 docker build -f images/rootfs/kernel/Dockerfile --target kernel --output type=local,dest=kernel images/rootfs/kernel
-docker run --rm --user 10000:10000 --entrypoint sh -v "<storage.root>:/storage" -v "$PWD/kernel:/kernel:ro" \
+docker run --rm --network none --user 1000:1000 --entrypoint sh \
+  -v "<storage.root>:/storage" -v "$PWD/kernel:/kernel:ro" \
   tqa-runtime:minimal -c 'mkdir -p /storage/kernel && cp /kernel/vmlinux /kernel/manifest.json /storage/kernel/'
 ```
 
