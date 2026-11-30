@@ -206,7 +206,7 @@ describe("WEB-U-555 where tasks run", () => {
     show(api);
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Follow the configuration (Docker containers)",
+        name: "Back to the default (Docker containers)",
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -226,7 +226,7 @@ describe("WEB-U-555 where tasks run", () => {
       screen.getByText("New workspaces now run in Docker containers."),
     ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: /^Follow the configuration/ }),
+      screen.queryByRole("button", { name: /^Back to the default/ }),
     ).toBeNull();
   });
 });
