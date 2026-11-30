@@ -93,7 +93,9 @@ The reference deployment already runs a rootless container engine for the Docker
      Firecracker's 6.18 guest configuration plus a committed fragment;
    - the kernel is GPL-2.0-only, and is an aggregated artefact that is never linked;
    - whether a release ships a kernel binary is a Product Owner decision; until then it is built locally and not
-     distributed.
+     distributed. Decided 30 Nov 2026 (18.3.1): a release publishes the VM host image (`tensorquay-agent-vmm`,
+     amd64) and no kernel binary; `deploy/microvms.sh` (and `deploy/install.sh --microvms`) builds the kernel on the
+     user's computer from the release's checkout.
 9. **Snapshots** (SBX-F-008, PERF-011 restore) remain a stretch goal. They need the VMM API and a fresh token after
    restore.
 

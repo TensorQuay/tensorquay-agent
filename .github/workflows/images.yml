@@ -31,10 +31,13 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io/tensorquay
-  # One name per published image: the local tag the build gives it, then the published repository's name.
+  # One name per published image: the local tag the build gives it, then the published repository's name. The VM host
+  # image (vmm, for microVMs beside Docker) is built on amd64 alone: Firecracker is amd64-only (images/vmm/Dockerfile),
+  # and join-images.sh makes its index from that one architecture. The guest kernel is never published (ADR-0006 pt 8):
+  # deploy/microvms.sh builds it on the user's computer.
   IMAGES: >-
     gateway=tqa-gateway:@ web=tqa-web:@ runtime=tqa-runtime:base-@ workstation=tqa-runtime:workstation-@
-    desktop=tqa-runtime:desktop-@ fake-model=tqa-fake-model:@
+    desktop=tqa-runtime:desktop-@ fake-model=tqa-fake-model:@ vmm=tqa-vmm:@
 
 jobs:
   build:
@@ -87,6 +90,9 @@ jobs:
           done
           # The scripted test model, published too so a first try without a model server builds nothing (REL-U-014).
           build "tqa-fake-model:$VERSION" -f images/fake-model/Dockerfile
+          if [ "$ARCH" = amd64 ]; then
+            build "tqa-vmm:$VERSION" -f images/vmm/Dockerfile --target vmm
+          fi
           docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -F -- "$VERSION"
           df -h /
       - name: Check each image's architecture and each runtime's protocol revision
@@ -99,6 +105,8 @@ jobs:
           version, arch = os.environ["VERSION"], os.environ["ARCH"]
           for entry in os.environ["IMAGES"].split():
               name, tag = entry.split("=")
+              if name == "vmm" and arch != "amd64":
+                  continue
               tag = tag.replace("@", version)
               record = json.loads(subprocess.run(["docker", "image", "inspect", tag], capture_output=True,
                                                  text=True, check=True).stdout)[0]
@@ -124,13 +132,17 @@ jobs:
           mirror=localhost:5000/tensorquay
           for entry in $IMAGES; do
             name="${entry%%=*}"
+            [ "$name" = vmm ] && [ "$ARCH" != amd64 ] && continue
             tag="${entry#*=}"
             tag="${tag//@/$VERSION}"
             docker tag "$tag" "$mirror/tensorquay-agent-$name:$VERSION"
             docker push --quiet "$mirror/tensorquay-agent-$name:$VERSION"
             docker rmi "$mirror/tensorquay-agent-$name:$VERSION" > /dev/null
           done
-          TQA_IMAGE_REGISTRY="$mirror" deploy/pull-images.sh --desktop --fake-model "$VERSION" | tee pulled.txt
+          microvms=""
+          [ "$ARCH" = amd64 ] && microvms=--microvms
+          TQA_IMAGE_REGISTRY="$mirror" deploy/pull-images.sh --desktop --fake-model $microvms "$VERSION" \
+            | tee pulled.txt
           eval "$(grep '^export ' pulled.txt)"
           id() { docker image inspect --format '{{.Id}}' "$1"; }
           test "$(id "$TQA_GATEWAY_IMAGE")" = "$(id "tqa-gateway:$VERSION")"
@@ -142,6 +154,7 @@ jobs:
             test "$(id "tqa-runtime:$target")" = "$(id "tqa-runtime:$built-$VERSION")"
           done
           test "$(id tqa-fake-model:local)" = "$(id "tqa-fake-model:$VERSION")"
+          if [ "$ARCH" = amd64 ]; then test "$(id tqa-vmm:local)" = "$(id "tqa-vmm:$VERSION")"; fi
           case "$TQA_GATEWAY_IMAGE" in "$mirror/tensorquay-agent-gateway@sha256:"*) ;; *) exit 1 ;; esac
           echo "pulled back by digest: every image is the one built"
       - name: Publish this architecture's images (a release tag only)
@@ -153,6 +166,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for entry in $IMAGES; do
             name="${entry%%=*}"
+            [ "$name" = vmm ] && [ "$ARCH" != amd64 ] && continue
             tag="${entry#*=}"
             tag="${tag//@/$VERSION}"
             docker tag "$tag" "$REGISTRY/tensorquay-agent-$name:$VERSION-$ARCH"

@@ -1,0 +1,227 @@
+"""REL-U-017: deploy/microvms.sh (and deploy/install.sh --microvms) add microVMs beside Docker to an installation made
+by the installer: the release's VM host image by digest, a guest kernel built here and copied in as the gateway's uid 1000
+with no network, a [firecracker] section it alone rewrites, the gateway's own check, a restart and its log's verdict.
+No Docker: a scripted host answers each command and records it."""
+
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "deploy" / "tools"))
+
+import microvms  # noqa: E402
+import shell  # noqa: E402
+
+VMM = "ghcr.io/tensorquay/tensorquay-agent-vmm"
+VMM_DIGEST = VMM + "@sha256:" + "d" * 64
+VMM_ID = "sha256:" + "e" * 64
+RUNTIME_ID = "sha256:" + "a" * 64
+GATEWAY = "ghcr.io/tensorquay/tensorquay-agent-gateway@sha256:" + "b" * 64
+READY_LOG = 'gateway-1  | {"level":"INFO","fields":{"message":"microVMs run beside Docker\'s sandboxes"}}\n'
+UNREADY_LOG = ('gateway-1  | {"level":"WARN","fields":{"reason":"kernel","code":"preflight",'
+               '"message":"microVMs beside Docker are not ready"}}\n')
+
+
+class FakeIO:
+    def __init__(self):
+        self.said = []
+
+    def say(self, line):
+        self.said.append(line)
+
+
+class FakeSystem:
+    """Answers deploy/microvms.sh's commands as an amd64 host with KVM granted would; records each."""
+
+    def __init__(self, *, arch="amd64", host_check="kvm: ok\nexit=0", tag="v18.3.1", check_fails=False,
+                 log=READY_LOG, build_makes=("vmlinux", "manifest.json")):
+        self.arch, self.host_check, self.tag, self.check_fails = arch, host_check, tag, check_fails
+        self.log, self.build_makes = log, build_makes
+        self.commands, self.copied_from_mode = [], None
+
+    def run(self, args, *, env=None, capture=False, timeout=None):
+        args = list(args)
+        self.commands.append(args)
+        if args[:3] == ["git", "describe", "--tags"]:
+            if self.tag is None:
+                raise shell.CommandFailed(args, 128, "fatal: no tag exactly matches")
+            return self.tag + "\n"
+        if args[:2] == ["docker", "version"]:
+            return self.arch + "\n"
+        if args[:2] == ["sh", "-c"] and "host-setup.sh --check" in args[2]:
+            return self.host_check + "\n"
+        if args[:2] == ["docker", "pull"] or args[:2] == ["docker", "tag"]:
+            return ""
+        if args[:2] == ["docker", "image"] and "RepoDigests" in args[4]:
+            return "mirror.example/other@sha256:" + "0" * 64 + "\n" + VMM_DIGEST + "\n"
+        if args[:2] == ["docker", "image"] and args[4] == "{{.Id}}":
+            return VMM_ID + "\n"
+        if args[:2] == ["docker", "build"]:
+            dest = Path(next(arg for arg in args if arg.startswith("type=local,dest=")).split("dest=", 1)[1])
+            dest.mkdir(mode=0o700)
+            for name in self.build_makes:
+                (dest / name).write_text(name)
+                (dest / name).chmod(0o600)
+            return ""
+        if args[:2] == ["docker", "run"] and "cp /kernel/vmlinux" in args[-1]:
+            kernel = next(arg for arg in args if arg.endswith(",target=/kernel,readonly"))
+            source = Path(kernel.split("source=", 1)[1].split(",", 1)[0])
+            modes = {name: stat.S_IMODE((source / name).stat().st_mode) for name in microvms.KERNEL_FILES}
+            self.copied_from_mode = (stat.S_IMODE(source.stat().st_mode), modes)
+            return ""
+        if args[:2] == ["docker", "run"] and args[-2:] == ["check", "/etc/tqa/gateway.toml"]:
+            if self.check_fails:
+                raise shell.CommandFailed(args, 1, "gateway.toml: [firecracker] vmm_image: no such image")
+            return "configuration ok\n"
+        if args[:2] == ["docker", "compose"] and "up" in args:
+            return ""
+        if args[:2] == ["docker", "compose"] and "logs" in args:
+            return self.log
+        raise AssertionError("a command the scripted host doesn't know: {}".format(args))
+
+    def http(self, method, url, *, body=None, headers=None, timeout=None):
+        assert url.endswith("/readyz"), url
+        return 200, None
+
+    def sleep(self, seconds):
+        pass
+
+    def uid(self):
+        return 1001
+
+    def account(self, uid):
+        return "agent"
+
+
+class MicroVMsTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.install_dir = Path(scratch.name) / "tensorquay"
+        (self.install_dir / "storage").mkdir(parents=True)
+        (self.install_dir / "compose.env").write_text(
+            "TQA_INSTALL_DIR={}\nTQA_RUNTIME_IMAGE={}\nTQA_GATEWAY_IMAGE={}\nTQA_HTTP_PORT=8080\n"
+            "TQA_POSTGRES_PASSWORD={}\n".format(self.install_dir, RUNTIME_ID, GATEWAY, "f" * 64))
+        self.toml = self.install_dir / "gateway.toml"
+        self.toml.write_text("[sandbox]\nmax_live = 8\n")
+
+    def run_it(self, system, *args):
+        io = FakeIO()
+        code = microvms.main(["--install-dir", str(self.install_dir), *args], io=io, system=system, repository=ROOT)
+        return code, io.said
+
+    # TEST: REL-U-017
+    def test_adds_the_vm_host_image_a_kernel_built_here_and_its_section_then_restarts(self):
+        system = FakeSystem()
+        code, said = self.run_it(system)
+        self.assertEqual(code, 0, said)
+        steps = [command[:2] for command in system.commands]
+        self.assertLess(steps.index(["docker", "pull"]), steps.index(["docker", "build"]))
+        self.assertIn(["docker", "pull", "--quiet", VMM + ":18.3.1"], system.commands)
+        self.assertIn(["docker", "tag", VMM_DIGEST, "tqa-vmm:local"], system.commands)
+        build = next(command for command in system.commands if command[:2] == ["docker", "build"])
+        self.assertEqual(build[2:6], ["-f", "images/rootfs/kernel/Dockerfile", "--target", "kernel"])
+        copy = next(command for command in system.commands if "cp /kernel/vmlinux" in command[-1])
+        self.assertEqual(copy[copy.index("--user") + 1], "1000:1000")
+        self.assertEqual(copy[copy.index("--network") + 1], "none")
+        self.assertIn(RUNTIME_ID, copy)
+        self.assertIn("type=bind,source={},target=/storage".format(self.install_dir / "storage"), copy)
+        # Built under umask 077, read by another uid: the folder and files are opened up before the copy.
+        self.assertEqual(system.copied_from_mode, (0o755, {"vmlinux": 0o644, "manifest.json": 0o644}))
+        self.assertTrue(self.toml.read_text().endswith('[firecracker]\nvmm_image = "{}"\n'.format(VMM_ID)))
+        self.assertTrue(self.toml.read_text().startswith("[sandbox]\nmax_live = 8\n"))
+        check = next(command for command in system.commands if command[-2:] == ["check", "/etc/tqa/gateway.toml"])
+        self.assertIn(GATEWAY, check)
+        up = next(command for command in system.commands if command[:2] == ["docker", "compose"] and "up" in command)
+        self.assertEqual(up[-4:], ["--no-build", "--force-recreate", "--wait", "gateway"])
+        self.assertIn("MicroVMs run beside Docker.", said[-1])
+        self.assertIn("Settings › Environments", said[-1])
+
+    # TEST: REL-U-017
+    def test_a_rerun_after_an_upgrade_replaces_only_its_own_section(self):
+        self.toml.write_text("[sandbox]\nmax_live = 8\n" + microvms.section("sha256:" + "1" * 64) + "[workspaces]\n"
+                             "quota_bytes = 1\n")
+        code, said = self.run_it(FakeSystem())
+        self.assertEqual(code, 0, said)
+        text = self.toml.read_text()
+        self.assertEqual(text.count("[firecracker]"), 1)
+        self.assertNotIn("1" * 64, text)
+        self.assertIn('vmm_image = "{}"'.format(VMM_ID), text)
+        self.assertIn("[workspaces]\nquota_bytes = 1\n", text)
+
+    # TEST: REL-U-017
+    def test_a_section_written_by_hand_is_never_touched_and_said_before_any_pull(self):
+        for text in ('[firecracker]\nvmm_image = "x"\n',
+                     "\n" + microvms.MARKER + '\n[firecracker]\nvmm_image = "x"\nsubnet = "192.0.2.0/24"\n'):
+            with self.subTest(text=text):
+                self.toml.write_text(text)
+                system = FakeSystem()
+                code, said = self.run_it(system)
+                self.assertEqual(code, 2)
+                self.assertIn("written by hand", said[-1])
+                self.assertEqual(self.toml.read_text(), text)
+                self.assertFalse([command for command in system.commands if command[:2] == ["docker", "pull"]])
+
+    # TEST: REL-U-017
+    def test_another_architecture_or_a_host_without_kvm_stops_before_anything_is_pulled(self):
+        code, said = self.run_it(FakeSystem(arch="arm64"))
+        self.assertEqual(code, 2)
+        self.assertIn("amd64 (x86-64) computers only, and this Docker is arm64", said[-1])
+        system = FakeSystem(host_check="kvm: /dev/kvm has no grant for uid 175535 (run --apply)\nexit=1")
+        code, said = self.run_it(system)
+        self.assertEqual(code, 2)
+        self.assertIn("no grant for uid 175535", said[-1])
+        self.assertIn("sudo deploy/firecracker/host-setup.sh --apply --user agent", said[-1])
+        self.assertNotIn("exit=1", said[-1])
+        self.assertFalse([command for command in system.commands if command[:2] in (["docker", "pull"],
+                                                                                   ["docker", "build"])])
+        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+
+    # TEST: REL-U-017
+    def test_a_section_the_gateway_refuses_is_taken_back_and_nothing_restarts(self):
+        system = FakeSystem(check_fails=True)
+        code, said = self.run_it(system)
+        self.assertEqual(code, 3)
+        self.assertIn("Checking gateway.toml failed.", said)
+        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertFalse([command for command in system.commands if command[:2] == ["docker", "compose"]])
+
+    # TEST: REL-U-017
+    def test_a_gateway_that_says_microvms_arent_ready_is_reported_with_its_reason(self):
+        code, said = self.run_it(FakeSystem(log=READY_LOG + UNREADY_LOG))
+        self.assertEqual(code, 3)
+        self.assertIn("microVMs aren't ready (kernel)", said[-1])
+        code, said = self.run_it(FakeSystem(log=""))
+        self.assertEqual(code, 3)
+        self.assertIn("its log says nothing yet", said[-1])
+
+    # TEST: REL-U-017
+    def test_a_kernel_build_that_made_nothing_changes_nothing(self):
+        system = FakeSystem(build_makes=("manifest.json",))
+        code, said = self.run_it(system)
+        self.assertEqual(code, 3)
+        self.assertIn("made no vmlinux", said[-1])
+        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertIsNone(system.copied_from_mode)
+
+    def test_no_installation_no_release_tag_or_a_dry_run(self):
+        code, said = microvms.main(["--install-dir", str(self.install_dir / "none")], io=FakeIO(), system=FakeSystem(),
+                                   repository=ROOT), None
+        self.assertEqual(code, 2)
+        code, said = self.run_it(FakeSystem(tag=None))
+        self.assertEqual(code, 2)
+        self.assertIn("Name the release", said[-1])
+        system = FakeSystem()
+        code, said = self.run_it(system, "--dry-run", "18.3.1")
+        self.assertEqual(code, 0)
+        self.assertIn("Would pull tensorquay-agent-vmm:18.3.1", said[-1])
+        self.assertFalse([command for command in system.commands if command[:2] in (["docker", "pull"],
+                                                                                   ["docker", "build"])])
+        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
