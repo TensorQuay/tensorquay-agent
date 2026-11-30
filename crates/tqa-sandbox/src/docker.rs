@@ -7,6 +7,7 @@ mod image_files;
 pub(crate) mod image_policy;
 mod images;
 mod io;
+pub(crate) use io::engine_unreachable;
 mod lifecycle;
 mod network;
 mod networks;

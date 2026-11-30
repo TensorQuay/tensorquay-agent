@@ -91,7 +91,11 @@ impl FirecrackerBackend {
     /// Returns `InvalidSpec` for an invalid configuration or `Preflight` with the missing requirement.
     pub async fn connect(config: FirecrackerBackendConfig) -> Result<Self, SandboxError> {
         config.validate()?;
-        let unavailable = |_| SandboxError::Backend("the Docker Engine is unavailable".into());
+        // The cause named when the engine can't be reached at all (SBX-U-029), else the redacted unavailable.
+        let unavailable = |error: bollard::errors::Error| {
+            crate::docker::engine_unreachable(&error)
+                .unwrap_or_else(|| SandboxError::Backend("the Docker Engine is unavailable".into()))
+        };
         let docker = bollard::Docker::connect_with_defaults().map_err(unavailable)?;
         let docker = tokio::time::timeout(config.operation_timeout, docker.negotiate_version())
             .await
