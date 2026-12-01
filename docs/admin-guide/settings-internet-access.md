@@ -46,11 +46,9 @@ and one forbidden address in an answer refuses it all.
 The gateway finds the container engine's networks itself. It can't see this machine's own addresses from inside its
 container, so internal rules stay off until you name them in `gateway.toml`:
 
-
-
 ```toml
 [egress]
-internal_never = ["192.168.1.1", "192.168.4.0/24"]
+internal_never = ["192.0.2.20", "192.0.2.0/24"]
 ```
 
 Until then, such a rule refuses every connection, the task's notice says internal servers are off here, the API lists
