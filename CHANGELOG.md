@@ -3,7 +3,13 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.3.0 (1 December 2026)
+
+Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›
+Environments: the gateway builds the microVMs' root filesystems itself, and each workspace keeps where it was made.
+Also: the channels list shows the work left, a person can give back a to-do place, a decision says the channel stays
+open, and signing in and an unset context window are clearer. One database migration (0112), applied at the gateway's
+start with the data kept: back up first. No runtime protocol change.
 
 ### Fixed
 
@@ -17,6 +23,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **The Japanese words for a to-do whose places were all taken** no longer carry Chinese characters.
 - **A to-do with one place says "1 of 1 place taken" (WEB-U-554),** not "1 of 1 places taken", in English, Spanish,
   French and Tamil.
+- **The upgrade steps move the Workstation, the Desktop and the test model too.** Step 2 of
+  [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release) ran `deploy/pull-images.sh` with no
+  options, so an installation with those environments kept the earlier release's images for them; it now names the
+  installation's own options (`--workstation`, `--desktop`, `--fake-model`).
+- **The microVM guide's kernel step works on an installation made by `deploy/install.sh`**
+  ([deploy/firecracker/README.md](deploy/firecracker/README.md), section 3). The storage root belongs to the
+  gateway's user there, so building the kernel straight into it failed with permission denied; the kernel is now built
+  into a folder of your own and copied in as that user. The guide also says the gateway builds the root filesystems.
 
 ### Added
 
@@ -47,6 +61,28 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   a confirm, until the person reports on it; the log says who gave it back, and the channel's agents are told the
   to-do is open again, as when it was posted. New: `POST /api/v1/channels/{id}/tasks/{seq}/give-back` and the notice
   kind `place_given_back`, with `task_seq` ([ADR-0014](docs/adr/ADR-0014-channels.md), amendment of 28 Nov 2026).
+
+### Upgrade notes
+
+- **Back up the database first** (`pg_dump`). Migration 0112 adds `workspaces.backend`, and the gateway fills it at
+  its start with the backend the installation runs, so every existing workspace keeps running where it ran. Going
+  back is restoring that backup ([Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)).
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as the same section shows.
+- **Nothing changes until you choose microVMs.** New workspaces run where `gateway.toml` says, Docker by default. To
+  offer microVMs beside Docker: the host's one root step, the VM host image and the guest kernel
+  ([deploy/firecracker/README.md](deploy/firecracker/README.md), sections 2 and 3), then a `[firecracker]` section with
+  `vmm_image` (section 4, "Beside Docker"). Settings › Environments › Where tasks run then says whether this computer
+  is ready, and builds the root filesystems when you choose microVMs. The Desktop always runs in Docker.
+
+### Known issues
+
+- **On microVMs, a task's disk is slower than the host's (PERF-012).** Sequential writes run at about 56 % of the host
+  disk's speed, random writes at about 36 % and reads at 65 to 86 %, as in every release since 17.0; in Docker
+  containers, the default, each is about 85 % or more. Choose microVMs for their isolation, not for disk-heavy work.
+- **Two lines on Settings say less than they should,** and change in 18.3.1: under Where tasks run, "Follow the
+  configuration (Docker containers)" goes back to what `gateway.toml` sets; on Sandboxes, a microVM row's "Not
+  available" means its use isn't measured, not that the sandbox is unavailable.
 
 ## 18.2.2 (28 November 2026)
 

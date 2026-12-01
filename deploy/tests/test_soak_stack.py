@@ -287,6 +287,109 @@ class MicrovmTests(unittest.TestCase):
         self.assertNotIn("deploy/compose/firecracker.yml", docker.configuration)
 
 
+class BesideTests(unittest.TestCase):
+    """18.3.0: microVMs beside Docker in one installation. A task's workspace runs where the default said when it was
+    made, so a microVM slot's task is made with the default on microVMs and then Docker again."""
+
+    def stack(self, answers, fail_create=False):
+        import threading
+        stack = soak_stack.Stack.__new__(soak_stack.Stack)
+        stack.backend, stack.env = "beside", {"TQA_SANDBOX_NETWORK": "tqa-x-sandboxes"}
+        stack.creation_lock, stack.sandbox_backend = threading.RLock(), None
+        stack.account, stack.cookie = None, ""
+        state, calls = {"default": "docker", "version": 1}, []
+
+        def call(path, body=None, method=None):
+            calls.append((method or ("POST" if body is not None else "GET"), path, body))
+            if path == "/api/v1/admin/sandbox-backend":
+                if method == "PUT":
+                    self.assertEqual(body["version"], state["version"])
+                    state.update(default=body["default"], version=state["version"] + 1)
+                return dict(state)
+            if fail_create:
+                raise OSError("connection refused")
+            return {"id": "c-1", "backend": answers.pop(0) if answers else state["default"]}
+        stack.call = call
+        return stack, state, calls
+
+    def test_a_microvm_slots_task_is_made_with_the_default_on_microvms_then_docker_again(self):
+        stack, state, calls = self.stack([])
+        self.assertEqual(stack.create_conversation({"title": "t"}, "firecracker")["backend"], "firecracker")
+        self.assertEqual(state["default"], "docker")
+        self.assertEqual([(method, body and body.get("default")) for method, path, body in calls
+                          if method == "PUT"], [("PUT", "firecracker"), ("PUT", "docker")])
+
+    def test_a_docker_slots_task_never_switches_the_default(self):
+        stack, state, calls = self.stack([])
+        self.assertEqual(stack.create_conversation({"title": "t"}, "docker")["backend"], "docker")
+        self.assertFalse([call for call in calls if call[0] == "PUT"])
+
+    def test_the_default_is_docker_again_after_a_failed_create(self):
+        stack, state, _ = self.stack([], fail_create=True)
+        with self.assertRaises(OSError):
+            stack.create_conversation({"title": "t"}, "firecracker")
+        self.assertEqual(state["default"], "docker")
+
+    def test_a_task_made_on_the_other_backend_fails_the_run(self):
+        stack, _, _ = self.stack(["docker"])
+        with self.assertRaisesRegex(AuditError, "runs on docker, not firecracker"):
+            stack.create_conversation({"title": "t"}, "firecracker")
+
+    def test_a_switch_is_retried_through_an_outage_and_bounded(self):
+        stack, state, _ = self.stack([])
+        real, failures = stack.call, [OSError("refused"), OSError("refused")]
+
+        def flaky(path, body=None, method=None):
+            if failures:
+                raise failures.pop(0)
+            return real(path, body, method)
+        stack.call = flaky
+        with mock.patch.object(soak_stack.time, "sleep"):
+            stack.choose_backend("firecracker")
+        self.assertEqual(state["default"], "firecracker")
+        stack.call = lambda path, body=None, method=None: (_ for _ in ()).throw(OSError("refused"))
+        clock = iter([0.0, 400.0])
+        with mock.patch.object(soak_stack.time, "sleep"), \
+                mock.patch.object(soak_stack.time, "monotonic", lambda: next(clock)):
+            with self.assertRaisesRegex(AuditError, "could not set where new workspaces run to docker"):
+                stack.choose_backend("docker")
+
+    def test_sandboxes_are_found_under_both_instances(self):
+        stack, _, _ = self.stack([])
+        asked = []
+
+        def command(arguments, timeout=90):
+            asked.append(arguments)
+            return "vmhost1" if arguments[4] == "label=tqa.instance=tqa-x-sandboxes-vm" else ""
+        stack.command = command
+        self.assertEqual(stack.sandbox_ids("c-1"), ["vmhost1"])
+        self.assertEqual([arguments[4] for arguments in asked],
+                         ["label=tqa.instance=tqa-x-sandboxes", "label=tqa.instance=tqa-x-sandboxes-vm"])
+        docker = soak_stack.Stack.__new__(soak_stack.Stack)
+        docker.backend, docker.env = "docker", stack.env
+        self.assertEqual(docker.instances(), ["tqa-x-sandboxes"])
+
+    def test_each_backends_sandboxes_are_counted_measured_or_not_once_settled(self):
+        stack, _, _ = self.stack([])
+        items = [{"backend": "firecracker", "started_at": "1970-01-01T00:00:00.123456789Z", "usage": None},
+                 {"backend": "firecracker", "started_at": "1970-01-01T00:00:00Z", "usage": {"memory_bytes": 1}},
+                 {"backend": "docker", "started_at": "1970-01-01T00:00:00Z", "usage": {"memory_bytes": 1}},
+                 {"backend": "docker", "started_at": "1970-01-01T00:01:50Z", "usage": None}]
+        stack.request = lambda path, body=None: {"items": items}
+        self.assertEqual(stack.sandbox_usage(120.0), {"firecracker": {"measured": 1, "unmeasured": 1},
+                                                      "docker": {"measured": 1, "unmeasured": 0}})
+
+        def refused(path, body=None):
+            raise OSError("refused")
+        stack.request = refused
+        self.assertIsNone(stack.sandbox_usage(120.0))
+
+    def test_beside_keeps_the_docker_compose_files(self):
+        from pathlib import Path
+        stack = soak_stack.Stack(Path("/tmp/soak-x/installation"), {}, Path("/tmp/soak-x/out"), backend="beside")
+        self.assertNotIn("deploy/compose/firecracker.yml", stack.configuration)
+
+
 class RealModelConfigTests(unittest.TestCase):
     def stack(self, env):
         import tempfile

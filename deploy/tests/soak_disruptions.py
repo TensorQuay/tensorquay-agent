@@ -16,8 +16,29 @@ KINDS = GLOBAL + SLOT
 MICROVM_EXCLUDED = ("link_cut", "disk_full")
 
 
+# MicroVMs beside Docker (18.3.0, ADR-0006's amendment of 29 Nov 2026): the storage root holds the guest kernel and
+# every environment's root filesystem, which a small tmpfs can't, so the disk fault stays with the Docker-only run.
+BESIDE_EXCLUDED = ("disk_full",)
+
+
 def backend_kinds(backend):
-    return tuple(kind for kind in KINDS if backend != "firecracker" or kind not in MICROVM_EXCLUDED)
+    excluded = MICROVM_EXCLUDED if backend == "firecracker" else BESIDE_EXCLUDED if backend == "beside" else ()
+    return tuple(kind for kind in KINDS if kind not in excluded)
+
+
+def slot_backend(backend, slot):
+    """Where slot `slot`'s workspaces run: beside Docker, the odd slots run in microVMs and the even ones in Docker."""
+    if backend == "beside":
+        return "firecracker" if slot % 2 else "docker"
+    return backend
+
+
+def link_slots(backend, slots):
+    """The slots a link cut may land on: a microVM's link is not the same fault (MICROVM_EXCLUDED), so beside Docker
+    only the Docker slots; None means every slot, as before."""
+    if backend == "beside":
+        return [slot for slot in range(slots) if slot_backend(backend, slot) == "docker"]
+    return None
 # (period, first time) in a full run; a kind whose period exceeds the run still happens once.
 CADENCE = {"gateway_kill": (2 * HOUR, HOUR), "db_restart": (3 * HOUR, 1800), "db_outage": (6 * HOUR, 2 * HOUR + 1500),
            "db_crash": (12 * HOUR, 5 * HOUR + 1200), "engine_stall": (4050, 2400),
@@ -60,7 +81,7 @@ def _free(window, busy):
     return not any(window[0] < end and start < window[1] for start, end in busy)
 
 
-def disruptions(seed, seconds, rehearsal, slots, restarts, kinds=KINDS):
+def disruptions(seed, seconds, rehearsal, slots, restarts, kinds=KINDS, cut_slots=None):
     randomizer = random.Random("disruptions-{}".format(seed))
     busy = [] if rehearsal else [(at - RESTART_BEFORE, at + RESTART_AFTER) for at in restarts]
     slot_busy = {slot: [] for slot in range(slots)}
@@ -84,7 +105,9 @@ def disruptions(seed, seconds, rehearsal, slots, restarts, kinds=KINDS):
                 fault["seconds"] = 15 if rehearsal else randomizer.randint(60, 120)
                 fault["action"] = STALL_ACTIONS[randomizer.randrange(3)]
                 fault["hold"] = 10 if rehearsal else randomizer.randint(20, min(90, fault["seconds"]))
-            if kind in SLOT:
+            if kind == "link_cut" and cut_slots is not None:
+                fault["target"] = cut_slots[randomizer.randrange(len(cut_slots))]
+            elif kind in SLOT:
                 fault["target"] = randomizer.randrange(slots)
             ceiling = min(limit, kill_limit(seconds) - RECOVERY[kind]) if kind == "gateway_kill" and kill_limit(seconds) \
                 else limit

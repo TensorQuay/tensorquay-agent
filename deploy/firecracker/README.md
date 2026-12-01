@@ -71,11 +71,20 @@ Build these once per release, from the repository root, as the service account (
 docker build -f images/vmm/Dockerfile --target vmm -t tqa-vmm .
 docker image inspect -f '{{.Id}}' tqa-vmm          # the ID for [firecracker] vmm_image
 
-# The pinned guest kernel into <storage.root>/kernel (vmlinux plus manifest.json).
-docker build -f images/rootfs/kernel/Dockerfile --target kernel \
-  --output type=local,dest=<storage.root>/kernel images/rootfs/kernel
+# The pinned guest kernel (vmlinux plus manifest.json), built into a folder of yours, then copied into
+# <storage.root>/kernel as the gateway's user (uid 1000 in its container), who owns the storage root of an
+# installation (deploy/install.sh and the install guide's step 2 give it the folder; the service account can't write
+# there).
+docker build -f images/rootfs/kernel/Dockerfile --target kernel --output type=local,dest=kernel images/rootfs/kernel
+docker run --rm --network none --user 1000:1000 --entrypoint sh \
+  -v "<storage.root>:/storage" -v "$PWD/kernel:/kernel:ro" \
+  tqa-runtime:minimal -c 'mkdir -p /storage/kernel && cp /kernel/vmlinux /kernel/manifest.json /storage/kernel/'
+```
 
-# One rootfs per template image, into <storage.root>/images/<image id>/.
+The gateway builds each environment's rootfs itself (section 4: Settings › Environments › Where tasks run). To build
+one by hand instead, into `<storage.root>/images/<image id>/` on a storage root the service account owns:
+
+```sh
 python3 images/rootfs/build_rootfs.py --image <template image ID> --vmm-image tqa-vmm --out <storage.root>/images
 ```
 
