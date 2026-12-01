@@ -45,8 +45,10 @@ impl DockerBackend {
         )
         .await
         .map_err(|_| SandboxError::Timeout)??;
-        let docker = Docker::connect_with_defaults().map_err(|error| io::map_error(&error))?;
-        let docker = io::request(config.operation_timeout, docker.negotiate_version()).await?;
+        let docker = Docker::connect_with_defaults().map_err(|error| {
+            io::engine_unreachable(&error).unwrap_or_else(|| io::map_error(&error))
+        })?;
+        let docker = io::reach(config.operation_timeout, docker.negotiate_version()).await?;
         let (allocator, _) = super::pool::Allocator::rebuild(config.network_pool, []);
         let backend = Self {
             docker,
