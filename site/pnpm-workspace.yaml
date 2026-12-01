@@ -1,0 +1,14 @@
+# The site's own package settings (it is not part of the web app's workspace).
+overrides:
+  # Advisories in the build's tools, each pinned to its first fixed release; none reaches a published page. Each is a
+  # major release past what its dependent asks for, accepted because the built site came out the same with it.
+  # GHSA-ghv9-86vm-4v8m (critical; Windows only): cross-spawn 7.0.0 to 7.0.6, through execa in @docusaurus/core.
+  "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
+  # GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr (critical): tinypool to 2.1.1, the build's page-rendering workers
+  # (@docusaurus/core asks ^1.0.2 and loads it with import()).
+  "tinypool@<2.1.2": "2.1.2"
+  # GHSA-5c6j-r48x-rmvq (high), GHSA-qj8w-gfj5-8c6v (moderate), GHSA-m5mm-p8h7-m29v (low): serialize-javascript to
+  # 7.1.2, through copy-webpack-plugin 11 (^6.0.0) in the bundler.
+  "serialize-javascript@<7.1.3": "7.1.3"
+  # GHSA-w5hq-g745-h8pq (moderate): uuid before 11.1.1, through sockjs (^8.3.2) in the live preview's server only.
+  "uuid@<11.1.1": "11.1.1"

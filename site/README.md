@@ -59,3 +59,10 @@ finding is a reason to stop, not an addition to this table.
 ## Publishing
 
 Not set up. The site is not published until the Product Owner decides to publish it.
+
+## Advisories
+
+The workflow fails on a high or critical advisory in the site's packages (`pnpm run audit`, the web app's bar). A fix
+the site's packages don't take themselves is pinned in `pnpm-workspace.yaml` with its advisory; one that moves past the
+range its dependent asks for is kept only if the built site comes out the same with it (1 Dec 2026: four pins, the
+build byte for byte unchanged).

@@ -16,7 +16,8 @@
     "serve": "docusaurus serve",
     "start": "node scripts/prepare.mjs && docusaurus start",
     "licenses": "node ../web/scripts/check-licenses.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "audit": "pnpm audit --audit-level high"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",
