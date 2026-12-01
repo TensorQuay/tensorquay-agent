@@ -297,6 +297,13 @@ async fn gw_i_130_a_failed_or_stopped_run_drops_what_waited_behind_it(pool: PgPo
     .await
 }
 
+/// A Send now for `run` of task `id`, under `key`: its status.
+async fn send_now(f: &Fixture, cookie: &str, id: &str, run: &str, key: &str) -> Result<u16> {
+    let path = format!("/api/v1/conversations/{id}/runs/{run}/send-now");
+    let response = f.action(&path, cookie, Some(key), &json!({})).await?;
+    Ok(response.status().as_u16())
+}
+
 // TEST: GW-I-406
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
@@ -306,14 +313,6 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
         let (id, mut runtime) = running(f, &owner).await?;
         send(f, &cookie, &id, "held-1", "skip that step").await?;
         send(f, &cookie, &id, "held-2", "and press Skip").await?;
-        let send_now = |run: &str, key: &str| {
-            f.action(
-                &format!("/api/v1/conversations/{id}/runs/{run}/send-now"),
-                &cookie,
-                Some(key),
-                &json!({}),
-            )
-        };
         // Someone without access to the task is refused, and nothing reaches the run.
         let (_, stranger) = f.member("stranger@example.invalid").await?;
         let refused = f
@@ -327,7 +326,7 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
         assert_eq!(refused.status(), 403);
         assert!(runtime.try_action(QUIET).await?.is_none(), "refused");
         // Send now: the run is asked to stop, as Stop does; the messages wait for it to stop.
-        assert_eq!(send_now("run-1", "now").await?.status(), 202);
+        assert_eq!(send_now(f, &cookie, &id, "run-1", "now").await?, 202);
         let ClientFrame::RunCancel { run_id } = runtime.action().await? else {
             return Err("expected the run's cancel".into());
         };
@@ -386,7 +385,7 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
         assert_eq!(last["state"], "dropped", "{body}");
         assert_eq!(last["reason"], "run_cancelled", "{body}");
         // A Send now for a run that has already ended is accepted and changes nothing: no turn, no stop.
-        assert_eq!(send_now("run-2", "late").await?.status(), 202);
+        assert_eq!(send_now(f, &cookie, &id, "run-2", "late").await?, 202);
         assert!(matches!(
             runtime.try_action(QUIET).await?,
             None | Some(ClientFrame::RunCancel { .. })
