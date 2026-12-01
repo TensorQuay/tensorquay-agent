@@ -458,6 +458,8 @@ class FilesAsTheGuideMakesThem(Case):
             "TQA_MODEL_CONTEXT": "32768", "TQA_RUNTIME_IMAGE": "sha256:" + "a" * 64,
             "TQA_GATEWAY_IMAGE": "ghcr.io/tensorquay/tensorquay-agent-gateway@sha256:" + "b" * 64,
             "TQA_WEB_IMAGE": "ghcr.io/tensorquay/tensorquay-agent-web@sha256:" + "c" * 64, "TQA_HTTP_PORT": "8080",
+            # Step 1 reads the socket's group on every daemon, as the installer does (FakeSystem's stat answers 998).
+            "TQA_DOCKER_GID": "998",
         }
 
     def by_block(self, block, root, key, more=()):
@@ -484,7 +486,7 @@ class FilesAsTheGuideMakesThem(Case):
         self.by_block((HERE / "install_block_18_0.sh").read_text(), frozen, key)
         self.by_installer(mine, key)
         self.assertEqual(printed, "created " + str(guide) + "; compose.env also sets: TQA_GATEWAY_IMAGE, "
-                                  "TQA_WEB_IMAGE, TQA_HTTP_PORT\n")
+                                  "TQA_WEB_IMAGE, TQA_HTTP_PORT, TQA_DOCKER_GID\n")
         self.assertEqual(masked(guide), masked(frozen))
         self.assertEqual(masked(mine), masked(frozen))
 
@@ -525,9 +527,25 @@ class FilesAsTheGuideMakesThem(Case):
         self.assertRegex(compose, r"(?m)^TQA_DOCKER_SOCKET=/.+/docker\.sock$")
         self.assertIn("TQA_DOCKER_GID=998\n", compose)
 
+    def test_a_root_daemon_s_socket_group_is_written_too(self):
+        # Docker Engine as its packages install it: /var/run/docker.sock is root:docker, mode 0660, and the docker
+        # group's number differs from host to host, so the gateway (uid 1000) needs it (2 Dec 2026: on a fresh Ubuntu
+        # 24.04 the gateway stopped at start, "the Docker socket refused this process (permission denied)").
+        code, out, system = self.run_installer(self.yes(), system=FakeSystem())
+        self.assertEqual(code, 0, out.text)
+        compose = (self.install_dir / "compose.env").read_text()
+        self.assertIn("TQA_DOCKER_GID=998\n", compose)
+        self.assertNotRegex(compose, r"(?m)^TQA_DOCKER_SOCKET=")
+        stat_line = next(command for command in system.commands if "stat" in command)
+        self.assertIn("type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock,readonly", stat_line)
+
     def test_the_socket_s_group_is_read_as_the_guide_reads_it(self):
         # Step 1's block reads the group of the socket mounted at /var/run/docker.sock; the installer runs that line.
-        self.assertIn("stat -c %g /var/run/docker.sock", (ROOT / "deploy" / "README.md").read_text())
+        guide = (ROOT / "deploy" / "README.md").read_text()
+        self.assertIn("stat -c %g /var/run/docker.sock", guide)
+        # On every daemon, not only a rootless one: the group's line comes after the rootless block's fi.
+        self.assertIn("fi\nexport TQA_DOCKER_GID=", guide)
+        self.assertIn("source=${TQA_DOCKER_SOCKET:-/var/run/docker.sock},target=/var/run/docker.sock", guide)
         code, out, system = self.run_installer(self.yes(), system=FakeSystem(rootless=True))
         self.assertEqual(code, 0, out.text)
         stat_line = next(command for command in system.commands if "stat" in command)
@@ -575,7 +593,7 @@ class FilesAsTheGuideMakesThem(Case):
     def test_a_failed_detection_names_the_step_and_writes_nothing(self):
         code, out, system = self.run_installer(self.yes(), system=FakeSystem(rootless=True, group_fails=True))
         self.assertEqual(code, 3, out.text)
-        self.assertIn("Reading rootless Docker's socket group failed.", out.text)
+        self.assertIn("Reading the Docker socket's group failed.", out.text)
         self.assertIn("stat: Needs 1 argument", out.text)
         self.assertNotIn("Traceback", out.text)
         self.assertFalse(self.install_dir.exists())
