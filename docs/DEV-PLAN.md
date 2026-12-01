@@ -318,7 +318,7 @@ In this order (agreed with the product owner, 1 Dec 2026):
    - **MicroVMs added by one command** (`deploy/install.sh --microvms`), and releases publish the VM host image.
 3. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
    ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
-   network stays the one hard guardrail. A design note first.
+   network stays the one hard guardrail. Its [design note](design/company-rules.md) comes first.
 4. **Long-term memory, its second part:** earlier tasks searched as history, a person's own tasks only (ADR-0041,
    section 5 and A8).
 5. **Hooks** (PRD §6.1): scripts or HTTP calls before and after a tool call and at a session's start and end.
