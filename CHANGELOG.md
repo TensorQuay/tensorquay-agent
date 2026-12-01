@@ -3,7 +3,10 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.3.2 (2 December 2026)
+
+Fixes only: the one-command install works on Docker Engine as its packages install it, where the Docker socket belongs
+to the `docker` group. No database migration and no protocol change.
 
 ### Fixed
 
@@ -13,6 +16,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   the gateway stopped at start ("the Docker socket refused this process (permission denied)") and the install failed.
   The installer, and the install guide's step 1, now read the socket's group on every daemon, as containers see it.
   An installation made before keeps working once `TQA_DOCKER_GID` in its `compose.env` is the socket's group.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.1's images.
+- **An installation that already runs needs no change:** on a root daemon it could only start with `TQA_DOCKER_GID`
+  already set in its `compose.env`.
 
 ## 18.3.1 (1 December 2026)
 
