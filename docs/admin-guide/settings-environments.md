@@ -194,6 +194,26 @@ tasks use the environment ("… tasks use it; they can switch to another first."
 it from the list only: its image and VM disk image stay on the engine until an operator removes them. If something still
 uses it, the dialog says what: the default, active tasks, or tool servers that list it.
 
+### Where tasks run
+<!-- Tests: WEB-U-555, WEB-E2E-153, GW-I-403, GW-I-404. -->
+Below the list, **Where tasks run** chooses what new workspaces run their tasks in: **Docker containers** or
+**microVMs (Firecracker)**, side by side in one installation. Each workspace keeps where it was made, so a change
+applies to new workspaces only, and existing ones run as before. A fork or a helper's copy runs where its source does.
+The Desktop runs only in Docker containers, so a Desktop task always gets a Docker workspace.
+
+The section says:
+
+- whether this computer is ready for microVMs, and if not, why in one sentence with what to do: for example "The VM
+  runner can't open KVM on this computer. Someone with root access runs deploy/firecracker/host-setup.sh --apply on
+  it, then restarts the gateway." The [microVM guide](../../deploy/firecracker/README.md) has every step;
+- each environment that can't start in a microVM yet because its file system isn't built, and **Build them now**. The
+  gateway builds them itself after a restart; each takes up to a minute;
+- how many workspaces run in Docker containers and how many in microVMs.
+
+**Save** appears for a change to a choice that is ready, and asks first ("Run new workspaces in microVMs
+(Firecracker)?"). Choosing the backend `gateway.toml` names saves no choice of its own, so the file decides again; the
+other choice is saved and outlasts restarts. The API is `GET` and `PUT /api/v1/admin/sandbox-backend` (administrators).
+
 ## Connectors
 <!-- Tests: WEB-U-043. -->
 A connector gives the agent tools from another service, such as searching your team's documents or filing an issue in
