@@ -99,8 +99,11 @@ export const GROUPS = [
   {
     file: "admin-environments.md",
     title: "Administration: environments and connectors",
-    intro: "Environment templates and images, connectors and the install's tool servers. Administrators only.",
-    test: (path) => /^\/api\/v1\/admin\/(templates|environment-images|connectors|mcp)(\/|$)/.test(path),
+    intro:
+      "Environment templates and images, where new workspaces run (Docker containers or microVMs) and the microVMs' " +
+      "root filesystems, connectors and the install's tool servers. Administrators only.",
+    test: (path) =>
+      /^\/api\/v1\/admin\/(templates|environment-images|sandbox-backend|connectors|mcp)(\/|$)/.test(path),
   },
   {
     file: "admin-operations.md",
