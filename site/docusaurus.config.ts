@@ -77,7 +77,7 @@ const config: Config = {
         { type: "docSidebar", sidebarId: "guide", position: "left", label: "Docs" },
         { type: "docSidebar", sidebarId: "api", position: "left", label: "API" },
         { to: "/CHANGELOG", label: "Releases", position: "left" },
-        // A release's site lists every version; a build of main, before the first release, says what it is.
+        // With earlier releases kept (versions.json), a menu of every version; otherwise the one version this build is.
         released.length
           ? {
               type: "dropdown",
@@ -89,7 +89,12 @@ const config: Config = {
                 { label: "main (unreleased)", href: "pathname:///next/" },
               ],
             }
-          : { type: "html", position: "right", className: "navbar-version", value: "main (unreleased)" },
+          : {
+              type: "html",
+              position: "right",
+              className: "navbar-version",
+              value: docsVersion === "main" ? "main (unreleased)" : `v${docsVersion}`,
+            },
         { type: "search", position: "right" },
         { href: repository, label: "GitHub", position: "right" },
       ],

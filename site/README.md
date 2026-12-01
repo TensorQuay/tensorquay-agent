@@ -30,10 +30,18 @@ title is its first heading and its description its first paragraph.
 
 ## Versions
 
-Each release gets its own copy of the site, built from its tag: the newest at the root, each release under
-`/v<version>/`, and `main` under `/next/`. A release build sets `TQA_DOCS_VERSION` (for example `18.2`),
-`TQA_DOCS_BASE_URL` (`/v18.2/`) and `TQA_DOCS_GIT_REF` (its tag, which links to repository files point at), and the
-release adds its version to `versions.json`, which fills the version menu.
+A build names the version it is: `TQA_DOCS_VERSION` (`main` unless set; a release's version, such as `18.3.1`, shows in
+the header and lets search engines index the site, which a build of `main` asks them not to) and `TQA_DOCS_GIT_REF`
+(the tag or commit that links to repository files point at). `TQA_DOCS_BASE_URL` serves it under a path other than the
+root.
+
+## Publishing
+
+`.github/workflows/docs-site.yml` builds the site on every pull request that changes a published page, the API
+document or the site, and publishes it to GitHub Pages at https://agent.tensorquay.com: a release tag publishes that
+release's docs, and a run started by hand publishes the commit it runs on, named as the release given (for a docs fix
+between releases). The site holds one version, the newest published. Keeping earlier releases' copies under
+`/v<version>/` is for later: `versions.json`, empty today, would list them and turn the header's version into a menu.
 
 ## Licences
 

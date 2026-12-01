@@ -1,0 +1,99 @@
+name: Docs site
+
+# The documentation site at https://agent.tensorquay.com (site/README.md). A pull request that changes a published
+# page, the API document or the site itself builds the site and checks its links and its packages' licences. A release
+# tag publishes that release's docs. A run started by hand publishes the commit it runs on, named as the release whose
+# docs it holds: for a fix to the docs between releases, and for the first publish. Start one only from a commit whose
+# docs describe that release and nothing newer.
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "deploy/README.md"
+      - "CHANGELOG.md"
+      - "crates/tqa-gateway/openapi.json"
+      - "web/scripts/check-licenses.mjs"
+      - "web/.nvmrc"
+      - ".github/workflows/docs-site.yml"
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The release whose docs this commit holds, for example 18.3.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One publish at a time, never cut short; a pull request's newer push replaces its older build.
+concurrency:
+  group: docs-site-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: docs site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+      - run: npm install --global corepack@0.32.0 && corepack enable pnpm
+      # The version the site names and the ref its links to repository files point at: the tag for a release, the commit
+      # for a run started by hand, main for a pull request.
+      - name: Name the version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          REQUESTED: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            push) version=${TAG#v}; ref=$TAG ;;
+            workflow_dispatch) version=$REQUESTED; ref=$COMMIT ;;
+            *) version=main; ref=main ;;
+          esac
+          if [ "$version" != main ] && ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "A release version is three numbers, such as 18.3.1, not \"$version\"." >&2
+            exit 1
+          fi
+          echo "TQA_DOCS_VERSION=$version" >> "$GITHUB_ENV"
+          echo "TQA_DOCS_GIT_REF=$ref" >> "$GITHUB_ENV"
+          echo "Building the docs of $version, linking to $ref."
+      - run: sh site/build.sh
+      # The packages' licences (ADR-0017). require-like 0.1.2 declares none; its licence file was read and it was
+      # accepted (site/README.md, Licences). The step passes on a clean check, or with that one finding and no other.
+      - name: Licences
+        working-directory: site
+        run: |
+          out="$RUNNER_TEMP/licenses.txt"
+          if pnpm run licenses > "$out" 2>&1; then cat "$out"; exit 0; fi
+          cat "$out"
+          grep -Eqx 'License check failed: 1 of [0-9]+ packages\.' "$out"
+          grep -Eq '^require-like@0\.1\.2: <missing> ' "$out"
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/build
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
