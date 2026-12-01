@@ -44,3 +44,20 @@ class DesktopSecretSearchTests(unittest.TestCase):
     def test_every_process_s_environment_is_read(self):
         command = desktop.ENVIRONMENTS
         self.assertIn("/proc/[0-9]*/environ", " ".join(command))
+
+    def test_a_process_that_ends_during_the_scan_is_skipped(self):
+        # The same loop over a folder where one listed file is gone by the time it is read: the others are still read
+        # and the scan succeeds.
+        import pathlib, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            # The last one read is the one that ended: the old loop then ended with the shell's status 2.
+            for pid, text in (("1", b"A=1\0"), ("2", b"B=2\0"), ("3", None)):
+                (root / pid).mkdir()
+                if text is not None:
+                    (root / pid / "environ").write_bytes(text)
+                else:
+                    (root / pid / "environ").symlink_to(root / "gone")
+            script = desktop.ENVIRONMENTS[2].replace("/proc/", folder + "/")
+            done = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=False)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "A=1\nB=2\n", ""))
