@@ -3,17 +3,6 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
-
-### Fixed
-
-- **Where tasks run has two options (WEB-U-555).** "Follow the configuration (Docker containers)" is gone: picking the
-  backend `gateway.toml` names, after a confirm, saves no choice, so the file decides again, as that button did. The
-  line while root filesystems build says each takes up to a minute, not a few minutes.
-- **Settings › Sandboxes says "Use not measured" for a sandbox whose use isn't measured,** not "Not available", which
-  read as if the sandbox itself were unavailable; and a microVM's memory is described as what it takes on this
-  computer, up to its size.
-
 ## 18.3.0 (1 December 2026)
 
 Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›
