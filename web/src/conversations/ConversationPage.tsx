@@ -5,6 +5,7 @@ import Link from "next/link";
 import { lazy, Suspense } from "react";
 
 import { api, ApiError } from "../api/client";
+import { cutReadDelay, retryCutRead } from "../api/retry";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
@@ -32,7 +33,9 @@ export function ConversationPage({ id }: { id: string }) {
     queryFn: ({ signal }) => api.conversation(id, signal),
     enabled: session.isSuccess,
     staleTime: 30_000,
-    retry: false,
+    // WEB-U-557: a read the browser cut is tried again; a refusal or a server error says so at once.
+    retry: retryCutRead,
+    retryDelay: cutReadDelay,
   });
   const error = session.error ?? conversation.error;
   const t = useT();
