@@ -138,7 +138,7 @@ impl ScreenBridge {
     /// viewer is still on the server, so the agent works at once; a person's viewer is bridged only after it, so it
     /// never shares the server with that viewer and a paste reaches the clipboard from the first. Bounded by
     /// `pace.warm`: a warm-up that never says it ended doesn't keep people from the screen.
-    async fn warmed(&self) {
+    async fn warmed(&mut self) {
         let Some(path) = self.ready.as_deref() else {
             return;
         };
