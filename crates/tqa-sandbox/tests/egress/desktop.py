@@ -132,8 +132,12 @@ def egress(stack):
     print("SEC-058: Desktop sandbox: browser without proxy and its own DNS-over-HTTPS reach nothing outside; proxy 403", flush=True)
 
 
-# Every process's environment in the sandbox, one variable a line (the desktop's processes run as the sandbox user).
-ENVIRONMENTS = ["sh", "-c", "for file in /proc/[0-9]*/environ; do tr '\\0' '\\n' < \"$file\" 2>/dev/null; done"]
+# Every process's environment in the sandbox, one variable a line (the desktop's processes run as the sandbox user). A
+# process that ends between the listing and its read is skipped: it can't hold a secret any more, and the shell's own
+# error for the vanished file failed the whole scan (exit 2 on 1 Dec 2026, a Desktop whose screen warm-up and browser
+# helpers come and go while it works).
+ENVIRONMENTS = ["sh", "-c",
+                "for file in /proc/[0-9]*/environ; do tr '\\0' '\\n' < \"$file\" || :; done 2>/dev/null"]
 
 
 def leaked(secrets, places):
