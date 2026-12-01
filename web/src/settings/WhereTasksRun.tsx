@@ -115,8 +115,8 @@ function Choice({
   const cache = useQueryClient();
   const name = useId();
   const [selected, setSelected] = useState<SandboxBackendName>(current.default);
-  // What the open confirm saves: a backend, or `null` to follow the configuration; `undefined` while none is open.
-  const [asking, setAsking] = useState<SandboxBackendName | null | undefined>(
+  // The backend the open confirm saves; `undefined` while none is open.
+  const [asking, setAsking] = useState<SandboxBackendName | undefined>(
     undefined,
   );
   const [pending, setPending] = useState(false);
@@ -126,12 +126,17 @@ function Choice({
     backend === "docker" ? current.docker : current.firecracker;
   const ready = readiness(selected).ready;
   const changed = selected !== current.default;
-  async function save(target: SandboxBackendName | null) {
+  async function save(backend: SandboxBackendName) {
     setPending(true);
     setError(null);
     try {
+      // The backend gateway.toml names is saved as no choice, so the file decides again: there is no separate "follow
+      // the configuration" (the product owner, 1 Dec 2026: two options are enough).
       const saved = await api.putSandboxBackend(
-        { default: target, version: current.version },
+        {
+          default: backend === current.configured ? null : backend,
+          version: current.version,
+        },
         newActionKey(),
       );
       setAsking(undefined);
@@ -250,25 +255,11 @@ function Choice({
         >
           {t("environments.where.save")}
         </Button>
-        {/* A saved choice overrides gateway.toml; this hands the choice back to it. */}
-        {current.chosen !== null && (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setError(null);
-              setAsking(null);
-            }}
-          >
-            {t("environments.where.followConfiguration", {
-              where: t(LABELS[current.configured]),
-            })}
-          </Button>
-        )}
       </div>
       {asking !== undefined && (
         <ConfirmDialog
           title={t("environments.where.confirmTitle", {
-            where: t(LABELS[asking ?? current.configured]),
+            where: t(LABELS[asking]),
           })}
           confirm={t("environments.where.save")}
           pending={pending}
