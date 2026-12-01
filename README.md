@@ -32,6 +32,9 @@ Settings › Models.
 - **Each task in its own sandbox, on your files.** You describe the task; the agent reads, edits, runs commands and
   browses inside a sandbox of its own, on a workspace you keep, copy and share ([Tasks](docs/user-guide/tasks.md),
   [Workspaces](docs/user-guide/workspaces.md), [Sharing](docs/user-guide/sharing.md)).
+- **Docker containers or microVMs.** Tasks run in Docker containers, or in Firecracker microVMs on a Linux host with
+  KVM, side by side in one installation; an administrator chooses where new workspaces run
+  ([Where tasks run](docs/admin-guide/settings-environments.md#where-tasks-run)).
 - **Reads PDFs and pictures.** A PDF in the workspace is read page by page with the same file tool as everything else;
   a model that reads pictures is shown the pages, and the pictures, too
   ([Files, changes and context](docs/user-guide/files-and-changes.md#browse-the-workspace)).
