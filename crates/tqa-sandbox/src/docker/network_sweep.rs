@@ -29,10 +29,20 @@ pub struct NetworkSweep {
     pub failed: u32,
     /// Sandboxes still on the former shared network, for the caller to retire (they resume in a new sandbox).
     pub legacy: Vec<SandboxHandle>,
-    /// The orphans removed, by name, for the gateway's leak verdict.
-    pub removed_names: Vec<String>,
-    /// The orphans that could not be removed, by name, with the engine error's code.
-    pub failed_names: Vec<(String, &'static str)>,
+    /// The orphans removed, by name and creation time, for the gateway's leak verdict.
+    pub removed_names: Vec<SweptNetwork>,
+    /// The orphans that could not be removed, by name and creation time, with the engine error's code.
+    pub failed_names: Vec<(SweptNetwork, &'static str)>,
+}
+
+/// One orphaned network a pass removed or failed to remove: its name, and when the engine says it created it (RFC 3339
+/// as the engine wrote it, read by the gateway; none when the engine gave none), so the leak verdict can give its age.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SweptNetwork {
+    /// The network's name.
+    pub name: String,
+    /// The engine's `Created`, as written.
+    pub created: Option<String>,
 }
 
 impl DockerBackend {
@@ -55,16 +65,17 @@ impl DockerBackend {
         let (used, legacy) = self.sandbox_networks().await?;
         sweep.legacy = legacy;
         let networks = self.labelled_networks().await?;
-        for name in networks.into_iter().take(MAX_SWEEP_NETWORKS) {
-            match self.sweep_one(&name, used.contains(&name), reattach).await {
+        for network in networks.into_iter().take(MAX_SWEEP_NETWORKS) {
+            let live = used.contains(&network.name);
+            match self.sweep_one(&network.name, live, reattach).await {
                 Swept::Reattached => sweep.reattached += 1,
                 Swept::Removed => {
                     sweep.removed += 1;
-                    sweep.removed_names.push(name);
+                    sweep.removed_names.push(network);
                 }
                 Swept::Failed(code) => {
                     sweep.failed += 1;
-                    sweep.failed_names.push((name, code));
+                    sweep.failed_names.push((network, code));
                 }
                 Swept::Untouched => {}
             }
@@ -149,8 +160,8 @@ impl DockerBackend {
         Ok((used, legacy))
     }
 
-    /// The names of this instance's per-sandbox networks (those carrying a subnet label), sorted.
-    async fn labelled_networks(&self) -> Result<Vec<String>, SandboxError> {
+    /// This instance's per-sandbox networks (those carrying a subnet label), sorted by name, with their creation times.
+    async fn labelled_networks(&self) -> Result<Vec<SweptNetwork>, SandboxError> {
         let networks = io::request(
             self.config.operation_timeout,
             self.docker.list_networks(Some(ListNetworksOptions {
@@ -164,12 +175,15 @@ impl DockerBackend {
             })),
         )
         .await?;
-        let mut names: Vec<String> = networks
+        let mut found: Vec<SweptNetwork> = networks
             .into_iter()
-            .filter_map(|network| network.name)
+            .filter_map(|network| {
+                let created = network.created;
+                network.name.map(|name| SweptNetwork { name, created })
+            })
             .collect();
-        names.sort();
-        Ok(names)
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(found)
     }
 
     /// Attaches the gateway container to a live sandbox's network; already attached is success.

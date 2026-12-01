@@ -2,7 +2,7 @@
 //! sandboxes' networks at start, orphans are removed with their subnets returned, and sandboxes on the former shared
 //! network are reported.
 use super::{
-    NetworkMode, NetworkSweep,
+    NetworkMode, NetworkSweep, SweptNetwork,
     sandbox_network_tests::{TestResult, free, inspected, scripted, scripted_backend, step},
 };
 
@@ -98,7 +98,13 @@ async fn sbx_u_006_the_periodic_pass_only_removes_orphans_and_keeps_a_stuck_ones
             failed: 1,
             legacy: sweep_legacy()?,
             removed_names: vec![],
-            failed_names: vec![("tqa-sbx-2".into(), "sandbox.backend")],
+            failed_names: vec![(
+                SweptNetwork {
+                    name: "tqa-sbx-2".into(),
+                    created: None,
+                },
+                "sandbox.backend"
+            )],
         }
     );
     assert_eq!(
@@ -161,4 +167,45 @@ fn sweep_legacy() -> Result<Vec<crate::SandboxHandle>, Box<dyn std::error::Error
         conversation_id: "conversation_b".parse()?,
         created_at: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2),
     }])
+}
+
+// TEST: SBX-U-028
+/// A removed orphan carries the engine's own creation time from the listing (none when the engine gives none), so the
+/// leak verdict gives its true age rather than 0 s, as a left-behind container's does (SBX-U-025).
+#[tokio::test]
+async fn sbx_u_026_a_swept_network_keeps_the_engines_creation_time() -> TestResult {
+    let (backend, listener, _storage) = scripted_backend(Some("tqa-gateway")).await?;
+    // The orphan's subnet is the pool's first, taken here as a sandbox's would be.
+    let subnet = backend
+        .allocator
+        .lock()
+        .map_err(|_| "allocator")?
+        .allocate()
+        .ok_or("no subnet in the pool")?
+        .to_string();
+    let (sweep, _) = scripted(
+        listener,
+        vec![
+            step("GET /containers/json", "200 OK", &containers()),
+            step(
+                "GET /networks",
+                "200 OK",
+                r#"[{"Name":"tqa-sbx-2","Created":"2026-11-22T07:00:00.123456789+08:00"},{"Name":"tqa-sbx-1"}]"#,
+            ),
+            step("GET /networks/tqa-sbx-2", "200 OK", &inspected("tqa-unit", &subnet, false)),
+            step("/networks/tqa-sbx-2/disconnect", "200 OK", ""),
+            step("DELETE /networks/tqa-sbx-2", "204 No Content", ""),
+        ],
+        Box::pin(backend.reconcile_networks(false)),
+    )
+    .await?;
+    let sweep = sweep?;
+    assert_eq!(
+        sweep.removed_names,
+        vec![SweptNetwork {
+            name: "tqa-sbx-2".into(),
+            created: Some("2026-11-22T07:00:00.123456789+08:00".into()),
+        }]
+    );
+    Ok(())
 }

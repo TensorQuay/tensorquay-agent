@@ -35,10 +35,13 @@ async fn message(f: &Fixture, id: &ConversationId, cookie: &str, key: &str) -> T
     Ok(())
 }
 
+/// Waits for `condition`, polling every 10 ms, for up to 30 s. A loop of bare yields, bounded at 10 s, spent the
+/// runner's CPU on the wait itself: on a loaded CI runner the eviction and the next admission it waited for took
+/// longer, and GW-I-034 ended in `Elapsed` (#199's CI, 30 Nov 2026). A passing case still returns at once.
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         while !condition(f) {
-            tokio::task::yield_now().await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await?;

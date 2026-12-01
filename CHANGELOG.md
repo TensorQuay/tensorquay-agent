@@ -12,6 +12,55 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent's next instruction; nothing it already did is lost. Stop alone still drops them. New:
   `POST /api/v1/conversations/{id}/runs/{run_id}/send-now`.
 
+## 18.3.1 (1 December 2026)
+
+Fixes only: a Desktop task starts about 10 seconds sooner, an upgrade with microVMs chosen builds what they need by
+itself, Where tasks run has two options, and four smaller fixes. No database migration and no protocol change.
+
+### Fixed
+
+- **A Desktop task starts about 10 seconds sooner (RT-I-069, SBX-C-020).** The Desktop started its agent only after
+  its screen sharing had warmed up, which takes about 10 seconds, so every new Desktop task waited for it. The agent
+  now starts at once; only a person's view of the screen waits for the warm-up, so a paste in Take over still reaches
+  the clipboard from the first.
+- **An upgrade with microVMs chosen builds the new environments' root filesystems by itself.** When a release moved a
+  built-in environment such as the Workstation to a newer image, the gateway's start could look for missing root
+  filesystems before that move was stored, so the environment's stayed missing, and its tasks on microVM workspaces
+  couldn't start, until an administrator pressed "Build them now" on Settings › Environments. The gateway now looks
+  again once the built-in environments are in. Found on an upgrade to 18.3.0.
+- **Where tasks run has two options (WEB-U-555).** "Follow the configuration (Docker containers)" is gone: picking the
+  backend `gateway.toml` names, after a confirm, saves no choice, so the file decides again, as that button did. The
+  line while root filesystems build says each takes up to a minute, not a few minutes.
+- **Settings › Sandboxes says "Use not measured" for a sandbox whose use isn't measured,** not "Not available", which
+  read as if the sandbox itself were unavailable; and a microVM's memory is described as what it takes on this
+  computer, up to its size.
+- **A task's page no longer says "The server could not be reached" when the browser cut its read (WEB-U-557).**
+  Chromium cuts in-flight reads when the computer's network interfaces change, as they do when a sandbox's network
+  is made or removed on the same machine. The task page and the sign-in check now try such a read again, twice at
+  most (after 250 ms, then 500 ms), before saying anything; a refusal, a missing task or a server error is still
+  said at once. Before, in 18.3.0 too, the page showed the error until reloaded.
+- **A preview that holds Safari comes back with its scripts off, and says why (WEB-U-538, WEB-E2E-122).** Safari
+  (and any browser that runs a previewed page on the app's own thread) stopped the whole app while the page's script
+  was busy. The app now notices when it has stopped responding for over a second: the page is then reloaded with its
+  scripts off, and the Files panel says how long it held the browser, with **Run scripts here** and **Open in a new
+  tab** (the page on its own, still sandboxed, in a tab of its own). The page opens that way again until its scripts
+  are run again or the file changes, so only its first run can stop the app. Judged by what happened, never by the
+  browser's name: Chrome and Edge, which run the preview apart, never see it.
+- **A gateway that can't reach the Docker Engine says why (SBX-U-029).** Its log said only "sandbox configure failed:
+  backend operation failed". It now names one of three causes: the socket was not found (mount the engine's socket,
+  `TQA_DOCKER_SOCKET`, or set `DOCKER_HOST`), nothing answers on it (start the Docker Engine), or it refused the
+  gateway (permission denied: the gateway needs the socket's group, `TQA_DOCKER_GID`).
+- **The Sandboxes page and Status show a removed sandbox network's real age (SBX-U-028, GW-U-244).** Every network the
+  sweep removed, or couldn't remove, was listed as 0 s old; it now carries its creation time from the engine.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.0's images.
+- **With microVMs chosen,** the gateway builds the new images' root filesystems itself after the restart; Settings ›
+  Environments › Where tasks run shows them building.
+
 ## 18.3.0 (1 December 2026)
 
 Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›

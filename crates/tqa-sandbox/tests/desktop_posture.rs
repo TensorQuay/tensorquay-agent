@@ -204,30 +204,52 @@ async fn assert_loopback(fixture: &support::Fixture, id: &str) -> TestResult {
     Ok(())
 }
 
-/// The runtime's program, which desktop-init starts only once the VNC server's warm-up is over.
+/// The runtime's program, which desktop-init starts at once, beside the VNC server's warm-up.
 const RUNTIME: &str = "/usr/local/bin/tqa-runtime";
+/// The file desktop-init makes when the warm-up is over: the runtime's screen bridge takes no viewer before it (RT-I-069).
+const READY: &str = "/tmp/tqa-desktop/screen-ready";
 
-/// Once the runtime has started, the VNC server has no client and has its selection window: desktop-init's warm-up
-/// viewer (ADR-0039 section 6: x11vnc makes that window only some seconds into a connection) is gone before the runtime
-/// starts, so no person's viewer ever shares the server with it, and a paste reaches the clipboard from the first. A
-/// client is an established connection on 5900 (`:170C`).
+/// Whether `path` exists in the sandbox.
+async fn exists(
+    fixture: &support::Fixture,
+    id: &str,
+    path: &str,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(fixture.exec(id, &["test", "-e", path]).await?.0 == 0)
+}
+
+/// The runtime starts without waiting for the VNC server's warm-up (a Desktop task waited ~10 s for it; the owner's
+/// ask of 30 Nov 2026: under 3 s). Once the warm-up is over (READY made), the server has no client and has its
+/// selection window: desktop-init's warm-up viewer (ADR-0039 section 6: x11vnc makes that window only some seconds into
+/// a connection) is gone, and the screen bridge took no person's viewer before READY, so none ever shares the server
+/// with it and a paste reaches the clipboard from the first. A client is an established connection on 5900 (`:170C`).
 async fn assert_vnc_unshared(fixture: &support::Fixture, id: &str) -> TestResult {
-    let mut started = false;
-    for _ in 0..80 {
+    let mut before_ready = None;
+    for _ in 0..160 {
         if processes(fixture, id)
             .await?
             .iter()
             .any(|(_, command)| command.starts_with(RUNTIME))
         {
-            started = true;
+            before_ready = Some(!exists(fixture, id, READY).await?);
             break;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    assert!(
-        started,
-        "the runtime didn't start after the VNC server's warm-up"
+    assert_eq!(
+        before_ready,
+        Some(true),
+        "the runtime didn't start before the VNC server's warm-up ended"
     );
+    let mut ready = false;
+    for _ in 0..160 {
+        if exists(fixture, id, READY).await? {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert!(ready, "the VNC server's warm-up never said it ended");
     let (exit, sockets) = fixture
         .exec(
             id,
@@ -245,7 +267,7 @@ async fn assert_vnc_unshared(fixture: &support::Fixture, id: &str) -> TestResult
         .collect();
     assert!(
         clients.is_empty(),
-        "the VNC server has a client once the runtime runs: {clients:?}"
+        "the VNC server has a client once its warm-up is over: {clients:?}"
     );
     // And it did its job: the server's selection window is there (nameless, 1x1, at +3+2, as x11vnc makes it).
     let (exit, windows) = fixture
@@ -256,7 +278,7 @@ async fn assert_vnc_unshared(fixture: &support::Fixture, id: &str) -> TestResult
         windows
             .lines()
             .any(|line| line.contains("(has no name): ()") && line.contains(" 1x1+3+2 ")),
-        "the VNC server's selection window isn't there once the runtime runs: {windows}"
+        "the VNC server's selection window isn't there once its warm-up is over: {windows}"
     );
     Ok(())
 }

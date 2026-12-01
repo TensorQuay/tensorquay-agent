@@ -186,7 +186,7 @@ describe("WEB-U-555 where tasks run", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build them now" }));
     expect(
       await screen.findByText(
-        "Building the microVM file system for: Office, Data. Each one takes a few minutes.",
+        "Building the microVM file system for: Office, Data. Each one takes up to a minute.",
       ),
     ).toBeVisible();
     expect(api.buildRootfs).toHaveBeenCalledTimes(1);
@@ -194,7 +194,7 @@ describe("WEB-U-555 where tasks run", () => {
     expect(screen.queryByRole("button", { name: "Build them now" })).toBeNull();
   });
 
-  it("hands a saved choice back to the configuration after a confirm, and the word stays after the read", async () => {
+  it("clears a saved choice when the backend the file names is picked, after a confirm; there is no third option", async () => {
     const api = fake(
       backend({
         chosen: "firecracker",
@@ -204,11 +204,18 @@ describe("WEB-U-555 where tasks run", () => {
       }),
     );
     show(api);
+    const group = await screen.findByRole("radiogroup", {
+      name: "Where tasks run",
+    });
+    // Two options only (the product owner, 1 Dec 2026): no "follow the configuration".
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /default|configuration/i }),
+    ).toBeNull();
     fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Follow the configuration (Docker containers)",
-      }),
+      within(group).getByRole("radio", { name: "Docker containers" }),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Run new workspaces in Docker containers?",
     });
@@ -216,6 +223,7 @@ describe("WEB-U-555 where tasks run", () => {
     expect(
       await screen.findByText("New workspaces now run in Docker containers."),
     ).toBeVisible();
+    // Docker is what gateway.toml names, so it is saved as no choice: the file decides again.
     expect(api.putSandboxBackend).toHaveBeenCalledWith(
       { default: null, version: 2 },
       expect.any(String),
@@ -225,8 +233,28 @@ describe("WEB-U-555 where tasks run", () => {
     expect(
       screen.getByText("New workspaces now run in Docker containers."),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: /^Follow the configuration/ }),
-    ).toBeNull();
+  });
+
+  it("saves the backend the file doesn't name as the choice", async () => {
+    const api = fake(backend({ version: 3, firecracker: READY }));
+    show(api);
+    const group = await screen.findByRole("radiogroup", {
+      name: "Where tasks run",
+    });
+    fireEvent.click(
+      within(group).getByRole("radio", { name: "microVMs (Firecracker)" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Run new workspaces in microVMs (Firecracker)?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "New workspaces now run in microVMs (Firecracker).",
+    );
+    expect(api.putSandboxBackend).toHaveBeenCalledWith(
+      { default: "firecracker", version: 3 },
+      expect.any(String),
+    );
   });
 });

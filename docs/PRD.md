@@ -176,9 +176,13 @@ object storage for workspaces or events.
   agent teams. The person sets up the goal and its parts, each a lead task from a profile they pick, or confirms the
   coordinator's proposal; one coordinator talks to the leads. No publishing, sharing or outside agents. On hold (PO, 13
   Oct 2026).
-- OIDC single sign-on; multiple organisations per install.
-- Warm-snapshot pools for Firecracker; custom images per team; GPU pass-through for in-sandbox inference.
-- Cross-conversation memory; hooks (pre- and post-tool scripts or HTTP).
+- **Decided against (PO, 1 Dec 2026):** OIDC single sign-on (installations are local, reached by an office-network
+  address and often offline; the providers need a public HTTPS name, the server's internet access and a registered
+  app); multiple organisations per install; GPU pass-through for in-sandbox inference; custom images per team
+  (environments cover it). Warm-snapshot pools for Firecracker: not now.
+- **Planned (DEV-PLAN §4b, 1 Dec 2026):** company-wide rules, the small version (instructions every agent of the
+  company gets and ready-made role packs; no approvals, no workflow engine); cross-conversation memory as ADR-0041's
+  history by search (a person's own tasks); hooks (pre- and post-tool scripts or HTTP).
 
 ### 6.1 Extension model: minimal core, everything else is an extension
 The core stays small: the agent loop, the wire protocol, the sandbox runtime and the gateway. Capabilities are added

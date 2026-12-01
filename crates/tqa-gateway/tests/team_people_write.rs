@@ -559,6 +559,9 @@ async fn gw_i_108_a_helpers_copy_deleted_with_its_task_leaves_nothing(pool: PgPo
     support::run_configured(pool, None, ON, async |f: &Fixture| {
         let t = team(f).await?;
         let (member, copy, folder) = helper_on_copy(f, &t, None).await?;
+        // A delete wakes the background purge, which could take the task's row before it is read here (RowNotFound on
+        // main's CI, 30 Nov 2026): held until the explicit purge below, which runs anyway.
+        f.gateway.purge_hold(true);
         assert_eq!(
             delete_workspace(f, &t, copy, "?with_conversations=true")
                 .await?
