@@ -16,8 +16,8 @@ Use Linux containers or Docker Desktop; Python 3 and a model endpoint are also r
 checks the Engine and Compose versions before creating files, pulling images or starting containers.
 The gateway has normal networking for the model endpoint and an internal bridge shared with its sandboxes.
 The read-only Docker socket still grants daemon control: the gateway is a trusted control-plane component.
-Set `TQA_DOCKER_GID` to the socket's numeric group when it differs from the Compose default, 0. Ports bind to
-loopback; remote access needs an authenticated TLS reverse proxy and the matching `public_origin`.
+The gateway joins the socket's group (`TQA_DOCKER_GID`), which step 1 and the installer read the same way. Ports bind
+to loopback; remote access needs an authenticated TLS reverse proxy and the matching `public_origin`.
 
 ## Hardware
 
@@ -160,15 +160,16 @@ export TQA_RUNTIME_IMAGE="$(docker image inspect --format '{{.Id}}' tqa-runtime:
 export TQA_GATEWAY_IMAGE='tqa-gateway:local'
 export TQA_WEB_IMAGE='tqa-web:local'
 export TQA_HTTP_PORT=8080
-# A rootless Docker daemon (docker info lists name=rootless) needs its socket and the socket's group as containers
-# see it; see Rootless Docker below.
+# The Docker socket the gateway mounts: a rootless daemon's own (docker info lists name=rootless; see Rootless Docker
+# below), else the root daemon's /var/run/docker.sock. Then the socket's group as containers see it, which the gateway
+# joins: on a Linux host the docker group, whose number differs from host to host.
 if docker info --format '{{.SecurityOptions}}' | grep -q 'name=rootless'; then
   export TQA_DOCKER_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
-  export TQA_DOCKER_GID="$(docker run --rm --network none \
-    --mount "type=bind,source=$TQA_DOCKER_SOCKET,target=/var/run/docker.sock,readonly" \
-    tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
-    stat -c %g /var/run/docker.sock)"
 fi
+export TQA_DOCKER_GID="$(docker run --rm --network none \
+  --mount "type=bind,source=${TQA_DOCKER_SOCKET:-/var/run/docker.sock},target=/var/run/docker.sock,readonly" \
+  tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+  stat -c %g /var/run/docker.sock)"
 ```
 
 - **Images.** The three image lines take step 0's images: the gateway and web app by their `:local` tags, the runtime by
@@ -202,9 +203,11 @@ fi
   example `local`). The route sends it as a bearer token, which such a server ignores.
 - **Port.** The gateway publishes `TQA_HTTP_PORT` on the host's loopback only. The browser address, the first
   administrator's page and API clients' `Origin` all use it: `http://localhost:$TQA_HTTP_PORT`.
-- **Rootless Docker.** On a rootless daemon the block's last lines set `TQA_DOCKER_SOCKET` and `TQA_DOCKER_GID`, as
-  [Rootless Docker](#rootless-docker) explains; the next step writes them into the installation. Without them the
-  gateway gets `/var/run/docker.sock`, the host's root daemon, and stops at start ("sandbox configure failed").
+- **The Docker socket.** The block's last lines set `TQA_DOCKER_GID`, the group of the socket the gateway mounts, and on
+  a rootless daemon `TQA_DOCKER_SOCKET` too, as [Rootless Docker](#rootless-docker) explains; the next step writes them
+  into the installation. Without the group the gateway can't use the socket and stops at start ("the Docker socket
+  refused this process (permission denied): it needs the socket's group (TQA_DOCKER_GID)"); without a rootless
+  daemon's socket it gets `/var/run/docker.sock`, the host's root daemon, and stops too ("sandbox configure failed").
 - **A second installation on this host** needs its own names too; see
   [Two or more installations on one host](#two-or-more-installations-on-one-host).
 

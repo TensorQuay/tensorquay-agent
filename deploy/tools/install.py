@@ -392,17 +392,19 @@ class Installer:
         return (self.args.name or "tqa") + "_control"
 
     def detect(self):
-        """Rootless Docker's socket and its group, as step 1's block finds them."""
+        """The socket the gateway mounts and its group, as step 1's block finds them: a rootless daemon's own socket,
+        or the root daemon's /var/run/docker.sock, whose group (docker, on a Linux host) the gateway must join."""
         found = {}
         options = self.step("Asking Docker how it runs", ["docker", "info", "--format", "{{.SecurityOptions}}"], 120)
+        source = "/var/run/docker.sock"
         if "name=rootless" in options:
             runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/{}".format(os.getuid())
-            found["TQA_DOCKER_SOCKET"] = runtime + "/docker.sock"
-            # Step 1's own line: the group of the socket, mounted where the gateway sees it.
-            found["TQA_DOCKER_GID"] = self.step("Reading rootless Docker's socket group", [
-                "docker", "run", "--rm", "--network", "none", "--mount",
-                "type=bind,source={},target=/var/run/docker.sock,readonly".format(found["TQA_DOCKER_SOCKET"]),
-                TOYBOX, "stat", "-c", "%g", "/var/run/docker.sock"], 300).strip()
+            source = found["TQA_DOCKER_SOCKET"] = runtime + "/docker.sock"
+        # Step 1's own line: the group of the socket, mounted where the gateway sees it.
+        found["TQA_DOCKER_GID"] = self.step("Reading the Docker socket's group", [
+            "docker", "run", "--rm", "--network", "none", "--mount",
+            "type=bind,source={},target=/var/run/docker.sock,readonly".format(source),
+            TOYBOX, "stat", "-c", "%g", "/var/run/docker.sock"], 300).strip()
         return found
 
     def pull_command(self):

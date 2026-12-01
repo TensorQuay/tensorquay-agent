@@ -3,6 +3,17 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **The one-command install works on Docker Engine as its packages install it.** On a Linux host whose Docker runs as
+  root, the Docker socket belongs to the `docker` group, whose number differs from host to host; `deploy/install.sh`
+  gave the gateway that group only on a rootless daemon, so on a fresh Ubuntu with Docker from Docker's own packages
+  the gateway stopped at start ("the Docker socket refused this process (permission denied)") and the install failed.
+  The installer, and the install guide's step 1, now read the socket's group on every daemon, as containers see it.
+  An installation made before keeps working once `TQA_DOCKER_GID` in its `compose.env` is the socket's group.
+
 ## 18.3.1 (1 December 2026)
 
 Fixes only: a Desktop task starts about 10 seconds sooner, an upgrade with microVMs chosen builds what they need by
