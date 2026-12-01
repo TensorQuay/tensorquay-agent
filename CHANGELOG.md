@@ -3,15 +3,6 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
-
-### Fixed
-
-- **A Desktop task starts about 10 seconds sooner (RT-I-069, SBX-C-020).** The Desktop started its agent only after
-  its screen sharing had warmed up, which takes about 10 seconds, so every new Desktop task waited for it. The agent
-  now starts at once; only a person's view of the screen waits for the warm-up, so a paste in Take over still reaches
-  the clipboard from the first.
-
 ## 18.3.0 (1 December 2026)
 
 Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›
