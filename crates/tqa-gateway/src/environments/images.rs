@@ -39,7 +39,7 @@ pub(crate) async fn register_built_ins(state: &State) -> Result<(), GatewayError
 
 /// Registers the built-ins, and while the engine doesn't answer, again with a back-off until it does (the gateway's
 /// start runs it in the background; its shutdown stops it).
-pub(crate) async fn keep_registering(state: &State) {
+pub(crate) async fn keep_registering(state: &Arc<State>) {
     super::builtin_retry::retrying(
         &state.cancel,
         || async {
@@ -59,6 +59,14 @@ pub(crate) async fn keep_registering(state: &State) {
         rand::random::<f64>,
     )
     .await;
+    // A built-in that moved to a newer build of its image needs that image's microVM root filesystem. The start-up pass
+    // runs beside this registration and may read the environments before the move is stored (1 Dec 2026: an upgrade
+    // with microVMs chosen built Minimal's and left the Workstation's missing until "Build them now"), so the pass runs
+    // again once the built-ins are in. A build already running or done isn't started twice; a stopping gateway starts
+    // none.
+    if !state.cancel.is_cancelled() {
+        super::rootfs_builds::when_microvms_are_the_default(state);
+    }
 }
 
 /// Registers the built-ins found on the engine host and installs the settings that result: whether the engine
