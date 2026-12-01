@@ -438,9 +438,17 @@ impl Gateway {
     /// does (GW-I-213): owned by the gateway's tasks and stopped by its shutdown.
     pub fn keep_registering_built_ins(&self) {
         let state = self.state.clone();
-        self.state
-            .tasks
-            .spawn(async move { crate::environments::keep_registering(&state).await });
+        self.state.tasks.spawn(async move {
+            crate::environments::keep_registering(&state).await;
+            // A built-in that moved to a newer build of its image needs that image's microVM root filesystem. The
+            // start-up pass runs beside this registration and may read the environments before the move is stored
+            // (1 Dec 2026: an upgrade with microVMs chosen built Minimal's and left Workstation's missing until
+            // "Build them now"), so the pass runs again once the built-ins are in. A build already running or done
+            // isn't started twice; a gateway that is stopping starts none.
+            if !state.cancel.is_cancelled() {
+                crate::environments::rootfs_builds::when_microvms_are_the_default(&state);
+            }
+        });
     }
 
     /// Builds all documented HTTP and runtime-link routes with their shared boundaries.
