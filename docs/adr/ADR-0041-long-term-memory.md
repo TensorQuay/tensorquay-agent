@@ -3,7 +3,8 @@
 ## Status
 
 Accepted for phase 1, sections 1 to 4, 6 and 7 (the Product Owner's decision of 19 Nov 2026: long-term memory is part
-of 18.2, "release asap"). Section 5, history (phase 2), waits for the Product Owner's choice of its scope.
+of 18.2, "release asap"). Section 5, history (phase 2): its scope was decided on 20 Nov 2026 (A8, a person's own
+tasks only); it is planned after 18.4.0 (DEV-PLAN §4b, 1 Dec 2026).
 
 ## Date
 

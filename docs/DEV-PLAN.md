@@ -271,10 +271,11 @@ It is one stored log per goal, deleted with the goal. It starts with its contrac
 Phase 10 did: E2E-SWARM-009 and E2E-SWARM-017 are its end-to-end rows, and the gateway and tool rows are numbered
 then.
 
-## 4a. Where each phase stands (27 Nov 2026)
+## 4a. Where each phase stands (1 Dec 2026)
 **Release 17.0** (3 Nov 2026) is the initial release and carries Phases 0 to 11. The releases since are 17.1 (7 Nov),
 17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0
-and 18.1.1 (20 Nov), 18.2.0 (23 Nov) and 18.2.1 (27 Nov); the [CHANGELOG](../CHANGELOG.md) says what each changed
+and 18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov) and 18.3.0 (1 Dec); the
+[CHANGELOG](../CHANGELOG.md) says what each changed
 (§7). The builds before 17.0 were internal, the v1.0 candidate of October among them. A gate counts as reached only
 by its evaluation report in `docs/evals/` ([the list](evals/README.md)); the build names those pages use are
 explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
@@ -295,32 +296,48 @@ explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 | 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use (`gate-11.md`) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (27 Nov 2026)
-**Done since 17 Nov 2026:** gates 10 and 11 (reached 27 Nov); release 18.0 (17 Nov: the PDF reader, pictures, sites
-previewed with their folder, "Allow this site", a desktop sign-in kept for a task, prebuilt images); 18.1 (20 Nov: the
-Sandboxes page, built web apps previewed as they are, reference hardware, rounds for agent teams, edits a local model
-recovers from); 18.2 (23 Nov: channels that work on their own, the chat-style channel page, the one-command install,
-long-term memory's first part); and the fix release 18.2.1 (27 Nov). The [CHANGELOG](../CHANGELOG.md) says what each
-changed.
+## 4b. What comes next (1 Dec 2026)
+**Done since 27 Nov 2026:** the fix release 18.2.2 (28 Nov); the system test report (29 Nov, the product owner's
+request of 23 Nov); and 18.3.0 (1 Dec: Docker containers or microVMs side by side in one installation, chosen on
+Settings › Environments, each workspace keeping where it was made; the channels list shows the work left; a to-do
+place can be given back). 18.3.0 was released on the first 12.5 hours of its 24-hour soak with microVMs beside Docker,
+the product owner's decision of 1 Dec 2026, after a Docker-only soak of 11 hours and the stranger's check of the
+published images. The [CHANGELOG](../CHANGELOG.md) says what each changed.
 
-In this order (agreed with the product owner, 27 Nov 2026):
-1. **Release 18.2.2,** a fix release (the product owner, 27 Nov 2026): agent-team and channel calls go on through a
-   gateway restart; Settings › Sandboxes says when a person holds a desktop; the scripted test model says what it is;
-   the live sign-in test made reliable, and the Screen panel fix it found. Verified end to end on its final build (§7).
-2. **The system test report** (the product owner's request of 23 Nov 2026): how the system is tested, functional,
-   non-functional, security and performance, with its gaps stated.
-3. **The documentation site** (the product owner's request of 22 Nov 2026).
-4. **Long-term memory, its second part** (ADR-0041).
-5. **Agent benchmarks** on the local model (the product owner's request of 21 Nov 2026); hosted models only within a
+In this order (agreed with the product owner, 1 Dec 2026):
+1. **Release 18.3.1,** a fix release, verified end to end on its final build (§7): a Desktop task starts at once
+   (it waited about 10 s for the screen's warm-up; the product owner asks for under 3 s); an upgrade with microVMs
+   chosen builds the new environments' root filesystems by itself; "Follow the configuration" leaves Where tasks run
+   (picking the backend `gateway.toml` names clears the saved choice) and its other wording is clearer; a task page
+   tries a dropped read again; the Docker socket error says why; a preview that holds the app is reloaded with its
+   scripts off; the Sandboxes page shows a network's real age.
+2. **Release 18.4.0:**
+   - **Send now** on a message waiting for the agent: the run stops and the waiting messages go out as its next
+     instruction (the product owner, 30 Nov 2026).
+   - **Moving a workspace to microVMs** ([design note](design/workspace-move.md), decided 30 Nov 2026).
+   - **MicroVMs added by one command** (`deploy/install.sh --microvms`), and releases publish the VM host image.
+3. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
+   ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
+   network stays the one hard guardrail. A design note first.
+4. **Long-term memory, its second part:** earlier tasks searched as history, a person's own tasks only (ADR-0041,
+   section 5 and A8).
+5. **Hooks** (PRD §6.1): scripts or HTTP calls before and after a tool call and at a session's start and end.
+6. **The documentation site** (the product owner's request of 22 Nov 2026): built; it goes live at its address once
+   the product owner adds the DNS record.
+7. **Agent benchmarks** on the local model (the product owner's request of 21 Nov 2026); hosted models only within a
    budget the product owner sets.
-6. **Rules an administrator enforces for the whole company:** waits for the product owner's decision.
-7. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
-8. **Fix releases** as findings come in (§7).
-9. **Later, when people ask for them:**
-   - Previews on an origin of their own, an optional installation setting (a wildcard domain or a port range), so any
-     build and any router works unchanged.
-   - A dev server's live preview relayed out of the sandbox over its link. The sandbox never listens for
-     connections. This needs a design record and a security review first.
+8. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
+9. **Fix releases** as findings come in (§7).
+10. **Later, when people ask for them:**
+    - Previews on an origin of their own, an optional installation setting (a wildcard domain or a port range), so any
+      build and any router works unchanged.
+    - A dev server's live preview relayed out of the sandbox over its link. The sandbox never listens for
+      connections. This needs a design record and a security review first.
+
+**Decided against (the product owner, 1 Dec 2026):** single sign-on with Google or Microsoft (installations are local,
+reached by an address on the office network and often offline, while that sign-in needs a public HTTPS name, the
+server's internet access and an app registered by the company's IT); several organisations in one installation; warm
+microVM snapshots, for now; custom images per team (environments do this); a GPU inside the sandbox.
 
 **Swarms are dropped** (the product owner, 17 Nov 2026: "make it simpler and efficient first"). A goal is an agent
 team's work, with rounds (18.1).
