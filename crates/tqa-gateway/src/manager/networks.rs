@@ -237,40 +237,40 @@ impl SandboxManager {
         let Some(docker) = self.backend.docker() else {
             return Vec::new();
         };
-        let findings =
-            match docker.reconcile_networks(false).await {
-                Ok(sweep) => {
-                    if sweep.removed > 0 || sweep.failed > 0 {
-                        tracing::warn!(
-                            removed = sweep.removed,
-                            failed = sweep.failed,
-                            "orphaned sandbox networks swept"
-                        );
-                    }
-                    sweep
-                        .removed_names
-                        .into_iter()
-                        .map(|name| verdict::Finding {
+        let findings = match docker.reconcile_networks(false).await {
+            Ok(sweep) => {
+                if sweep.removed > 0 || sweep.failed > 0 {
+                    tracing::warn!(
+                        removed = sweep.removed,
+                        failed = sweep.failed,
+                        "orphaned sandbox networks swept"
+                    );
+                }
+                let now = time::OffsetDateTime::now_utc();
+                sweep
+                    .removed_names
+                    .into_iter()
+                    .map(|network| verdict::Finding {
+                        kind: verdict::Kind::Network,
+                        age_seconds: network_age(network.created.as_deref(), now),
+                        name: network.name,
+                        outcome: Ok(()),
+                    })
+                    .chain(sweep.failed_names.into_iter().map(|(network, reason)| {
+                        verdict::Finding {
                             kind: verdict::Kind::Network,
-                            name,
-                            age_seconds: 0,
-                            outcome: Ok(()),
-                        })
-                        .chain(sweep.failed_names.into_iter().map(|(name, reason)| {
-                            verdict::Finding {
-                                kind: verdict::Kind::Network,
-                                name,
-                                age_seconds: 0,
-                                outcome: Err(reason),
-                            }
-                        }))
-                        .collect()
-                }
-                Err(error) => {
-                    tracing::warn!(code = error.code(), "sandbox network sweep failed");
-                    Vec::new()
-                }
-            };
+                            age_seconds: network_age(network.created.as_deref(), now),
+                            name: network.name,
+                            outcome: Err(reason),
+                        }
+                    }))
+                    .collect()
+            }
+            Err(error) => {
+                tracing::warn!(code = error.code(), "sandbox network sweep failed");
+                Vec::new()
+            }
+        };
         self.report_pool();
         findings
     }
@@ -299,3 +299,18 @@ impl SandboxManager {
         }
     }
 }
+
+/// An orphaned network's age as of `now`, from the engine's creation time (RFC 3339, as the network listing gives it);
+/// 0 only when the engine gave none, wrote one this can't read, or one after `now` (GW-U-244).
+fn network_age(created: Option<&str>, now: time::OffsetDateTime) -> u64 {
+    created
+        .and_then(|text| {
+            time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()
+        })
+        .and_then(|at| u64::try_from((now - at).whole_seconds()).ok())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+#[path = "networks_tests.rs"]
+mod tests;

@@ -69,8 +69,10 @@ describe("WEB-U-523 replies open in a thread", () => {
     fireEvent.change(box, { target: { value: "Agreed." } });
     fireEvent.click(within(thread).getByRole("button", { name: "Send" }));
     expect(await within(thread).findByText("Agreed.")).toBeVisible();
+    // The log's count follows the thread's reply on its own update: waited for, as a loaded runner shows it later
+    // (pull request 197's CI, 30 Nov 2026).
     expect(
-      within(log).getByRole("button", { name: "3 replies" }),
+      await within(log).findByRole("button", { name: "3 replies" }),
     ).toBeVisible();
     // The third reply joins the ones the log shows under the post (C-10).
     expect(await within(log).findByText("Agreed.")).toBeVisible();

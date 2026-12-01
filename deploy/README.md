@@ -348,7 +348,10 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 
    `compose.env` holds the database password and the bootstrap token: keep its copy as private as the original.
 2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
-   `deploy/pull-images.sh` (or `deploy/build-images.sh`), which prints the three `export` lines.
+   `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
+   (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. Without them, the Workstation,
+   the Desktop and the test model keep the earlier release's images, which stop working once a release changes the
+   runtime protocol.
 3. **Point the installation at them:** in `$TQA_INSTALL_DIR/compose.env`, replace the `TQA_GATEWAY_IMAGE` and
    `TQA_WEB_IMAGE` lines with the new values; in `$TQA_INSTALL_DIR/gateway.toml`, set `image` under `[runtime]` to the
    new `TQA_RUNTIME_IMAGE`. Check the file with the new gateway, as the admin guide's
