@@ -195,7 +195,7 @@ fi
   `TQA_MODEL_CONTEXT` is the context the route says the model has (its **Context window**), so tasks compact in
   time: keep it equal to the server's number, or for a hosted provider the model's documented context. The route's **Check** reads
   Ollama's context and fails below 16,384 (see the admin guide's
-  [Local models need room](../docs/admin-guide/web-settings.md#local-models-need-room)).
+  [Local models need room](../docs/admin-guide/settings-models.md#local-models-need-room)).
 - **The key file.** Create it with the provider's key (after the `umask 077` above, it is private):
   `mkdir -p "$(dirname "$TQA_PROVIDER_KEY_FILE")" && printf '%s\n' 'the-key' > "$TQA_PROVIDER_KEY_FILE"`. It is
   required and must not be empty even for a local server that asks for no key: put any placeholder in it then (for
@@ -248,7 +248,7 @@ a shorter limit cuts such an answer, and the gateway's log says "relayed respons
 limit that ends an answer. A route check and a task's title request keep at most a minute of silence.
 
 Two more settings are file-only and apply to custom environment templates; the admin guide describes both
-([Credential files in an image](../docs/admin-guide/web-settings.md#credential-files-in-an-image)).
+([Credential files in an image](../docs/admin-guide/settings-environments.md#credential-files-in-an-image)).
 `acknowledged_secret_files` in a `[[templates]]` entry lists credential files that image may carry (absolute paths, at
 most 16). `[template_checks]` `max_scan_entries` and `max_scan_bytes` bound the credential-file scan of each template
 (160,000 entries and 6 GiB by default); a template past either bound is refused (`image_scan_limit`). A malformed value
@@ -305,7 +305,7 @@ single-disk Mac, a separate filesystem for storage isn't practical; for trying t
    name made from its model (for example "Qwen3.8 27b"), and its key is `local` from `secrets.toml`. Choose
    **⋯** on the route's row, then **Check**, then **Run check**, to confirm the gateway reaches the model with that key: it
    sends one short request (a few tokens, up to a minute), and a failing check names the reason. To add another route, choose **Add route**; **Paste key** stores its key as a secret.
-   The [administrator's guide](../docs/admin-guide/web-settings.md#models) describes every field.
+   The [administrator's guide](../docs/admin-guide/settings-models.md#models) describes every field.
 3. **First task.** Choose **New task**, pick the model, write what the agent should do and choose **Send**. The first
    task starts a sandbox from `TQA_RUNTIME_IMAGE`, so its first reply takes a little longer; the
    [user guide](../docs/user-guide/tasks.md) covers the rest.
@@ -713,7 +713,7 @@ profile with the switch.
 
 ### Approvals and per-call permissions are removed (ADR-0035)
 Runs no longer stop to ask for approval. The guardrails are the sandbox, the credentials the gateway keeps out of it,
-and the [Internet access](../docs/admin-guide/web-settings.md#internet-access) allow-list, which the agent is now told
+and the [Internet access](../docs/admin-guide/settings-internet-access.md#internet-access) allow-list, which the agent is now told
 about. This version:
 
 - **stops at start-up** when `gateway.toml` still has `[permissions]`, `[sandbox] park_after_seconds`, `policy` or

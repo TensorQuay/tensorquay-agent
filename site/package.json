@@ -1,0 +1,39 @@
+{
+  "name": "tensorquay-agent-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The documentation site, built from the Markdown under docs/ and deploy/README.md. Not part of the product's images.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "scripts": {
+    "prepare-site": "node scripts/prepare.mjs",
+    "build": "node scripts/prepare.mjs && docusaurus build",
+    "check-links": "node scripts/check-links.mjs",
+    "site": "pnpm run build && pnpm run check-links",
+    "serve": "docusaurus serve",
+    "start": "node scripts/prepare.mjs && docusaurus start",
+    "licenses": "node ../web/scripts/check-licenses.mjs",
+    "typecheck": "tsc --noEmit",
+    "audit": "pnpm audit --audit-level high"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "@mdx-js/react": "3.1.1",
+    "minisearch": "7.2.0",
+    "prism-react-renderer": "2.4.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@docusaurus/tsconfig": "3.10.2",
+    "@docusaurus/types": "3.10.2",
+    "typescript": "5.9.3",
+    "cheerio": "1.2.0",
+    "github-slugger": "2.0.0",
+    "unist-util-visit": "5.2.0"
+  }
+}

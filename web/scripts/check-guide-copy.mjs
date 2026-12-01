@@ -283,14 +283,21 @@ else {
     process.exitCode = 1;
   }
   const uncovered = uncoveredPages(labels, {
-    settings: read(join(GUIDES[0], "web-settings.md")),
+    // The settings chapter: its overview and one page per group of sections.
+    settings: readdirSync(GUIDES[0])
+      .filter(
+        (name) => name === "web-settings.md" || /^settings-.+\.md$/.test(name),
+      )
+      .sort()
+      .map((name) => read(join(GUIDES[0], name)))
+      .join("\n"),
     user: readdirSync(GUIDES[1])
       .filter((name) => name.endsWith(".md"))
       .map((name) => read(join(GUIDES[1], name))),
   });
   if (uncovered.length) {
     console.error(
-      `Pages the guides don't cover (a Settings section needs a "##" section in docs/admin-guide/web-settings.md; a sidebar page needs a user guide page titled with it):\n  ${uncovered.join("\n  ")}`,
+      `Pages the guides don't cover (a Settings section needs a "##" section in docs/admin-guide/settings-*.md; a sidebar page needs a user guide page titled with it):\n  ${uncovered.join("\n  ")}`,
     );
     process.exitCode = 1;
   } else if (labels.settings.length && labels.pages.length)
