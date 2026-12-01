@@ -2634,6 +2634,214 @@
         "description": "Only accepted actions are cached. The canonical request body must match for key replay; a changed body returns 422 idempotency_key_reused. Default retention is 24 hours from acceptance; queued actions remain until delivered or failed. Acceptance persists the queued frame before 202. Replay preserves the original response body; the execution header reports its current status. A new attempt requires a new key."
       }
     },
+    "/api/v1/conversations/{id}/runs/{run_id}/send-now": {
+      "post": {
+        "operationId": "send_now",
+        "summary": "Stop the run and send the waiting messages now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Must equal public_origin; when absent, Sec-Fetch-Site: same-origin is accepted."
+            }
+          },
+          {
+            "name": "Sec-Fetch-Site",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "enum": [
+                "same-origin"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "ASCII graphic characters. Scoped to the authenticated user and exact action route."
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Durably accepted; execution status is separate from the immutable response body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "headers": {
+              "X-TQA-Execution-Status": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "delivered",
+                    "failed",
+                    "cancelled"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bootstrap closed, idempotency route conflict or deleted conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency key reused with a different canonical body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cancel"
+              }
+            }
+          }
+        },
+        "description": "Send now: asks the run to stop, as a cancel does, and keeps the messages waiting behind it, which a stopped run otherwise drops; they go out together as the next turn once the run has stopped. For a run that has already ended it changes nothing, and the waiting messages go out as usual. Only accepted actions are cached. The canonical request body must match for key replay; a changed body returns 422 idempotency_key_reused. Default retention is 24 hours from acceptance; queued actions remain until delivered or failed. Acceptance persists the queued frame before 202. Replay preserves the original response body; the execution header reports its current status. A new attempt requires a new key."
+      }
+    },
     "/relay/r/{route}/chat/completions": {
       "post": {
         "operationId": "relayChat",

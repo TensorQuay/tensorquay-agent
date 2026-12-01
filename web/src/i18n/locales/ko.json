@@ -556,6 +556,7 @@
     "composer.droppedNotStarted": "환경을 시작할 수 없어 보내지지 않음: {text}",
     "composer.droppedStopped": "실행이 중지되어 보내지지 않음: {text}",
     "composer.sendAgain": "다시 보내기",
+    "composer.sendNow": "지금 보내기",
     "composer.dismiss": "닫기",
     "composer.alreadySent": "이미 보내졌습니다.",
     "composer.alreadyStarted": "이미 시작되었습니다.",

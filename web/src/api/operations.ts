@@ -55,6 +55,10 @@ export const operations = {
     method: "POST",
     path: "/api/v1/conversations/{id}/runs/{run_id}/cancel",
   },
+  sendNow: {
+    method: "POST",
+    path: "/api/v1/conversations/{id}/runs/{run_id}/send-now",
+  },
   users: { method: "GET", path: "/api/v1/users" },
   lookupInvitation: { method: "POST", path: "/api/v1/invitations/lookup" },
   acceptInvitation: { method: "POST", path: "/api/v1/invitations/accept" },

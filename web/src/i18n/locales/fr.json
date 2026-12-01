@@ -555,6 +555,7 @@
     "composer.droppedNotStarted": "Non envoyé, car l’environnement n’a pas pu démarrer : {text}",
     "composer.droppedStopped": "Non envoyé, car l’exécution a été arrêtée : {text}",
     "composer.sendAgain": "Renvoyer",
+    "composer.sendNow": "Envoyer maintenant",
     "composer.dismiss": "Ignorer",
     "composer.alreadySent": "Il a déjà été envoyé.",
     "composer.alreadyStarted": "Il avait déjà démarré.",

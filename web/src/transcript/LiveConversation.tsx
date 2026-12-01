@@ -524,6 +524,7 @@ export function LiveConversation({
               untilHandBack: screen.takenOver,
               line: team.outputs.heldLine,
               onCancel: (id) => void held.remove(id),
+              onSendNow: () => void actions.sendNow(),
               // A dropped message goes again as a new message; the dropped one then leaves the list.
               onSendAgain: (message) =>
                 void actions

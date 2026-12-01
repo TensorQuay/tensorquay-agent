@@ -556,6 +556,7 @@
     "composer.droppedNotStarted": "Không gửi được vì môi trường không thể khởi động: {text}",
     "composer.droppedStopped": "Không gửi được vì lượt chạy đã bị dừng: {text}",
     "composer.sendAgain": "Gửi lại",
+    "composer.sendNow": "Gửi ngay",
     "composer.dismiss": "Bỏ qua",
     "composer.alreadySent": "Nó đã được gửi rồi.",
     "composer.alreadyStarted": "Nó đã bắt đầu rồi.",

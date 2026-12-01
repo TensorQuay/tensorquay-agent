@@ -556,6 +556,7 @@
     "composer.droppedNotStarted": "Tidak dihantar, kerana persekitaran tidak dapat bermula: {text}",
     "composer.droppedStopped": "Tidak dihantar, kerana larian dihentikan: {text}",
     "composer.sendAgain": "Hantar semula",
+    "composer.sendNow": "Hantar sekarang",
     "composer.dismiss": "Tolak",
     "composer.alreadySent": "Ia telah dihantar.",
     "composer.alreadyStarted": "Ia telah bermula.",

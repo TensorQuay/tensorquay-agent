@@ -134,6 +134,8 @@ pub(crate) enum Handler {
     HeldMessages,
     CancelHeldMessage,
     Cancel,
+    /// Stops the run so the messages waiting behind it go out now, as the next turn (Send now).
+    SendNow,
     Runtime,
     History,
     RelayChat,

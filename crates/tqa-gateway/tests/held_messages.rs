@@ -4,6 +4,7 @@
 //! A runtime that still refuses the turn as busy gets it again once it can take it.
 //! GW-I-130: a run that fails or is stopped drops the messages held behind it; they stay listed, and clients are told.
 //! GW-I-131: a held message can be cancelled by its author or the task's owner until it goes out.
+//! GW-I-406: Send now stops the run, and the messages that waited behind it go out as the next turn, never dropped.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -291,6 +292,106 @@ async fn gw_i_130_a_failed_or_stopped_run_drops_what_waited_behind_it(pool: PgPo
             send(f, &cookie, &id, &format!("after-{reason}"), "start over").await?;
             assert_eq!(user_turn(&mut runtime).await?, "start over");
         }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-406
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let (id, mut runtime) = running(f, &owner).await?;
+        send(f, &cookie, &id, "held-1", "skip that step").await?;
+        send(f, &cookie, &id, "held-2", "and press Skip").await?;
+        let send_now = |run: &str, key: &str| {
+            f.action(
+                &format!("/api/v1/conversations/{id}/runs/{run}/send-now"),
+                &cookie,
+                Some(key),
+                &json!({}),
+            )
+        };
+        // Someone without access to the task is refused, and nothing reaches the run.
+        let (_, stranger) = f.member("stranger@example.invalid").await?;
+        let refused = f
+            .action(
+                &format!("/api/v1/conversations/{id}/runs/run-1/send-now"),
+                &stranger,
+                Some("stranger"),
+                &json!({}),
+            )
+            .await?;
+        assert_eq!(refused.status(), 403);
+        assert!(runtime.try_action(QUIET).await?.is_none(), "refused");
+        // Send now: the run is asked to stop, as Stop does; the messages wait for it to stop.
+        assert_eq!(send_now("run-1", "now").await?.status(), 202);
+        let ClientFrame::RunCancel { run_id } = runtime.action().await? else {
+            return Err("expected the run's cancel".into());
+        };
+        assert_eq!(run_id.as_str(), "run-1");
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "the messages wait for the run to stop"
+        );
+        // It stops: what waited is kept, not dropped (GW-I-130's rule for a Stop), and goes out as one turn.
+        runtime
+            .send(&lifecycle(
+                2,
+                Event::RunCancelled {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        assert_eq!(
+            user_turn(&mut runtime).await?,
+            "skip that step\n\nand press Skip"
+        );
+        assert_eq!(
+            queued(f, &cookie, &id).await?,
+            pairs(&[("skip that step", "sent"), ("and press Skip", "sent")])
+        );
+        // It keeps only its own run's messages: the next run, stopped, drops what waited behind it as before.
+        runtime
+            .send(&lifecycle(
+                3,
+                Event::RunStarted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&id.parse()?, 3).await?;
+        send(f, &cookie, &id, "held-3", "one more thing").await?;
+        runtime
+            .send(&lifecycle(
+                4,
+                Event::RunCancelled {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        assert!(runtime.try_action(QUIET).await?.is_none(), "dropped");
+        let body: Value = f
+            .get(
+                &format!("/api/v1/conversations/{id}/messages/queued"),
+                &cookie,
+            )
+            .await?
+            .json()
+            .await?;
+        let items = body["items"].as_array().ok_or("items")?;
+        let last = items.last().ok_or("no message")?;
+        assert_eq!(last["state"], "dropped", "{body}");
+        assert_eq!(last["reason"], "run_cancelled", "{body}");
+        // A Send now for a run that has already ended is accepted and changes nothing: no turn, no stop.
+        assert_eq!(send_now("run-2", "late").await?.status(), 202);
+        assert!(matches!(
+            runtime.try_action(QUIET).await?,
+            None | Some(ClientFrame::RunCancel { .. })
+        ));
+        assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
         Ok(())
     })
     .await

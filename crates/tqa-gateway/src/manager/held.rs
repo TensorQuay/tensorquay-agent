@@ -108,11 +108,12 @@ struct Claimed {
     held: bool,
 }
 
-/// The latest run lifecycle event: its sequence, its kind and when the gateway stored it.
+/// The latest run lifecycle event: its sequence, its kind, when the gateway stored it and its run.
 struct Latest {
     seq: i64,
     kind: String,
     at: time::OffsetDateTime,
+    run: Option<String>,
 }
 
 impl SandboxManager {
@@ -644,7 +645,8 @@ impl SandboxManager {
         Ok(())
     }
 
-    /// A run that failed or was stopped drops the messages held behind it (stored before its end); later ones stay.
+    /// A run that failed or was stopped drops the messages held behind it (stored before its end); later ones stay. A
+    /// run someone pressed Send now on drops none: they go out as the next turn.
     async fn drop_after(
         &self,
         id: &ConversationId,
@@ -657,8 +659,13 @@ impl SandboxManager {
             "run.cancelled" => "run_cancelled",
             _ => return Ok(()),
         };
+        // No run, no Send now: the empty route matches no row (a route is never empty).
+        let sent_now = latest
+            .run
+            .as_deref()
+            .map_or_else(String::new, |run| held::send_now_route(id, run));
         let dropped = self.bounded(async {
-            Ok(sqlx::query_scalar!("UPDATE idempotency SET execution_status='failed',execution_error=$4,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND route=$2 AND held AND execution_status='queued' AND created_at<$3 RETURNING ordinal", conversation, messages, latest.at, reason)
+            Ok(sqlx::query_scalar!("UPDATE idempotency SET execution_status='failed',execution_error=$4,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND route=$2 AND held AND execution_status='queued' AND created_at<$3 AND NOT EXISTS (SELECT 1 FROM idempotency s WHERE s.conversation_id=$1 AND s.route=$5) RETURNING ordinal", conversation, messages, latest.at, reason, sent_now)
                 .fetch_all(&self.services.pool).await?)
         }).await?;
         if !dropped.is_empty() {
@@ -673,9 +680,10 @@ impl SandboxManager {
         conversation: uuid::Uuid,
     ) -> Result<Option<Latest>, GatewayError> {
         self.bounded(async {
-            Ok(sqlx::query!("SELECT seq,lifecycle AS \"lifecycle!\",created_at FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1", conversation)
+            // The run named by the frame's envelope, else by its event.
+            Ok(sqlx::query!("SELECT seq,lifecycle AS \"lifecycle!\",created_at,COALESCE(run_id,frame->'event'->>'run_id') AS run FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1", conversation)
                 .fetch_optional(&self.services.pool).await?
-                .map(|row| Latest { seq: row.seq, kind: row.lifecycle, at: row.created_at }))
+                .map(|row| Latest { seq: row.seq, kind: row.lifecycle, at: row.created_at, run: row.run }))
         })
         .await
     }

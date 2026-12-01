@@ -521,3 +521,109 @@ describe("WEB-U-431 the keyboard hint in the placeholder", () => {
     expect(screen.queryByText(hint)).toBeNull();
   });
 });
+
+describe("WEB-U-558 Send now on a waiting message", () => {
+  const running: Transcript["run"] = { id: "run-1", status: "running" };
+  const me = { id: "u-me", email: "me@example.invalid" };
+  const other = { id: "u-other", email: "colleague@example.invalid" };
+  const waiting = (
+    id: string,
+    text: string,
+    author = me,
+    state: QueuedMessage["state"] = "held",
+  ): QueuedMessage => ({
+    id,
+    text,
+    attachments: [],
+    author,
+    created_at: "2026-12-01T06:00:00Z",
+    state,
+    ...(state === "dropped" ? { reason: "run_cancelled" as const } : {}),
+  });
+  const held = (overrides: Partial<HeldMessages> = {}): HeldMessages => ({
+    held: [],
+    dropped: [],
+    me: me.id,
+    canCancel: (value) => value.author.id === me.id,
+    notice: null,
+    onCancel: vi.fn(),
+    onSendAgain: vi.fn(),
+    onSendNow: vi.fn(),
+    ...overrides,
+  });
+
+  it("offers Send now on a waiting message the person may cancel, and asks for it once", () => {
+    const onSendNow = vi.fn();
+    render(
+      <Composer
+        {...defaults}
+        run={running}
+        held={held({
+          held: [
+            waiting("1", "Skip that step."),
+            waiting("2", "Add the licence.", other),
+          ],
+          onSendNow,
+        })}
+      />,
+    );
+    const [mine, theirs] = within(
+      screen.getByRole("list", { name: "Messages waiting for the agent" }),
+    ).getAllByRole("listitem");
+    expect(within(theirs as HTMLElement).queryByRole("button")).toBeNull();
+    const now = within(mine as HTMLElement).getByRole("button", {
+      name: "Send now",
+    });
+    expect(now).toBeEnabled();
+    fireEvent.click(now);
+    expect(onSendNow).toHaveBeenCalledOnce();
+    // Beside Cancel, which still withdraws the message alone.
+    expect(
+      within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
+    ).toBeVisible();
+  });
+
+  it("is disabled while a stop is on its way", () => {
+    render(
+      <Composer
+        {...defaults}
+        run={running}
+        cancelling
+        held={held({ held: [waiting("1", "Skip that step.")] })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+  });
+
+  it("isn't offered with no run going, during a take over, or on a dropped message", () => {
+    const { rerender } = render(
+      <Composer
+        {...defaults}
+        held={held({ held: [waiting("1", "Skip that step.")] })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    rerender(
+      <Composer
+        {...defaults}
+        run={running}
+        held={held({
+          held: [waiting("1", "Skip that step.")],
+          untilHandBack: true,
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    rerender(
+      <Composer
+        {...defaults}
+        run={running}
+        held={held({
+          dropped: [waiting("2", "Never mind.", me, "dropped")],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send again" })).toBeVisible();
+  });
+});

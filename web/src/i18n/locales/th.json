@@ -556,6 +556,7 @@
     "composer.droppedNotStarted": "ไม่ได้ส่ง เพราะสภาพแวดล้อมไม่สามารถเริ่มได้: {text}",
     "composer.droppedStopped": "ไม่ได้ส่ง เพราะการรันถูกหยุด: {text}",
     "composer.sendAgain": "ส่งอีกครั้ง",
+    "composer.sendNow": "ส่งเลย",
     "composer.dismiss": "ปิด",
     "composer.alreadySent": "ส่งไปแล้ว",
     "composer.alreadyStarted": "เริ่มไปแล้ว",
