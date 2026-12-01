@@ -3,6 +3,16 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **An upgrade with microVMs chosen builds the new environments' root filesystems by itself.** When a release moved a
+  built-in environment such as the Workstation to a newer image, the gateway's start could look for missing root
+  filesystems before that move was stored, so the environment's stayed missing, and its tasks on microVM workspaces
+  couldn't start, until an administrator pressed "Build them now" on Settings › Environments. The gateway now looks
+  again once the built-in environments are in. Found on an upgrade to 18.3.0.
+
 ## 18.3.0 (1 December 2026)
 
 Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›
