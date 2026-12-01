@@ -20,12 +20,14 @@ fn registry(port: u16) -> Result<tqa_llm::Registry, Box<dyn std::error::Error>> 
     ))?)
 }
 
-/// A port that was free a moment ago: binding then dropping the listener leaves nothing on it.
-fn closed_port() -> Result<u16, std::io::Error> {
-    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let port = listener.local_addr()?.port();
-    drop(listener);
-    Ok(port)
+/// A port nothing listens on, held for the test: a socket bound to it but never listening, so a connection is refused
+/// and no other test's listener can take the port. A port freed by dropping its listener was taken by another test's
+/// server on a loaded CI runner, and the call answered 405 (#200's CI, 1 Dec 2026). Keep the socket until the test ends.
+fn closed_port() -> Result<(tokio::net::TcpSocket, u16), std::io::Error> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into())?;
+    let port = socket.local_addr()?.port();
+    Ok((socket, port))
 }
 
 fn answering(listed: &Value) -> Vec<(String, Value)> {
@@ -51,7 +53,7 @@ fn answering(listed: &Value) -> Vec<(String, Value)> {
 async fn gw_i_320_a_model_that_cant_be_reached_says_so_and_stays_marked_while_down(
     pool: PgPool,
 ) -> TestResult {
-    let port = closed_port()?;
+    let (_held, port) = closed_port()?;
     support::run_configured(pool, Some(registry(port)?), "", async |f| {
         let (owner, cookie) = f.admin().await?;
         let conversation = f.conversation(owner.id).await?;
@@ -110,7 +112,9 @@ async fn gw_i_320_a_model_that_cant_be_reached_says_so_and_stays_marked_while_do
 async fn gw_i_320_a_model_that_answers_again_is_no_longer_marked(pool: PgPool) -> TestResult {
     // The port is closed for the first call, then a server listens on it: the next call reaches it at once, and the
     // mark goes.
-    let port = closed_port()?;
+    let (held, port) = closed_port()?;
+    // The held socket itself becomes the server's listener when it comes back, so no other test takes the port between.
+    let held = std::sync::Mutex::new(Some(held));
     support::run_configured(pool, Some(registry(port)?), "", async |f| {
         let (owner, cookie) = f.admin().await?;
         let conversation = f.conversation(owner.id).await?;
@@ -134,7 +138,12 @@ async fn gw_i_320_a_model_that_answers_again_is_no_longer_marked(pool: PgPool) -
         assert_eq!(call().await?.status(), 502);
 
         // The server comes back on the same port and answers anything with 200.
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+        let socket = held
+            .lock()
+            .map_err(|_| "the held port")?
+            .take()
+            .ok_or("the held port")?;
+        let listener = socket.listen(64)?;
         let server = tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
                 tokio::spawn(async move {
