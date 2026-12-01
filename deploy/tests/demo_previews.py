@@ -136,12 +136,16 @@ def pdf(pages, script=False):
 
 
 def zipped(parts, stored_first=False):
-    """A zip of (name, bytes) parts, deflated; with `stored_first`, the first part stored (ODS's mimetype)."""
+    """A zip of (name, bytes) parts, deflated; with `stored_first`, the first part stored (ODS's mimetype). Every part
+    has one fixed time, so the same parts give the same bytes: a name alone takes the clock's time, in 2-second steps,
+    and two builds a step apart differed (main's CI, 1 Dec 2026)."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for index, (name, content) in enumerate(parts):
             method = zipfile.ZIP_STORED if stored_first and index == 0 else zipfile.ZIP_DEFLATED
-            archive.writestr(name, content, compress_type=method)
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o600 << 16  # what a name alone gets
+            archive.writestr(info, content, compress_type=method)
     return buffer.getvalue()
 
 
