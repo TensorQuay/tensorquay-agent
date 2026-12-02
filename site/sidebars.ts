@@ -85,7 +85,7 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "Help",
-      items: ["docs/help/troubleshooting", "docs/help/faq"],
+      items: ["docs/help/troubleshooting", "docs/help/faq", "docs/help/measurements"],
     },
   ],
 };
