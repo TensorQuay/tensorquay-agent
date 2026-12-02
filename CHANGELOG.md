@@ -3,7 +3,10 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.3.3 (2 December 2026)
+
+Fixes only: someone with a model server on the same computer, such as Ollama, is told which address reaches it, by
+the installer, New task and the model check. No database migration and no protocol change.
 
 ### Fixed
 
@@ -25,6 +28,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   with Ollama's `OLLAMA_HOST=0.0.0.0:11434` (Ollama listens on `127.0.0.1` only by default, so even the computer's
   network address failed). A task whose model server can't be reached now says that an administrator can run
   **Check** on the model in **Settings** › **Administration** › **Models**, instead of only "ask an administrator".
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.2's images.
+- **Nothing to change in an installation that works.** A route whose check fails now says so on New task, and its
+  **Check failed** opens the check; a route at `localhost` that never worked needs the address the check names.
 
 ## 18.3.2 (2 December 2026)
 
