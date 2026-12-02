@@ -15,6 +15,13 @@ tasks slowly; helpers and the desktop need a GPU the model server uses, or a hos
 **Which models can it use?** Any model server with the common chat-completions API, on your machine or hosted: an
 administrator adds each as a model route and checks it ([Models](../admin-guide/settings-models.md#models)).
 
+**Ollama runs on the same computer: which address do I give?** Not `localhost`: the stack calls the model server from
+its own container, where `localhost` is the container. With Docker Desktop on a Mac, use
+`http://host.docker.internal:11434/v1`. On Linux, use this computer's network address with port 11434, and start Ollama
+with `OLLAMA_HOST=0.0.0.0:11434` so that it listens there (by default it listens on `127.0.0.1` only, which no container
+reaches) ([Install](../../deploy/README.md#1-choose-the-settings),
+[Models](../admin-guide/settings-models.md#models)).
+
 **How do I upgrade?** Read the release's notes first, then follow
 [Upgrading to a new release](../../deploy/README.md#upgrading-to-a-new-release); the administrator's guide lists what
 each upgrade needs ([Upgrading](../admin-guide/README.md#upgrading)).

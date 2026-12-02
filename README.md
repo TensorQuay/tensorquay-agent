@@ -23,6 +23,13 @@ images (amd64 and arm64), starts the stack and creates that administrator: about
 open the page, sign in and start a task. The [install guide](deploy/README.md#install) does the same by hand, step by
 step.
 
+**A model server on this computer, such as Ollama?** Don't give the installer `localhost`: the stack calls the server
+from its own container, where `localhost` is the container. With Docker Desktop on a Mac, give
+`http://host.docker.internal:11434/v1`. On Linux, give this computer's network address (`hostname -I` shows it), such
+as `http://192.0.2.10:11434/v1`, and make the server listen on it: Ollama listens on `127.0.0.1` only unless it is
+started with `OLLAMA_HOST=0.0.0.0:11434`, which also opens it to your network
+([Models](docs/admin-guide/settings-models.md#models)).
+
 The test model is scripted: with it, every task runs the same short demonstration (it writes a file and runs a
 command), whatever you ask. It shows the product working end to end; for real answers, add a model server under
 Settings › Models.
