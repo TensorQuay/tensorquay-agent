@@ -134,3 +134,60 @@ test("WEB-E2E-060 the Models check against real addresses: localhost, and a serv
   // Checked after, so a failed cleanup never hides a failure in the checks above.
   expect(removed, "both routes this spec added, removed").toEqual([204, 204]);
 });
+
+// WEB-E2E-154 on the real stack (WEB-U-558..560 back it up on the fake front): the GA check of the published 18.3.2
+// (2 Dec 2026) found a newcomer's route at localhost failing with nothing said on New task, its reason three clicks
+// deep, and "use the network address" a second dead end for a server listening on 127.0.0.1 only. Here, against the
+// real gateway: the check asks whether the server listens there; New task names the failing route with Check it,
+// which opens that route's check on Models and runs it; and the failed pill on the list does the same.
+test("WEB-E2E-154 a failing local route: the check's listening question, New task's notice and Check it", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signedIn(page);
+  const name = "stack-local-154";
+  const label = `Route ${name}`;
+  const LISTEN =
+    "Is the server running, and listening on that address? Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434.";
+  let removed = 0;
+  try {
+    await addRoute(page, name, "http://localhost:11434/v1");
+    const first = await runCheck(page, label);
+    await expect(first.result.getByText(LISTEN)).toBeVisible();
+    await first.dialog.getByRole("button", { name: "Done" }).click();
+
+    // New task, on that route: said before a task is sent, with Check it for the administrator.
+    await page.goto("/");
+    await pick(page, "Model", label);
+    const notice = page.locator(".start-notice", {
+      hasText: `The model ${label} didn't pass its last check: a task with it may fail.`,
+    });
+    await expect(notice).toBeVisible();
+    await axe(page);
+    await notice.getByRole("link", { name: "Check it" }).click();
+
+    // Models opens that route's check and runs it at once; the address is the list's own again.
+    const opened = page.getByRole("dialog", { name: `Check route ${label}` });
+    await expect(opened).toBeVisible();
+    const again = opened.getByRole("region", { name: "Check result" });
+    await expect(again).toBeVisible({ timeout: 60_000 });
+    await expect(again.getByText(LISTEN)).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/models$/);
+    await opened.getByRole("button", { name: "Done" }).click();
+
+    // The failed pill on the list opens the same check, and runs it.
+    await page
+      .getByRole("button", { name: `Check failed: check ${label} again` })
+      .click();
+    const fromPill = page.getByRole("dialog", { name: `Check route ${label}` });
+    await expect(
+      fromPill.getByRole("region", { name: "Check result" }),
+    ).toBeVisible({ timeout: 60_000 });
+    await axe(page);
+    await fromPill.getByRole("button", { name: "Done" }).click();
+  } finally {
+    removed = await removeRoute(page, name);
+  }
+  expect(removed, "the route this spec added, removed").toBe(204);
+});

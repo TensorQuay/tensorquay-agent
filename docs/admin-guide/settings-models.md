@@ -1,7 +1,7 @@
 # Settings: models and decision engines
 
 ## Models
-<!-- Tests: GW-U-153, GW-U-154, WEB-U-039 (including the route check, 099b-2), WEB-U-181, WEB-U-095, GW-U-092, WEB-U-056, WEB-U-057, WEB-U-058, WEB-U-061, WEB-U-281, WEB-U-283..WEB-U-295, WEB-E2E-006, WEB-E2E-039, WEB-E2E-040. -->
+<!-- Tests: GW-U-153, GW-U-154, WEB-U-039 (including the route check, 099b-2), WEB-U-181, WEB-U-095, GW-U-092, WEB-U-056, WEB-U-057, WEB-U-058, WEB-U-061, WEB-U-281, WEB-U-283..WEB-U-295, WEB-U-559, WEB-U-560, WEB-E2E-006, WEB-E2E-039, WEB-E2E-040. -->
 A model route is one model on one server, with the credential and settings the gateway uses to call it. People pick a
 route by its display name when they start or continue a task.
 
@@ -58,8 +58,9 @@ server answered with an error, its status and a short, redacted excerpt appear u
 plain text.
 
 The route's row then shows the latest result: **Verified**, **Check failed**, or **Check out of date** once the route's
-settings have changed since. A check describes the route's settings when it ran, not its key: after changing a key,
-check again.
+settings have changed since. **Check failed** opens the route's check and runs it again, so the reason is one click
+away; New task's **Check it** does the same. A check describes the route's settings when it ran, not its key: after
+changing a key, check again.
 
 | Message | What to do |
 |---|---|
@@ -79,6 +80,11 @@ Some failures say what to try next:
   such as `http://host.docker.internal:11434/v1`. **Use host.docker.internal** then opens the route with that address,
   unsaved: save it, then check again. Where the name doesn't resolve (most Linux installs), it says to use the
   computer's network address with the same port, and offers no click.
+- A server on this computer or your network that the check can't reach: the result asks "Is the server running, and
+  listening on that address? Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434." A
+  server that listens on 127.0.0.1 only can't be reached from any container, at the computer's network address either.
+  Setting `OLLAMA_HOST` also opens Ollama to your network: keep that network to people you trust, or run Ollama as a
+  container on the stack's network instead ([the install guide's model endpoint](../../deploy/README.md#1-choose-the-settings)).
 - No endpoint for the route's protocol (a 404 or 405 on the check's own request, not a model the server doesn't
   know): "The server has no endpoint for this route's protocol at this address." It names the protocol the route
   speaks and the two others to try under **Advanced** › **Connection**, and says the address often ends in `/v1`. A model

@@ -723,6 +723,19 @@ textarea.form-control {
   );
   white-space: nowrap;
 }
+/* A pill that opens what it reports (a failed check opens the check, WEB-U-559): the pill's own look, a button's
+   behaviour; the global focus ring shows on keyboard focus. */
+.status-pill-action {
+  font: inherit;
+  cursor: pointer;
+}
+.status-pill-action:hover {
+  background: color-mix(
+    in srgb,
+    var(--status-color) calc(var(--status-tint) * 2),
+    var(--surface)
+  );
+}
 .brand-mark {
   display: inline-block;
   flex-shrink: 0;

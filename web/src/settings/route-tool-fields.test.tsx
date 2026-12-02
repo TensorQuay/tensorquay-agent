@@ -526,6 +526,73 @@ describe("WEB-U-281 a route at localhost the check can't reach", () => {
   );
 });
 
+// TEST: WEB-U-560
+// The GA check of the published 18.3.2 (2 Dec 2026): after "use this computer's network address", a server on this
+// computer listening on 127.0.0.1 only, as Ollama does by default, still can't be reached: a second dead end. A local
+// server the check couldn't reach is asked whether it listens on that address, with Ollama's setting; not where the
+// gateway reaches Docker Desktop's host name (which reaches the computer's own localhost), never for a hosted server.
+describe("WEB-U-560 a local server the check can't reach is asked whether it listens there", () => {
+  const LISTEN =
+    "Is the server running, and listening on that address? Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434.";
+  async function check(base_url: string, reaches: boolean | undefined) {
+    const fake = fakeRoutes({
+      routes: [route("local", { base_url })],
+      probes: {
+        local: probeResult("failed", {
+          ok: false,
+          failure: {
+            code: "unreachable",
+            status: null,
+            excerpt: null,
+            ...(reaches === undefined ? {} : { container_host: reaches }),
+          },
+        }),
+      },
+    });
+    show(fake.api);
+    await screen.findByRole("table", { name: "Model routes" });
+    rowAction("Local model", "Check route Local model");
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: "Run check" }),
+    );
+    return within(dialog()).findByRole("region", { name: "Check result" });
+  }
+
+  it.each([
+    ["localhost, no host.docker.internal", "http://localhost:11434/v1", false],
+    [
+      "localhost, no word from the gateway",
+      "http://localhost:11434/v1",
+      undefined,
+    ],
+    ["a name on the stack's network", "http://ollama:11434/v1", undefined],
+    ["a name on your network", "http://workstation.local:11434/v1", undefined],
+  ])(
+    "asks it for %s, in the result and its announcement",
+    async (_, base_url, reaches) => {
+      const result = await check(base_url, reaches);
+      expect(within(result).getByText(LISTEN)).toBeVisible();
+      expect(
+        within(dialog())
+          .getAllByRole("status")
+          .some((line) => line.textContent?.includes(LISTEN)),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      "localhost where host.docker.internal resolves",
+      "http://localhost:11434/v1",
+      true,
+    ],
+    ["a hosted server", "https://models.example.invalid/v1", undefined],
+  ])("doesn't for %s", async (_, base_url, reaches) => {
+    const result = await check(base_url, reaches);
+    expect(within(result).queryByText(LISTEN)).toBeNull();
+  });
+});
+
 // WEB-U-287: a 404 or 405 at the protocol's own request is endpoint_missing (GW-U-154); the result names the route's
 // protocol and the two others to try.
 describe("WEB-U-287 a server without the route's protocol endpoint", () => {

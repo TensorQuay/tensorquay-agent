@@ -334,7 +334,7 @@ class Questions(Case):
         self.assertEqual(sum("12 characters" in line for line in out.lines), 1)
 
     def test_a_loopback_model_server_is_refused_with_the_address_that_reaches_this_computer(self):
-        # The newcomer's first answer for Ollama on this computer, which the gateway calls from its own container,
+        # INST-U-003. The newcomer's first answer for Ollama on this computer, which the gateway calls from its own container,
         # where localhost is the container itself (the GA check of the published 18.3.2, 2 Dec 2026).
         for text in ("http://localhost:11434/v1", "http://127.0.0.1:11434/v1", "http://[::1]:11434/v1",
                      "http://0.0.0.0:11434/v1", "http://ollama.localhost:11434/v1"):
@@ -713,6 +713,7 @@ class AfterTheStart(Case):
         self.assertIn("  Settings › Models › Check names the reason and what to try.", out.lines)
 
     def test_a_local_server_that_cant_be_reached_is_told_how_to_listen(self):
+        # INST-U-003: after the start, a local server's unreachable check says how to make it listen.
         failure = {"code": "unreachable", "status": None, "excerpt": None}
         code, out, _ = self.run_installer(
             ["--yes", "--model-url", "http://192.0.2.10:11434/v1", "--model", "qwen3:4b",

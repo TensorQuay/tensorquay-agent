@@ -1,6 +1,6 @@
 # Tasks
 
-<!-- Tests: WEB-E2E-004, WEB-U-013, WEB-U-015, WEB-U-016, WEB-U-017, WEB-U-018, WEB-U-031, WEB-U-071, WEB-U-072, WEB-E2E-018, WEB-U-119. -->
+<!-- Tests: WEB-E2E-004, WEB-U-013, WEB-U-015, WEB-U-016, WEB-U-017, WEB-U-018, WEB-U-031, WEB-U-071, WEB-U-072, WEB-E2E-018, WEB-U-119, WEB-U-558. -->
 A task is one piece of work with the agent: your messages, the agent's answers and everything it did in between. Your
 tasks are listed in the sidebar, grouped by when they were last active, newest first.
 
@@ -48,6 +48,11 @@ the message box, "Tasks can't reach the internet: no sites are allowed yet. Ask 
 the installation allows no website yet, so a task can't install packages or read a page. An administrator reads "Tasks
 can't reach the internet: no sites are allowed yet." there instead, with **Allow sites**, which opens **Internet
 access** in **Settings**.
+
+When the model a new task would use didn't pass its last check, or its server isn't answering, the same place says so
+before you send: "The model … didn't pass its last check: a task with it may fail." or "The model … isn't answering
+right now: a task with it fails at once.", and advises choosing another model or asking an administrator to check
+it. An administrator gets **Check it** instead, which opens that model's check in **Settings** › **Models** and runs it.
 
 On the Workstation, the agent can search the web when the installation's internet access allows it: ask, for example,
 "find the current Node.js LTS version and give the page you found it on". It searches with the tools in its environment
