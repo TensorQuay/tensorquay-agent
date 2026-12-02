@@ -6,7 +6,7 @@ release, and from the tests that run on every pull request. Where a number is mi
 so.
 
 Unless a section says otherwise, the measurements were taken on 1 December 2026 on release 18.3.1's code (commit
-`26e4dc137`; 18.3.2 changed only the installer), on one Linux host: an Intel Core Ultra 7 270K Plus, 62 GiB of memory,
+`26e4dc137`; 18.3.2 and 18.3.3 changed only the installer and some of the web app's messages), on one Linux host: an Intel Core Ultra 7 270K Plus, 62 GiB of memory,
 an NVMe disk, Linux 7.0, rootless Docker, and KVM for the microVMs. Model time is never in them: the start, overhead and
 load figures use a scripted test model that answers at once, so they measure the product, not a model. The release's
 evidence is in its pull request ([#210](https://github.com/TensorQuay/tensorquay-agent/pull/210)).
