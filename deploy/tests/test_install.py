@@ -79,7 +79,7 @@ class FakeSystem:
 
     def __init__(self, *, rootless=False, probe=None, bootstrap=201, up_fails=None, ready_after=1,
                  busy_ports=(), detail=None, group_fails=False, workstation=None, uid=1000, accounts=None,
-                 setup_required=True, test_model=None, unreachable=0):
+                 setup_required=True, test_model=None, unreachable=0, platform="linux", lan="192.0.2.10"):
         # This computer's own uid, and its accounts by uid (uid 1000's name, when another person has it).
         self.own_uid = uid
         self.accounts = accounts or {}
@@ -99,6 +99,9 @@ class FakeSystem:
         self.bootstrap = bootstrap
         self.up_fails = up_fails
         self.ready_after = ready_after
+        # This computer's platform (sys.platform) and its address on its network, None when it has no route out.
+        self.platform_name = platform
+        self.lan = lan
         self.busy_ports = set(busy_ports)
         self.detail = detail
         self.slept = 0.0
@@ -174,6 +177,12 @@ class FakeSystem:
                 raise self.probe
             return 200, self.probe
         raise AssertionError("unexpected request " + url)
+
+    def platform(self):
+        return self.platform_name
+
+    def network_address(self):
+        return self.lan
 
     def port_free(self, port):
         return port not in self.busy_ports
@@ -323,6 +332,45 @@ class Questions(Case):
         self.assertNotIn("Context", " ".join(out.prompts))
         self.assertIn("Password (12 characters or more, not shown):", out.prompts)
         self.assertEqual(sum("12 characters" in line for line in out.lines), 1)
+
+    def test_a_loopback_model_server_is_refused_with_the_address_that_reaches_this_computer(self):
+        # The newcomer's first answer for Ollama on this computer, which the gateway calls from its own container,
+        # where localhost is the container itself (the GA check of the published 18.3.2, 2 Dec 2026).
+        for text in ("http://localhost:11434/v1", "http://127.0.0.1:11434/v1", "http://[::1]:11434/v1",
+                     "http://0.0.0.0:11434/v1", "http://ollama.localhost:11434/v1"):
+            with self.subTest(text):
+                with self.assertRaises(install.Refused) as refused:
+                    install.check_reachable_url(text, "linux", "192.0.2.10")
+                message = str(refused.exception)
+                self.assertIn("would be the gateway's own container, not this computer", message)
+                self.assertIn("http://192.0.2.10:11434/v1", message)
+                self.assertIn("OLLAMA_HOST=0.0.0.0:11434", message)
+        with self.assertRaisesRegex(install.Refused, "hostname -I shows it"):
+            install.check_reachable_url("http://localhost:8000/v1", "linux", None)
+        with self.assertRaisesRegex(install.Refused, r"this computer is host\.docker\.internal: "
+                                                     r"http://host\.docker\.internal:11434/v1$"):
+            install.check_reachable_url("http://localhost:11434/v1", "darwin", "192.0.2.10")
+        for text in ("http://192.0.2.10:11434/v1", "http://host.docker.internal:11434/v1", "http://ollama:11434/v1",
+                     "https://models.example/v1"):
+            with self.subTest(text):
+                self.assertEqual(install.check_reachable_url(text, "linux", "192.0.2.10"), text)
+
+    def test_a_loopback_answer_is_asked_again_with_the_address_to_use(self):
+        answers = ["", "http://localhost:11434/v1", "http://192.0.2.10:11434/v1", "qwen3:4b", "", "",
+                   "ana@example.org"]
+        code, out, _ = self.run_installer([], FakeIO(answers, [ADMIN_PASSWORD]), FakeSystem(probe=probe()))
+        self.assertEqual(code, 0, out.text)
+        self.assertEqual(sum("would be the gateway's own container" in line for line in out.lines), 1, out.text)
+        self.assertIn("http://192.0.2.10:11434/v1", (self.install_dir / "models.toml").read_text())
+
+    def test_a_loopback_flag_stops_before_anything_is_written(self):
+        code, out, _ = self.run_installer(
+            ["--yes", "--model-url", "http://localhost:11434/v1", "--model", "qwen3:4b",
+             "--admin-email", "ana@example.org", "--admin-password-file", str(self.password_file)],
+            system=FakeSystem(lan=None))
+        self.assertEqual(code, 2, out.text)
+        self.assert_nothing_written()
+        self.assertIn("hostname -I shows it", out.text)
 
     def test_a_local_model_server_is_asked_its_context(self):
         answers = ["", "http://172.16.0.1:8000/v1", "qwen", "", "65536", "ana@example.org"]
@@ -663,6 +711,20 @@ class AfterTheStart(Case):
         self.assertEqual(code, 0)
         self.assertIn("Checking the model server… the check failed (unreachable).", out.lines)
         self.assertIn("  Settings › Models › Check names the reason and what to try.", out.lines)
+
+    def test_a_local_server_that_cant_be_reached_is_told_how_to_listen(self):
+        failure = {"code": "unreachable", "status": None, "excerpt": None}
+        code, out, _ = self.run_installer(
+            ["--yes", "--model-url", "http://192.0.2.10:11434/v1", "--model", "qwen3:4b",
+             "--admin-email", "ana@example.org", "--admin-password-file", str(self.password_file)],
+            system=FakeSystem(probe=probe("failed", failure)))
+        self.assertEqual(code, 0, out.text)
+        index = out.lines.index("Checking the model server… the check failed (unreachable).")
+        self.assertIn("The gateway couldn't connect to 192.0.2.10:11434. Is the server running, and listening on "
+                      "that address? Ollama listens on 127.0.0.1 only unless it is started with "
+                      "OLLAMA_HOST=0.0.0.0:11434", out.lines[index + 1])
+        self.assertEqual(out.lines[index + 2], "  Tasks fail until it can be reached. Settings › Models › Check names "
+                                               "the reason and what to try.")
 
     def test_a_check_past_a_minute_is_left_to_the_page(self):
         code, out, _ = self.hosted(FakeSystem(probe=TimeoutError("timed out")))
