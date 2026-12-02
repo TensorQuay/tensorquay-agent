@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -47,6 +47,7 @@ export function RouteCheck({
   onClose,
   onChecked,
   onSuggest,
+  autoRun = false,
 }: {
   name: string;
   /** What the page calls the route: its display name (the check itself runs by `name`). */
@@ -67,9 +68,19 @@ export function RouteCheck({
   onChecked?: () => void;
   /** Opens the route's form with a suggested setting applied, unsaved (WEB-U-058). */
   onSuggest: (preset: Preset) => void;
+  /** Opened from a failing route's badge or New task's notice: the check runs at once, as asked (WEB-U-559). */
+  autoRun?: boolean;
 }) {
   const t = useT();
   const [state, setState] = useState<State>({ kind: "ready" });
+  // Once per opening: a ref, so React's development double effect never sends a second probe.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoRun || started.current) return;
+    started.current = true;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the dialog opens
+  }, []);
   async function run() {
     setState({ kind: "running" });
     try {
@@ -258,6 +269,12 @@ function CheckResult({
           onSuggest={onSuggest}
         />
       )}
+      {/* A local server may listen on 127.0.0.1 only, as Ollama does by default, so the network address fails too
+          until it listens there (WEB-U-560). */}
+      {failure?.code === "unreachable" &&
+        needsListening(address, local, failure.container_host) && (
+          <p className="type-small">{t("models.unreachableListen")}</p>
+        )}
       {/* No endpoint for the route's protocol: the address, or another protocol (WEB-U-287). */}
       {failure?.code === "endpoint_missing" && protocol && (
         <EndpointMissing protocol={protocol} />
@@ -445,7 +462,16 @@ function nextStep(
   const failure = result.observed.failure;
   switch (failure?.code) {
     case "unreachable":
-      return loopbackWords(route.address, failure.container_host, t);
+      return (
+        [
+          loopbackWords(route.address, failure.container_host, t),
+          needsListening(route.address, route.local, failure.container_host)
+            ? t("models.unreachableListen")
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ") || null
+      );
     case "endpoint_missing":
       return route.protocol ? endpointWords(route.protocol, t) : null;
     case "timeout":
@@ -574,6 +600,21 @@ function endpointWords(protocol: Protocol, t: ReturnType<typeof useT>) {
       second: second ?? "",
     }),
   });
+}
+
+/**
+ * Whether a local server the check couldn't reach is told to listen on the address it's called at (WEB-U-560): a
+ * server on this computer may listen on 127.0.0.1 only, as Ollama does by default, which no container reaches (the GA
+ * check of the published 18.3.2, 2 Dec 2026). Not where the gateway reaches Docker Desktop's host name, which reaches
+ * the computer's own localhost; never for a hosted server.
+ */
+function needsListening(
+  address: string,
+  local: boolean,
+  reaches: boolean | null | undefined,
+): boolean {
+  if (!local) return false;
+  return !(containerHostAddress(address) && reaches === true);
 }
 
 /**

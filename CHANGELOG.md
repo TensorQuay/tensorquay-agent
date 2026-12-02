@@ -3,6 +3,29 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **The installer says which address reaches a model server on this computer.** Given `localhost` (or `127.0.0.1`,
+  `::1`), as most people first answer for Ollama, it said only that the model check failed, and every task then failed
+  at once: the gateway calls the server from its own container, where `localhost` is the container. It now refuses
+  that answer and gives the address to use instead: `host.docker.internal` with Docker Desktop on a Mac, or this
+  computer's network address on Linux, with Ollama's `OLLAMA_HOST=0.0.0.0:11434` to make it listen there. When a
+  server on your network can't be reached after the install, it asks whether the server listens on that address and
+  says that tasks fail until it can be reached. Before, in 18.3.2 too, the install ended "Ready." with a model no task
+  could reach.
+- **New task says when its model is failing (WEB-U-558).** When the model a new task would use didn't pass its last
+  check, or its server isn't answering, a line under the message box says so before the task is sent, with **Check
+  it** for an administrator. Before, in 18.3.2 too, New task offered it with nothing said and the first task failed
+  seconds later.
+- **A failed check is one click from its reason (WEB-U-559, WEB-U-560, WEB-U-561).** On **Settings** › **Models**,
+  **Check failed** opens the route's check and runs it; before, the reason was behind ⋯, **Check** and **Run check**.
+  A server on this computer or your network that the check can't reach is asked whether it listens on that address,
+  with Ollama's `OLLAMA_HOST=0.0.0.0:11434` (Ollama listens on `127.0.0.1` only by default, so even the computer's
+  network address failed). A task whose model server can't be reached now says that an administrator can run
+  **Check** on the model in **Settings** › **Administration** › **Models**, instead of only "ask an administrator".
+
 ## 18.3.2 (2 December 2026)
 
 Fixes only: the one-command install works on Docker Engine as its packages install it, where the Docker socket belongs
