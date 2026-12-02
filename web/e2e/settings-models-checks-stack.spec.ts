@@ -150,10 +150,16 @@ test("WEB-E2E-154 a failing local route: the check's listening question, New tas
   const label = `Route ${name}`;
   const LISTEN =
     "Is the server running, and listening on that address? Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434.";
+  // The gateway checks a route at most once every 30 seconds (Checked too recently, settings-models.md): each check
+  // after the first waits that long from the one before, so it runs rather than being refused.
+  let checkedAt = 0;
+  const checkable = () =>
+    page.waitForTimeout(Math.max(0, checkedAt + 31_000 - Date.now()));
   let removed = 0;
   try {
     await addRoute(page, name, "http://localhost:11434/v1");
     const first = await runCheck(page, label);
+    checkedAt = Date.now();
     await expect(first.result.getByText(LISTEN)).toBeVisible();
     await first.dialog.getByRole("button", { name: "Done" }).click();
 
@@ -165,6 +171,7 @@ test("WEB-E2E-154 a failing local route: the check's listening question, New tas
     });
     await expect(notice).toBeVisible();
     await axe(page);
+    await checkable();
     await notice.getByRole("link", { name: "Check it" }).click();
 
     // Models opens that route's check and runs it at once; the address is the list's own again.
@@ -172,11 +179,13 @@ test("WEB-E2E-154 a failing local route: the check's listening question, New tas
     await expect(opened).toBeVisible();
     const again = opened.getByRole("region", { name: "Check result" });
     await expect(again).toBeVisible({ timeout: 60_000 });
+    checkedAt = Date.now();
     await expect(again.getByText(LISTEN)).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/models$/);
     await opened.getByRole("button", { name: "Done" }).click();
 
     // The failed pill on the list opens the same check, and runs it.
+    await checkable();
     await page
       .getByRole("button", { name: `Check failed: check ${label} again` })
       .click();
