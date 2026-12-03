@@ -7,7 +7,19 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
-- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before, in 18.3.3 too, the result was there but the dialog didn't show it.
+- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once
+  every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models
+  answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now
+  shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before,
+  in 18.3.3 too, the result was there but the dialog didn't show it.
+
+### Security
+
+- **The pin projection library is pin-project-lite 0.2.19** (it was 0.2.17). Its author withdrew the earlier versions
+  when 0.2.19 came out on 2 December: their macro accepted a few declarations it should have refused, one of which
+  could break the guarantee that a pinned value is dropped in place. TensorQuay Agent was never affected: no crate of
+  ours uses the macro, and the libraries that do, such as the async runtime and the web framework, build unchanged
+  with 0.2.19. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
 
 ## 18.3.3 (2 December 2026)
 
