@@ -2574,6 +2574,8 @@
     "models.checkRunning": "이 라우트의 확인이 이미 실행 중입니다.",
     "models.checkTooSoon": "최근에 확인했습니다. {seconds}초 후 다시 시도하세요.",
     "models.checkTooSoonNoTime": "최근에 확인했습니다. 잠시 후 다시 시도하세요.",
+    "models.checkShownLast": "{time}에 실행한 마지막 확인 결과입니다. {seconds}초 후 새로 확인할 수 있습니다.",
+    "models.checkShownLastNoTime": "{time}에 실행한 마지막 확인 결과입니다. 잠시 후 새로 확인할 수 있습니다.",
     "models.checkTimeout": "확인 시간이 초과되어 중단되었습니다. 로컬 모델은 응답하는 데 1~2분이 걸릴 수 있습니다: 모델이 로드된 후 다시 시도하세요.",
     "models.checkGone": "이 라우트는 더 이상 존재하지 않습니다.",
     "models.notFound": "이 라우트는 더 이상 존재하지 않습니다.",

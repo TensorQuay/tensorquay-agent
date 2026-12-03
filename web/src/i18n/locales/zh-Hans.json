@@ -2582,6 +2582,8 @@
     "models.checkRunning": "此路由的检查已在运行。",
     "models.checkTooSoon": "检查过于频繁。请在 {seconds} 秒后重试。",
     "models.checkTooSoonNoTime": "检查过于频繁。请稍后重试。",
+    "models.checkShownLast": "这是上次检查的结果（{time}）。{seconds} 秒后可以重新检查。",
+    "models.checkShownLastNoTime": "这是上次检查的结果（{time}）。稍后可以重新检查。",
     "models.checkTimeout": "检查超时，已停止。本地模型可能需要一两分钟才能回答：请在模型加载完成后重试。",
     "models.checkGone": "此路由已不存在。",
     "models.notFound": "此路由已不存在。",

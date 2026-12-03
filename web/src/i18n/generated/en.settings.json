@@ -1181,6 +1181,8 @@
     "models.checkRunning": "A check of this route is already running.",
     "models.checkTooSoon": "Checked too recently. Try again in {seconds} s.",
     "models.checkTooSoonNoTime": "Checked too recently. Try again shortly.",
+    "models.checkShownLast": "This is the last check, run at {time}. A new one can run in {seconds} s.",
+    "models.checkShownLastNoTime": "This is the last check, run at {time}. A new one can run shortly.",
     "models.checkTimeout": "The check ran out of time and stopped. Local models can take a minute or two to answer: try again once the model has loaded.",
     "models.checkGone": "This route no longer exists.",
     "models.notFound": "This route no longer exists.",

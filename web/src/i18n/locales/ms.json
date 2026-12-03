@@ -2571,6 +2571,8 @@
     "models.checkRunning": "Semakan laluan ini sedang berjalan.",
     "models.checkTooSoon": "Disemak terlalu baru-baru ini. Cuba lagi dalam {seconds} s.",
     "models.checkTooSoonNoTime": "Disemak terlalu baru-baru ini. Cuba lagi sebentar lagi.",
+    "models.checkShownLast": "Ini semakan terakhir, dijalankan pada {time}. Semakan baharu boleh dijalankan dalam {seconds} s.",
+    "models.checkShownLastNoTime": "Ini semakan terakhir, dijalankan pada {time}. Semakan baharu boleh dijalankan sebentar lagi.",
     "models.checkTimeout": "Semakan telah kehabisan masa dan berhenti. Model tempatan boleh mengambil masa satu atau dua minit untuk menjawab: cuba lagi setelah model dimuatkan.",
     "models.checkGone": "Laluan ini tidak lagi wujud.",
     "models.notFound": "Laluan ini tidak lagi wujud.",

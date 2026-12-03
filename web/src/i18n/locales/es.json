@@ -2568,6 +2568,8 @@
     "models.checkRunning": "Ya se está ejecutando una comprobación de esta ruta.",
     "models.checkTooSoon": "Comprobado hace poco. Inténtalo de nuevo en {seconds} s.",
     "models.checkTooSoonNoTime": "Comprobado hace poco. Inténtalo de nuevo en breve.",
+    "models.checkShownLast": "Este es el último resultado, de las {time}. Podrás comprobar de nuevo en {seconds} s.",
+    "models.checkShownLastNoTime": "Este es el último resultado, de las {time}. Podrás comprobar de nuevo en breve.",
     "models.checkTimeout": "La comprobación se quedó sin tiempo y se detuvo. Los modelos locales pueden tardar uno o dos minutos en responder: inténtalo de nuevo una vez que el modelo esté cargado.",
     "models.checkGone": "Esta ruta ya no existe.",
     "models.notFound": "Esta ruta ya no existe.",

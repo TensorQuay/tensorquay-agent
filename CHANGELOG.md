@@ -3,6 +3,12 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before, in 18.3.3 too, the result was there but the dialog didn't show it.
+
 ## 18.3.3 (2 December 2026)
 
 Fixes only: someone with a model server on the same computer, such as Ollama, is told which address reaches it, by

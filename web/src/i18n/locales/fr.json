@@ -2563,6 +2563,8 @@
     "models.checkRunning": "Une vérification de cette route est déjà en cours.",
     "models.checkTooSoon": "Vérifié trop récemment. Réessayez dans {seconds} s.",
     "models.checkTooSoonNoTime": "Vérifié trop récemment. Réessayez dans un instant.",
+    "models.checkShownLast": "Voici la dernière vérification, faite à {time}. Une nouvelle pourra être lancée dans {seconds} s.",
+    "models.checkShownLastNoTime": "Voici la dernière vérification, faite à {time}. Une nouvelle pourra être lancée sous peu.",
     "models.checkTimeout": "La vérification a expiré et s’est arrêtée. Les modèles locaux peuvent mettre une ou deux minutes pour répondre : réessayez une fois le modèle chargé.",
     "models.checkGone": "Cette route n’existe plus.",
     "models.notFound": "Cette route n’existe plus.",

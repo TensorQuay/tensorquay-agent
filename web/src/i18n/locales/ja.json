@@ -2571,6 +2571,8 @@
     "models.checkRunning": "このルートのチェックがすでに実行中です。",
     "models.checkTooSoon": "直前にチェックしました。{seconds} 秒後に再試行してください。",
     "models.checkTooSoonNoTime": "直前にチェックしました。しばらくしてから再試行してください。",
+    "models.checkShownLast": "{time} に実行した前回のチェック結果です。{seconds} 秒後に新しいチェックを実行できます。",
+    "models.checkShownLastNoTime": "{time} に実行した前回のチェック結果です。しばらくすると新しいチェックを実行できます。",
     "models.checkTimeout": "チェックが時間切れで停止しました。ローカルモデルの応答には1〜2分かかることがあります。モデルの読み込みが完了してから再試行してください。",
     "models.checkGone": "このルートはもう存在しません。",
     "models.notFound": "このルートはもう存在しません。",
