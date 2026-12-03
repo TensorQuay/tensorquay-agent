@@ -66,7 +66,7 @@ changing a key, check again.
 |---|---|
 | This route has no key yet. | Add the shared key the route names (the dialog links to **Keys**, **Shared**) |
 | A check of this route is already running. | Wait for it to finish |
-| Checked too recently. Try again in … s. | A route can be checked once every 30 seconds, and each administrator can run 10 checks a minute |
+| Checked too recently. Try again in … s. | A route can be checked once every 30 seconds, and each administrator can run 10 checks a minute. When the route's last check is only moments old, as right after the installer checks it, the dialog shows that check's result and the time it ran instead, with the wait before a new one |
 | The check ran out of time and stopped. Local models can take a minute or two to answer: try again once the model has loaded. | The server may be overloaded, unreachable or still loading the model; try again later |
 | With strict tools the server dropped the line break from a tool’s text, and without strict it kept it; multi-line edits would fail. | Set **Strict tool schemas** to **Never** (see below) and check again |
 | The model didn’t write the two-line test value, so whether strict tools keep line breaks wasn’t checked. | A warning, not a failure; check again, or try another model |

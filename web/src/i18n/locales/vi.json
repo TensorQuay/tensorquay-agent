@@ -2574,6 +2574,8 @@
     "models.checkRunning": "Đang chạy kiểm tra cho tuyến này.",
     "models.checkTooSoon": "Đã kiểm tra quá gần đây. Hãy thử lại sau {seconds} s.",
     "models.checkTooSoonNoTime": "Đã kiểm tra quá gần đây. Hãy thử lại sau một lúc.",
+    "models.checkShownLast": "Đây là lần kiểm tra gần nhất, lúc {time}. Có thể kiểm tra lại sau {seconds} s.",
+    "models.checkShownLastNoTime": "Đây là lần kiểm tra gần nhất, lúc {time}. Có thể kiểm tra lại sau giây lát.",
     "models.checkTimeout": "Kiểm tra đã hết thời gian và dừng lại. Mô hình cục bộ có thể mất một hoặc hai phút để trả lời: hãy thử lại khi mô hình đã tải xong.",
     "models.checkGone": "Tuyến này không còn tồn tại.",
     "models.notFound": "Tuyến này không còn tồn tại.",

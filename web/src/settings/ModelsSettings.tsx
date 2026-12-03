@@ -225,6 +225,8 @@ function RouteDialogs({
           onChecked={onChecked}
           onSuggest={(preset) => onSuggest(dialog.check, preset)}
           autoRun={dialog.autoRun ?? false}
+          lastCheck={dialog.check.probe}
+          version={dialog.check.version}
         />
       )}
       {dialog && "remove" in dialog && (

@@ -161,7 +161,20 @@ test("WEB-E2E-154 a failing local route: the check's listening question, New tas
     const first = await runCheck(page, label);
     checkedAt = Date.now();
     await expect(first.result.getByText(LISTEN)).toBeVisible();
+    // WEB-U-562 on the real gateway: within its 30 s, Run again shows that check with its time, not "Checked too
+    // recently"; and so does the route's check opened again from the list, from the result the gateway stored (G7:
+    // right after install, the installer's own check was the one refused).
+    const SHOWN_LAST =
+      /^This is the last check, run at .+\. A new one can run in \d+ s\.$/;
+    await first.dialog.getByRole("button", { name: "Run again" }).click();
+    await expect(first.dialog.getByText(SHOWN_LAST)).toBeVisible();
+    await expect(first.result.getByText(LISTEN)).toBeVisible();
+    await expect(first.dialog).not.toContainText("Checked too recently");
     await first.dialog.getByRole("button", { name: "Done" }).click();
+    const reopened = await runCheck(page, label);
+    await expect(reopened.dialog.getByText(SHOWN_LAST)).toBeVisible();
+    await expect(reopened.result.getByText(LISTEN)).toBeVisible();
+    await reopened.dialog.getByRole("button", { name: "Done" }).click();
 
     // New task, on that route: said before a task is sent, with Check it for the administrator.
     await page.goto("/");

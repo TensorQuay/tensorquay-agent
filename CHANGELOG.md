@@ -5,6 +5,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Fixed
+
+- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once
+  every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models
+  answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now
+  shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before,
+  in 18.3.3 too, the result was there but the dialog didn't show it.
+
 ### Security
 
 - **The pin projection library is pin-project-lite 0.2.19** (it was 0.2.17). Its author withdrew the earlier versions
