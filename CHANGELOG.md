@@ -20,6 +20,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   could break the guarantee that a pinned value is dropped in place. TensorQuay Agent was never affected: no crate of
   ours uses the macro, and the libraries that do, such as the async runtime and the web framework, build unchanged
   with 0.2.19. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
+- **Spreadsheet previews use calamine 0.39.0** (it was 0.38.0). A new advisory, RUSTSEC-2026-0628, found that
+  calamine's readers for `.xls`, `.xlsb` and `.ods` files take offsets, lengths and counts from the file without
+  checking them, so a crafted file could make the reader panic or ask for a very large allocation. Here it reached the
+  preview of an `.xlsb` file; the preview reads on its own thread, so a panic failed only that preview. `.xls` files
+  aren't previewed and `.ods` files go through our own reader. calamine 0.39.0 checks those values. It needs zip 9.1,
+  so zip moves from 9.0.5 to 9.1.3, and a password-protected workbook is now recognised through the cfb library in
+  place of calamine's own compound-file reader. The update keeps the dependency audit (G-05) clean.
 
 ## 18.3.3 (2 December 2026)
 
