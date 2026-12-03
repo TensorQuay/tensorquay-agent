@@ -3,6 +3,16 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Security
+
+- **The pin projection library is pin-project-lite 0.2.19** (it was 0.2.17). Its author withdrew the earlier versions
+  when 0.2.19 came out on 2 December: their macro accepted a few declarations it should have refused, one of which
+  could break the guarantee that a pinned value is dropped in place. TensorQuay Agent was never affected: no crate of
+  ours uses the macro, and the libraries that do, such as the async runtime and the web framework, build unchanged
+  with 0.2.19. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
+
 ## 18.3.3 (2 December 2026)
 
 Fixes only: someone with a model server on the same computer, such as Ollama, is told which address reaches it, by
