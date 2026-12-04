@@ -3,7 +3,10 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.3.4 (4 December 2026)
+
+Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
+a new advisory in the spreadsheet preview reader. No database migration and no protocol change.
 
 ### Fixed
 
@@ -27,6 +30,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   aren't previewed and `.ods` files go through our own reader. calamine 0.39.0 checks those values. It needs zip 9.1,
   so zip moves from 9.0.5 to 9.1.3, and a password-protected workbook is now recognised through the cfb library in
   place of calamine's own compound-file reader. The update keeps the dependency audit (G-05) clean.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.3's images.
+- **Nothing to change in an installation that works.**
 
 ## 18.3.3 (2 December 2026)
 
