@@ -1072,6 +1072,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fax"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70ed8646f3993cad0585c6669ffba6f7e5440a0bfb0a1f16600cae33ce7cf307"
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2564,20 +2570,22 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "oxidize-pdf"
-version = "5.6.0"
+version = "5.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d72d69ab3f9762dbfd2feb0a60f2e816b47e8bc0ecf54bbd174f3d247b0797c9"
+checksum = "ead176fffef7a8b9f25bdf7f06b693b6065dc0658e8894fd6732dc321483d770"
 dependencies = [
  "aes",
  "bitflags",
  "cbc",
  "chrono",
  "cipher 0.4.4",
+ "fax",
  "flate2",
  "lazy_static",
  "libc",
  "md5",
  "memchr",
+ "miniz_oxide 0.8.9",
  "num_cpus",
  "quick-xml 0.41.0",
  "rand 0.10.3",
