@@ -68,6 +68,7 @@
     "fail.gwSecretNext": "Ask an administrator to add the key for this model.",
     "fail.gwUpstream": "The model server couldn't be reached",
     "fail.gwUpstreamNext": "Try again in a moment; if it keeps happening, ask an administrator to check the model server.",
+    "fail.gwUpstreamCheckNext": "Try again in a moment. If it keeps happening, the agent's server can't reach the model server: an administrator can run Check on this model in Settings › Administration › Models, which says why.",
     "fail.gwTimeout": "The model took too long to answer",
     "fail.gwConfiguration": "The model's settings are incomplete",
     "fail.gwConfigurationNext": "Ask an administrator to check the model's address in Settings.",

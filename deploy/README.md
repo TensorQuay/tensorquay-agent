@@ -16,8 +16,8 @@ Use Linux containers or Docker Desktop; Python 3 and a model endpoint are also r
 checks the Engine and Compose versions before creating files, pulling images or starting containers.
 The gateway has normal networking for the model endpoint and an internal bridge shared with its sandboxes.
 The read-only Docker socket still grants daemon control: the gateway is a trusted control-plane component.
-Set `TQA_DOCKER_GID` to the socket's numeric group when it differs from the Compose default, 0. Ports bind to
-loopback; remote access needs an authenticated TLS reverse proxy and the matching `public_origin`.
+The gateway joins the socket's group (`TQA_DOCKER_GID`), which step 1 and the installer read the same way. Ports bind
+to loopback; remote access needs an authenticated TLS reverse proxy and the matching `public_origin`.
 
 ## Hardware
 
@@ -55,8 +55,12 @@ hardware. Every figure below was measured on 19 Nov 2026 on the reference workst
 
 **In one command (from 18.2).** From a release's checkout, `deploy/install.sh` asks three things: where people will
 open TensorQuay Agent, which model server to use (or none, to try it with the test model), and who the first
-administrator is. It then pulls the release's images, writes what steps 1 and 2 below make by hand, starts the stack,
-waits until it is ready and creates that administrator. Most of its ten minutes or so is the pull. It never changes
+administrator is. For a model server on this computer, such as Ollama, don't answer `localhost`: the gateway calls the
+server from its own container, where `localhost` is the container. The installer refuses it and says what to give
+instead: `http://host.docker.internal:11434/v1` with Docker Desktop on a Mac; on Linux this computer's network address,
+such as `http://192.0.2.10:11434/v1`, with the server listening on it (Ollama listens on `127.0.0.1` only unless it is
+started with `OLLAMA_HOST=0.0.0.0:11434`). It then pulls the release's images, writes what steps 1 and 2 below make by
+hand, starts the stack, waits until it is ready and creates that administrator. Most of its ten minutes or so is the pull. It never changes
 an existing installation: to upgrade one, see [Upgrading to a new release](#upgrading-to-a-new-release).
 `deploy/install.sh --help` lists its options: `--yes` with the answers as flags for a scripted install (the
 administrator's password only ever from a file), and `--name`, `--network-pool` and `--port` for a second
@@ -66,7 +70,7 @@ installation on the host. The steps below do the same by hand and remain the ref
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.3.1 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.3.4 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -160,15 +164,16 @@ export TQA_RUNTIME_IMAGE="$(docker image inspect --format '{{.Id}}' tqa-runtime:
 export TQA_GATEWAY_IMAGE='tqa-gateway:local'
 export TQA_WEB_IMAGE='tqa-web:local'
 export TQA_HTTP_PORT=8080
-# A rootless Docker daemon (docker info lists name=rootless) needs its socket and the socket's group as containers
-# see it; see Rootless Docker below.
+# The Docker socket the gateway mounts: a rootless daemon's own (docker info lists name=rootless; see Rootless Docker
+# below), else the root daemon's /var/run/docker.sock. Then the socket's group as containers see it, which the gateway
+# joins: on a Linux host the docker group, whose number differs from host to host.
 if docker info --format '{{.SecurityOptions}}' | grep -q 'name=rootless'; then
   export TQA_DOCKER_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
-  export TQA_DOCKER_GID="$(docker run --rm --network none \
-    --mount "type=bind,source=$TQA_DOCKER_SOCKET,target=/var/run/docker.sock,readonly" \
-    tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
-    stat -c %g /var/run/docker.sock)"
 fi
+export TQA_DOCKER_GID="$(docker run --rm --network none \
+  --mount "type=bind,source=${TQA_DOCKER_SOCKET:-/var/run/docker.sock},target=/var/run/docker.sock,readonly" \
+  tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+  stat -c %g /var/run/docker.sock)"
 ```
 
 - **Images.** The three image lines take step 0's images: the gateway and web app by their `:local` tags, the runtime by
@@ -195,16 +200,18 @@ fi
   `TQA_MODEL_CONTEXT` is the context the route says the model has (its **Context window**), so tasks compact in
   time: keep it equal to the server's number, or for a hosted provider the model's documented context. The route's **Check** reads
   Ollama's context and fails below 16,384 (see the admin guide's
-  [Local models need room](../docs/admin-guide/web-settings.md#local-models-need-room)).
+  [Local models need room](../docs/admin-guide/settings-models.md#local-models-need-room)).
 - **The key file.** Create it with the provider's key (after the `umask 077` above, it is private):
   `mkdir -p "$(dirname "$TQA_PROVIDER_KEY_FILE")" && printf '%s\n' 'the-key' > "$TQA_PROVIDER_KEY_FILE"`. It is
   required and must not be empty even for a local server that asks for no key: put any placeholder in it then (for
   example `local`). The route sends it as a bearer token, which such a server ignores.
 - **Port.** The gateway publishes `TQA_HTTP_PORT` on the host's loopback only. The browser address, the first
   administrator's page and API clients' `Origin` all use it: `http://localhost:$TQA_HTTP_PORT`.
-- **Rootless Docker.** On a rootless daemon the block's last lines set `TQA_DOCKER_SOCKET` and `TQA_DOCKER_GID`, as
-  [Rootless Docker](#rootless-docker) explains; the next step writes them into the installation. Without them the
-  gateway gets `/var/run/docker.sock`, the host's root daemon, and stops at start ("sandbox configure failed").
+- **The Docker socket.** The block's last lines set `TQA_DOCKER_GID`, the group of the socket the gateway mounts, and on
+  a rootless daemon `TQA_DOCKER_SOCKET` too, as [Rootless Docker](#rootless-docker) explains; the next step writes them
+  into the installation. Without the group the gateway can't use the socket and stops at start ("the Docker socket
+  refused this process (permission denied): it needs the socket's group (TQA_DOCKER_GID)"); without a rootless
+  daemon's socket it gets `/var/run/docker.sock`, the host's root daemon, and stops too ("sandbox configure failed").
 - **A second installation on this host** needs its own names too; see
   [Two or more installations on one host](#two-or-more-installations-on-one-host).
 
@@ -248,7 +255,7 @@ a shorter limit cuts such an answer, and the gateway's log says "relayed respons
 limit that ends an answer. A route check and a task's title request keep at most a minute of silence.
 
 Two more settings are file-only and apply to custom environment templates; the admin guide describes both
-([Credential files in an image](../docs/admin-guide/web-settings.md#credential-files-in-an-image)).
+([Credential files in an image](../docs/admin-guide/settings-environments.md#credential-files-in-an-image)).
 `acknowledged_secret_files` in a `[[templates]]` entry lists credential files that image may carry (absolute paths, at
 most 16). `[template_checks]` `max_scan_entries` and `max_scan_bytes` bound the credential-file scan of each template
 (160,000 entries and 6 GiB by default); a template past either bound is refused (`image_scan_limit`). A malformed value
@@ -305,7 +312,7 @@ single-disk Mac, a separate filesystem for storage isn't practical; for trying t
    name made from its model (for example "Qwen3.8 27b"), and its key is `local` from `secrets.toml`. Choose
    **⋯** on the route's row, then **Check**, then **Run check**, to confirm the gateway reaches the model with that key: it
    sends one short request (a few tokens, up to a minute), and a failing check names the reason. To add another route, choose **Add route**; **Paste key** stores its key as a secret.
-   The [administrator's guide](../docs/admin-guide/web-settings.md#models) describes every field.
+   The [administrator's guide](../docs/admin-guide/settings-models.md#models) describes every field.
 3. **First task.** Choose **New task**, pick the model, write what the agent should do and choose **Send**. The first
    task starts a sandbox from `TQA_RUNTIME_IMAGE`, so its first reply takes a little longer; the
    [user guide](../docs/user-guide/tasks.md) covers the rest.
@@ -713,7 +720,7 @@ profile with the switch.
 
 ### Approvals and per-call permissions are removed (ADR-0035)
 Runs no longer stop to ask for approval. The guardrails are the sandbox, the credentials the gateway keeps out of it,
-and the [Internet access](../docs/admin-guide/web-settings.md#internet-access) allow-list, which the agent is now told
+and the [Internet access](../docs/admin-guide/settings-internet-access.md#internet-access) allow-list, which the agent is now told
 about. This version:
 
 - **stops at start-up** when `gateway.toml` still has `[permissions]`, `[sandbox] park_after_seconds`, `policy` or

@@ -522,7 +522,7 @@ describe("WEB-U-431 the keyboard hint in the placeholder", () => {
   });
 });
 
-describe("WEB-U-558 Send now on a waiting message", () => {
+describe("WEB-U-563 Send now on a waiting message", () => {
   const running: Transcript["run"] = { id: "run-1", status: "running" };
   const me = { id: "u-me", email: "me@example.invalid" };
   const other = { id: "u-other", email: "colleague@example.invalid" };

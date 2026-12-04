@@ -11,7 +11,7 @@ step. There are two kinds:
 The agent never holds the engine's key or address: the gateway keeps both and relays each question to the engine. An
 engine adds no tools, and a task uses one only when its profile names it.
 
-This page covers setting one up and what to expect. The fields are in [Settings, Decision engines](web-settings.md#decision-engines);
+This page covers setting one up and what to expect. The fields are in [Settings, Decision engines](settings-models.md#decision-engines);
 the endpoints are in the [API reference](decision-engines-api.md).
 
 ## Add an engine with your own key

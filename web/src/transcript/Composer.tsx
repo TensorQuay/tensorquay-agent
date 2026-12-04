@@ -247,7 +247,7 @@ export function Composer({
                           { author: message.author.email, text: message.text },
                         )}
                 </span>
-                {/* Send now (WEB-U-558): the run stops and every waiting message goes out as the next turn. */}
+                {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
                 {held.onSendNow &&
                   active &&
                   !held.untilHandBack &&

@@ -1,0 +1,4 @@
+# Build output and what scripts/prepare.mjs generates
+/build/
+/generated/
+/.docusaurus/

@@ -56,9 +56,9 @@ describe("WEB-U-367 a held message reads as held, never as sending", () => {
   });
 });
 
-// WEB-U-558 (GW-I-406): Send now asks the gateway to stop the running run and keep what waits behind it; a retry of the
+// WEB-U-563 (GW-I-406): Send now asks the gateway to stop the running run and keep what waits behind it; a retry of the
 // same press reuses its key, and with no run going nothing is asked.
-describe("WEB-U-558 Send now asks once, for the running run", () => {
+describe("WEB-U-563 Send now asks once, for the running run", () => {
   it("posts the run's send-now with one key across a retry, and nothing with no run going", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(() =>
       Promise.resolve(

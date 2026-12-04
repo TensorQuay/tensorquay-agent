@@ -20,9 +20,10 @@ overrides:
   # GHSA-ghv9-86vm-4v8m (critical; a command injection on Windows only): cross-spawn 7.0.0 to 7.0.6, reached only
   # through eslint (^7.0.6) in lint. 7.1.0 is the first fixed release and in that range.
   "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
-  # GHSA-g3hv-75wg-m249 (medium): minimatch 7.0.0 to 11.0.0, reached only through @typescript-eslint/typescript-estree
-  # 8.70.1 in lint, which asks for ^10.2.2 (so does its newest release, 8.72.1). 11.0.1 is the first fixed release;
-  # eslint's own minimatch 3.1.5 is outside the advisory's range and stays. Forcing 11 past that range is safe here:
-  # typescript-estree's one call, minimatch(path, pattern, { dot: true }) for allowDefaultProject, is unchanged in 11.
-  # Remove this override once typescript-estree asks for ^11.
-  "@typescript-eslint/typescript-estree>minimatch": "11.0.1"
+  # GHSA-g3hv-75wg-m249 (medium): minimatch 7.0.0 to 11.0.0; GHSA-cf2h-pxjq-68xw (high): 11.0.0 to 11.0.6;
+  # GHSA-c859-jr93-m5j4 (medium): 7.4.0 to 11.0.7. Reached only through @typescript-eslint/typescript-estree 8.70.1 in
+  # lint, which asks for ^10.2.2 (so does its newest release, 8.72.1). 11.0.8 is the first release that fixes all three
+  # (out since 11 Nov 2026); eslint's own minimatch 3.1.5 is outside every range and stays. Forcing 11 past that range is
+  # safe here: typescript-estree's one call, minimatch(path, pattern, { dot: true }) for allowDefaultProject, is
+  # unchanged in 11. Remove this override once typescript-estree asks for ^11.
+  "@typescript-eslint/typescript-estree>minimatch": "11.0.8"

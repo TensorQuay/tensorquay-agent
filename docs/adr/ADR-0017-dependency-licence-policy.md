@@ -83,6 +83,11 @@ database or service of their own), which is chosen by its own licence.
    - **calamine 0.38.0 (7 Nov 2026):** RUSTSEC-2026-0436 (a panic and an unbounded allocation in calamine's compound-file
      parser on a crafted `.xls` or `.xlsb`) failed G-05's advisories on calamine 0.37.0; the gateway pins 0.38.0, the
      fixed release. zip stays 9.0.5, and the preview's tests (unit and database) pass unchanged.
+   - **calamine 0.39.0 (3 Dec 2026):** RUSTSEC-2026-0628 (unchecked offsets, lengths and counts in calamine's `.xls`,
+     `.xlsb` and `.ods` readers: a panic or a large allocation on a crafted file) failed G-05's advisories on calamine
+     0.38.0; the gateway pins 0.39.0, the fixed release. It requires `zip ^9.1`, so zip moves to 9.1.3, the oldest
+     release that meets it, and our zip calls are unchanged. calamine now reads compound files through the `cfb`
+     crate (0.16.0, MIT), which cargo deny checks like any other.
    - **The gate stays:** G-05-zip (`tools/check-zip-reads.py`, SEC-063) still fails if any Rust source under `crates/`
      names the extraction API. We only read entries, and zip 9.0.1 to 9.0.3 fixed that API again. Its stale check
      covers only these three IDs: if `deny.toml` ignores any of them again, it fails once the lock holds no zip 8 or

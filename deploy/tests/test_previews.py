@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 import urllib.request
@@ -93,6 +94,15 @@ class ScenarioTests(unittest.TestCase):
         calls = [event for event in demo_previews.scenario(WITNESS)["responses"][0]["events"]
                  if event["type"] == "tool_call"]
         self.assertEqual([call["name"] for call in calls], ["shell", "shell"])
+
+    def test_the_fixtures_are_the_same_bytes_whenever_they_are_built(self):
+        # The scenario and its test each build the fixtures; a zip's parts once took the clock's time, so two builds
+        # either side of a 2-second step differed and main's CI failed (1 Dec 2026).
+        first = demo_previews.fixtures(WITNESS)
+        later = time.time() + 10
+        with patch("time.time", return_value=later):
+            second = demo_previews.fixtures(WITNESS)
+        self.assertEqual(first, second)
 
     def test_one_shell_call_writes_every_file_then_an_answer(self):
         scenario = demo_previews.scenario(WITNESS)

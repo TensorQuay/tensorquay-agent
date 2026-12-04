@@ -7,10 +7,101 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **Send now on a message waiting for the agent (GW-I-406, WEB-U-558).** A message sent while the agent works waits
+- **Send now on a message waiting for the agent (GW-I-406, WEB-U-563).** A message sent while the agent works waits
   until its run ends. "Send now" beside it stops the run, as Stop does, and the waiting messages go out at once as the
   agent's next instruction; nothing it already did is lost. Stop alone still drops them. New:
   `POST /api/v1/conversations/{id}/runs/{run_id}/send-now`.
+
+## 18.3.4 (4 December 2026)
+
+Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
+a new advisory in the spreadsheet preview reader. No database migration and no protocol change.
+
+### Fixed
+
+- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once
+  every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models
+  answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now
+  shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before,
+  in 18.3.3 too, the result was there but the dialog didn't show it.
+
+### Security
+
+- **The pin projection library is pin-project-lite 0.2.19** (it was 0.2.17). Its author withdrew the earlier versions
+  when 0.2.19 came out on 2 December: their macro accepted a few declarations it should have refused, one of which
+  could break the guarantee that a pinned value is dropped in place. TensorQuay Agent was never affected: no crate of
+  ours uses the macro, and the libraries that do, such as the async runtime and the web framework, build unchanged
+  with 0.2.19. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
+- **Spreadsheet previews use calamine 0.39.0** (it was 0.38.0). A new advisory, RUSTSEC-2026-0628, found that
+  calamine's readers for `.xls`, `.xlsb` and `.ods` files take offsets, lengths and counts from the file without
+  checking them, so a crafted file could make the reader panic or ask for a very large allocation. Here it reached the
+  preview of an `.xlsb` file; the preview reads on its own thread, so a panic failed only that preview. `.xls` files
+  aren't previewed and `.ods` files go through our own reader. calamine 0.39.0 checks those values. It needs zip 9.1,
+  so zip moves from 9.0.5 to 9.1.3, and a password-protected workbook is now recognised through the cfb library in
+  place of calamine's own compound-file reader. The update keeps the dependency audit (G-05) clean.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.3's images.
+- **Nothing to change in an installation that works.**
+
+## 18.3.3 (2 December 2026)
+
+Fixes only: someone with a model server on the same computer, such as Ollama, is told which address reaches it, by
+the installer, New task and the model check. No database migration and no protocol change.
+
+### Fixed
+
+- **The installer says which address reaches a model server on this computer.** Given `localhost` (or `127.0.0.1`,
+  `::1`), as most people first answer for Ollama, it said only that the model check failed, and every task then failed
+  at once: the gateway calls the server from its own container, where `localhost` is the container. It now refuses
+  that answer and gives the address to use instead: `host.docker.internal` with Docker Desktop on a Mac, or this
+  computer's network address on Linux, with Ollama's `OLLAMA_HOST=0.0.0.0:11434` to make it listen there. When a
+  server on your network can't be reached after the install, it asks whether the server listens on that address and
+  says that tasks fail until it can be reached. Before, in 18.3.2 too, the install ended "Ready." with a model no task
+  could reach.
+- **New task says when its model is failing (WEB-U-558).** When the model a new task would use didn't pass its last
+  check, or its server isn't answering, a line under the message box says so before the task is sent, with **Check
+  it** for an administrator. Before, in 18.3.2 too, New task offered it with nothing said and the first task failed
+  seconds later.
+- **A failed check is one click from its reason (WEB-U-559, WEB-U-560, WEB-U-561).** On **Settings** › **Models**,
+  **Check failed** opens the route's check and runs it; before, the reason was behind ⋯, **Check** and **Run check**.
+  A server on this computer or your network that the check can't reach is asked whether it listens on that address,
+  with Ollama's `OLLAMA_HOST=0.0.0.0:11434` (Ollama listens on `127.0.0.1` only by default, so even the computer's
+  network address failed). A task whose model server can't be reached now says that an administrator can run
+  **Check** on the model in **Settings** › **Administration** › **Models**, instead of only "ask an administrator".
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.2's images.
+- **Nothing to change in an installation that works.** A route whose check fails now says so on New task, and its
+  **Check failed** opens the check; a route at `localhost` that never worked needs the address the check names.
+
+## 18.3.2 (2 December 2026)
+
+Fixes only: the one-command install works on Docker Engine as its packages install it, where the Docker socket belongs
+to the `docker` group. No database migration and no protocol change.
+
+### Fixed
+
+- **The one-command install works on Docker Engine as its packages install it.** On a Linux host whose Docker runs as
+  root, the Docker socket belongs to the `docker` group, whose number differs from host to host; `deploy/install.sh`
+  gave the gateway that group only on a rootless daemon, so on a fresh Ubuntu with Docker from Docker's own packages
+  the gateway stopped at start ("the Docker socket refused this process (permission denied)") and the install failed.
+  The installer, and the install guide's step 1, now read the socket's group on every daemon, as containers see it.
+  An installation made before keeps working once `TQA_DOCKER_GID` in its `compose.env` is the socket's group.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.1's images.
+- **An installation that already runs needs no change:** on a root daemon it could only start with `TQA_DOCKER_GID`
+  already set in its `compose.env`.
 
 ## 18.3.1 (1 December 2026)
 
