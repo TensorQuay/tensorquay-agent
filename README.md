@@ -2,6 +2,7 @@
 
 **A self-hosted AI agent server: every task gets its own sandboxed computer, with local or cloud models.** For a
 team sharing one machine, or one person with their own files and hardware. Rust, TypeScript, Apache-2.0.
+Documentation: [agent.tensorquay.com](https://agent.tensorquay.com).
 
 ![A task: bank exports in, a checked holdings report and its cash differences out](docs/images/demo-finance-task.gif)
 
@@ -110,6 +111,9 @@ open models, and is installed by one administrator ([PRD §1](docs/PRD.md#1-miss
 | `docs/`, `tools/` | Product, architecture, plans, guidelines, decision records, evaluation reports; the repository gates and git guardrails |
 
 ## Documents
+
+The guides and the API reference are also at [agent.tensorquay.com](https://agent.tensorquay.com), searchable and
+published from each release.
 
 | Document | Content |
 |---|---|
