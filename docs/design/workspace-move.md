@@ -1,8 +1,9 @@
 # Moving a workspace between Docker and microVMs
 
-**Status:** decided, 30 Nov 2026: the product owner delegated the four choices ("you decide for me, after a good
-explore"), and section 5 records them; planned for 18.4.0 (DEV-PLAN §4b). On 29 Nov the owner decided the
-per-workspace backend for 18.3.0 and moving a workspace "right after" ([microvm-switch.md](microvm-switch.md) §4).
+**Status:** not planned. On 4 Dec 2026 the product owner decided that a workspace keeps the backend it was made with, so
+there is no move; this note is kept for the record. Before that: decided, 30 Nov 2026, when the product owner delegated
+the four choices ("you decide for me, after a good explore"), and section 5 records them. On 29 Nov the owner decided
+the per-workspace backend for 18.3.0 and moving a workspace "right after" ([microvm-switch.md](microvm-switch.md) §4).
 Sections 2 and 3 are the proposal as written; where section 5 differs, section 5 holds.
 
 ## 1. Where 18.3.0 leaves it
