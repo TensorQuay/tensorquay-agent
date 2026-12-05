@@ -802,10 +802,110 @@ def beside(stack):
           flush=True)
 
 
+def repinned(text, name, image):
+    """gateway.toml with the built-in `name` pinned to `image` in `[runtime.builtin_images]` (compose.pins_toml's
+    lines), as an upgrade to a release with a newer build of that environment's image pins it."""
+    pattern = re.compile(r'^({} = )"sha256:[0-9a-f]{{64}}"$'.format(re.escape(name)), re.M)
+    updated, count = pattern.subn(lambda match: match.group(1) + json.dumps(image), text)
+    if count != 1:
+        raise ValueError("gateway.toml pins {} {} times, not once".format(name, count))
+    return updated
+
+
+def edit_as_owner(stack, name, change):
+    """Rewrites the installation's file `name` with `change(text)`, as the installation's uid (1000 in its containers),
+    who owns it once the stack is up: read and written from a container, the file keeping its owner and mode."""
+    mount = "type=bind,source={},target=/install".format(stack.directory)
+    owner = ["docker", "run", "--rm", "--network", "none", "--user", "1000:1000", "--mount", mount, compose.TOYBOX]
+    text = compose.command(owner + ["cat", "/install/" + name], stack.env, capture=True).stdout
+    compose.command(owner + ["sh", "-c", 'printf "%s" "$1" > "/install/$2"', "sh", change(text), name], stack.env)
+
+
+def newer_build(stack, image):
+    """A newer build of `image`, as its ID: the same image with one more label (its own labels kept, the built-in's
+    among them). Built with no network from a context of its own, and declared built for the image guard; the caller
+    removes it."""
+    context = stack.directory.parent / "newer-build"
+    context.mkdir()
+    base = "tqa-gw-i-407-base:" + secrets.token_hex(6)
+    compose.command(["docker", "image", "tag", image, base], stack.env)
+    try:
+        (context / "Dockerfile").write_text("FROM {}\nLABEL org.tensorquay.test.newer-build=\"{}\"\n".format(
+            base, secrets.token_hex(8)))
+        built = compose.command(["docker", "build", "-q", "--network", "none", "-t", base + "-newer", str(context)],
+                                stack.env, capture=True, timeout=300).stdout.strip()
+    finally:
+        compose.command(["docker", "image", "rm", base], stack.env)
+    newer = image_id(built, stack.env)
+    # The gateway exports it to build its root filesystem: a container on the stack's network the sandbox image guard
+    # (`compose.retire`) counts, so the suite declares the image built.
+    declared = [image for image in stack.env.get("TQA_BUILT_IMAGES", "").split(",") if image]
+    stack.env["TQA_BUILT_IMAGES"] = ",".join(sorted(set(declared) | {newer}))
+    return newer, base + "-newer"
+
+
+def template_image(stack, name):
+    """The environment `name`'s image ID as the gateway registered it."""
+    templates = stack.request("/api/v1/admin/templates")["items"]
+    [template] = [item for item in templates if item["name"] == name]
+    return "sha256:" + (template["image_id"] or "").removeprefix("sha256:")
+
+
+def rootfs_states(stack, name, seconds=1500, unstarted=180):
+    """The environment `name`'s root filesystem states as the backend view reports them, read every 5 s until it is
+    ready or failed, or the time is up (a Workstation's build takes minutes). A state that hasn't changed from its first
+    one in `unstarted` seconds ends it too: no build was started (18.3.0's case, where it stayed missing)."""
+    import time
+    start = time.monotonic()
+    seen = []
+    while time.monotonic() < start + seconds:
+        environments = stack.request("/api/v1/admin/sandbox-backend")["environments"]
+        state = next((item["rootfs"] for item in environments if item["name"] == name), "absent")
+        if not seen or seen[-1] != state:
+            seen.append(state)
+        if state in ("ready", "failed") or (len(seen) == 1 and time.monotonic() > start + unstarted):
+            break
+        time.sleep(5)
+    return seen
+
+
+def rootfs_after_upgrade(stack):
+    """GW-I-407 (#204, 18.3.1): with microVMs chosen for new workspaces, an upgrade that moves a built-in environment to
+    a newer build of its image gets that image's root filesystem built at the gateway's start, with no Build them now
+    (on 18.3.0 the start's pass read the old pins while the built-ins' registration moved them, and Workstation's
+    stayed missing). The case never asks for a build: the gateway starts each one itself."""
+    stack.sign_in()
+    view = stack.request("/api/v1/admin/sandbox-backend")
+    assert view["firecracker"] == {"ready": True, "reason": None}, view
+    chosen = stack.request("/api/v1/admin/sandbox-backend", {"default": "firecracker", "version": view["version"]},
+                           method="PUT")
+    assert chosen["default"] == "firecracker", chosen
+    built = backend_view(stack)
+    names = sorted(item["name"] for item in built["environments"])
+    assert "workstation" in names and all(item["rootfs"] == "ready" for item in built["environments"]), built
+    old = template_image(stack, "workstation")
+    newer, tag = newer_build(stack, old)
+    try:
+        assert newer != old, "the newer build has an ID of its own"
+        edit_as_owner(stack, "gateway.toml", lambda text: repinned(text, "workstation", newer))
+        recreate_gateway(stack)
+        seen = rootfs_states(stack, "workstation")
+        assert template_image(stack, "workstation") == newer, "the gateway moved Workstation to the newer build"
+        assert seen[-1] == "ready", "Workstation's root filesystem after the upgrade went {}".format(" -> ".join(seen))
+        assert all(item["rootfs"] == "ready" for item in stack.request("/api/v1/admin/sandbox-backend")["environments"])
+        task = stack.request("/api/v1/conversations", {"title": "After the upgrade", "model_route": "local",
+                                                       "template": "workstation"})["id"]
+        assert turn(stack, task, 1).startswith("6.18"), "a Workstation task ran in a microVM after the upgrade"
+    finally:
+        compose.command(["docker", "image", "rm", "--force", tag], stack.env)
+    print("GW-I-407: after an upgrade moved Workstation to a newer build, its microVM root filesystem went {} with no "
+          "Build them now, and a Workstation task ran in a microVM".format(" -> ".join(seen)), flush=True)
+
+
 CASES = {"smoke": (SMOKE, smoke), "oom": (OOM, oom), "start-failure": (START_FAILURE, start_failure),
-         "beside": (BESIDE, beside)}
+         "beside": (BESIDE, beside), "rootfs-after-upgrade": (BESIDE, rootfs_after_upgrade)}
 # Cases that run with Docker as the configured backend and microVMs beside it.
-BESIDE_CASES = {"beside"}
+BESIDE_CASES = {"beside", "rootfs-after-upgrade"}
 
 
 def main():

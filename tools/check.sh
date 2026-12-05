@@ -80,6 +80,8 @@ if [[ "$kvm" == true ]]; then
     run_gate G-13-start-failure python3 deploy/firecracker/stack.py start-failure
     # Docker and microVM sandboxes side by side (GW-I-405, ADR-0006's amendment of 29 Nov 2026).
     run_gate G-13-beside python3 deploy/firecracker/stack.py beside
+    # An upgrade that moves a built-in to a newer image gets its microVM root filesystem built at the start (GW-I-407).
+    run_gate G-13-rootfs-after-upgrade python3 deploy/firecracker/stack.py rootfs-after-upgrade
     run_gate G-13-egress python3 deploy/firecracker/contract.py egress
     run_gate G-13-escape python3 deploy/firecracker/contract.py escape
     run_gate G-13-full python3 deploy/firecracker/contract.py full

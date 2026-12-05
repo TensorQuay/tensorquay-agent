@@ -63,6 +63,19 @@ class Configuration(unittest.TestCase):
             self.assertEqual(sorted(path.name for path in (storage / "kernel").iterdir()), ["manifest.json", "vmlinux"])
             self.assertEqual(list((storage / "images").iterdir()), [])
 
+    def test_an_upgrade_repins_one_built_in_and_runs_beside_docker(self):
+        # GW-I-407 (unit): the upgrade moves Workstation's pin alone, in compose.pins_toml's lines; a pin missing or
+        # doubled is refused rather than guessed. The case runs with microVMs beside Docker.
+        old, newer, minimal = ("sha256:" + digit * 64 for digit in "abc")
+        text = DOCKER_CONFIG + stack.compose.pins_toml({"minimal": minimal, "workstation": old})
+        moved = tomllib.loads(stack.repinned(text, "workstation", newer))["runtime"]["builtin_images"]
+        self.assertEqual(moved, {"minimal": minimal, "workstation": newer})
+        for broken in (DOCKER_CONFIG, text + 'workstation = "{}"\n'.format(old)):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                stack.repinned(broken, "workstation", newer)
+        self.assertIn("rootfs-after-upgrade", stack.BESIDE_CASES)
+        self.assertIs(stack.CASES["rootfs-after-upgrade"][0], stack.BESIDE)
+
     def test_only_a_docker_installation_is_converted_once(self):
         for text in (DOCKER_CONFIG.replace("docker", "firecracker"), DOCKER_CONFIG + "[firecracker]\n"):
             with self.subTest(text=text), self.assertRaises(ValueError):
