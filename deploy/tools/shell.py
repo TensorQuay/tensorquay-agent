@@ -1,5 +1,7 @@
 """What the installer (install.py) and the integration harness (deploy/tests/compose.py) print about a command that
-failed: its name and its last stderr lines, with the installation's secrets removed. One copy, imported by both."""
+failed: its name and its last stderr lines, with the installation's secrets removed. One copy, imported by both.
+Also the installer's two refusals, Refused and StepFailed: here, so install.py run as __main__ and imported again by
+microvms.py raises and catches the same classes."""
 import shlex
 import subprocess
 import sys
@@ -7,6 +9,14 @@ import sys
 STDERR_TAIL_LINES = 40
 # The generated database password and bootstrap token, and the harness's stack password.
 SECRET_NAMES = ("TQA_POSTGRES_PASSWORD", "TQA_BOOTSTRAP_TOKEN", "TQA_STACK_PASSWORD")
+
+
+class Refused(Exception):
+    """An answer the installer can't take; the message says why and what would do."""
+
+
+class StepFailed(Exception):
+    """A step after the questions failed; the message names it."""
 
 
 class CommandFailed(subprocess.CalledProcessError):

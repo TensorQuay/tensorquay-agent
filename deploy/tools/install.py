@@ -28,6 +28,9 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
 import shell  # noqa: E402
+# In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
+# classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
+from shell import Refused, StepFailed  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
@@ -50,14 +53,6 @@ OLLAMA_LISTEN = ("Ollama listens on 127.0.0.1 only unless it is started with OLL
                  "opens it to your network")
 STRICT_FIX = ("  With strict tools the server dropped the line break from a tool's text. Fix: in Settings › Models, "
               "set Strict tool schemas to Never on the route local, then check again.")
-
-
-class Refused(Exception):
-    """An answer the installer can't take; the message says why and what would do."""
-
-
-class StepFailed(Exception):
-    """A step after the questions failed; the message names it."""
 
 
 class Address:
