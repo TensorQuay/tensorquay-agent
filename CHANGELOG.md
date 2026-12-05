@@ -5,6 +5,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Fixed
+
+- **A queued task starts as soon as you stop the task holding its slot.** With every slot taken, pressing **Stop** on a
+  running task could leave the next task "Waiting for a free slot · next" for 30 seconds more: the Stop itself was
+  counted as a message the stopped task was about to run, so its environment was kept for it. The same could hold back
+  the hand-over of a workspace to the next task on it. A Stop now frees the slot at once (GW-I-408, GW-U-245). Before,
+  since 17.0, it happened when the stopped run's end was recorded before the Stop itself.
+
 ### Changed
 
 - **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
