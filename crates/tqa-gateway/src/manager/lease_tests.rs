@@ -1,6 +1,7 @@
 //! GW-U-170: who must wait behind an older waiter on its workspace when it starts its own sandbox (`admit()`), the
 //! rule that stopped a hand-over's holder from taking the workspace straight back (GW-I-251). GW-U-201: a holder whose
-//! turn was delivered but whose run hasn't started has a turn in flight, so it isn't handed over.
+//! turn was delivered but whose run hasn't started has a turn in flight, so it isn't handed over. GW-U-245: a run's
+//! cancel is no turn, even when it is marked delivered after the run's `run.cancelled`.
 use super::{Caps, admits_waiter, behind_older_waiter, block, turn_in_flight, yields_to_waiter};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -251,6 +252,17 @@ async fn delivered(
     conversation: Uuid,
     ago_seconds: i32,
 ) -> Result<(), sqlx::Error> {
+    let route = format!("/api/v1/conversations/{conversation}/messages");
+    delivered_on(pool, (owner, conversation), &route, ago_seconds).await
+}
+
+/// An action of `conversation` on `route` delivered to its runtime `ago_seconds` ago.
+async fn delivered_on(
+    pool: &PgPool,
+    (owner, conversation): (Uuid, Uuid),
+    route: &str,
+    ago_seconds: i32,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO idempotency (key, user_id, route, response_status, response_body, conversation_id, queued_frame, \
          execution_status, created_at, updated_at) VALUES ($1, $2, $3, 202, convert_to('{}', 'UTF8'), $4, \
@@ -259,7 +271,7 @@ async fn delivered(
     )
     .bind(Uuid::now_v7().to_string())
     .bind(owner)
-    .bind(format!("/api/v1/conversations/{conversation}/messages"))
+    .bind(route)
     .bind(conversation)
     .bind(f64::from(ago_seconds))
     .execute(pool)
@@ -339,5 +351,52 @@ async fn gw_u_201_a_holder_whose_turn_is_delivered_but_not_started_isnt_handed_o
         turn_in_flight(&mut connection, holder, caps.taken).await?,
         "a turn being sent is in flight"
     );
+    Ok(())
+}
+
+// TEST: GW-U-245
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_u_245_a_holder_whose_run_was_stopped_has_no_turn_in_flight(pool: PgPool) -> TestResult {
+    // CI on 27 Nov and 5 Dec 2026 (WEB-E2E-018): the Stop's cancel was marked delivered after the runtime's
+    // `run.cancelled` was journaled; counted as a turn its runtime took, it kept the stopped task's sandbox 30 s.
+    let owner = person(&pool).await?;
+    let shared = workspace(&pool, owner).await?;
+    let holder = task(&pool, owner, shared).await?;
+    let waiter = task(&pool, owner, shared).await?;
+    sandbox(&pool, holder).await?;
+    lease(&pool, shared, holder).await?;
+    queued(&pool, owner, waiter, 60).await?;
+    // The holder's turn went out and its run started; the person pressed Stop, and the run's end was journaled before
+    // the cancel was marked delivered.
+    delivered(&pool, owner, holder, 20).await?;
+    lifecycle(&pool, holder, (1, "run.started"), 15).await?;
+    lifecycle(&pool, holder, (2, "run.cancelled"), 2).await?;
+    let cancel = format!("/api/v1/conversations/{holder}/runs/r-1/cancel");
+    delivered_on(&pool, (owner, holder), &cancel, 1).await?;
+    let caps = Caps {
+        per_user: 4,
+        desktops: 4,
+        taken: std::time::Duration::from_secs(30),
+    };
+    let mut connection = pool.acquire().await?;
+    assert!(
+        !turn_in_flight(&mut connection, holder, caps.taken).await?,
+        "a cancel is no turn"
+    );
+    let stopped = block(&mut connection, waiter, caps)
+        .await?
+        .ok_or("the holder holds the lease")?;
+    assert!(
+        stopped.handoff,
+        "the stopped holder hands the workspace over"
+    );
+    // A message delivered after the Stop is a turn in flight again.
+    delivered(&pool, owner, holder, 0).await?;
+    assert!(turn_in_flight(&mut connection, holder, caps.taken).await?);
+    let next = block(&mut connection, waiter, caps)
+        .await?
+        .ok_or("the holder holds the lease")?;
+    assert!(!next.handoff, "its next turn keeps the workspace");
     Ok(())
 }
