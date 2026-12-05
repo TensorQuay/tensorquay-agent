@@ -7,7 +7,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **Send now on a message waiting for the agent (GW-I-406, WEB-U-563).** A message sent while the agent works waits
+- **Send now on a message waiting for the agent (GW-I-406, WEB-U-563, WEB-E2E-155).** A message sent while the agent works waits
   until its run ends. "Send now" beside it stops the run, as Stop does, and the waiting messages go out at once as the
   agent's next instruction; nothing it already did is lost. Stop alone still drops them. New:
   `POST /api/v1/conversations/{id}/runs/{run_id}/send-now`.
