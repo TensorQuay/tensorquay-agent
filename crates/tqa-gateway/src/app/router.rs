@@ -229,6 +229,7 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::HeldMessages => get(actions::held::list),
         Handler::CancelHeldMessage => delete(actions::held::cancel),
         Handler::Cancel => post(actions::cancel),
+        Handler::SendNow => post(actions::send_now),
         Handler::Runtime => get(link::upgrade),
         Handler::History => get(link::history),
         Handler::RelayChat => post(crate::relay::chat),

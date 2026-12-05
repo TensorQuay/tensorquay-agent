@@ -204,8 +204,9 @@ The Desktop runs only in Docker containers, so a Desktop task always gets a Dock
 The section says:
 
 - whether this computer is ready for microVMs, and if not, why in one sentence with what to do: for example "The VM
-  runner can't open KVM on this computer. Someone with root access runs deploy/firecracker/host-setup.sh --apply on
-  it, then restarts the gateway." The [microVM guide](../../deploy/firecracker/README.md) has every step;
+  runner can't open KVM on this computer. Someone with root access runs deploy/firecracker/host-setup.sh --apply on it,
+  then restarts the gateway." The [microVM guide](../../deploy/firecracker/README.md) has every step; on an installation
+  made by `deploy/install.sh`, `deploy/microvms.sh` does all of them but the root one;
 - each environment that can't start in a microVM yet because its file system isn't built, and **Build them now**. The
   gateway builds them itself after a restart; each takes up to a minute;
 - how many workspaces run in Docker containers and how many in microVMs.

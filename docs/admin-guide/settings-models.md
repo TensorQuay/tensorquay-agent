@@ -37,7 +37,7 @@ a few tokens; it can take up to a minute. A local model (on this computer or you
 progress instead: each answer may take 2 minutes to start (`[relay] local_check_timeout` in `gateway.toml`, 1-600
 seconds), and then the check waits as long as the model keeps answering, with no pause longer than a minute (or `[relay] idle_timeout`
 when that is lower), for up to 10 minutes in all. A model on a computer without a suitable GPU can
-take minutes: the dialog says "Checking… local models can take a minute or two.", and after the first minute how long
+take minutes: the dialog says "Checking… local models can take a few minutes.", and after the first minute how long
 it has waited. A check that runs out of time says what to do next: for a local model, that it may be busy with another
 task or slow on this computer, to try again when it's idle, and that setting; for another route, to try again in a
 moment.
@@ -67,7 +67,7 @@ changing a key, check again.
 | This route has no key yet. | Add the shared key the route names (the dialog links to **Keys**, **Shared**) |
 | A check of this route is already running. | Wait for it to finish |
 | Checked too recently. Try again in … s. | A route can be checked once every 30 seconds, and each administrator can run 10 checks a minute. When the route's last check is only moments old, as right after the installer checks it, the dialog shows that check's result and the time it ran instead, with the wait before a new one |
-| The check ran out of time and stopped. Local models can take a minute or two to answer: try again once the model has loaded. | The server may be overloaded, unreachable or still loading the model; try again later |
+| The check ran out of time and stopped. Local models can take a few minutes to answer: try again once the model has loaded. | The server may be overloaded, unreachable or still loading the model; try again later |
 | With strict tools the server dropped the line break from a tool’s text, and without strict it kept it; multi-line edits would fail. | Set **Strict tool schemas** to **Never** (see below) and check again |
 | The model didn’t write the two-line test value, so whether strict tools keep line breaks wasn’t checked. | A warning, not a failure; check again, or try another model |
 | The server held part of the answer back: its own tool-call parser takes calls the model writes in its native format. Tasks recover by asking again with the tools declared, but this route works better with Tool calls on. | A warning on a route with **Tool calls** off: turn **Tool calls** on for it, or serve the route without the server's own tool-call parsing (below) |

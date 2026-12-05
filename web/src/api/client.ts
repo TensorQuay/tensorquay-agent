@@ -214,6 +214,16 @@ export class ApiClient {
   cancel(id: string, run_id: string): Action {
     return new Action(this.transport, "cancel", { id, run_id }, "{}", accepted);
   }
+  /** Send now: stops the run, and the messages waiting behind it go out as the next turn instead of being dropped. */
+  sendNow(id: string, run_id: string): Action {
+    return new Action(
+      this.transport,
+      "sendNow",
+      { id, run_id },
+      "{}",
+      accepted,
+    );
+  }
   /** Every account; its validators load with the first read (WEB-U-472). */
   users(signal?: AbortSignal) {
     return users(this, signal);

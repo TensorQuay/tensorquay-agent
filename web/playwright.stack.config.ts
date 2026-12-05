@@ -40,10 +40,11 @@ export default defineConfig({
                 ? // WEB-E2E-035, run by crates/tqa-sandbox/tests/egress/web_host_keys.py on the host-keys stack.
                   "host-keys-stack.spec.ts"
                 : process.env.TQA_STACK_SUITE === "queue"
-                  ? // WEB-E2E-018, and T22's Keep environment on with the same one slot (the c15 stack gaps).
+                  ? // WEB-E2E-018, T22's Keep environment on with the same one slot (the c15 stack gaps), and WEB-E2E-155's Send now.
                     [
                       "queue-stack.spec.ts",
                       "queue-keep-environment-stack.spec.ts",
+                      "send-now-stack.spec.ts",
                     ]
                   : process.env.TQA_STACK_SUITE === "egress"
                     ? "egress-stack.spec.ts"

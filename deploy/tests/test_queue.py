@@ -32,13 +32,24 @@ class QueueDriverTests(unittest.TestCase):
         by_task = {}
         for response in scenario["responses"]:
             by_task.setdefault(response["when"], []).append(response)
-        self.assertEqual(set(by_task), {demo_queue.HOLD, demo_queue.QUEUED})
+        self.assertEqual(set(by_task), {demo_queue.HOLD, demo_queue.QUEUED, demo_queue.SEND_NOW})
         [held] = by_task[demo_queue.HOLD]
         self.assertEqual(held["wait_ms"], 600000)
         self.assertEqual([event["type"] for event in held["events"]], ["text"])
         [answer] = by_task[demo_queue.QUEUED]
         self.assertNotIn("wait_ms", answer)
         self.assertEqual([event["type"] for event in answer["events"]], ["text"])
+        # Send now: the first turn's command holds the run (no scripted wait), the second turn answers at once.
+        command, reply = by_task[demo_queue.SEND_NOW]
+        self.assertEqual([(event["type"], event.get("name")) for event in command["events"]], [("tool_call", "shell")])
+        self.assertEqual(command["events"][0]["arguments"], {"command": "sleep 300"})
+        for response in (command, reply):
+            self.assertNotIn("wait_ms", response)
+        self.assertEqual([event["type"] for event in reply["events"]], ["text"])
+        # No other task's first message names this script, nor this one another's.
+        for phrase in (demo_queue.HOLD, demo_queue.QUEUED):
+            self.assertNotIn(phrase, demo_queue.SEND_NOW)
+            self.assertNotIn(demo_queue.SEND_NOW, phrase)
 
     def test_queue_scenario_mount_must_be_single_exact_and_read_only(self):
         mount = {"type": "bind", "source": str((FIXTURES / "queue.json").resolve()),

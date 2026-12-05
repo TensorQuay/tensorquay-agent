@@ -17,11 +17,13 @@ export function useActions(
 ) {
   const message = useRequest();
   const cancel = useRequest();
+  const now = useRequest();
   const messageAction = useRef<{
     intent: string;
     action: Action<MessageResult>;
   } | null>(null);
   const cancelAction = useRef<{ run: string; action: Action } | null>(null);
+  const nowAction = useRef<{ run: string; action: Action } | null>(null);
   const prompt = usePrompt(transcript, message, initialMessage);
   /** A retry of the same text and files reuses the action's key; anything else is a new intent. */
   async function send(
@@ -71,15 +73,26 @@ export function useActions(
       return cancelAction.current.action.execute(signal);
     });
   }
+  /** Send now: the run stops, and the messages waiting behind it go out as the next turn. */
+  async function sendNow(): Promise<void> {
+    const run = transcript.run.id;
+    if (!run || transcript.run.status !== "running") return;
+    await now.run((signal) => {
+      if (nowAction.current?.run !== run)
+        nowAction.current = { run, action: api.sendNow(id, run) };
+      return nowAction.current.action.execute(signal);
+    });
+  }
   return {
     send,
     stop,
+    sendNow,
     draft: prompt.draft,
     setDraft: prompt.setDraft,
     prompt: prompt.visible,
     withdraw: prompt.withdraw,
     sending: message.pending || prompt.waiting,
-    cancelling: cancel.pending,
-    error: message.error ?? cancel.error,
+    cancelling: cancel.pending || now.pending,
+    error: message.error ?? cancel.error ?? now.error,
   };
 }

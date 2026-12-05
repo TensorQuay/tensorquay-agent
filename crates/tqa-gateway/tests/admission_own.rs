@@ -2,6 +2,8 @@
 //! reason `own_sandbox`, so the page says it is starting, not waiting for a free slot. A wait behind another person's
 //! work stays `slot`. The idle sandbox's destroy is held, so the retirement is caught while it is in flight. GW-I-309:
 //! a sandbox whose turn its runtime took, with its run not yet started, isn't evicted for that work until the run ends.
+//! GW-I-408: a stopped task's idle sandbox is evicted for the queued task at once, even when the Stop's cancel is marked
+//! delivered after the run's `run.cancelled` was journaled.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -213,6 +215,90 @@ async fn gw_i_309_a_sandbox_whose_turn_was_taken_isnt_evicted_until_its_run_ends
             assert!(
                 started.elapsed() < support::DEADLINE,
                 "the next task never started"
+            );
+            f.gateway.sandboxes().admission_pass_now().await?;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-408
+// CI on 27 Nov and 5 Dec 2026 (WEB-E2E-018 on the real stack): a person pressed Stop on the task holding the only slot,
+// and the queued task waited 30 s more for it. The Stop's cancel was marked delivered after the runtime's
+// `run.cancelled` was journaled, and eviction counted it as a turn the runtime had taken. That order is set here.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_408_a_stopped_tasks_cancel_doesnt_keep_its_slot(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, "[admission]\nslots=1", async |f| {
+        let (user, cookie) = f.admin().await?;
+        let busy = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&busy).await?;
+        message(f, &busy.id, &cookie, "busy").await?;
+        assert!(matches!(
+            runtime.action().await?,
+            tqa_types::ClientFrame::UserMessage { .. }
+        ));
+        runtime
+            .send(&frame(
+                1,
+                Event::RunStarted {
+                    run_id: "r-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&busy.id, 1).await?;
+        let next = f.conversation(user.id).await?;
+        message(f, &next.id, &cookie, "next").await?;
+        let stop = f
+            .action(
+                &format!("/api/v1/conversations/{}/runs/r-1/cancel", busy.id),
+                &cookie,
+                Some("stop"),
+                &json!({}),
+            )
+            .await?;
+        assert_eq!(stop.status(), 202);
+        assert!(matches!(
+            runtime.action().await?,
+            tqa_types::ClientFrame::RunCancel { .. }
+        ));
+        // The cancel is marked delivered after the journal takes the run's end, as it was on the runner: its time is
+        // set a few seconds ahead, so the `run.cancelled` below falls before it whenever the admission loop runs.
+        let started = std::time::Instant::now();
+        loop {
+            let marked = sqlx::query(
+                "UPDATE idempotency SET updated_at = clock_timestamp() + interval '5 seconds' \
+                 WHERE route LIKE '%/cancel' AND execution_status = 'delivered'",
+            )
+            .execute(&f.pool)
+            .await?
+            .rows_affected();
+            if marked == 1 {
+                break;
+            }
+            assert!(
+                started.elapsed() < support::DEADLINE,
+                "the cancel was never delivered"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        runtime
+            .send(&frame(
+                2,
+                Event::RunCancelled {
+                    run_id: "r-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&busy.id, 2).await?;
+        // Well inside the 30 s a taken turn holds its sandbox: the stopped task's idle sandbox makes room now.
+        let started = std::time::Instant::now();
+        while f.backend.created(&next.id).is_none() {
+            assert!(
+                started.elapsed() < support::DEADLINE,
+                "the queued task waited past the Stop"
             );
             f.gateway.sandboxes().admission_pass_now().await?;
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;

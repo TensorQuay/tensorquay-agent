@@ -796,6 +796,11 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: Handler::Cancel,
     },
     Route {
+        method: "POST",
+        path: "/api/v1/conversations/{id}/runs/{run_id}/send-now",
+        handler: Handler::SendNow,
+    },
+    Route {
         method: "GET",
         path: "/api/v1/conversations/{id}/files",
         handler: Handler::FileList,

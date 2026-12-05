@@ -83,8 +83,8 @@ describe("GW-U-022 browser API contract", () => {
     // 18.0 added a folder's site pass for the page preview (WEB-U-470) and the recent egress refusals to the settings
     // table (ADR-0035 point 3). 18.1 added the Sandboxes page's listing and its Stop now to the settings table. 18.2
     // added a channel post's file download there, and the composer's upload and its remove (ADR-0014's amendment of 20
-    // Nov 2026, A9).
-    expect(Object.keys(operations)).toHaveLength(50);
+    // Nov 2026, A9). Send now (WEB-U-563) added a run's send-now here.
+    expect(Object.keys(operations)).toHaveLength(51);
     expect(Object.keys(settingsOperations)).toHaveLength(90);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),

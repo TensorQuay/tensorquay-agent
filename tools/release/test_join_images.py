@@ -68,6 +68,17 @@ class JoinImages(unittest.TestCase):
             self.assertIn(f"`ghcr.io/tensorquay/tensorquay-agent-{name}` | `sha256:", summary)
         self.assertIn("### Images of 18.2.0", summary)
 
+    # TEST: REL-U-017
+    def test_the_vm_host_image_is_joined_from_amd64_alone(self):
+        """Firecracker is amd64-only (images/vmm/Dockerfile): the VM host image has no arm64 build to join."""
+        result, calls, summary = self.run_script("18.3.1", IMAGES=IMAGES + " vmm=tqa-vmm:@")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("buildx imagetools create -t ghcr.io/tensorquay/tensorquay-agent-vmm:18.3.1 "
+                      "ghcr.io/tensorquay/tensorquay-agent-vmm:18.3.1-amd64", calls)
+        self.assertFalse(any("tensorquay-agent-vmm:18.3.1-arm64" in call for call in calls), calls)
+        self.assertIn("ghcr.io/tensorquay/tensorquay-agent-web:18.3.1-arm64", " ".join(calls))
+        self.assertIn("`ghcr.io/tensorquay/tensorquay-agent-vmm` | `sha256:", summary)
+
     def test_a_missing_architecture_stops_the_join_and_says_which(self):
         missing = "ghcr.io/tensorquay/tensorquay-agent-web:18.2.0-arm64"
         result, calls, _ = self.run_script("18.2.0", DOCKER_MISSING=missing)
@@ -88,6 +99,10 @@ class JoinImages(unittest.TestCase):
         self.assertIn("tools/release/join-images.sh", text)
         self.assertNotIn("--annotation", text, "the runner's Docker refuses index annotations on these images")
         self.assertIn("join_version", text, "a published version can be joined again without a build")
+        # TEST: REL-U-017
+        self.assertIn("vmm=tqa-vmm:@", text, "the VM host image is a release image")
+        self.assertIn('build "tqa-vmm:$VERSION" -f images/vmm/Dockerfile --target vmm', text)
+        self.assertIn("deploy/pull-images.sh --desktop --fake-model $microvms", text)
 
 
 if __name__ == "__main__":
