@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "deploy" / "tools"))
 
+import install_files  # noqa: E402
 import microvms  # noqa: E402
 import shell  # noqa: E402
 
@@ -101,12 +102,18 @@ class MicroVMsTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.install_dir = Path(scratch.name) / "tensorquay"
-        (self.install_dir / "storage").mkdir(parents=True)
-        (self.install_dir / "compose.env").write_text(
-            "TQA_INSTALL_DIR={}\nTQA_RUNTIME_IMAGE={}\nTQA_GATEWAY_IMAGE={}\nTQA_HTTP_PORT=8080\n"
-            "TQA_POSTGRES_PASSWORD={}\n".format(self.install_dir, RUNTIME_ID, GATEWAY, "f" * 64))
+        # Made by the installer's own writer, as deploy/install.sh makes it: compose.env names no runtime image,
+        # gateway.toml's [runtime] does (5 Dec 2026: a fixture with TQA_RUNTIME_IMAGE in compose.env hid that every
+        # installer-made installation was refused).
+        key = Path(scratch.name) / "model.key"
+        key.write_text("local\n")
+        key.chmod(0o600)
+        install_files.create({"TQA_INSTALL_DIR": str(self.install_dir), "TQA_PROVIDER_KEY_FILE": str(key),
+                              "TQA_MODEL_BASE_URL": "http://192.0.2.10:8000/v1", "TQA_MODEL": "local-model",
+                              "TQA_RUNTIME_IMAGE": RUNTIME_ID, "TQA_GATEWAY_IMAGE": GATEWAY, "TQA_HTTP_PORT": "8080"},
+                             ROOT)
         self.toml = self.install_dir / "gateway.toml"
-        self.toml.write_text("[sandbox]\nmax_live = 8\n")
+        self.before = self.toml.read_text()
 
     def run_it(self, system, *args):
         io = FakeIO()
@@ -132,7 +139,7 @@ class MicroVMsTests(unittest.TestCase):
         # Built under umask 077, read by another uid: the folder and files are opened up before the copy.
         self.assertEqual(system.copied_from_mode, (0o755, {"vmlinux": 0o644, "manifest.json": 0o644}))
         self.assertTrue(self.toml.read_text().endswith('[firecracker]\nvmm_image = "{}"\n'.format(VMM_ID)))
-        self.assertTrue(self.toml.read_text().startswith("[sandbox]\nmax_live = 8\n"))
+        self.assertTrue(self.toml.read_text().startswith(self.before))
         check = next(command for command in system.commands if command[-2:] == ["check", "/etc/tqa/gateway.toml"])
         self.assertIn(GATEWAY, check)
         up = next(command for command in system.commands if command[:2] == ["docker", "compose"] and "up" in command)
@@ -142,7 +149,7 @@ class MicroVMsTests(unittest.TestCase):
 
     # TEST: REL-U-017
     def test_a_rerun_after_an_upgrade_replaces_only_its_own_section(self):
-        self.toml.write_text("[sandbox]\nmax_live = 8\n" + microvms.section("sha256:" + "1" * 64) + "[workspaces]\n"
+        self.toml.write_text(self.before + microvms.section("sha256:" + "1" * 64) + "[workspaces]\n"
                              "quota_bytes = 1\n")
         code, said = self.run_it(FakeSystem())
         self.assertEqual(code, 0, said)
@@ -153,9 +160,22 @@ class MicroVMsTests(unittest.TestCase):
         self.assertIn("[workspaces]\nquota_bytes = 1\n", text)
 
     # TEST: REL-U-017
+    def test_the_runtime_image_is_read_from_gateway_toml_and_its_absence_refused_before_any_pull(self):
+        self.assertEqual(microvms.runtime_image(self.before), RUNTIME_ID)
+        self.assertEqual(microvms.runtime_image('[runtime]\nbackend = "docker"\nimage = "tqa-runtime:base"\n[web]\n'),
+                         "tqa-runtime:base")
+        self.assertEqual(microvms.runtime_image('[firecracker]\nimage = "x"\n[runtime]\nbackend = "docker"\n'), "")
+        self.toml.write_text(self.before.replace('image="{}"\n'.format(RUNTIME_ID), ""))
+        system = FakeSystem()
+        code, said = self.run_it(system)
+        self.assertEqual(code, 2)
+        self.assertIn("names no runtime image", said[-1])
+        self.assertFalse([command for command in system.commands if command[:2] == ["docker", "pull"]])
+
+    # TEST: REL-U-017
     def test_a_section_written_by_hand_is_never_touched_and_said_before_any_pull(self):
-        for text in ('[firecracker]\nvmm_image = "x"\n',
-                     "\n" + microvms.MARKER + '\n[firecracker]\nvmm_image = "x"\nsubnet = "192.0.2.0/24"\n'):
+        for text in (self.before + '[firecracker]\nvmm_image = "x"\n',
+                     self.before + "\n" + microvms.MARKER + '\n[firecracker]\nvmm_image = "x"\nsubnet = "192.0.2.0/24"\n'):
             with self.subTest(text=text):
                 self.toml.write_text(text)
                 system = FakeSystem()
@@ -178,7 +198,7 @@ class MicroVMsTests(unittest.TestCase):
         self.assertNotIn("exit=1", said[-1])
         self.assertFalse([command for command in system.commands if command[:2] in (["docker", "pull"],
                                                                                    ["docker", "build"])])
-        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertEqual(self.toml.read_text(), self.before)
 
     # TEST: REL-U-017
     def test_a_section_the_gateway_refuses_is_taken_back_and_nothing_restarts(self):
@@ -186,7 +206,7 @@ class MicroVMsTests(unittest.TestCase):
         code, said = self.run_it(system)
         self.assertEqual(code, 3)
         self.assertIn("Checking gateway.toml failed.", said)
-        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertEqual(self.toml.read_text(), self.before)
         self.assertFalse([command for command in system.commands if command[:2] == ["docker", "compose"]])
 
     # TEST: REL-U-017
@@ -204,7 +224,7 @@ class MicroVMsTests(unittest.TestCase):
         code, said = self.run_it(system)
         self.assertEqual(code, 3)
         self.assertIn("made no vmlinux", said[-1])
-        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertEqual(self.toml.read_text(), self.before)
         self.assertIsNone(system.copied_from_mode)
 
     def test_no_installation_no_release_tag_or_a_dry_run(self):
@@ -220,7 +240,7 @@ class MicroVMsTests(unittest.TestCase):
         self.assertIn("Would pull tensorquay-agent-vmm:18.3.1", said[-1])
         self.assertFalse([command for command in system.commands if command[:2] in (["docker", "pull"],
                                                                                    ["docker", "build"])])
-        self.assertEqual(self.toml.read_text(), "[sandbox]\nmax_live = 8\n")
+        self.assertEqual(self.toml.read_text(), self.before)
 
 
 if __name__ == "__main__":

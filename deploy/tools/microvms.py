@@ -63,6 +63,13 @@ def with_section(text, vmm_id):
     return text.rstrip("\n") + "\n" + section(vmm_id)
 
 
+def runtime_image(text):
+    """gateway.toml's [runtime] image, where deploy/install.sh names the runtime image; "" when it names none."""
+    table = re.search(r"^\[runtime\][ \t]*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    found = table and re.search(r'^image[ \t]*=[ \t]*"([^"]+)"[ \t]*$', table[1], re.M)
+    return found[1] if found else ""
+
+
 def checkout_version(system):
     try:
         tag = system.run(["git", "describe", "--tags", "--exact-match"], capture=True, timeout=30).strip()
@@ -95,10 +102,15 @@ class MicroVMs:
             raise Refused("No installation in {}: install it with deploy/install.sh first, or name it with "
                           "--install-dir.".format(self.install_dir))
         self.env = dict(line.partition("=")[::2] for line in self.compose_env.read_text().splitlines() if "=" in line)
-        for name in ("TQA_RUNTIME_IMAGE", "TQA_GATEWAY_IMAGE", "TQA_HTTP_PORT"):
+        for name in ("TQA_GATEWAY_IMAGE", "TQA_HTTP_PORT"):
             if not self.env.get(name):
                 raise Refused("{} names no {}: it wasn't made by deploy/install.sh, so add microVMs by hand "
                               "(deploy/firecracker/README.md).".format(self.compose_env, name))
+        # The installer names the runtime image in gateway.toml's [runtime] table, not in compose.env.
+        self.env["TQA_RUNTIME_IMAGE"] = runtime_image(self.gateway_toml.read_text())
+        if not self.env["TQA_RUNTIME_IMAGE"]:
+            raise Refused("{} names no runtime image ([runtime] image): it wasn't made by deploy/install.sh, so add "
+                          "microVMs by hand (deploy/firecracker/README.md).".format(self.gateway_toml))
         storage = Path(self.env.get("TQA_STORAGE_ROOT") or self.install_dir / "storage")
         if not storage.is_dir():
             raise Refused("The installation's storage folder {} is missing.".format(storage))
