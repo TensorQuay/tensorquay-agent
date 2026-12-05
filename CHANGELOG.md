@@ -7,6 +7,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
+- **MicroVMs beside Docker in one command (REL-U-016, REL-U-017).** On an installation made by `deploy/install.sh`,
+  `deploy/microvms.sh` adds Firecracker microVMs: it checks the computer first (x86-64 and the one root step, which it
+  prints when missing), pulls the release's VM host image, builds the guest kernel on the computer, adds its own
+  `[firecracker]` section and restarts the gateway; a section written by hand is never replaced.
+  `deploy/install.sh --microvms` does the same for a new installation, which runs with Docker if microVMs can't be added
+  (exit 5). New workspaces stay in Docker until an administrator chooses microVMs. Releases now publish the VM host
+  image (`tensorquay-agent-vmm`, amd64) and no kernel binary.
 - **Send now on a message waiting for the agent (GW-I-406, WEB-U-563, WEB-E2E-155).** A message sent while the agent works waits
   until its run ends. "Send now" beside it stops the run, as Stop does, and the waiting messages go out at once as the
   agent's next instruction; nothing it already did is lost. Stop alone still drops them. New:

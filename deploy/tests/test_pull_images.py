@@ -21,6 +21,8 @@ FAKE_DOCKER = textwrap.dedent("""\
     args = sys.argv[1:]
     with open(os.environ["DOCKER_LOG"], "a") as log:
         log.write(" ".join(args) + "\\n")
+    if args[:1] == ["version"]:
+        print(os.environ.get("DOCKER_ARCH", "amd64"))
     if args[:2] == ["image", "inspect"]:
         ref, form = args[-1], args[3]
         if "RepoDigests" in form:
@@ -100,6 +102,27 @@ class PullImagesTests(unittest.TestCase):
         plain, plain_calls = self.run_script("v18.0.0")
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertFalse(any("fake-model" in call for call in plain_calls), plain_calls)
+
+    # TEST: REL-U-016
+    def test_microvms_bring_the_vm_host_image_tagged_for_microvms_beside_docker(self):
+        """The VM host image is a release image (18.3.1); the guest kernel is not, deploy/microvms.sh builds it."""
+        result, calls = self.run_script("--microvms", "v18.3.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pull --quiet ghcr.io/tensorquay/tensorquay-agent-vmm:18.3.1", calls)
+        vmm = "ghcr.io/tensorquay/tensorquay-agent-vmm"
+        self.assertIn(f"tag {vmm}@sha256:{digest(vmm + ':18.3.1')} tqa-vmm:local", calls)
+        self.assertIn("deploy/microvms.sh pins its ID", result.stdout)
+        self.assertFalse(any("kernel" in call for call in calls), calls)
+        plain, plain_calls = self.run_script("v18.3.1")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertFalse(any("vmm" in call for call in plain_calls), plain_calls)
+
+    # TEST: REL-U-016
+    def test_microvms_on_another_architecture_are_refused_before_any_pull(self):
+        result, calls = self.run_script("--microvms", "18.3.1", DOCKER_ARCH="arm64")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("amd64 (x86-64) computers only, and this Docker is arm64", result.stderr)
+        self.assertFalse(any(call.startswith("pull ") for call in calls), calls)
 
     def test_the_version_defaults_to_the_checkouts_release_tag(self):
         result, calls = self.run_script(GIT_TAG="v18.1.2")
