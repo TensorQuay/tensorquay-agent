@@ -11,6 +11,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 # The first message of each task names its script (the scripted model's prompt selection, TK-U-036).
 HOLD = "Hold the slot"
 QUEUED = "Wait for a free slot"
+# WEB-E2E-155: a long command keeps the run busy until Send now; the message sent now gets the second reply.
+SEND_NOW = "Hold until Send now"
 
 
 def configure(directory, env):

@@ -112,14 +112,15 @@ route's **Max output** above its current limit in **Settings**, **Models**.
 While the agent works, the send button becomes **Stop**. Choose it to end the current run at once. You can send another
 message afterwards.
 
-You can also write your next message while the agent works: choose **Send after this** (or press Enter). It waits
-until the agent finishes, and the message box lists it; if several wait, they go together as one message. You, or the
-task's owner, can **Cancel** it until then. If the run fails or you stop it, a waiting message isn't sent: the message
-box says so, with **Send again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or
-from another browser. While the environment is starting, or while the task waits for a free slot, the message box says
-why it can't take a message yet. Your message shows in the task with **Cancel** until it starts, also after a reload;
-cancelling it takes it back and the task stops waiting. If it had just started, the page says "It had already
-started." and the agent gets it.
+You can also write your next message while the agent works: choose **Send after this** (or press Enter). It waits until
+the agent finishes, and the message box lists it; if several wait, they go together as one message. You, or the task's
+owner, can **Cancel** it until then. To send it without waiting, choose **Send now** beside it: the run stops, as
+**Stop** does, and the waiting messages go out at once as the agent's next instruction; what the agent already did is
+kept. If the run fails or you stop it with **Stop**, a waiting message isn't sent: the message box says so, with **Send
+again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or from another browser.
+While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
+message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
+back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.
 
 ## Change the model or the environment
 The task's **Model** and **Environment** are small pickers in the task header, right of the title and the run status.

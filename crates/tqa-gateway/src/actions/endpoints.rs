@@ -62,3 +62,18 @@ pub(crate) async fn cancel(
     let action = Action::new(&headers, route, ClientFrame::RunCancel { run_id })?;
     dispatch(&state, &user, &id, action).await
 }
+
+/// Send now: stops the run as a cancel does, and the messages waiting behind it are kept, not dropped, so they go out
+/// as the next turn once the run has stopped. The stored action's route is what keeps them
+/// ([`crate::actions::held::send_now_route`]); for a run that has already ended it changes nothing.
+pub(crate) async fn send_now(
+    State(state): State<Arc<app::State>>,
+    Authz(user): Authz,
+    Path((id, run_id)): Path<(ConversationId, RunId)>,
+    headers: HeaderMap,
+    ApiJson(_body): ApiJson<Empty>,
+) -> Result<Response, GatewayError> {
+    let route = super::held::send_now_route(&id, run_id.as_str());
+    let action = Action::new(&headers, route, ClientFrame::RunCancel { run_id })?;
+    dispatch(&state, &user, &id, action).await
+}

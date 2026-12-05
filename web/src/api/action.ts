@@ -16,6 +16,7 @@ export type MessageResult = MessageAccepted & {
 export type ActionOperation =
   | "message"
   | "cancel"
+  | "sendNow"
   | "createConversation"
   | "updateConversation"
   | "switchEnvironment"

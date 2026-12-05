@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT seq,lifecycle AS \"lifecycle!\",created_at FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1",
+  "query": "SELECT seq,lifecycle AS \"lifecycle!\",created_at,COALESCE(run_id,frame->'event'->>'run_id') AS run FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,12 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "run",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -45,8 +51,9 @@
     "nullable": [
       false,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "01da14d5f52d3f9345904ed1869d0ed35f05a62977f7183189445555a9eff1f7"
+  "hash": "2ed43ea78719e2a713102850a097eb76f0e3704a4c4ba93a21a5eb1f8e53979b"
 }

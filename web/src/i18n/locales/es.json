@@ -556,6 +556,7 @@
     "composer.droppedNotStarted": "No se envió porque el entorno no pudo iniciar: {text}",
     "composer.droppedStopped": "No se envió porque la ejecución se detuvo: {text}",
     "composer.sendAgain": "Enviar de nuevo",
+    "composer.sendNow": "Enviar ahora",
     "composer.dismiss": "Descartar",
     "composer.alreadySent": "Ya se había enviado.",
     "composer.alreadyStarted": "Ya se había iniciado.",

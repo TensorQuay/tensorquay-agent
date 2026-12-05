@@ -28,6 +28,36 @@
         "prompt_tokens": 20,
         "completion_tokens": 10
       }
+    },
+    {
+      "when": "Hold until Send now",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "sleep 300"
+          },
+          "split_into": 2
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 5
+      }
+    },
+    {
+      "when": "Hold until Send now",
+      "events": [
+        {
+          "type": "text",
+          "text": "The message sent now reached the agent."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 30,
+        "completion_tokens": 8
+      }
     }
   ]
 }

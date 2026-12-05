@@ -557,6 +557,7 @@
     "composer.droppedNotStarted": "未发送，因为环境无法启动：{text}",
     "composer.droppedStopped": "未发送，因为运行已停止：{text}",
     "composer.sendAgain": "再次发送",
+    "composer.sendNow": "立即发送",
     "composer.dismiss": "忽略",
     "composer.alreadySent": "它已经发送了。",
     "composer.alreadyStarted": "它已经开始了。",

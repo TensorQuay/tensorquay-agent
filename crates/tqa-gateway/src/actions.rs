@@ -7,7 +7,7 @@ mod store;
 pub(crate) use retention::start as start_retention;
 #[cfg(test)]
 mod tests;
-pub(crate) use endpoints::{cancel, message};
+pub(crate) use endpoints::{cancel, message, send_now};
 
 use crate::GatewayError;
 use axum::http::HeaderMap;

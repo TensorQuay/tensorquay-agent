@@ -76,6 +76,8 @@ export type HeldMessages = {
   line?: ((text: string, author: string | null) => string) | null;
   onCancel: (id: string) => void;
   onSendAgain: (message: QueuedMessage) => void;
+  /** Send now: stops the run, and every waiting message goes out as the next turn (none is dropped). */
+  onSendNow?: (() => void) | null;
 };
 const maximumCharacters = 60000; // Leaves room for the JSON envelope in the gateway's 256 KiB action limit.
 
@@ -245,6 +247,20 @@ export function Composer({
                           { author: message.author.email, text: message.text },
                         )}
                 </span>
+                {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
+                {held.onSendNow &&
+                  active &&
+                  !held.untilHandBack &&
+                  held.canCancel(message) && (
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      disabled={cancelling}
+                      onClick={held.onSendNow}
+                    >
+                      {t("composer.sendNow")}
+                    </Button>
+                  )}
                 {held.canCancel(message) && (
                   <Button
                     variant="ghost"

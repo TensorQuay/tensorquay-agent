@@ -557,6 +557,7 @@
     "composer.droppedNotStarted": "சூழல் தொடங்க முடியாததால் அனுப்பப்படவில்லை: {text}",
     "composer.droppedStopped": "இயக்கம் நிறுத்தப்பட்டதால் அனுப்பப்படவில்லை: {text}",
     "composer.sendAgain": "மீண்டும் அனுப்பு",
+    "composer.sendNow": "இப்போதே அனுப்பு",
     "composer.dismiss": "நீக்கு",
     "composer.alreadySent": "அது ஏற்கனவே அனுப்பப்பட்டது.",
     "composer.alreadyStarted": "அது ஏற்கனவே தொடங்கியது.",

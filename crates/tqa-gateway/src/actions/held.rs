@@ -30,6 +30,12 @@ pub(crate) fn route(id: &ConversationId) -> String {
     format!("/api/v1/conversations/{id}/messages")
 }
 
+/// The route a run's Send now is recorded under: while its row exists, the run's end keeps the messages waiting behind
+/// it, which a stopped or failed run otherwise drops (GW-I-130).
+pub(crate) fn send_now_route(id: &ConversationId, run: &str) -> String {
+    format!("/api/v1/conversations/{id}/runs/{run}/send-now")
+}
+
 /// One held message's part of a turn.
 #[derive(Clone)]
 pub(crate) struct Part {
