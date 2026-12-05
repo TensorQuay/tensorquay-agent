@@ -76,7 +76,18 @@ async fn task(f: &Fixture, cookie: &str, key: &str) -> Result<tqa_types::Convers
 /// Runs `runs` complete runs on the task's runtime.
 async fn complete(f: &Fixture, id: &tqa_types::ConversationId, runs: u64) -> TestResult {
     let mut runtime = f.runtime_for(id).await?;
-    for run in 0..runs {
+    run(f, id, &mut runtime, 0..runs).await
+}
+
+/// Starts and completes the runs numbered `runs` on `runtime`, and waits until the gateway has journaled them.
+async fn run(
+    f: &Fixture,
+    id: &tqa_types::ConversationId,
+    runtime: &mut support::runtime::Runtime,
+    runs: std::ops::Range<u64>,
+) -> TestResult {
+    let last = runs.end;
+    for run in runs {
         let run_id: tqa_types::RunId = format!("run-{run}").parse()?;
         runtime
             .send(&lifecycle(
@@ -90,7 +101,7 @@ async fn complete(f: &Fixture, id: &tqa_types::ConversationId, runs: u64) -> Tes
             .send(&lifecycle(2 * run + 2, Event::RunCompleted { run_id }))
             .await?;
     }
-    f.until_sequence(id, 2 * runs).await?;
+    f.until_sequence(id, 2 * last).await?;
     Ok(())
 }
 
@@ -136,7 +147,8 @@ async fn gw_i_138_the_first_completed_run_names_the_task_once(pool: PgPool) -> T
         let (_, cookie) = f.admin().await?;
         let id = task(f, &cookie, "titled").await?;
         let mut stream = f.stream(&id, &cookie, 0).await?;
-        complete(f, &id, 2).await?;
+        let mut runtime = f.runtime_for(&id).await?;
+        run(f, &id, &mut runtime, 0..1).await?;
         let body = settled(f, &cookie, &id, support::DEADLINE).await?;
         assert_eq!(
             (&body["title"], &body["title_source"]),
@@ -148,7 +160,10 @@ async fn gw_i_138_the_first_completed_run_names_the_task_once(pool: PgPool) -> T
                 break;
             }
         }
-        // One call, however many runs complete; its request is tiny and carries the task's own words.
+        // One call, however many runs complete; its request is tiny and carries the task's own words. The second run
+        // ends only once the first one's call is made: the call counts the completed runs when it starts, and a loaded
+        // CI runner read two and named nothing (main on 5 Dec 2026).
+        run(f, &id, &mut runtime, 1..2).await?;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let requests = server.requests();
         assert_eq!(requests.len(), 1);
@@ -244,14 +259,17 @@ async fn gw_i_138_a_title_call_the_server_refuses_keeps_the_message(pool: PgPool
     support::run_configured(pool, Some(registry(&server)?), "", async |f| {
         let (_, cookie) = f.admin().await?;
         let id = task(f, &cookie, "refused").await?;
-        complete(f, &id, 2).await?;
+        let mut runtime = f.runtime_for(&id).await?;
+        run(f, &id, &mut runtime, 0..1).await?;
         // The title call goes in the background after the first run: wait for it to be made (a loaded CI runner hadn't
-        // made it in the 500 ms this waited, and counted none: #199 on 30 Nov 2026), then as long again, so a retry
-        // would show.
+        // made it in the 500 ms this waited, and counted none: #199 on 30 Nov 2026). Only then does the second run end:
+        // the call counts the completed runs when it starts, and two would mean no call at all (main on 5 Dec 2026).
+        // Then as long again, so a retry would show.
         let until = tokio::time::Instant::now() + Duration::from_secs(10);
         while server.requests().is_empty() && tokio::time::Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        run(f, &id, &mut runtime, 1..2).await?;
         tokio::time::sleep(Duration::from_millis(500)).await;
         let body = read(f, &cookie, &id).await?;
         assert_eq!(
