@@ -5,6 +5,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **MicroVMs beside Docker in one command (REL-U-016, REL-U-017).** On an installation made by `deploy/install.sh`,
+  `deploy/microvms.sh` adds Firecracker microVMs: it checks the computer first (x86-64 and the one root step, which it
+  prints when missing), pulls the release's VM host image, builds the guest kernel on the computer, adds its own
+  `[firecracker]` section and restarts the gateway; a section written by hand is never replaced.
+  `deploy/install.sh --microvms` does the same for a new installation, which runs with Docker if microVMs can't be added
+  (exit 5). New workspaces stay in Docker until an administrator chooses microVMs. Releases now publish the VM host
+  image (`tensorquay-agent-vmm`, amd64) and no kernel binary.
+
 ### Changed
 
 - **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
