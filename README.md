@@ -2,6 +2,7 @@
 
 **A self-hosted AI agent server: every task gets its own sandboxed computer, with local or cloud models.** For a
 team sharing one machine, or one person with their own files and hardware. Rust, TypeScript, Apache-2.0.
+Documentation: [agent.tensorquay.com](https://agent.tensorquay.com).
 
 ![A task: bank exports in, a checked holdings report and its cash differences out](docs/images/demo-finance-task.gif)
 
@@ -13,7 +14,7 @@ out. A hosted model; local models work the same way. Sped up.*
 From a release, not `main`. Linux, or a Mac with Docker Desktop; Docker Engine 27.4 and Compose 2.31 or newer.
 
 ```sh
-git clone --branch v18.2.2 https://github.com/TensorQuay/tensorquay-agent.git && cd tensorquay-agent
+git clone --branch v18.3.4 https://github.com/TensorQuay/tensorquay-agent.git && cd tensorquay-agent
 deploy/install.sh
 ```
 
@@ -22,6 +23,13 @@ scripted test model that runs a task end to end), and who the first administrato
 images (amd64 and arm64), starts the stack and creates that administrator: about ten minutes, most of it the pull. Then
 open the page, sign in and start a task. The [install guide](deploy/README.md#install) does the same by hand, step by
 step.
+
+**A model server on this computer, such as Ollama?** Don't give the installer `localhost`: the stack calls the server
+from its own container, where `localhost` is the container. With Docker Desktop on a Mac, give
+`http://host.docker.internal:11434/v1`. On Linux, give this computer's network address (`hostname -I` shows it), such
+as `http://192.0.2.10:11434/v1`, and make the server listen on it: Ollama listens on `127.0.0.1` only unless it is
+started with `OLLAMA_HOST=0.0.0.0:11434`, which also opens it to your network
+([Models](docs/admin-guide/settings-models.md#models)).
 
 The test model is scripted: with it, every task runs the same short demonstration (it writes a file and runs a
 command), whatever you ask. It shows the product working end to end; for real answers, add a model server under
@@ -32,6 +40,9 @@ Settings › Models.
 - **Each task in its own sandbox, on your files.** You describe the task; the agent reads, edits, runs commands and
   browses inside a sandbox of its own, on a workspace you keep, copy and share ([Tasks](docs/user-guide/tasks.md),
   [Workspaces](docs/user-guide/workspaces.md), [Sharing](docs/user-guide/sharing.md)).
+- **Docker containers or microVMs.** Tasks run in Docker containers, or in Firecracker microVMs on a Linux host with
+  KVM, side by side in one installation; an administrator chooses where new workspaces run
+  ([Where tasks run](docs/admin-guide/settings-environments.md#where-tasks-run)).
 - **Reads PDFs and pictures.** A PDF in the workspace is read page by page with the same file tool as everything else;
   a model that reads pictures is shown the pages, and the pictures, too
   ([Files, changes and context](docs/user-guide/files-and-changes.md#browse-the-workspace)).
@@ -44,12 +55,12 @@ Settings › Models.
   ([A web page with its folder](docs/user-guide/files-and-changes.md#a-web-page-with-its-folder)).
 - **Local models first.** Any model server with the common chat-completions API, on your machine or hosted; prompt
   caching, a fallback for models with weak tool calling, budgets sized for small context windows
-  ([Models](docs/admin-guide/web-settings.md#models);
+  ([Models](docs/admin-guide/settings-models.md#models);
   [Running without a GPU](docs/user-guide/tasks.md#running-without-a-gpu)).
 - **For administrators: people, models and the network allow-list.** Accounts and roles, model routes with their
   keys, and the sites a sandbox may reach, with the ones it refused lately and Allow this site
-  ([People](docs/admin-guide/web-settings.md#people),
-  [Internet access](docs/admin-guide/web-settings.md#internet-access)).
+  ([People](docs/admin-guide/settings-people.md#people),
+  [Internet access](docs/admin-guide/settings-internet-access.md#internet-access)).
 - **Agent teams, experimental and off by default.** A task can lead helpers for work that splits; an administrator
   turns it on ([Helpers](docs/user-guide/helpers.md)).
 
@@ -100,6 +111,9 @@ open models, and is installed by one administrator ([PRD §1](docs/PRD.md#1-miss
 | `docs/`, `tools/` | Product, architecture, plans, guidelines, decision records, evaluation reports; the repository gates and git guardrails |
 
 ## Documents
+
+The guides and the API reference are also at [agent.tensorquay.com](https://agent.tensorquay.com), searchable and
+published from each release.
 
 | Document | Content |
 |---|---|

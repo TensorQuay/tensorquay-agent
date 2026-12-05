@@ -110,18 +110,42 @@ async fn gw_i_345_a_burst_is_one_wake_and_a_run_that_doesnt_read_isnt_woken_agai
         assert_eq!(status, 200);
         assert_eq!(analyst.place(f, &id).await?, 1);
         analyst.quiet(f).await?;
-        // Three posts before it reads: one wake, at its place. Sent at once, so they fall inside the wake's 1 s gathering
-        // however slow the host: one after another, a loaded CI runner took longer than that, and the first post was
-        // woken alone (27 Nov 2026).
-        let texts: Vec<_> = (0..3)
-            .map(|n| text(&format!("@Pricing analyst point {n}")))
-            .collect();
-        futures::future::try_join_all(
-            texts
-                .into_iter()
-                .map(|body| post(f, &cookie, &id, body, None)),
+        // Three posts before it reads: one wake, at its place. They are made while a run of its own goes, so the wake
+        // waits for that run's end (GW-I-347) and then names everything stored: one burst is one wake however long a
+        // post takes to store. Sent one after another, then at once, a loaded CI runner stored the third more than the
+        // wake's 1 s gathering after the first, which was then woken without it (27 Nov, 30 Nov and 1 Dec 2026).
+        let (status, _) = call(
+            f,
+            Method::POST,
+            &format!("/api/v1/conversations/{}/messages", analyst.id),
+            &cookie,
+            (
+                Some(json!({"text": "Work on the price list."})),
+                Some("person-0"),
+            ),
         )
         .await?;
+        assert!(status < 300, "{status}");
+        let Some(ClientFrame::UserMessage {
+            channel_wake: None, ..
+        }) = analyst.next(f, WAKE).await?
+        else {
+            return Err("the person's own message".into());
+        };
+        analyst.start(f).await?;
+        for n in 0..3 {
+            post(
+                f,
+                &cookie,
+                &id,
+                text(&format!("@Pricing analyst point {n}")),
+                None,
+            )
+            .await?;
+        }
+        // No wake while its run goes; the run ends without reading the channel, and the one wake comes then.
+        analyst.quiet(f).await?;
+        analyst.end(f).await?;
         let sentence = analyst.woken(f, &id, 1).await?;
         assert!(
             sentence.contains("3 posts naming you (messages 2, 3, 4)"),

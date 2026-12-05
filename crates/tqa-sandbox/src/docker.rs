@@ -7,6 +7,7 @@ mod image_files;
 pub(crate) mod image_policy;
 mod images;
 mod io;
+pub(crate) use io::engine_unreachable;
 mod lifecycle;
 mod network;
 mod networks;
@@ -29,7 +30,7 @@ pub use config::container_config;
 pub(crate) use config::environment;
 pub use environment_images::{EnvironmentImages, ImageRecord, MAX_LISTED};
 pub use image_files::{CHECK_LABEL, CHECK_PREFIX, DockerImageFiles};
-pub use network_sweep::{MAX_SWEEP_NETWORKS, NetworkSweep};
+pub use network_sweep::{MAX_SWEEP_NETWORKS, NetworkSweep, SweptNetwork};
 pub use options::{
     DEFAULT_CREATE_TIMEOUT, DEFAULT_DESTROY_TIMEOUT, DockerBackendConfig, NetworkMode,
 };

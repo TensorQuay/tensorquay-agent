@@ -245,6 +245,13 @@ async fn gw_i_138_a_title_call_the_server_refuses_keeps_the_message(pool: PgPool
         let (_, cookie) = f.admin().await?;
         let id = task(f, &cookie, "refused").await?;
         complete(f, &id, 2).await?;
+        // The title call goes in the background after the first run: wait for it to be made (a loaded CI runner hadn't
+        // made it in the 500 ms this waited, and counted none: #199 on 30 Nov 2026), then as long again, so a retry
+        // would show.
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while server.requests().is_empty() && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         tokio::time::sleep(Duration::from_millis(500)).await;
         let body = read(f, &cookie, &id).await?;
         assert_eq!(

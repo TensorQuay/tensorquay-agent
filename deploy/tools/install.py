@@ -46,6 +46,8 @@ ADDRESS_HELP = ("Use http://localhost:8080 (this computer; any free port from 10
                 "proxy serves, such as https://agent.example.org.")
 UPGRADE = ("The installer doesn't upgrade an installation: an upgrade moves the database and the images at once, so "
            "follow \"Upgrading to a new release\" in deploy/README.md, which backs up the database first.")
+OLLAMA_LISTEN = ("Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434, which also "
+                 "opens it to your network")
 STRICT_FIX = ("  With strict tools the server dropped the line break from a tool's text. Fix: in Settings › Models, "
               "set Strict tool schemas to Never on the route local, then check again.")
 
@@ -104,6 +106,37 @@ def check_model_url(text):
         raise Refused("Give the server's chat-completions address with http:// or https://, such as "
                       "https://models.example/v1 or http://host.docker.internal:8000/v1.")
     return text
+
+
+def loopback(url):
+    """A loopback address: from the gateway's container it names the container itself, never this computer."""
+    host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def check_reachable_url(text, platform, network_address):
+    """check_model_url, refusing a loopback address with the address that reaches this computer instead: the gateway
+    calls the model server from its own container, where localhost is the container (the newcomer's first answer for
+    a server on this computer, such as Ollama's http://localhost:11434/v1)."""
+    url = check_model_url(text)
+    if not loopback(url):
+        return url
+    parts = urllib.parse.urlsplit(url)
+    rest = (":{}".format(parts.port) if parts.port else "") + parts.path
+    lead = "Here {} would be the gateway's own container, not this computer.".format(parts.hostname)
+    if platform == "darwin":
+        raise Refused(lead + " With Docker Desktop, this computer is host.docker.internal: {}://host.docker.internal{}"
+                      .format(parts.scheme, rest))
+    where = ("{}://{}{}".format(parts.scheme, network_address, rest) if network_address else
+             "its address on your network, with the same port (hostname -I shows it)")
+    raise Refused(lead + " Use this computer's network address instead: {}. The model server must listen on that "
+                         "address: {}.".format(where, OLLAMA_LISTEN))
 
 
 def is_local(url):
@@ -258,6 +291,20 @@ class HostSystem:
         except ValueError:
             return status, None
 
+    def platform(self):
+        return sys.platform
+
+    def network_address(self):
+        """This computer's address on its network: the one its default route leaves from. Connecting a UDP socket
+        only picks the route; nothing is sent."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("192.0.2.1", 9))
+                address = probe.getsockname()[0]
+        except OSError:
+            return None
+        return None if ipaddress.ip_address(address).is_loopback else address
+
     def port_free(self, port):
         with socket.socket() as probe:
             try:
@@ -291,6 +338,7 @@ class Installer:
         self.secrets_env = {}
         self.extra = ()
         self.email, self.password = None, None
+        self.model_url = None
 
     # One answer: from its flag (checked once), or asked until it passes; --yes takes the default.
     def answer(self, given, prompt, check, default=""):
@@ -371,7 +419,7 @@ class Installer:
         if not self.fake:
             url = self.answer(args.model_url, "Which model server? Its chat-completions address, or Enter for the "
                                               "test model:", lambda text: "" if not text.strip() else
-                              check_model_url(text))
+                              check_reachable_url(text, self.system.platform(), self.system.network_address()))
             self.fake = not url
         self.key_file = None
         if self.fake:
@@ -395,17 +443,19 @@ class Installer:
         return (self.args.name or "tqa") + "_control"
 
     def detect(self):
-        """Rootless Docker's socket and its group, as step 1's block finds them."""
+        """The socket the gateway mounts and its group, as step 1's block finds them: a rootless daemon's own socket,
+        or the root daemon's /var/run/docker.sock, whose group (docker, on a Linux host) the gateway must join."""
         found = {}
         options = self.step("Asking Docker how it runs", ["docker", "info", "--format", "{{.SecurityOptions}}"], 120)
+        source = "/var/run/docker.sock"
         if "name=rootless" in options:
             runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/{}".format(os.getuid())
-            found["TQA_DOCKER_SOCKET"] = runtime + "/docker.sock"
-            # Step 1's own line: the group of the socket, mounted where the gateway sees it.
-            found["TQA_DOCKER_GID"] = self.step("Reading rootless Docker's socket group", [
-                "docker", "run", "--rm", "--network", "none", "--mount",
-                "type=bind,source={},target=/var/run/docker.sock,readonly".format(found["TQA_DOCKER_SOCKET"]),
-                TOYBOX, "stat", "-c", "%g", "/var/run/docker.sock"], 300).strip()
+            source = found["TQA_DOCKER_SOCKET"] = runtime + "/docker.sock"
+        # Step 1's own line: the group of the socket, mounted where the gateway sees it.
+        found["TQA_DOCKER_GID"] = self.step("Reading the Docker socket's group", [
+            "docker", "run", "--rm", "--network", "none", "--mount",
+            "type=bind,source={},target=/var/run/docker.sock,readonly".format(source),
+            TOYBOX, "stat", "-c", "%g", "/var/run/docker.sock"], 300).strip()
         return found
 
     def pull_command(self):
@@ -534,6 +584,8 @@ class Installer:
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:
                 self.secrets_env[name] = value
+            if name == "TQA_MODEL_BASE_URL":
+                self.model_url = value
         if self.args.dry_run:
             self.io.say("Would run: " + " ".join(self.compose("up", "-d", "--no-build", "--wait"))
                         + (", the test model" if self.fake else "") + ", then create the administrator.")
@@ -734,8 +786,17 @@ class Installer:
             return
         code = (observed.get("failure") or {}).get("code", "unknown")
         self.io.say(lead + "the check failed ({}).".format(code))
-        self.io.say(STRICT_FIX if code == "strict_line_breaks_lost" else
-                    "  Settings › Models › Check names the reason and what to try.")
+        if code == "strict_line_breaks_lost":
+            self.io.say(STRICT_FIX)
+            return
+        if code == "unreachable" and self.model_url and is_local(self.model_url):
+            parts = urllib.parse.urlsplit(self.model_url)
+            self.io.say("  The gateway couldn't connect to {}. Is the server running, and listening on that address? "
+                        "{}.".format(parts.netloc, OLLAMA_LISTEN))
+            self.io.say("  Tasks fail until it can be reached. Settings › Models › Check names the reason and what to "
+                        "try.")
+            return
+        self.io.say("  Settings › Models › Check names the reason and what to try.")
 
 
 def main(argv=None, io=None, system=None, repository=None):

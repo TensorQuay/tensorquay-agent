@@ -1,6 +1,7 @@
 //! RT-I-045 (ADR-0039 section 5): the runtime's screen bridge against a fixture gateway answering `/runtime/screen`
 //! with `204`, then `101`; a loopback VNC fixture; the gateway closing the socket; a dropped connection; the VNC
 //! fixture gone; four bridges up and the spare refused `409`; a refused token; the session's end.
+//! RT-I-069: a Desktop's bridge takes no viewer until desktop-init's VNC warm-up has ended, or its bound has passed.
 use super::{MAX_BRIDGES, Pace, ScreenBridge, UNAVAILABLE};
 use crate::RuntimeConfig;
 use futures::{SinkExt as _, StreamExt as _};
@@ -166,10 +167,12 @@ fn bridge(
             backoff_cap: Duration::from_millis(4),
             idle: Duration::from_millis(300),
             connect: Duration::from_secs(1),
+            warm: Duration::from_secs(5),
         },
         vnc,
         jitter: Box::new(NoJitter),
         shutdown: shutdown.clone(),
+        ready: None,
     })
 }
 
@@ -397,4 +400,55 @@ fn rt_i_045_only_a_desktop_environment_wants_the_bridge() {
         .capabilities
         .push(tqa_types::Capability::Desktop);
     assert!(super::wanted(&environment));
+}
+
+// TEST: RT-I-069
+#[tokio::test]
+async fn rt_i_069_no_viewer_is_taken_before_the_desktops_warm_up_ends() -> TestResult {
+    let mut gateway = gateway(vec![Answer::Status(204)]).await?;
+    let (vnc_address, _vnc_connections) = vnc().await?;
+    let folder = tempfile::tempdir()?;
+    let ready = folder.path().join("screen-ready");
+    let shutdown = CancellationToken::new();
+    let mut waiting = bridge(gateway.address, vnc_address, &shutdown)?;
+    waiting.ready = Some(ready.clone());
+    let task = tokio::spawn(waiting.run());
+    // While desktop-init's warm-up runs, nothing is dialled, so no person's viewer can reach the VNC server.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), gateway.dials.recv())
+            .await
+            .is_err(),
+        "dialled before the warm-up ended"
+    );
+    std::fs::write(&ready, b"")?;
+    assert_eq!(next(&mut gateway.dials).await?.path, "/runtime/screen");
+    shutdown.cancel();
+    tokio::time::timeout(WAIT, task).await??;
+    Ok(())
+}
+
+// TEST: RT-I-069
+#[tokio::test]
+async fn rt_i_069_a_warm_up_that_never_ends_keeps_no_one_out_past_its_bound() -> TestResult {
+    let mut gateway = gateway(vec![Answer::Status(204)]).await?;
+    let (vnc_address, _vnc_connections) = vnc().await?;
+    let folder = tempfile::tempdir()?;
+    let shutdown = CancellationToken::new();
+    let mut waiting = bridge(gateway.address, vnc_address, &shutdown)?;
+    waiting.ready = Some(folder.path().join("never"));
+    waiting.pace.warm = Duration::from_millis(300);
+    let started = std::time::Instant::now();
+    let task = tokio::spawn(waiting.run());
+    assert_eq!(next(&mut gateway.dials).await?.path, "/runtime/screen");
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    shutdown.cancel();
+    tokio::time::timeout(WAIT, task).await??;
+    // A session that ends during the wait ends its bridge at once.
+    let shutdown = CancellationToken::new();
+    let mut waiting = bridge(gateway.address, vnc_address, &shutdown)?;
+    waiting.ready = Some(folder.path().join("never"));
+    let task = tokio::spawn(waiting.run());
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(1), task).await??;
+    Ok(())
 }

@@ -171,8 +171,8 @@ microVM, which has no shared filesystem), so the unit that runs in one or the ot
   microVMs are the configured backend, so an environment stays offered for Docker workspaces without one; a microVM
   task in an environment without one fails to start, and the page says which are missing.
 - **What stays the same:** the escape boundary, the host's one root action, the per-VM confinement, and an existing
-  installation's behaviour until someone changes the choice. Moving an existing workspace between the backends comes
-  in 18.3.1.
+  installation's behaviour until someone changes the choice. An existing workspace keeps the backend it was made with:
+  moving one, first planned for 18.3.1, was dropped by the product owner on 4 Dec 2026.
 - Tests: GW-U-242, GW-U-243, GW-I-055, GW-I-403, GW-I-404, SBX-U-026, SBX-U-027, SBX-D-010, SBX-F-040, WEB-U-555.
 
 ## Links

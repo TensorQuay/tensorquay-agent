@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -11,7 +11,7 @@ import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 
-import type { ProbeResult, RoutesApi } from "./admin/routes";
+import type { ProbeResult, RouteProbe, RoutesApi } from "./admin/routes";
 import { failureKey, probeRefusal, STEPS, WARNINGS } from "./probe-copy";
 import { containerHostAddress } from "./route-local";
 import { PROTOCOL_NAMES } from "./RouteBasics";
@@ -28,8 +28,41 @@ type Protocol = keyof typeof PROTOCOL_NAMES;
 type State =
   | { kind: "ready" }
   | { kind: "running" }
-  | { kind: "done"; result: ProbeResult }
+  | {
+      kind: "done";
+      result: ProbeResult;
+      /** The gateway refused a new check this soon, so this is the stored last one, with the wait (WEB-U-562). */
+      shownLast?: { wait: number | undefined };
+    }
   | { kind: "refused"; copy: [MessageKey, MessageValues]; keyMissing: boolean };
+
+/**
+ * How old a stored check may be to stand in for a refused one. The gateway refuses a check within 30 s of the last, so
+ * the check it refers to is that recent; five minutes leaves room for a clock that differs from the gateway's.
+ */
+const SHOWN_LAST_MS = 5 * 60_000;
+
+/**
+ * The route's stored last check as a result to show, when it tested the route as it is now and is recent: "stale"
+ * means the route changed since, and "never" has nothing to show. Its observation is the one the check answered with,
+ * stored as is.
+ */
+function storedResult(
+  last: RouteProbe | undefined,
+  version: number | undefined,
+  now: number,
+): ProbeResult | null {
+  if (!last || version === undefined) return null;
+  if (last.state !== "verified" && last.state !== "failed") return null;
+  if (!last.probed_at || !last.observed) return null;
+  if (!(now - Date.parse(last.probed_at) <= SHOWN_LAST_MS)) return null;
+  return {
+    state: last.state,
+    probed_at: last.probed_at,
+    route_version: version,
+    observed: last.observed as ProbeResult["observed"],
+  };
+}
 
 /**
  * Checks one stored route the way a task will use it: nothing runs, or spends tokens, until the
@@ -47,6 +80,9 @@ export function RouteCheck({
   onClose,
   onChecked,
   onSuggest,
+  autoRun = false,
+  lastCheck,
+  version,
 }: {
   name: string;
   /** What the page calls the route: its display name (the check itself runs by `name`). */
@@ -67,15 +103,46 @@ export function RouteCheck({
   onChecked?: () => void;
   /** Opens the route's form with a suggested setting applied, unsaved (WEB-U-058). */
   onSuggest: (preset: Preset) => void;
+  /** Opened from a failing route's badge or New task's notice: the check runs at once, as asked (WEB-U-559). */
+  autoRun?: boolean;
+  /** The route's stored last check: shown when the gateway refuses a new one this soon, as right after install (WEB-U-562). */
+  lastCheck?: RouteProbe | undefined;
+  /** The route version the page read, which the stored check's result is about. */
+  version?: number | undefined;
 }) {
   const t = useT();
   const [state, setState] = useState<State>({ kind: "ready" });
+  // Once per opening: a ref, so React's development double effect never sends a second probe.
+  const started = useRef(false);
+  // This dialog's own latest result: newer than the list's stored check, which the page read before it ran.
+  const ownLast = useRef<ProbeResult | null>(null);
+  useEffect(() => {
+    if (!autoRun || started.current) return;
+    started.current = true;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the dialog opens
+  }, []);
   async function run() {
     setState({ kind: "running" });
     try {
-      setState({ kind: "done", result: await api.probe(name, newActionKey()) });
+      const result = await api.probe(name, newActionKey());
+      ownLast.current = result;
+      setState({ kind: "done", result });
       onChecked?.();
     } catch (error) {
+      // Checked too recently (one check per route each 30 s): the last check is the answer to show, not a dead end.
+      const stored =
+        error instanceof ApiError && error.status === 429
+          ? (ownLast.current ?? storedResult(lastCheck, version, Date.now()))
+          : null;
+      if (stored && error instanceof ApiError) {
+        setState({
+          kind: "done",
+          result: stored,
+          shownLast: { wait: error.retryAfter },
+        });
+        return;
+      }
       setState({
         kind: "refused",
         copy: probeRefusal(error),
@@ -103,6 +170,8 @@ export function RouteCheck({
                   // The next step, when the result has one, is heard with the verdict (an accessibility review
                   // before 17.0).
                   verdict: [
+                    state.shownLast &&
+                      shownLastLine(state.result, state.shownLast.wait, t),
                     verdict(state.result, t),
                     nextStep(state.result, { local, address, protocol }, t),
                   ]
@@ -116,6 +185,11 @@ export function RouteCheck({
                 : ""}
         </p>
         {state.kind === "running" && <CheckingLine local={local} />}
+        {state.kind === "done" && state.shownLast && (
+          <p className="type-small muted">
+            {shownLastLine(state.result, state.shownLast.wait, t)}
+          </p>
+        )}
         {state.kind === "done" && (
           <CheckResult
             result={state.result}
@@ -150,6 +224,20 @@ export function RouteCheck({
       </div>
     </Dialog>
   );
+}
+
+/** Says the result shown is the stored last check, at what time (seconds kept: it is at most moments old), and the wait. */
+function shownLastLine(
+  result: ProbeResult,
+  wait: number | undefined,
+  t: ReturnType<typeof useT>,
+): string {
+  const time = new Intl.DateTimeFormat(t.locale, {
+    timeStyle: "medium",
+  }).format(new Date(result.probed_at));
+  return wait
+    ? t("models.checkShownLast", { time, seconds: wait })
+    : t("models.checkShownLastNoTime", { time });
 }
 
 /** The verdict, what was observed, and the server's own answer as inert text. */
@@ -258,6 +346,12 @@ function CheckResult({
           onSuggest={onSuggest}
         />
       )}
+      {/* A local server may listen on 127.0.0.1 only, as Ollama does by default, so the network address fails too
+          until it listens there (WEB-U-560). */}
+      {failure?.code === "unreachable" &&
+        needsListening(address, local, failure.container_host) && (
+          <p className="type-small">{t("models.unreachableListen")}</p>
+        )}
       {/* No endpoint for the route's protocol: the address, or another protocol (WEB-U-287). */}
       {failure?.code === "endpoint_missing" && protocol && (
         <EndpointMissing protocol={protocol} />
@@ -445,7 +539,16 @@ function nextStep(
   const failure = result.observed.failure;
   switch (failure?.code) {
     case "unreachable":
-      return loopbackWords(route.address, failure.container_host, t);
+      return (
+        [
+          loopbackWords(route.address, failure.container_host, t),
+          needsListening(route.address, route.local, failure.container_host)
+            ? t("models.unreachableListen")
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ") || null
+      );
     case "endpoint_missing":
       return route.protocol ? endpointWords(route.protocol, t) : null;
     case "timeout":
@@ -574,6 +677,21 @@ function endpointWords(protocol: Protocol, t: ReturnType<typeof useT>) {
       second: second ?? "",
     }),
   });
+}
+
+/**
+ * Whether a local server the check couldn't reach is told to listen on the address it's called at (WEB-U-560): a
+ * server on this computer may listen on 127.0.0.1 only, as Ollama does by default, which no container reaches (the GA
+ * check of the published 18.3.2, 2 Dec 2026). Not where the gateway reaches Docker Desktop's host name, which reaches
+ * the computer's own localhost; never for a hosted server.
+ */
+function needsListening(
+  address: string,
+  local: boolean,
+  reaches: boolean | null | undefined,
+): boolean {
+  if (!local) return false;
+  return !(containerHostAddress(address) && reaches === true);
 }
 
 /**

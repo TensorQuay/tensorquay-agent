@@ -1,6 +1,6 @@
 # TensorQuay Agent: Development Plan
 
-Status: **v0.8** (12 Nov 2026): v0.7 (7 Nov 2026) with where each phase stands and what comes next brought to release 17.4.1 (§4a, §4b), and a note where a phase's text was overtaken later (Phases 3 and 4); §4a and §4b brought to release 18.2.1 on 27 Nov 2026. **v0.8 approved by the Product Owner on 12 Nov 2026 (MS0).** This is the phase-by-phase half of the development
+Status: **v0.8** (12 Nov 2026): v0.7 (7 Nov 2026) with where each phase stands and what comes next brought to release 17.4.1 (§4a, §4b), and a note where a phase's text was overtaken later (Phases 3 and 4); §4a and §4b brought to release 18.2.1 on 27 Nov 2026, and to 18.3.4 on 4 Dec 2026. **v0.8 approved by the Product Owner on 12 Nov 2026 (MS0).** This is the phase-by-phase half of the development
 plan; the design half is [ARCHITECTURE](ARCHITECTURE.md). Requirements: [PRD](PRD.md). Tests: [TEST-PLAN](TEST-PLAN.md).
 Rules: [DEV-GUIDELINES](DEV-GUIDELINES.md). v0.2 replaces the layer-by-layer phases of v0.1 with a **walking
 skeleton first, then vertical iterations**: something runs end to end in the browser within the first weeks, and
@@ -271,10 +271,11 @@ It is one stored log per goal, deleted with the goal. It starts with its contrac
 Phase 10 did: E2E-SWARM-009 and E2E-SWARM-017 are its end-to-end rows, and the gateway and tool rows are numbered
 then.
 
-## 4a. Where each phase stands (27 Nov 2026)
+## 4a. Where each phase stands (4 Dec 2026)
 **Release 17.0** (3 Nov 2026) is the initial release and carries Phases 0 to 11. The releases since are 17.1 (7 Nov),
 17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0
-and 18.1.1 (20 Nov), 18.2.0 (23 Nov) and 18.2.1 (27 Nov); the [CHANGELOG](../CHANGELOG.md) says what each changed
+and 18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov), 18.3.0 and 18.3.1 (1 Dec), 18.3.2 and 18.3.3
+(2 Dec) and 18.3.4 (4 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
 (§7). The builds before 17.0 were internal, the v1.0 candidate of October among them. A gate counts as reached only
 by its evaluation report in `docs/evals/` ([the list](evals/README.md)); the build names those pages use are
 explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
@@ -295,32 +296,47 @@ explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 | 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use (`gate-11.md`) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (27 Nov 2026)
-**Done since 17 Nov 2026:** gates 10 and 11 (reached 27 Nov); release 18.0 (17 Nov: the PDF reader, pictures, sites
-previewed with their folder, "Allow this site", a desktop sign-in kept for a task, prebuilt images); 18.1 (20 Nov: the
-Sandboxes page, built web apps previewed as they are, reference hardware, rounds for agent teams, edits a local model
-recovers from); 18.2 (23 Nov: channels that work on their own, the chat-style channel page, the one-command install,
-long-term memory's first part); and the fix release 18.2.1 (27 Nov). The [CHANGELOG](../CHANGELOG.md) says what each
-changed.
+## 4b. What comes next (4 Dec 2026)
+**Done since 1 Dec 2026:** 18.3.1, a fix release (1 Dec: a Desktop task starts about 10 s sooner, an upgrade with
+microVMs chosen builds their root filesystems by itself, Where tasks run has two options); 18.3.2 and 18.3.3 (2 Dec:
+the installer on a root Docker daemon, and a newcomer's local model server on the same computer); 18.3.4 (4 Dec: a
+model's check opened right after install shows its result, and two library updates); the
+[measurements page](help/measurements.md); and the documentation site, live at https://agent.tensorquay.com since
+4 Dec. Each release was verified end to end on its final build (§7), and a 24-hour soak with microVMs beside Docker,
+agent teams and Desktops passed on 18.3.3's published images (3 to 4 Dec). The [CHANGELOG](../CHANGELOG.md) says what
+each changed.
 
-In this order (agreed with the product owner, 27 Nov 2026):
-1. **Release 18.2.2,** a fix release (the product owner, 27 Nov 2026): agent-team and channel calls go on through a
-   gateway restart; Settings › Sandboxes says when a person holds a desktop; the scripted test model says what it is;
-   the live sign-in test made reliable, and the Screen panel fix it found. Verified end to end on its final build (§7).
-2. **The system test report** (the product owner's request of 23 Nov 2026): how the system is tested, functional,
-   non-functional, security and performance, with its gaps stated.
-3. **The documentation site** (the product owner's request of 22 Nov 2026).
-4. **Long-term memory, its second part** (ADR-0041).
+**Dropped (the product owner, 4 Dec 2026):** moving a workspace between Docker and microVMs. A workspace keeps the
+backend it was made with; the choice on Settings › Environments applies to new workspaces
+([design note](design/workspace-move.md), kept for the record).
+
+In this order (agreed with the product owner, 1 Dec 2026, and 4 Dec for the first item):
+1. **Release 18.4.0:**
+   - **Send now** on a message waiting for the agent: the run stops and the waiting messages go out as its next
+     instruction (the product owner, 30 Nov 2026).
+   - **MicroVMs added by one command** (`deploy/install.sh --microvms`), and releases publish the VM host image.
+   - An automated case for 18.3.1's root filesystems built after an upgrade (GW-I-407, on a KVM host); oxidize-pdf
+     5.7.0 with the PDF reader's tests; the model check's time on a computer without a GPU.
+2. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
+   ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
+   network stays the one hard guardrail. Its [design note](design/company-rules.md) is written.
+3. **Long-term memory, its second part:** earlier tasks searched as history, a person's own tasks only (ADR-0041,
+   section 5 and A8).
+4. **Hooks** (PRD §6.1): scripts or HTTP calls before and after a tool call and at a session's start and end.
 5. **Agent benchmarks** on the local model (the product owner's request of 21 Nov 2026); hosted models only within a
    budget the product owner sets.
-6. **Rules an administrator enforces for the whole company:** waits for the product owner's decision.
-7. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
-8. **Fix releases** as findings come in (§7).
-9. **Later, when people ask for them:**
-   - Previews on an origin of their own, an optional installation setting (a wildcard domain or a port range), so any
-     build and any router works unchanged.
-   - A dev server's live preview relayed out of the sandbox over its link. The sandbox never listens for
-     connections. This needs a design record and a security review first.
+6. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
+7. **Fix releases** as findings come in (§7).
+8. **Later, when people ask for them:**
+    - Previews on an origin of their own, an optional installation setting (a wildcard domain or a port range), so any
+      build and any router works unchanged.
+    - A dev server's live preview relayed out of the sandbox over its link. The sandbox never listens for
+      connections. This needs a design record and a security review first.
+
+**Decided against (the product owner, 1 Dec 2026):** single sign-on with Google or Microsoft (installations are local,
+reached by an address on the office network and often offline, while that sign-in needs a public HTTPS name, the
+server's internet access and an app registered by the company's IT); several organisations in one installation; warm
+microVM snapshots, for now; custom images per team (environments do this); a GPU inside the sandbox.
 
 **Swarms are dropped** (the product owner, 17 Nov 2026: "make it simpler and efficient first"). A goal is an agent
 team's work, with rounds (18.1).

@@ -296,6 +296,23 @@ describe("WEB-U-016 every failure in plain words", () => {
     expect(failureProvider(run)).toBeNull();
   });
 
+  // TEST: WEB-U-561
+  // The GA check of the published 18.3.2 (2 Dec 2026): the first person, an administrator, was told to "ask an
+  // administrator to check the model server", with nothing to say where. The next step now names the check and its page.
+  it("WEB-U-561 says where a model server that can't be reached is checked", () => {
+    const known = knownFailure(
+      "provider_error",
+      "gateway.upstream_unavailable 502",
+    );
+    expect(words(known?.next ?? "")).toBe(
+      "Try again in a moment. If it keeps happening, the agent's server can't reach the model server: an administrator can run Check on this model in Settings › Administration › Models, which says why.",
+    );
+    // A model that took too long keeps its own words.
+    expect(knownFailure("provider_error", "gateway.timeout 504")?.next).toBe(
+      "fail.gwUpstreamNext",
+    );
+  });
+
   it("says our server refused a gateway code it has no words for, with the code after", () => {
     const run = {
       code: "provider_error",

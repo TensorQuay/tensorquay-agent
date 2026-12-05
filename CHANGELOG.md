@@ -5,6 +5,162 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Changed
+
+- **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
+  writers produce for a blank page, now reads as an empty page (PDF-U-001); 5.6.0 refused it. The update also bounds the
+  library's decoding of fax-compressed (CCITT) and JBIG2 image streams. The reader takes only text from the library, and
+  page pictures come from a separate renderer. It adds the MIT-licensed `fax` crate; the dependency audit (G-05) stays
+  clean.
+
+## 18.3.4 (4 December 2026)
+
+Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
+a new advisory in the spreadsheet preview reader. No database migration and no protocol change.
+
+### Fixed
+
+- **Checking a model right after install shows its result, not "Checked too recently".** A route can be checked once
+  every 30 seconds, and the installer checks the route it sets up, so opening its check at once in Settings › Models
+  answered only "Checked too recently. Try again in 7 s." When the route's last check is that recent, the check now
+  shows its result and the time it ran, with the wait before a new one; the same after **Run again** too soon. Before,
+  in 18.3.3 too, the result was there but the dialog didn't show it.
+
+### Security
+
+- **The pin projection library is pin-project-lite 0.2.19** (it was 0.2.17). Its author withdrew the earlier versions
+  when 0.2.19 came out on 2 December: their macro accepted a few declarations it should have refused, one of which
+  could break the guarantee that a pinned value is dropped in place. TensorQuay Agent was never affected: no crate of
+  ours uses the macro, and the libraries that do, such as the async runtime and the web framework, build unchanged
+  with 0.2.19. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
+- **Spreadsheet previews use calamine 0.39.0** (it was 0.38.0). A new advisory, RUSTSEC-2026-0628, found that
+  calamine's readers for `.xls`, `.xlsb` and `.ods` files take offsets, lengths and counts from the file without
+  checking them, so a crafted file could make the reader panic or ask for a very large allocation. Here it reached the
+  preview of an `.xlsb` file; the preview reads on its own thread, so a panic failed only that preview. `.xls` files
+  aren't previewed and `.ods` files go through our own reader. calamine 0.39.0 checks those values. It needs zip 9.1,
+  so zip moves from 9.0.5 to 9.1.3, and a password-protected workbook is now recognised through the cfb library in
+  place of calamine's own compound-file reader. The update keeps the dependency audit (G-05) clean.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.3's images.
+- **Nothing to change in an installation that works.**
+
+## 18.3.3 (2 December 2026)
+
+Fixes only: someone with a model server on the same computer, such as Ollama, is told which address reaches it, by
+the installer, New task and the model check. No database migration and no protocol change.
+
+### Fixed
+
+- **The installer says which address reaches a model server on this computer.** Given `localhost` (or `127.0.0.1`,
+  `::1`), as most people first answer for Ollama, it said only that the model check failed, and every task then failed
+  at once: the gateway calls the server from its own container, where `localhost` is the container. It now refuses
+  that answer and gives the address to use instead: `host.docker.internal` with Docker Desktop on a Mac, or this
+  computer's network address on Linux, with Ollama's `OLLAMA_HOST=0.0.0.0:11434` to make it listen there. When a
+  server on your network can't be reached after the install, it asks whether the server listens on that address and
+  says that tasks fail until it can be reached. Before, in 18.3.2 too, the install ended "Ready." with a model no task
+  could reach.
+- **New task says when its model is failing (WEB-U-558).** When the model a new task would use didn't pass its last
+  check, or its server isn't answering, a line under the message box says so before the task is sent, with **Check
+  it** for an administrator. Before, in 18.3.2 too, New task offered it with nothing said and the first task failed
+  seconds later.
+- **A failed check is one click from its reason (WEB-U-559, WEB-U-560, WEB-U-561).** On **Settings** › **Models**,
+  **Check failed** opens the route's check and runs it; before, the reason was behind ⋯, **Check** and **Run check**.
+  A server on this computer or your network that the check can't reach is asked whether it listens on that address,
+  with Ollama's `OLLAMA_HOST=0.0.0.0:11434` (Ollama listens on `127.0.0.1` only by default, so even the computer's
+  network address failed). A task whose model server can't be reached now says that an administrator can run
+  **Check** on the model in **Settings** › **Administration** › **Models**, instead of only "ask an administrator".
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.2's images.
+- **Nothing to change in an installation that works.** A route whose check fails now says so on New task, and its
+  **Check failed** opens the check; a route at `localhost` that never worked needs the address the check names.
+
+## 18.3.2 (2 December 2026)
+
+Fixes only: the one-command install works on Docker Engine as its packages install it, where the Docker socket belongs
+to the `docker` group. No database migration and no protocol change.
+
+### Fixed
+
+- **The one-command install works on Docker Engine as its packages install it.** On a Linux host whose Docker runs as
+  root, the Docker socket belongs to the `docker` group, whose number differs from host to host; `deploy/install.sh`
+  gave the gateway that group only on a rootless daemon, so on a fresh Ubuntu with Docker from Docker's own packages
+  the gateway stopped at start ("the Docker socket refused this process (permission denied)") and the install failed.
+  The installer, and the install guide's step 1, now read the socket's group on every daemon, as containers see it.
+  An installation made before keeps working once `TQA_DOCKER_GID` in its `compose.env` is the socket's group.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.1's images.
+- **An installation that already runs needs no change:** on a root daemon it could only start with `TQA_DOCKER_GID`
+  already set in its `compose.env`.
+
+## 18.3.1 (1 December 2026)
+
+Fixes only: a Desktop task starts about 10 seconds sooner, an upgrade with microVMs chosen builds what they need by
+itself, Where tasks run has two options, and four smaller fixes. No database migration and no protocol change.
+
+### Fixed
+
+- **A Desktop task starts about 10 seconds sooner (RT-I-069, SBX-C-020).** The Desktop started its agent only after
+  its screen sharing had warmed up, which takes about 10 seconds, so every new Desktop task waited for it. The agent
+  now starts at once; only a person's view of the screen waits for the warm-up, so a paste in Take over still reaches
+  the clipboard from the first.
+- **An upgrade with microVMs chosen builds the new environments' root filesystems by itself.** When a release moved a
+  built-in environment such as the Workstation to a newer image, the gateway's start could look for missing root
+  filesystems before that move was stored, so the environment's stayed missing, and its tasks on microVM workspaces
+  couldn't start, until an administrator pressed "Build them now" on Settings › Environments. The gateway now looks
+  again once the built-in environments are in. Found on an upgrade to 18.3.0.
+- **Where tasks run has two options (WEB-U-555).** "Follow the configuration (Docker containers)" is gone: picking the
+  backend `gateway.toml` names, after a confirm, saves no choice, so the file decides again, as that button did. The
+  line while root filesystems build says each takes up to a minute, not a few minutes.
+- **Settings › Sandboxes says "Use not measured" for a sandbox whose use isn't measured,** not "Not available", which
+  read as if the sandbox itself were unavailable; and a microVM's memory is described as what it takes on this
+  computer, up to its size.
+- **A task's page no longer says "The server could not be reached" when the browser cut its read (WEB-U-557).**
+  Chromium cuts in-flight reads when the computer's network interfaces change, as they do when a sandbox's network
+  is made or removed on the same machine. The task page and the sign-in check now try such a read again, twice at
+  most (after 250 ms, then 500 ms), before saying anything; a refusal, a missing task or a server error is still
+  said at once. Before, in 18.3.0 too, the page showed the error until reloaded.
+- **A preview that holds Safari comes back with its scripts off, and says why (WEB-U-538, WEB-E2E-122).** Safari
+  (and any browser that runs a previewed page on the app's own thread) stopped the whole app while the page's script
+  was busy. The app now notices when it has stopped responding for over a second: the page is then reloaded with its
+  scripts off, and the Files panel says how long it held the browser, with **Run scripts here** and **Open in a new
+  tab** (the page on its own, still sandboxed, in a tab of its own). The page opens that way again until its scripts
+  are run again or the file changes, so only its first run can stop the app. Judged by what happened, never by the
+  browser's name: Chrome and Edge, which run the preview apart, never see it.
+- **A gateway that can't reach the Docker Engine says why (SBX-U-029).** Its log said only "sandbox configure failed:
+  backend operation failed". It now names one of three causes: the socket was not found (mount the engine's socket,
+  `TQA_DOCKER_SOCKET`, or set `DOCKER_HOST`), nothing answers on it (start the Docker Engine), or it refused the
+  gateway (permission denied: the gateway needs the socket's group, `TQA_DOCKER_GID`).
+- **The Sandboxes page and Status show a removed sandbox network's real age (SBX-U-028, GW-U-244).** Every network the
+  sweep removed, or couldn't remove, was listed as 0 s old; it now carries its creation time from the engine.
+
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.0's images.
+- **With microVMs chosen,** the gateway builds the new images' root filesystems itself after the restart; Settings ›
+  Environments › Where tasks run shows them building.
+
+## 18.3.0 (1 December 2026)
+
+Choose where tasks run, Docker containers or microVMs (Firecracker), side by side in one installation, on Settings ›
+Environments: the gateway builds the microVMs' root filesystems itself, and each workspace keeps where it was made.
+Also: the channels list shows the work left, a person can give back a to-do place, a decision says the channel stays
+open, and signing in and an unset context window are clearer. One database migration (0112), applied at the gateway's
+start with the data kept: back up first. No runtime protocol change.
+
 ### Fixed
 
 - **Sign in waits until the page is ready (WEB-U-548).** A sign-in clicked, or Enter pressed, before the page had
@@ -17,6 +173,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **The Japanese words for a to-do whose places were all taken** no longer carry Chinese characters.
 - **A to-do with one place says "1 of 1 place taken" (WEB-U-554),** not "1 of 1 places taken", in English, Spanish,
   French and Tamil.
+- **The upgrade steps move the Workstation, the Desktop and the test model too.** Step 2 of
+  [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release) ran `deploy/pull-images.sh` with no
+  options, so an installation with those environments kept the earlier release's images for them; it now names the
+  installation's own options (`--workstation`, `--desktop`, `--fake-model`).
+- **The microVM guide's kernel step works on an installation made by `deploy/install.sh`**
+  ([deploy/firecracker/README.md](deploy/firecracker/README.md), section 3). The storage root belongs to the
+  gateway's user there, so building the kernel straight into it failed with permission denied; the kernel is now built
+  into a folder of your own and copied in as that user. The guide also says the gateway builds the root filesystems.
 
 ### Added
 
@@ -47,6 +211,28 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   a confirm, until the person reports on it; the log says who gave it back, and the channel's agents are told the
   to-do is open again, as when it was posted. New: `POST /api/v1/channels/{id}/tasks/{seq}/give-back` and the notice
   kind `place_given_back`, with `task_seq` ([ADR-0014](docs/adr/ADR-0014-channels.md), amendment of 28 Nov 2026).
+
+### Upgrade notes
+
+- **Back up the database first** (`pg_dump`). Migration 0112 adds `workspaces.backend`, and the gateway fills it at
+  its start with the backend the installation runs, so every existing workspace keeps running where it ran. Going
+  back is restoring that backup ([Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)).
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as the same section shows.
+- **Nothing changes until you choose microVMs.** New workspaces run where `gateway.toml` says, Docker by default. To
+  offer microVMs beside Docker: the host's one root step, the VM host image and the guest kernel
+  ([deploy/firecracker/README.md](deploy/firecracker/README.md), sections 2 and 3), then a `[firecracker]` section with
+  `vmm_image` (section 4, "Beside Docker"). Settings › Environments › Where tasks run then says whether this computer
+  is ready, and builds the root filesystems when you choose microVMs. The Desktop always runs in Docker.
+
+### Known issues
+
+- **On microVMs, a task's disk is slower than the host's (PERF-012).** Sequential writes run at about 56 % of the host
+  disk's speed, random writes at about 36 % and reads at 65 to 86 %, as in every release since 17.0; in Docker
+  containers, the default, each is about 85 % or more. Choose microVMs for their isolation, not for disk-heavy work.
+- **Two lines on Settings say less than they should,** and change in 18.3.1: under Where tasks run, "Follow the
+  configuration (Docker containers)" goes back to what `gateway.toml` sets; on Sandboxes, a microVM row's "Not
+  available" means its use isn't measured, not that the sandbox is unavailable.
 
 ## 18.2.2 (28 November 2026)
 

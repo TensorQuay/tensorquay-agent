@@ -20,7 +20,9 @@ import { bootstrap, signIn } from "./ux/flow";
 // 2026 and a page that reaches for the witness. Each page is framed from its folder served as a site by a pass, so its
 // own styles and scripts load; a built site's route answers its page; what the page would load from outside is named
 // as blocked by the network setting; a page that keeps the frame busy or retries without pause never slows the app, and
-// Stop scripts reloads it inert; nothing a site page tries leaves the browser.
+// Stop scripts reloads it inert (in WebKit, which runs the frame on the app's thread, a busy page's first run holds the
+// app once; the preview then comes back inert, says why and offers its own tab, and opens that way again); nothing a
+// site page tries leaves the browser.
 test.skip(!process.env.TQA_STACK_URL, "Requires the owned previews demo stack");
 test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
@@ -185,35 +187,72 @@ test("WEB-E2E-122 real sites in the Files panel: the owner's map, a built site, 
   ).toHaveCount(0);
 
   await step(
-    "a page busy for 8 s never stalls the app; Stop scripts reloads it inert",
+    "a page busy for 8 s: Chromium never stalls; WebKit stalls once, then the preview comes back inert and says why",
   );
   const busy = await openSite(panel, ["site", "freeze"], "busy.html");
   const busyInside = busy.frameLocator("iframe");
+  const busyFrame = busy.getByTitle("Preview of busy.html");
+  const held =
+    /^This page kept your browser busy for \d+ seconds?, so its scripts are off\.$/;
   // Measured at once, while the frame's thread is held by its loop (a locator inside the frame would wait for the
-  // loop's end): the app's own frames keep coming.
+  // loop's end): the app's own frames keep coming where the frame is isolated.
   const stall = await worstStall(page);
-  if (browserName === "webkit")
-    // The known limit (the 18.0.0 changelog's known limits): WebKit runs the
-    // preview on the app's own thread, so its 8 s loop holds the app for 8 s. Expected here, and said if it ever
-    // stops: then this branch goes and WebKit is held to the same bound. Chromium is held to it now.
+  if (browserName === "webkit") {
+    // The known limit, now smaller (plan row 12, decided on 22 Nov 2026): WebKit runs the preview on the app's own
+    // thread, so the page's first run still holds the app for its 8 s. Said if it ever stops, so this branch can go.
     expect(
       stall,
       "WebKit no longer stalls on a busy preview: drop the known-limit branch",
     ).toBeGreaterThanOrEqual(500);
-  else expect(stall).toBeLessThan(500);
-  await expect(busyInside.locator("#s")).toHaveText(/^done \d+$/, {
-    timeout: 15_000,
-  });
-  await busy.getByRole("button", { name: "Stop scripts" }).click();
-  await expect(busy.getByTitle("Preview of busy.html")).toHaveAttribute(
-    "sandbox",
-    "",
-  );
-  await expect(
-    busy.getByText("Scripts are stopped", { exact: true }),
-  ).toBeVisible();
-  await page.waitForTimeout(1000);
-  await expect(busyInside.locator("#s")).toHaveText("busy…");
+    // The app saw its own frames stop: the page comes back inert, says why, and offers its own tab.
+    await expect(busy.getByText(held)).toBeVisible({ timeout: 15_000 });
+    await expect(busyFrame).toHaveAttribute("sandbox", "");
+    await expect(
+      busy.getByText("Scripts are stopped", { exact: true }),
+    ).toBeVisible();
+    await expect(busyInside.locator("#s")).toHaveText("busy…");
+    const tab = busy.getByRole("link", { name: "Open busy.html in a new tab" });
+    await expect(tab).toHaveAttribute("target", "_blank");
+    await expect(tab).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(tab).toHaveAttribute("href", /\/site\/[^/]+\/busy\.html$/);
+    await capture(page, "previews-site-busy-held-webkit");
+    // The page in a tab of its own: opened at the pass's address. How long the app stalls while it runs there is
+    // recorded for the lead, not judged here (a new browsing-context group is WebKit's to place).
+    const [own] = await Promise.all([
+      page.context().waitForEvent("page"),
+      tab.click(),
+    ]);
+    await own.waitForLoadState("domcontentloaded").catch(() => {});
+    expect(own.url()).toMatch(/\/site\/[^/]+\/busy\.html$/);
+    test.info().annotations.push({
+      type: "webkit-stall-with-the-page-in-its-own-tab",
+      description: `${Math.round(await worstStall(page))} ms`,
+    });
+    await own.close();
+    // The second open: inert from its first frame, so no stall, with the words and its own tab still offered.
+    await openSite(panel, ["site", "freeze"], "busy.html");
+    expect(await worstStall(page)).toBeLessThan(500);
+    await expect(busyFrame).toHaveAttribute("sandbox", "");
+    await expect(busy.getByText(held)).toBeVisible();
+    await expect(
+      busy.getByRole("link", { name: "Open busy.html in a new tab" }),
+    ).toBeVisible();
+    await capture(page, "previews-site-busy-second-open-webkit");
+  } else {
+    expect(stall).toBeLessThan(500);
+    await expect(busyInside.locator("#s")).toHaveText(/^done \d+$/, {
+      timeout: 15_000,
+    });
+    // The frame ran apart: the app's frames never stopped, so the watch says nothing.
+    await expect(busy.getByText(held)).toHaveCount(0);
+    await busy.getByRole("button", { name: "Stop scripts" }).click();
+    await expect(busyFrame).toHaveAttribute("sandbox", "");
+    await expect(
+      busy.getByText("Scripts are stopped", { exact: true }),
+    ).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(busyInside.locator("#s")).toHaveText("busy…");
+  }
 
   await step(
     "a page that retries failed requests without pause never stalls the app either",

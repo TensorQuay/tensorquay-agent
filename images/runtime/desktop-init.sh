@@ -74,11 +74,17 @@ keep vnc x11vnc -display :0 -localhost -rfbport 5900 -nopw -forever -shared -nop
 
 # x11vnc 0.9.17 makes the window it owns the X selections with only about 10 s into a viewer's connection (no flag
 # makes it sooner), and a paste it gets before then reaches no selection: ctrl+v in the browser got nothing (c16,
-# 12 Oct 2026). So a throwaway viewer warms it up once, before the runtime starts and so before any person can view:
-# loopback only, the handshake and nothing else (no input, no paste, no update requested, so no frames), gone as soon
-# as that window appears, at most 20 s. It is told by its shape: x11vnc makes it nameless, 1x1, at +3+2, where the
+# 12 Oct 2026). So a throwaway viewer warms it up once, before any person can view: loopback only, the handshake and
+# nothing else (no input, no paste, no update requested, so no frames), gone as soon as that window appears, at most
+# 20 s. It is told by its shape: x11vnc makes it nameless, 1x1, at +3+2, where the
 # window manager's own nameless windows sit at +0+0 (any new window, as first written, also took those for it). Its failure never stops the sandbox. An x11vnc the loop restarts later isn't
 # warmed again: a paste in its first seconds is lost, as one before this was (ADR-0039 section 6).
+# The warm-up runs in the background and makes READY when it ends, however it ends. The runtime starts at once, so a
+# task starts in a few seconds (it waited ~10 s for the warm-up; the owner's ask of 30 Nov 2026: under 3 s), and only
+# the runtime's screen bridge waits for READY before it takes a person's viewer (RT-I-069). The agent's own clicks and
+# typing go to the display itself, never through x11vnc.
+READY="$RUN_DIR/screen-ready"
+(
 python3 - <<'WARM' || true
 import socket, struct, subprocess, sys, time
 
@@ -130,10 +136,22 @@ except (OSError, EOFError, subprocess.SubprocessError) as error:
 finally:
     sock.close()
 WARM
+: > "$READY"
+) &
 
-# The probe image runs RT-I-046's probe on this display instead of the runtime.
+# warmed: waits for READY, at most 35 s (the warm-up's own bounds, 10 s to listen and 20 s for its window, and room).
+warmed() {
+    waited=0
+    while [ ! -e "$READY" ] && [ "$waited" -lt 350 ]; do
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+}
+
+# The probe image runs RT-I-046's probe on this display instead of the runtime, once the warm-up is over (as before).
 if [ "${1:-}" = "--exec" ]; then
     shift
+    warmed
     exec "$@"
 fi
 
@@ -142,7 +160,7 @@ fi
 # command would take the whole display down. As siblings they are never the runtime's, and anything of theirs left
 # behind goes to tini. TERM and INT go on to the runtime (its own handlers stop it); when it ends, this script ends
 # with its exact status and tini ends the sandbox, without waiting for the loops.
-/usr/local/bin/tqa-runtime "$@" &
+TQA_SCREEN_READY_FILE="$READY" /usr/local/bin/tqa-runtime "$@" &
 runtime=$!
 forwarded=
 trap 'forwarded=1; kill -TERM "$runtime" 2>/dev/null' TERM

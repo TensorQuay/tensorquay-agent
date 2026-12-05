@@ -168,9 +168,11 @@ const GATEWAY_COPY: Readonly<Record<string, Failure>> = {
     reason: "fail.keyUnrecorded",
     next: "fail.keyUnrecordedNext",
   },
+  // Where to look is said: the Models page's check names the reason (the GA check of 18.3.2, 2 Dec 2026, where the
+  // first person, an administrator, was told to ask an administrator; WEB-U-561).
   upstream_unavailable: {
     reason: "fail.gwUpstream",
-    next: "fail.gwUpstreamNext",
+    next: "fail.gwUpstreamCheckNext",
   },
   timeout: { reason: "fail.gwTimeout", next: "fail.gwUpstreamNext" },
   configuration: {

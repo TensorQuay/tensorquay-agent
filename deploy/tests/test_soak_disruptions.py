@@ -2,7 +2,7 @@
 import unittest
 
 from soak_chaos import restart_times, schedule
-from soak_disruptions import GLOBAL, KINDS, RECOVERY, backend_kinds, disruptions
+from soak_disruptions import GLOBAL, KINDS, RECOVERY, backend_kinds, disruptions, link_slots, slot_backend
 
 DAY, HOUR = 86400, 3600
 
@@ -86,6 +86,23 @@ class Backends(unittest.TestCase):
         self.assertEqual(backend_kinds("docker"), KINDS)
         plan = disruptions(731, 8 * HOUR, False, 8, restart_times(8 * HOUR, False), kinds=kinds)
         self.assertEqual({fault["kind"] for fault in plan}, set(kinds))
+
+    def test_beside_docker_half_the_slots_run_in_microvms_and_links_are_cut_on_docker_ones_only(self):
+        # 18.3.0: microVMs beside Docker in one installation; the disk fault stays with the Docker-only run.
+        kinds = backend_kinds("beside")
+        self.assertEqual(kinds, tuple(kind for kind in KINDS if kind != "disk_full"))
+        self.assertEqual([slot_backend("beside", slot) for slot in range(4)],
+                         ["docker", "firecracker", "docker", "firecracker"])
+        self.assertEqual({slot_backend(backend, 3) for backend in ("docker", "firecracker")}, {"docker", "firecracker"})
+        self.assertEqual(link_slots("beside", 8), [0, 2, 4, 6])
+        self.assertIsNone(link_slots("docker", 8))
+        plan = disruptions(731, DAY, False, 8, restart_times(DAY, False), kinds=kinds,
+                           cut_slots=link_slots("beside", 8))
+        self.assertEqual({fault["kind"] for fault in plan}, set(kinds))
+        cuts = {fault["target"] for fault in plan if fault["kind"] == "link_cut"}
+        self.assertTrue(cuts and cuts <= {0, 2, 4, 6}, cuts)
+        kills = {fault["target"] for fault in plan if fault["kind"] == "sandbox_kill"}
+        self.assertTrue(kills & {1, 3, 5, 7} and kills & {0, 2, 4, 6}, kills)
 
     def test_the_8_hour_run_restarts_every_2_hours_until_hour_4_then_leaves_one_4_hour_lifetime(self):
         self.assertEqual(restart_times(8 * HOUR, False), [7200, 14400])

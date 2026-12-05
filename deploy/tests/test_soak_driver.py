@@ -380,9 +380,10 @@ class DriverTests(unittest.TestCase):
         driver.clients = [idle, idle]
         driver.forgotten = [0]
         with tempfile.TemporaryDirectory() as output:
-            driver.stack = types.SimpleNamespace(runtimes={"c0-g0": "old-0"}, request=lambda path, body: {"id": "c0-g1"},
+            driver.stack = types.SimpleNamespace(runtimes={"c0-g0": "old-0"},
+                                                 create_conversation=lambda body, backend: {"id": "c0-g1"},
                                                  output=Path(output), origin="http://gateway", cookie="")
-            driver.options = types.SimpleNamespace(model="scripted")
+            driver.options = types.SimpleNamespace(model="scripted", backend="docker")
             driver.submit, driver.events = (lambda index: None), queue.Queue()
             driver.logged = []
             driver.log = lambda kind, **fields: driver.logged.append(kind)

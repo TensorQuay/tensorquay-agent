@@ -35,7 +35,8 @@ import { keyName } from "./secret-copy";
 const KEY = ROUTES_KEY;
 const LIST = "/settings/models";
 /** The open dialog: check or delete one route. Add and Edit open the route's own page (WEB-U-115). */
-type Open = { remove: RouteItem } | { check: RouteItem } | null;
+type Open =
+  { remove: RouteItem } | { check: RouteItem; autoRun?: boolean } | null;
 const PROTOCOLS: Readonly<Record<RouteItem["protocol"], MessageKey>> = {
   openai_chat: "models.protocolChat",
   openai_responses: "models.protocolResponses",
@@ -86,6 +87,17 @@ function Models({ api }: { api: RoutesApi }) {
     cache.removeQueries({ queryKey: ROUTE_CHECK_NEXT_KEY, exact: true });
   }, [cache]);
   const [dialog, setDialog] = useState<Open>(null);
+  // New task's notice of a failing route links here with ?check=<route> (WEB-U-559): read from the address once, at the
+  // first render; once the list has loaded, that route's check is open and runs, until it is closed or another dialog
+  // opens. The address goes back to the list's own at once.
+  const [asked, setAsked] = useState<string | null>(() =>
+    typeof window === "undefined"
+      ? null
+      : new URLSearchParams(window.location.search).get("check"),
+  );
+  useEffect(() => {
+    if (asked !== null) window.history.replaceState(null, "", LIST);
+  }, [asked]);
   /** Opens a route's page, asked to open ready for something (Paste key, a check's suggestion). */
   const openPage = (opening: RouteOpening) => {
     cache.setQueryData(ROUTE_OPEN_KEY, opening);
@@ -94,8 +106,15 @@ function Models({ api }: { api: RoutesApi }) {
   const open = (next: Open) => {
     setNotice(null);
     setCheckNext(null);
+    setAsked(null);
     setDialog(next);
   };
+  const askedItem =
+    asked && list.data
+      ? list.data.items.find((route) => route.name === asked)
+      : undefined;
+  const shown: Open =
+    dialog ?? (askedItem ? { check: askedItem, autoRun: true } : null);
   if (list.isPending) return <Skeleton label={t("models.loading")} />;
   if (list.isError)
     return (
@@ -150,12 +169,16 @@ function Models({ api }: { api: RoutesApi }) {
         items={items}
         onPaste={(item) => openPage({ name: item.name, paste: true })}
         onCheck={(item) => open({ check: item })}
+        onOpenCheck={(item) => open({ check: item, autoRun: true })}
         onDelete={(item) => open({ remove: item })}
       />
       <RouteDialogs
         api={api}
-        dialog={dialog}
-        onClose={() => setDialog(null)}
+        dialog={shown}
+        onClose={() => {
+          setAsked(null);
+          setDialog(null);
+        }}
         onSuggest={(item, preset) => openPage({ name: item.name, preset })}
         onChecked={() => void cache.invalidateQueries({ queryKey: KEY })}
         onChanged={(copy) => {
@@ -201,6 +224,9 @@ function RouteDialogs({
           onClose={onClose}
           onChecked={onChecked}
           onSuggest={(preset) => onSuggest(dialog.check, preset)}
+          autoRun={dialog.autoRun ?? false}
+          lastCheck={dialog.check.probe}
+          version={dialog.check.version}
         />
       )}
       {dialog && "remove" in dialog && (
@@ -223,6 +249,8 @@ type RowActions = {
   /** Opens the route's form with Paste key ready: its pasted key was scrubbed at upgrade (key_ref_invalid). */
   onPaste: (item: RouteItem) => void;
   onCheck: (item: RouteItem) => void;
+  /** A failing route's badge: opens its check and runs it, so the reason is one click away (WEB-U-559). */
+  onOpenCheck: (item: RouteItem) => void;
   onDelete: (item: RouteItem) => void;
 };
 
@@ -280,6 +308,7 @@ function RouteRow({
   shown,
   fallbackOf,
   onCheck,
+  onOpenCheck,
   onDelete,
   onPaste,
 }: {
@@ -318,7 +347,11 @@ function RouteRow({
           {/* The id has its own line, whole (it wraps, never "…"), and its pill under it: a long language's wider menu
               never cuts the one column a person reads here (WEB-E2E-144, the first hour's finding 5). */}
           <span className="route-model">{item.model}</span>
-          <ProbeBadge probe={item.probe} />
+          <ProbeBadge
+            probe={item.probe}
+            label={routeLabel(item)}
+            onOpen={() => onOpenCheck(item)}
+          />
           {shown.protocol && <CellNote>{t(PROTOCOLS[item.protocol])}</CellNote>}
         </div>
       </td>
@@ -446,10 +479,32 @@ function DeleteRoute({
   );
 }
 
-function ProbeBadge({ probe }: { probe: RouteItem["probe"] }) {
+function ProbeBadge({
+  probe,
+  label,
+  onOpen,
+}: {
+  probe: RouteItem["probe"];
+  label: string;
+  onOpen: () => void;
+}) {
   const t = useT();
   const badge = PROBES[probe.state];
   if (!badge) return null;
+  // A failed check's pill opens the check and runs it: its reason was three clicks away (⋯, Check, Run check), and a
+  // newcomer with a local server at localhost never found it (the GA check of 18.3.2, 2 Dec 2026; WEB-U-559).
+  if (probe.state === "failed")
+    return (
+      <button
+        type="button"
+        className="status-pill status-pill-action type-label"
+        data-tone={badge[1]}
+        aria-label={t("models.probeFailedOpen", { name: label })}
+        onClick={onOpen}
+      >
+        {t(badge[0])}
+      </button>
+    );
   return (
     <span className="status-pill type-label" data-tone={badge[1]}>
       {t(badge[0])}

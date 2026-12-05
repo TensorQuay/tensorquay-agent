@@ -50,6 +50,8 @@ pub(crate) struct Pace {
     pub idle: Duration,
     /// How long the VNC server may take to accept.
     pub connect: Duration,
+    /// How long the bridge waits for the desktop's VNC warm-up to end before it takes viewers anyway.
+    pub warm: Duration,
 }
 
 impl Default for Pace {
@@ -60,8 +62,18 @@ impl Default for Pace {
             backoff_cap: Duration::from_secs(30),
             idle: Duration::from_mins(1),
             connect: Duration::from_secs(5),
+            // desktop-init's warm-up: up to 10 s for the server to listen, then up to 20 s for its window.
+            warm: Duration::from_secs(35),
         }
     }
+}
+
+/// The file desktop-init makes when the VNC server's warm-up is over (`TQA_SCREEN_READY_FILE`, named for the runtime
+/// only); `None` in any other image, where nothing waits.
+pub(crate) fn ready_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("TQA_SCREEN_READY_FILE")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
 }
 
 /// Whether a session's environment wants the bridge: it declares `desktop` (capabilities are declared, never detected).
@@ -78,6 +90,8 @@ pub(crate) struct ScreenBridge {
     pub vnc: SocketAddr,
     pub jitter: Box<dyn Jitter>,
     pub shutdown: CancellationToken,
+    /// desktop-init's warm-up file ([`ready_file`]): no viewer is taken before it exists, or `pace.warm` has passed.
+    pub ready: Option<std::path::PathBuf>,
 }
 
 /// How a dial ended.
@@ -97,6 +111,7 @@ enum Dialled {
 impl ScreenBridge {
     /// Dials and bridges until the session ends or the gateway refuses the bridge for good.
     pub(crate) async fn run(mut self) {
+        self.warmed().await;
         let mut bridges = JoinSet::new();
         let mut failures = 0_u32;
         loop {
@@ -117,6 +132,30 @@ impl ScreenBridge {
         }
         // The session ended: each bridge's token is a child of the shutdown, so each closes its socket; then wait.
         while bridges.join_next().await.is_some() {}
+    }
+
+    /// Waits for the desktop's VNC warm-up to end (ADR-0039 section 6). The runtime starts while desktop-init's throwaway
+    /// viewer is still on the server, so the agent works at once; a person's viewer is bridged only after it, so it
+    /// never shares the server with that viewer and a paste reaches the clipboard from the first. Bounded by
+    /// `pace.warm`: a warm-up that never says it ended doesn't keep people from the screen.
+    async fn warmed(&mut self) {
+        let Some(path) = self.ready.as_deref() else {
+            return;
+        };
+        let end = tokio::time::Instant::now() + self.pace.warm;
+        // One stat each tenth of a second, for at most `pace.warm`: too small to need a blocking thread.
+        while !path.try_exists().unwrap_or(false) {
+            if tokio::time::Instant::now() >= end {
+                tracing::warn!(
+                    "the desktop's VNC warm-up didn't end in time; viewers are bridged anyway"
+                );
+                return;
+            }
+            tokio::select! {biased;
+                () = self.shutdown.cancelled() => return,
+                () = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
+        }
     }
 
     /// Acts on a dial's answer; `false` when the bridge ends (refused, or the session's end).

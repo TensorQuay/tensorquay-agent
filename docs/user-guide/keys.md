@@ -97,7 +97,7 @@ web address and when you last used them. You can't change them, and you never se
 none: "No shared keys for you yet."
 
 Your tasks get these keys as they get your own, by name. How administrators add them is in the
-[administrator's guide](../admin-guide/web-settings.md#shared-keys-for-web-services).
+[administrator's guide](../admin-guide/settings-shared-keys.md#shared-keys-for-web-services).
 
 ## What a task shows
 <!-- Tests: WEB-U-147, WEB-U-148. -->

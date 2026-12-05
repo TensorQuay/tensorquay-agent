@@ -174,8 +174,8 @@ afterEach(() => {
 
 describe("WEB-U-486 the Sandboxes page's states", () => {
   // A Use cell without a measure (the 140 review, 18 Nov 2026): a starting sandbox shows only what's set aside, muted,
-  // on one line; a running one the sampler couldn't read says "Not available" once, then what's set aside.
-  it("shows what's set aside for a sandbox without a measure, never Not available twice", async () => {
+  // on one line; a running one the sampler couldn't read says "Use not measured" once, then what's set aside.
+  it("shows what's set aside for a sandbox without a measure, never Use not measured twice", async () => {
     show(fake([listing()]));
     const table = await screen.findByRole("table", {
       name: "Running sandboxes",
@@ -193,10 +193,10 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
         (part) => part.textContent,
       ),
     ).toEqual(["2 cores", "4 GB set aside"]);
-    expect(starting).not.toHaveTextContent("Not available");
+    expect(starting).not.toHaveTextContent("Use not measured");
   });
 
-  it("says Not available once for a running sandbox whose sample failed, then what's set aside", async () => {
+  it("says Use not measured once for a running sandbox whose sample failed, then what's set aside", async () => {
     show(fake([listing({ items: [{ ...WORKING, usage: null }] })]));
     const table = await screen.findByRole("table", {
       name: "Running sandboxes",
@@ -204,8 +204,8 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     const cell = within(table)
       .getAllByRole("row")[1]!
       .querySelectorAll("td")[3]!;
-    expect(cell).toHaveTextContent(/^Not available2 cores · 4 GB$/);
-    expect(cell.textContent?.match(/Not available/g)).toHaveLength(1);
+    expect(cell).toHaveTextContent(/^Use not measured2 cores · 4 GB$/);
+    expect(cell.textContent?.match(/Use not measured/g)).toHaveLength(1);
   });
 
   // Five columns and the ⋯, to fit a 600 px area as a table (decided on 18 Nov 2026): CPU over memory in one Use
@@ -322,7 +322,7 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     expect(rows[1]).toHaveTextContent("3.1 of 4 GB");
     expect(rows[2]).toHaveTextContent("Starting");
     // Starting: nothing to measure yet, so only what's set aside (the 140 review).
-    expect(rows[2]).not.toHaveTextContent("Not available");
+    expect(rows[2]).not.toHaveTextContent("Use not measured");
     expect(rows[2]).toHaveTextContent("2 cores4 GB set aside");
     expect(rows[3]).toHaveTextContent("Idle");
     expect(rows[3]).toHaveTextContent("Stops in about 4 min");
@@ -380,7 +380,7 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     );
     expect(
       await screen.findByText(
-        "Sandboxes run as microVMs. Memory is what each microVM holds.",
+        "Sandboxes run as microVMs. A microVM's memory is what it takes on this computer, up to its size.",
       ),
     ).toBeVisible();
     // One kind only: no row repeats it.
@@ -398,7 +398,7 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     );
     expect(
       await screen.findByText(
-        "Sandboxes run as Docker containers and as microVMs; each row says which. A microVM's memory is what it holds.",
+        "Sandboxes run as Docker containers and as microVMs; each row says which. A microVM's memory is what it takes on this computer, up to its size.",
       ),
     ).toBeVisible();
     // The kind follows the environment's name on one line.

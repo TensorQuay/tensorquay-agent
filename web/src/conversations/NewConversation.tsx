@@ -23,7 +23,7 @@ import { WorkspacePicker } from "../workspaces/WorkspacePicker";
 
 import { ConversationBar } from "./ConversationBar";
 import { EnvironmentPicker } from "./EnvironmentPicker";
-import { defaultRoute } from "./model-labels";
+import { defaultRoute, modelLabels } from "./model-labels";
 import { ModelPicker } from "./ModelPicker";
 import { useNoTasksYet } from "./use-conversation-list";
 import { useFirstMessage } from "./use-first-message";
@@ -87,6 +87,21 @@ export function NewConversation({
         ?.capabilities.includes("desktop"),
     ) &&
     models.data?.items.find((item) => item.name === route)?.vision === false;
+  // The route a task would start on failed its latest check, or its server didn't answer its latest call: the task
+  // would fail at once. Said before the first task, where the closed picker never says it (the GA check of the
+  // published 18.3.2, 2 Dec 2026: a newcomer's only route, Ollama at localhost, failed the first task in 6 s; WEB-U-558).
+  const routed = models.data?.items.find((item) => item.name === route);
+  const failing = routed
+    ? routed.answering === false
+      ? "silent"
+      : routed.verified === false
+        ? "failed"
+        : null
+    : null;
+  const routeName =
+    routed && models.data
+      ? (modelLabels(models.data.items, t).get(routed.name) ?? routed.name)
+      : "";
   // §3 step 1b: files chosen here are held, then uploaded to the task once it exists.
   const attachments = useAttachments(
     null,
@@ -392,6 +407,36 @@ export function NewConversation({
         {blind && (
           <p className="type-small muted start-internet">
             {t("start.desktopBlind")}
+          </p>
+        )}
+        {/* A failing route (WEB-U-558): an administrator gets the check, opened and run on Models; a member, who can't
+            check it, is told to pick another model or ask (§7). */}
+        {failing && (
+          <p className="start-notice">
+            <span className="start-notice-line">
+              <Icon glyph={Info} size={16} />
+              <span className="type-small muted start-notice-text">
+                {t(
+                  failing === "silent"
+                    ? admin
+                      ? "start.routeSilentAdmin"
+                      : "start.routeSilentMember"
+                    : admin
+                      ? "start.routeFailedAdmin"
+                      : "start.routeFailedMember",
+                  { name: routeName },
+                )}
+              </span>
+            </span>
+            {admin && (
+              <Link
+                href={`/settings/models?check=${encodeURIComponent(route)}`}
+                className="button start-notice-action"
+                data-variant="ghost"
+              >
+                {t("start.checkRoute")}
+              </Link>
+            )}
           </p>
         )}
         {/* A fresh install reaches no site (WEB-U-119): said before a task fails on it. An administrator gets the way

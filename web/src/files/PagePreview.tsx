@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
 import "./changes-catalogue";
+import { heldPages, useFreezeWatch } from "./freeze-watch";
 import { blockedHosts, readPage } from "./page-hosts";
 import { type SiteReport, siteReportLine, siteReportPart } from "./site-report";
 
@@ -35,6 +36,12 @@ const NAMED_HOSTS = 3;
  * setting allows; the line then names the hosts that setting blocks. Scripts run by default; Stop scripts reloads the
  * page without them. If the site can't be opened (the pass refused), the page is framed from the single-page view as
  * before, offline.
+ *
+ * A browser that runs the frame on the app's own thread (WebKit) stops the app while the page's script is busy. Once
+ * the app sees its own ticks stop for about a second (freeze-watch.ts), the page is reloaded with its scripts off and
+ * the panel says why, with Run scripts here and Open in a new tab (a tab of its own runs apart; the gateway's headers
+ * keep it sandboxed there too). It opens that way again this session, until its scripts are run again or the file
+ * changes, so only its first run can stop the app. Plan row 12; no browser is told apart by its name.
  */
 export function PagePreview({
   conversationId,
@@ -89,7 +96,16 @@ export function PagePreview({
   });
   // Each reload is a new frame, so the page starts again from the file as it is now.
   const [load, setLoad] = useState(0);
-  const [scripts, setScripts] = useState(true);
+  // A page that held the app before (this version, this session) opens with its scripts off and says why.
+  const [froze, setFroze] = useState<number | null>(() =>
+    heldPages.get(conversationId, path, etag),
+  );
+  const [scripts, setScripts] = useState(froze === null);
+  const runScripts = (on: boolean) => {
+    setScripts(on);
+    setFroze(null);
+    if (on) heldPages.forget(conversationId, path, etag);
+  };
   // A frame loads once; a second load is the page leaving itself (a link followed, which the sandbox blocks, so the
   // frame goes blank): say so, with Reload (a pass over the pages before 17.0; WEB-U-254). Counted per frame.
   const [loads, setLoads] = useState({ frame: "", count: 0 });
@@ -138,6 +154,13 @@ export function PagePreview({
     : site.isError
       ? api.viewUrl(conversationId, path)
       : null;
+  // Watched only while a frame with scripts is shown: a page known to run none can't hold the app.
+  useFreezeWatch(framed && src !== null && scripts && !scriptless, (ms) => {
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    setScripts(false);
+    setFroze(seconds);
+    heldPages.set(conversationId, path, etag, seconds);
+  });
   if (!framed)
     return (
       <p className="type-small muted files-state">
@@ -155,7 +178,7 @@ export function PagePreview({
             <span className="type-small muted">
               {t(scripts ? "files.pageSandboxed" : "files.pageScriptsStopped")}
             </span>
-            <Button variant="ghost" onClick={() => setScripts(!scripts)}>
+            <Button variant="ghost" onClick={() => runScripts(!scripts)}>
               {t(scripts ? "files.stopScripts" : "files.runScripts")}
             </Button>
           </>
@@ -165,6 +188,27 @@ export function PagePreview({
           {t("files.reload")}
         </Button>
       </div>
+      {froze !== null && src && (
+        <div className="file-page-froze stack" role="status">
+          <p className="type-small">
+            {t("files.pageFroze", { seconds: froze })}
+          </p>
+          <div className="file-kind-bar">
+            <Button variant="ghost" onClick={() => runScripts(true)}>
+              {t("files.runScriptsHere")}
+            </Button>
+            <a
+              className="type-small"
+              href={src}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("files.openPageInTab", { name })}
+            >
+              {t("files.openInTab")}
+            </a>
+          </div>
+        </div>
+      )}
       {served
         ? blocked.length > 0 && (
             <p className="type-small muted">

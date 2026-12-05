@@ -264,9 +264,10 @@ cai@example.org   ◌ Starting…                 Workstation  Measuring…     
   and the remove command with a copy button (§7 Copy). The section's heading carries the count ("Left behind: 1").
 - **Resources per row:** CPU as usage of size, "0.2 of 2 cores", and Memory the same way, "0.4 of 4 GB"; the size
   alone is the muted second part. Before the first sample both read "Measuring…"; when the backend has no stats both
-  read "Not available". Owner is the email, "You" for the administrator's own. State is a dot in the status tone (§7
-  Status) plus the word and a muted detail ("sleeps in ~6 min", computed from the record, so "about"). Environment is
-  the display name. Started and Last activity are relative, exact in a tooltip. The ⋯ is a RowMenu (§7 Action menu)
+  read "Use not measured" (18.3.1; "Not available" before). Owner is the email, "You" for the administrator's own.
+  State is a dot in the status tone (§7 Status) plus the word and a muted detail ("sleeps in ~6 min", computed from
+  the record, so "about"). Environment is the display name. Started and Last activity are relative, exact in a
+  tooltip. The ⋯ is a RowMenu (§7 Action menu)
   with **Stop now**; on a working or starting row it stays, dimmed, with the reason under it ("It's working. It sleeps
   on its own after 10 idle minutes.").
 - From 8 rows: a search box filters by owner and a segmented control by state (§7 List tools). Rows beyond 200:
@@ -296,7 +297,7 @@ had already stopped." (and the list is read again); anything else "That didn't w
 | Failed read | "Couldn't read the sandboxes." with **Try again**; the last good numbers stay, with their Updated time (`LoadFailure.tsx`'s pattern) |
 | Empty | `ui/EmptyState.tsx`: "No sandbox is running. One starts when someone sends a message." No action: the one action an empty state offers would be invented here (a deliberate exception, as the 1 Oct contract noted) |
 | Not measured yet | every row's CPU and Memory read "Measuring…" for the first 10 s; the summary's In use line too |
-| Not measurable | every row's CPU and Memory read "Not available" (muted) when the backend returns no stats; the summary's In use line says so once |
+| Not measurable | every row's CPU and Memory read "Use not measured" (muted; "Not available" before 18.3.1) when the backend returns no stats; the summary's In use line says so once |
 | Left behind | the section above the table, only while the verdict is amber; its rows never link to a task |
 | Full | the warn headline; with waiters, the waiting line |
 | A member opens it | redirected to Account; the section is absent from their menu |

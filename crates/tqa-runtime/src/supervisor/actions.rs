@@ -318,6 +318,7 @@ impl Supervisor {
                     vnc: crate::screen_bridge::VNC,
                     jitter: Box::new(tqa_llm::ThreadRngJitter),
                     shutdown: self.link_shutdown.child_token(),
+                    ready: crate::screen_bridge::ready_file(),
                 }
                 .run(),
             );
