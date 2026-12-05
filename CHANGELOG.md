@@ -5,13 +5,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
-### Fixed
+### Added
 
-- **A queued task starts as soon as you stop the task holding its slot.** With every slot taken, pressing **Stop** on a
-  running task could leave the next task "Waiting for a free slot · next" for 30 seconds more: the Stop itself was
-  counted as a message the stopped task was about to run, so its environment was kept for it. The same could hold back
-  the hand-over of a workspace to the next task on it. A Stop now frees the slot at once (GW-I-408, GW-U-245). Before,
-  since 17.0, it happened when the stopped run's end was recorded before the Stop itself.
+- **MicroVMs beside Docker in one command (REL-U-016, REL-U-017).** On an installation made by `deploy/install.sh`,
+  `deploy/microvms.sh` adds Firecracker microVMs: it checks the computer first (x86-64 and the one root step, which it
+  prints when missing), pulls the release's VM host image, builds the guest kernel on the computer, adds its own
+  `[firecracker]` section and restarts the gateway; a section written by hand is never replaced.
+  `deploy/install.sh --microvms` does the same for a new installation, which runs with Docker if microVMs can't be added
+  (exit 5). New workspaces stay in Docker until an administrator chooses microVMs. Releases now publish the VM host
+  image (`tensorquay-agent-vmm`, amd64) and no kernel binary.
 
 ### Changed
 
@@ -20,6 +22,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   library's decoding of fax-compressed (CCITT) and JBIG2 image streams. The reader takes only text from the library, and
   page pictures come from a separate renderer. It adds the MIT-licensed `fax` crate; the dependency audit (G-05) stays
   clean.
+
+### Fixed
+
+- **A queued task starts as soon as you stop the task holding its slot.** With every slot taken, pressing **Stop** on a
+  running task could leave the next task "Waiting for a free slot · next" for 30 seconds more: the Stop itself was
+  counted as a message the stopped task was about to run, so its environment was kept for it. The same could hold back
+  the hand-over of a workspace to the next task on it. A Stop now frees the slot at once (GW-I-408, GW-U-245). Before,
+  since 17.0, it happened when the stopped run's end was recorded before the Stop itself.
 
 ## 18.3.4 (4 December 2026)
 

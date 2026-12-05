@@ -215,6 +215,9 @@ def parse(argv):
     add("--admin-password-file", help="a file holding the first administrator's password (never the password itself)")
     add("--workstation", action="store_true", help="also pull the Workstation environment")
     add("--desktop", action="store_true", help="also pull the Desktop environment")
+    add("--microvms", action="store_true",
+        help="also add microVMs beside Docker (amd64 with KVM): the release's VM host image and a guest kernel built "
+             "here, as deploy/microvms.sh does; exit 5 when the installation is ready but microVMs couldn't be added")
     add("--install-dir", help="where the installation goes (default ~/.local/share/tensorquay)")
     add("--name", help="a second installation's own name (its Compose project)")
     add("--port", type=int, help="the local port the gateway listens on")
@@ -526,11 +529,16 @@ class Installer:
         self.gather()
         detected = self.detect()
         self.warn_shared_owner(detected)
+        if args.microvms:
+            # Before anything is written: amd64, and KVM granted (the one root step, said in full when missing).
+            self.microvms().host()
         if args.dry_run:
             self.io.say("Would write in {}: install.key, secrets.toml, models.toml, gateway.toml, compose.env and "
                         "storage/.".format(self.install_dir))
             self.io.say("Would run: " + " ".join(self.pull_command()) + ", " + " ".join(
                 self.compose("up", "-d", "--no-build", "--wait")) + ".")
+            if args.microvms:
+                self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
         self.io.say("Pulling the release's images (a few minutes)…")
         exports = self.step("Pulling the images", self.pull_command(), 3600)
@@ -675,7 +683,26 @@ class Installer:
         # Finished: what is left is exactly step 2's files, as an installation made by hand.
         self.unfinished.unlink(missing_ok=True)
         self.io.say("Ready. Open {} and sign in as {}.".format(self.address.origin, self.email))
+        if self.args.microvms:
+            return self.add_microvms()
         return 0
+
+    def microvms(self):
+        import microvms
+        return microvms.MicroVMs(microvms.parse(["--install-dir", str(self.install_dir)]), self.io, self.system,
+                                 self.repository)
+
+    def add_microvms(self):
+        """--microvms, once the installation is ready with Docker: a failure here leaves it as it is, and says how to
+        add microVMs once the cause is fixed (exit 5)."""
+        try:
+            return self.microvms().run()
+        except (Refused, StepFailed) as failed:
+            for line in str(failed).splitlines():
+                self.io.say(line)
+            self.io.say("It runs with Docker. Once that is fixed, add microVMs with deploy/microvms.sh{}.".format(
+                self.install_dir_flag()))
+            return 5
 
     def create_administrator(self, base):
         """The first administrator, unless the installation already has one (a rerun after an earlier run made it);
