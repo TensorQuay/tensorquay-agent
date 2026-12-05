@@ -2,8 +2,9 @@
 overrides:
   # Advisories in the build's tools, each pinned to its first fixed release; none reaches a published page. Each is a
   # major release past what its dependent asks for, accepted because the built site came out the same with it.
-  # GHSA-ghv9-86vm-4v8m (critical; Windows only): cross-spawn 7.0.0 to 7.0.6, through execa in @docusaurus/core.
-  "cross-spawn@>=7.0.0 <7.1.0": "7.1.0"
+  # GHSA-ghv9-86vm-4v8m (critical; Windows only): cross-spawn 7.0.0 to 7.0.6; GHSA-w3gc-668g-rf8f (high; Windows only,
+  # 4 Dec 2026): 7.0.0 to 7.1.0. Through execa in @docusaurus/core; 7.1.1 fixes both.
+  "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
   # GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr (critical): tinypool to 2.1.1, the build's page-rendering workers
   # (@docusaurus/core asks ^1.0.2 and loads it with import()).
   "tinypool@<2.1.2": "2.1.2"
@@ -14,5 +15,6 @@ overrides:
   "uuid@<11.1.1": "11.1.1"
   # GHSA-v36f-rjg3-3v46 (critical), GHSA-c4gv-fww2-jp3r, GHSA-9g4r-f5gq-qjrr (high): websocket-driver before 0.8.0;
   # GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh (high): before 0.8.1. Through faye-websocket (>=0.5.1) in sockjs, the
-  # live preview's server only. 0.8.2 clears all five and has been out for days (0.8.3 is hours old).
-  "websocket-driver@<0.8.2": "0.8.2"
+  # live preview's server only. GHSA-mxfr-rg9v-vp3c, GHSA-pgmr-8h6h-x8vv (high, 4 Dec 2026): before 0.8.3, which
+  # clears all seven (out since 1 Dec, from the same publisher as 0.8.2).
+  "websocket-driver@<0.8.3": "0.8.3"
