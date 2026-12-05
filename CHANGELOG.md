@@ -25,6 +25,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A local model's check says it can take a few minutes (WEB-U-095).** On a computer without a GPU, the first check
+  of a local model also loads it, and took about 4½ minutes in our test with a 4B model, where the dialog said "a
+  minute or two". It now says "a few minutes" before the check and while it starts, and when a check runs out of
+  time; past the first minute it says how long it has waited, as before. In every language.
 - **A queued task starts as soon as you stop the task holding its slot.** With every slot taken, pressing **Stop** on a
   running task could leave the next task "Waiting for a free slot · next" for 30 seconds more: the Stop itself was
   counted as a message the stopped task was about to run, so its environment was kept for it. The same could hold back
