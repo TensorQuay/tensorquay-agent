@@ -140,6 +140,15 @@ would create files it does not own.
 
 ### Beside Docker (both backends in one installation)
 
+**In one command (from 18.4).** On an installation made by `deploy/install.sh`, `deploy/microvms.sh` does this section's
+steps: it checks the computer first (x86-64, then `host-setup.sh --check`) and, when the root action of section 2 is
+missing, prints it in full and pulls nothing; then it pulls the release's VM host image by digest (`tqa-vmm:local`),
+builds the guest kernel on this computer and copies it into the storage root, adds its own `[firecracker]` section
+pinning that image (or replaces it after an upgrade; a section written or edited by hand is never replaced, and it says
+so before any pull), lets the gateway `check` it (a refused section is taken back and nothing restarts), then restarts
+the gateway and reports whether microVMs are ready. `deploy/install.sh --microvms` does the same for a new installation.
+`deploy/microvms.sh --help` lists its options. By hand:
+
 On an installation whose configured backend is Docker, a `[firecracker]` section is enough: the gateway makes the
 microVMs' own internal network (`[sandbox] network` with `-vm`, from a free /24 of the 10.215/16 range that no network or
 route overlaps, or the `subnet` you set) and attaches its container at the subnet's second address. No compose change
