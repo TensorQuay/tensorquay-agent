@@ -93,6 +93,26 @@ fn pdf_u_001_reads_text_by_page_and_an_empty_page_as_empty() -> TestResult {
     Ok(())
 }
 
+// TEST: PDF-U-001
+#[test]
+fn pdf_u_001_a_page_whose_content_is_null_reads_empty() -> TestResult {
+    // Some writers give a blank page `/Contents null`. Page 2's reference becomes `null ` (the same length, so every
+    // offset in the cross-reference table still holds); the library read it as an error before oxidize-pdf 5.7.0.
+    let bytes = pdf(&["First page words", "Second page words", "Third page words"]);
+    let text = String::from_utf8(bytes)?;
+    assert_eq!(text.matches("/Contents 7 0 R").count(), 1);
+    let document = Document::open(
+        text.replace("/Contents 7 0 R", "/Contents null ")
+            .into_bytes(),
+    )?;
+    assert_eq!(document.page_count(), 3);
+    assert_eq!(document.text(1)?.text, "First page words");
+    let blank = document.text(2)?;
+    assert!(blank.is_empty() && !blank.cut, "{blank:?}");
+    assert_eq!(document.text(3)?.text, "Third page words");
+    Ok(())
+}
+
 #[test]
 fn pdf_u_001_refuses_what_is_not_a_pdf_by_name() {
     assert_eq!(

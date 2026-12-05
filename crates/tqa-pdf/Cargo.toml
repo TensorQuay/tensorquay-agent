@@ -10,7 +10,7 @@ description = "The PDF reader: a document's text by page for every model, and it
 [dependencies]
 # Text (PRD item 30; chosen by the engine benchmark, crates/tqa-pdf-bench): pinned exactly, the licence re-checked on
 # every change. Only parsing, text and decryption are built: no images, OCR, signatures or token counting.
-oxidize-pdf = { version = "=5.6.0", default-features = false, features = ["compression"] }
+oxidize-pdf = { version = "=5.7.0", default-features = false, features = ["compression"] }
 # Page pictures (the benchmark's renderer): pure Rust, the standard 14 fonts built in.
 hayro = { version = "=0.9.0" }
 serde = { version = "~1.0", features = ["derive"] }

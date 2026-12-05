@@ -12,6 +12,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent's next instruction; nothing it already did is lost. Stop alone still drops them. New:
   `POST /api/v1/conversations/{id}/runs/{run_id}/send-now`.
 
+### Changed
+
+- **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
+  writers produce for a blank page, now reads as an empty page (PDF-U-001); 5.6.0 refused it. The update also bounds the
+  library's decoding of fax-compressed (CCITT) and JBIG2 image streams. The reader takes only text from the library, and
+  page pictures come from a separate renderer. It adds the MIT-licensed `fax` crate; the dependency audit (G-05) stays
+  clean.
+
 ## 18.3.4 (4 December 2026)
 
 Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
