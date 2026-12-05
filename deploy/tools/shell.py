@@ -9,6 +9,15 @@ STDERR_TAIL_LINES = 40
 SECRET_NAMES = ("TQA_POSTGRES_PASSWORD", "TQA_BOOTSTRAP_TOKEN", "TQA_STACK_PASSWORD")
 
 
+
+class Refused(Exception):
+    """An answer the installer can't take; the message says why and what would do."""
+
+
+class StepFailed(Exception):
+    """A step after the questions failed; the message names it."""
+
+
 class CommandFailed(subprocess.CalledProcessError):
     """A command that exited non-zero, with its stderr: `CommandFailed(args, returncode, stderr)`."""
 
