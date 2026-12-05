@@ -13,6 +13,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   page pictures come from a separate renderer. It adds the MIT-licensed `fax` crate; the dependency audit (G-05) stays
   clean.
 
+### Fixed
+
+- **A local model's check says it can take a few minutes (WEB-U-095).** On a computer without a GPU, the first check
+  of a local model also loads it, and took about 4½ minutes in our test with a 4B model, where the dialog said "a
+  minute or two". It now says "a few minutes" before the check and while it starts, and when a check runs out of
+  time; past the first minute it says how long it has waited, as before. In every language.
+
 ## 18.3.4 (4 December 2026)
 
 Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
