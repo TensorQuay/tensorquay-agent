@@ -248,7 +248,7 @@ describe("WEB-U-039 every check failure in plain words", () => {
     ],
     [
       new ApiError(504, "timeout", "x"),
-      "The check ran out of time and stopped. Local models can take a minute or two to answer: try again once the model has loaded.",
+      "The check ran out of time and stopped. Local models can take a few minutes to answer: try again once the model has loaded.",
     ],
     [new ApiError(404, "not_found", "x"), "This route no longer exists."],
     [new ApiError(500, "internal", "x"), "The check could not run."],
@@ -267,14 +267,14 @@ describe("WEB-U-095 checking a local route", () => {
   const intro =
     "Sends a short request with one tool call through this route, as a task would, and uses a few tokens.";
 
-  it("says a local model can take a minute or two, before and while it checks", () => {
+  it("says a local model can take a few minutes, before and while it checks", () => {
     const { dialog } = show({}, {}, true);
     expect(dialog).toHaveTextContent(
-      `${intro} Local models can take a minute or two.`,
+      `${intro} Local models can take a few minutes.`,
     );
     run(dialog);
     expect(within(dialog).getByRole("status")).toHaveTextContent(
-      "Checking… local models can take a minute or two.",
+      "Checking… local models can take a few minutes.",
     );
   });
 
@@ -489,7 +489,7 @@ describe("WEB-U-133 a model that thinks unasked", () => {
   );
 });
 
-// WEB-U-138 (the c13c how-to check): a local model's check can take a minute or two, and the gateway bounds it itself;
+// WEB-U-138 (the c13c how-to check): a local model's check can take a few minutes, and the gateway bounds it itself;
 // the page waits for it instead of giving up at the web's usual 10 s ("The check could not run.").
 describe("WEB-U-138 a slow check", () => {
   it("shows the result of a check that answers at 12 s", async () => {
