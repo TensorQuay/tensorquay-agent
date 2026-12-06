@@ -361,27 +361,45 @@ def delete_task(stack, conversation):
     vm_gone(stack, conversation)
 
 
-def vm_upload(stack):
-    """A new task's first upload (8 bytes, as E2E-VM-013): no live sandbox, so it starts the VM, and the runtime in
-    the guest stores the file. The total and its four stages, ending at the upload's answer, in milliseconds."""
-    conversation = stack.request("/api/v1/conversations", {"title": "perf-011-upload", "model_route": "local"})["id"]
-    request = urllib.request.Request(
-        stack.origin + "/api/v1/conversations/{}/uploads?name=data.csv".format(conversation), data=b"a,b\n1,2\n",
-        method="POST", headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
-    sent_wall, sent = time.time(), time.monotonic()
+def answered(stack, request, status, what):
+    """Sends a request and returns its answer's body; a refusal says why (the c14b Gate 9 run, 5 Oct 2026: PERF-011's
+    upload got a 409 nobody could classify without its body)."""
     try:
         with stack.client.open(request, timeout=STARTED_WITHIN) as response:
-            response.read(65536)
-            require(response.status == 201, "the upload was refused")
+            body = response.read(65536)
+            require(response.status == status, "{} was refused".format(what))
+            return body
     except urllib.error.HTTPError as error:
-        # The body says why (the c14b Gate 9 run, 5 Oct 2026: a 409 nobody could classify without it).
-        body = error.read(4096).decode("utf-8", "replace")
-        require(False, "the upload was refused: HTTP {} {}".format(error.code, body))
-    answered_wall, answered = time.time(), time.monotonic()
+        refusal = error.read(4096).decode("utf-8", "replace")
+        require(False, "{} was refused: HTTP {} {}".format(what, error.code, refusal))
+
+
+def vm_files(stack):
+    """A new task's first upload (8 bytes, as E2E-VM-013), then its first files listing. No sandbox runs, so the
+    gateway keeps the upload and starts no VM (ADR-0030's amendment of 6 Dec 2026): until 18.4.0 the upload itself
+    started it. The listing starts the VM, the kept upload goes in first, and the runtime in the guest lists it. The
+    listing's total and its four stages, ending at its answer, in milliseconds, with the upload's own time beside
+    them."""
+    conversation = stack.request("/api/v1/conversations", {"title": "perf-011-files", "model_route": "local"})["id"]
+    task = stack.origin + "/api/v1/conversations/{}/".format(conversation)
+    upload = urllib.request.Request(task + "uploads?name=data.csv", data=b"a,b\n1,2\n", method="POST",
+                                    headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
+    began = time.monotonic()
+    answered(stack, upload, 201, "the upload")
+    kept = (time.monotonic() - began) * 1000
+    require(not vm_hosts(stack, conversation), "an upload with no sandbox running started a VM host")
+    listing = urllib.request.Request(task + "files?path=uploads", headers={"Origin": stack.origin})
+    sent_wall, sent = time.time(), time.monotonic()
+    body = answered(stack, listing, 200, "the files listing")
+    answered_wall, done = time.time(), time.monotonic()
+    names = [item.get("name") for item in json.loads(body).get("items", [])]
+    require(names == ["data.csv"], "the task's first listing shows {}, not the kept data.csv".format(names))
     created, running, ready = vm_host_times(stack, conversation)
-    split = vm_split(sent_wall, created, running, ready, answered_wall, end="upload_answered")
+    split = vm_split(sent_wall, created, running, ready, answered_wall, end="files_answered")
+    # Not a stage: the upload before the listing, which the gateway kept without a VM.
+    split["kept_upload_ms"] = kept
     delete_task(stack, conversation)
-    return (answered - sent) * 1000, split
+    return (done - sent) * 1000, split
 
 
 # How many workers keep the engine busy in a --busy-engine run, each looping a throwaway container.
@@ -435,12 +453,13 @@ def microvm(samples, busy=False):
         images, kernel = vm_images(stack.env)
         record = perf_common.environment(stack.env, images)
         # The installation's very first VM start, before any warm-up: a new person's first impression (E2E-VM-013's
-        # upload took 4964 ms here). One sample per stack; its own result, never mixed into the warm ones.
-        first_total, first_split = vm_upload(stack)
+        # upload, which started the VM until 18.4.0, took 4964 ms here). One sample per stack; its own result, never
+        # mixed into the warm ones.
+        first_total, first_split = vm_files(stack)
         path = perf_common.write("PERF-011-first-start", record, {
-            "samples": 1, "definition": "the installation's first VM start: a new task's first upload, right after "
-            "the stack is up (nothing started before it)", "backend": "firecracker", "guest_kernel": kernel,
-            "busy_engine": busy},
+            "samples": 1, "definition": "the installation's first VM start: a new task's first files listing, right "
+            "after the stack is up (nothing started before it; the upload before it was kept without a VM)",
+            "backend": "firecracker", "guest_kernel": kernel, "busy_engine": busy},
             {"total_ms": [round(first_total, 1)], "split": [{k: round(v, 1) for k, v in first_split.items()}]},
             {"p50_ms": round(first_total, 1), "p99_ms": round(first_total, 1)},
             {"p50_ms_max": VM_TARGET_MS, "owner_ms": OWNER_MS},
@@ -449,11 +468,11 @@ def microvm(samples, busy=False):
             first_total, {k: round(v) for k, v in first_split.items()}, path), flush=True)
         for _ in range(WARMUPS):
             vm_pair(stack)
-            vm_upload(stack)
-        cold, returning, upload = ([], []), ([], []), ([], [])
+            vm_files(stack)
+        cold, returning, files = ([], []), ([], []), ([], [])
         for _ in range(samples):
-            measured = vm_pair(stack) + (vm_upload(stack),)
-            for (totals, splits), (total, split) in zip((cold, returning, upload), measured):
+            measured = vm_pair(stack) + (vm_files(stack),)
+            for (totals, splits), (total, split) in zip((cold, returning, files), measured):
                 totals.append(round(total, 1))
                 splits.append({name: round(value, 1) for name, value in split.items()})
         for identity, (totals, splits), definition in (
@@ -461,8 +480,9 @@ def microvm(samples, busy=False):
                  "boot, workspace and state images created"),
                 ("PERF-011-returning-task", returning, "a returning task's next message accepted to run.started: "
                  "its VM retired at idle, its images kept"),
-                ("PERF-011-upload-new-task", upload, "a new task's first upload (8 bytes) sent to its answer: it "
-                 "starts the VM (first boot, images created) and the runtime stores the file")):
+                ("PERF-011-files-new-task", files, "a new task's first files listing sent to its answer, after an "
+                 "upload (8 bytes) the gateway kept without a VM: the listing starts the VM (first boot, images "
+                 "created), the kept upload goes in and the runtime lists it")):
             summary, verdict = vm_summary(totals, splits)
             path = perf_common.write(identity, record, {
                 "warmups": WARMUPS, "samples": samples, "definition": definition, "backend": "firecracker",

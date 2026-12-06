@@ -329,6 +329,83 @@ class MicroVmStartTests(unittest.TestCase):
         self.assertEqual((verdict, summary["owner_3s_met"]), ("fail", False))
 
 
+class MicrovmFilesStartTests(unittest.TestCase):
+    """PERF-011's files sample since 18.4.0 (ADR-0030's amendment of 6 Dec 2026): a new task's upload is kept by the
+    gateway and starts no VM, and its first files listing is the VM start that is timed. Until then the upload started
+    the VM, and the sample ended at the upload's answer (the 18.4.0 integration: "expected one VM host, found 0")."""
+
+    class Answer:
+        def __init__(self, status, body):
+            self.status, self.body = status, body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, _limit):
+            return self.body
+
+    def stack(self, listing=b'{"items": [{"name": "data.csv", "size": 8}]}', listing_status=200):
+        import io
+        import urllib.error
+        sent = []
+
+        def answer(request, timeout):
+            sent.append((request.get_method(), request.full_url, request.data))
+            if request.get_method() == "POST":
+                return self.Answer(201, b'{"name": "data.csv"}')
+            if listing_status != 200:
+                raise urllib.error.HTTPError(request.full_url, listing_status, "Too Many Requests", {},
+                                             io.BytesIO(b'{"error":{"code":"busy"}}'))
+            return self.Answer(200, listing)
+        return SimpleNamespace(origin="http://gw", client=SimpleNamespace(open=answer),
+                               request=lambda path, body=None: {"id": "c1"}), sent
+
+    def clock(self):
+        """The upload takes 4 ms; the listing is sent at 1000.0 s (wall) and answered 900 ms later."""
+        walls, ticks = iter([1000.0, 1000.9]), iter([50.0, 50.004, 60.0, 60.9])
+        return SimpleNamespace(time=lambda: next(walls), monotonic=lambda: next(ticks))
+
+    def test_the_kept_upload_starts_no_vm_and_the_listing_is_the_start_that_is_timed(self):
+        stack, sent = self.stack()
+        steps = []
+        with patch.object(perf_start, "time", self.clock()), \
+                patch.object(perf_start, "vm_hosts", side_effect=lambda _stack, task: steps.append("hosts") or []), \
+                patch.object(perf_start, "vm_host_times", return_value=(1000.2, 1000.3, 1000.7)), \
+                patch.object(perf_start, "delete_task", side_effect=lambda _stack, task: steps.append("deleted " + task)):
+            total, split = perf_start.vm_files(stack)
+        self.assertEqual(sent, [("POST", "http://gw/api/v1/conversations/c1/uploads?name=data.csv", b"a,b\n1,2\n"),
+                                ("GET", "http://gw/api/v1/conversations/c1/files?path=uploads", None)])
+        # The hosts are counted between the upload and the listing; the task goes afterwards.
+        self.assertEqual(steps, ["hosts", "deleted c1"])
+        self.assertEqual(list(split), ["accepted_to_vm_host_created_ms", "vm_host_create_to_start_ms",
+                                       "vm_host_start_to_ready_ms", "ready_to_files_answered_ms", "kept_upload_ms"])
+        self.assertAlmostEqual(total, 900.0, places=6)
+        self.assertAlmostEqual(sum(value for name, value in split.items() if name != "kept_upload_ms"), 900.0, places=6)
+        self.assertAlmostEqual(split["kept_upload_ms"], 4.0, places=6)
+
+    def test_an_upload_that_starts_a_vm_fails_the_sample(self):
+        stack, sent = self.stack()
+        with patch.object(perf_start, "time", self.clock()), patch.object(perf_start, "vm_hosts", return_value=["host"]):
+            with self.assertRaisesRegex(Exception, "an upload with no sandbox running started a VM host"):
+                perf_start.vm_files(stack)
+        self.assertEqual([method for method, _url, _data in sent], ["POST"])
+
+    def test_a_first_listing_without_the_kept_upload_fails_the_sample(self):
+        stack, _sent = self.stack(listing=b'{"items": []}')
+        with patch.object(perf_start, "time", self.clock()), patch.object(perf_start, "vm_hosts", return_value=[]):
+            with self.assertRaisesRegex(Exception, r"first listing shows \[\], not the kept data.csv"):
+                perf_start.vm_files(stack)
+
+    def test_a_refused_listing_says_why(self):
+        stack, _sent = self.stack(listing_status=429)
+        with patch.object(perf_start, "time", self.clock()), patch.object(perf_start, "vm_hosts", return_value=[]):
+            with self.assertRaisesRegex(Exception, "the files listing was refused: HTTP 429 .*busy"):
+                perf_start.vm_files(stack)
+
+
 class DockerReturningStartTests(unittest.TestCase):
     """The returning task on Docker, as a person sees it: the same events as the microVM's, its own container times."""
 
@@ -354,8 +431,8 @@ class DockerReturningStartTests(unittest.TestCase):
                                          io.BytesIO(b'{"error":{"code":"sandbox_busy"}}'))
         stack = SimpleNamespace(origin="http://gw", client=SimpleNamespace(open=refuse),
                                 request=lambda path, body=None: {"id": "c1"})
-        with self.assertRaisesRegex(Exception, 'HTTP 409 .*sandbox_busy'):
-            perf_start.vm_upload(stack)
+        with self.assertRaisesRegex(Exception, 'the upload was refused: HTTP 409 .*sandbox_busy'):
+            perf_start.vm_files(stack)
 
     def test_a_returning_sample_waits_for_the_idle_removal_then_times_the_next_message_on_a_new_container(self):
         steps = []

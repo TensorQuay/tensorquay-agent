@@ -35,6 +35,60 @@ def inspected(directory):
     }
 
 
+class Answer:
+    def __init__(self, status):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, _limit):
+        return b"{}"
+
+
+class ProductStart(unittest.TestCase):
+    """A start since 18.4.0 (ADR-0030's amendment of 6 Dec 2026): the gateway keeps a new task's upload without a VM,
+    so the files listing after it is what starts one. With the upload alone, 500 "starts" would start nothing and
+    count as 500 good ones."""
+
+    def stack(self, listing=200):
+        import io
+        import urllib.error
+        from types import SimpleNamespace
+        sent = []
+
+        def answer(request, timeout):
+            sent.append((request.get_method(), request.full_url))
+            if request.get_method() == "GET" and listing != 200:
+                raise urllib.error.HTTPError(request.full_url, listing, "refused", {},
+                                             io.BytesIO(b'{"error":{"code":"busy"}}'))
+            return Answer(201 if request.get_method() == "POST" else 200)
+        return SimpleNamespace(origin="http://gw", client=SimpleNamespace(open=answer),
+                               request=lambda path, body=None: {"id": "c1"}), sent
+
+    def test_a_start_is_the_upload_and_then_the_listing_that_starts_the_vm(self):
+        from unittest.mock import patch
+        stack, sent = self.stack()
+        with patch.object(start_repro, "delete_task") as deleted:
+            record = start_repro.upload_start(stack)
+        self.assertEqual(sent, [("POST", "http://gw/api/v1/conversations/c1/uploads?name=data.csv"),
+                                ("GET", "http://gw/api/v1/conversations/c1/files?path=uploads")])
+        self.assertEqual((record["ok"], record["status"], record["conversation"]), (True, 200, "c1"))
+        deleted.assert_called_once_with(stack, "c1")
+
+    def test_a_refused_listing_is_a_failed_start_with_its_reason_and_the_task_still_goes(self):
+        from unittest.mock import patch
+        stack, _sent = self.stack(listing=429)
+        with patch.object(start_repro, "delete_task") as deleted:
+            record = start_repro.upload_start(stack)
+        self.assertEqual((record["ok"], record["status"]), (False, 429))
+        self.assertIn("busy", record["body"])
+        deleted.assert_called_once_with(stack, "c1")
+
+
 class Classification(unittest.TestCase):
     def test_a_bare_signal_death_and_firecrackers_fault_exits_are_crashes(self):
         for code in (139, 148, 150, 157):

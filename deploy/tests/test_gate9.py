@@ -205,12 +205,12 @@ class Comparison(unittest.TestCase):
         def part(name, value):
             return {"id": "PERF-011-" + name, "verdict": "pass", "summary": {"p50_ms": value, "p99_ms": value}}
         before = [part("first-start", 3000), part("new-task", 1000), part("returning-task", 400),
-                  part("upload-new-task", 1100)] * 2
+                  part("files-new-task", 1100)] * 2
         after = [part("first-start", 3000), part("new-task", 1000), part("returning-task", 600),
-                 part("upload-new-task", 1100)] * 2
+                 part("files-new-task", 1100)] * 2
         figures = plan.compare("PERF-011", before, after)
         self.assertEqual(sorted(name.split(".")[0] for name in figures if name.endswith("p50_ms")),
-                         ["first-start", "new-task", "returning-task", "upload-new-task"])
+                         ["files-new-task", "first-start", "new-task", "returning-task"])
         self.assertFalse(figures["new-task.p50_ms"]["regression"])
         self.assertTrue(figures["returning-task.p50_ms"]["regression"])
 

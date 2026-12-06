@@ -5,8 +5,9 @@ registered, 1 start in 31; `docs/evals/gate-8.md`, finding 1). Two modes, each o
     TQA_DOCKER_TESTS=1 python3 deploy/firecracker/start_repro.py product --starts 500 --out <dir>
     TQA_DOCKER_TESTS=1 python3 deploy/firecracker/start_repro.py bare --starts 500 --out <dir>
 
-`product`: each start is a new task's first upload (as PERF-011's upload sample), which starts a VM; then the task is
-deleted and its VM host is waited out. A failed start is recorded and the loop goes on; it stops early only after
+`product`: each start is a new task's first upload and then its first files listing (as PERF-011's files sample):
+the gateway keeps the upload without a VM (ADR-0030's amendment of 6 Dec 2026; until 18.4.0 the upload started it) and
+the listing starts the VM; then the task is deleted and its VM host is waited out. A failed start is recorded and the loop goes on; it stops early only after
 `MAX_CONSECUTIVE_FAILURES` failures in a row, so a broken stack isn't hammered. The engine's own record of every VM
 host's end (`die` with its exit code) and every VM host's log come from the stack's recorder; the gateway's WARN lines
 say what it saw (SBX-F-038 names a crash's step or Firecracker's code).
@@ -155,21 +156,30 @@ def copy_files(record, directory, env):
                     env, timeout=300)
 
 
+def first_files(stack, conversation):
+    """A new task's first upload, which the gateway keeps without a VM, then its first files listing, which starts the
+    VM: the listing's answer. Raises as `urlopen` does for a refusal."""
+    task = stack.origin + "/api/v1/conversations/{}/".format(conversation)
+    upload = urllib.request.Request(task + "uploads?name=data.csv", data=b"a,b\n1,2\n", method="POST",
+                                    headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
+    with stack.client.open(upload, timeout=START_WITHIN) as response:
+        response.read(65536)
+    listing = urllib.request.Request(task + "files?path=uploads", headers={"Origin": stack.origin})
+    with stack.client.open(listing, timeout=START_WITHIN) as response:
+        response.read(65536)
+        return response.status
+
+
 def upload_start(stack):
-    """One start: a new task's first upload, which starts its VM. Returns the start's record; never raises for a
-    refused or timed-out start."""
+    """One start: a new task's first upload and files listing; the listing starts its VM. Returns the start's record;
+    never raises for a refused or timed-out start."""
     began = time.monotonic()
     record = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"), "ok": False}
     try:
         conversation = stack.request("/api/v1/conversations", {"title": "start-repro", "model_route": "local"})["id"]
         record["conversation"] = conversation
-        request = urllib.request.Request(
-            stack.origin + "/api/v1/conversations/{}/uploads?name=data.csv".format(conversation), data=b"a,b\n1,2\n",
-            method="POST", headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
-        with stack.client.open(request, timeout=START_WITHIN) as response:
-            response.read(65536)
-            record["ok"] = response.status == 201
-            record["status"] = response.status
+        record["status"] = first_files(stack, conversation)
+        record["ok"] = record["status"] == 200
     except urllib.error.HTTPError as error:
         record["status"], record["body"] = error.code, error.read(2048).decode("utf-8", "replace")
     except (OSError, ValueError, KeyError) as error:
@@ -265,11 +275,7 @@ def product(stack, starts, out):
 def bare(stack, starts, out):
     stack.sign_in()
     conversation = stack.request("/api/v1/conversations", {"title": "start-repro-template", "model_route": "local"})["id"]
-    request = urllib.request.Request(
-        stack.origin + "/api/v1/conversations/{}/uploads?name=data.csv".format(conversation), data=b"a,b\n1,2\n",
-        method="POST", headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
-    with stack.client.open(request, timeout=START_WITHIN) as response:
-        response.read(65536)
+    first_files(stack, conversation)
     [host] = compose.command(["docker", "ps", "-q", "--filter", "label=tqa.conversation=" + conversation], stack.env,
                              capture=True).stdout.split()
     record = json.loads(compose.command(["docker", "inspect", host], stack.env, capture=True).stdout)[0]
