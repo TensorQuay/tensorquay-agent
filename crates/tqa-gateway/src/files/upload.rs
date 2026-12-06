@@ -38,6 +38,21 @@ pub(crate) fn store(
     chunks: &[Vec<u8>],
     limits: Limits,
 ) -> Result<Stored, GatewayError> {
+    store_avoiding(root, name, chunks, limits, |_| false)
+}
+
+/// As [`store`], never choosing a name `taken` says is in use elsewhere: an upload kept for a microVM workspace avoids
+/// the names its `uploads/` holds (ADR-0030's amendment of 6 Dec 2026).
+///
+/// # Errors
+/// As [`store`].
+pub(crate) fn store_avoiding(
+    root: BorrowedFd<'_>,
+    name: &str,
+    chunks: &[Vec<u8>],
+    limits: Limits,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Stored, GatewayError> {
     let total: u64 = chunks.iter().map(|chunk| chunk.len() as u64).sum();
     if total > limits.per_file {
         return Err(GatewayError::UploadTooLarge);
@@ -48,7 +63,8 @@ pub(crate) fn store(
     }
     let temporary = format!("{TEMPORARY_PREFIX}{}", uuid::Uuid::now_v7().simple());
     let written = write(directory.as_fd(), &temporary, chunks);
-    let linked = written.and_then(|()| link(directory.as_fd(), &temporary, &sanitise(name)));
+    let linked =
+        written.and_then(|()| link(directory.as_fd(), &temporary, &sanitise(name), taken));
     let _ = sys::unlinkat(&directory, temporary.as_str(), AtFlags::empty());
     let stored = linked?;
     Ok(Stored {
@@ -85,7 +101,13 @@ fn write(directory: BorrowedFd<'_>, name: &str, chunks: &[Vec<u8>]) -> Result<()
     file.sync_all().map_err(|_| GatewayError::Io)
 }
 
-/// Links the finished temporary file to the first free name, never overwriting one.
-fn link(directory: BorrowedFd<'_>, temporary: &str, name: &str) -> Result<String, GatewayError> {
-    shared::link(directory, temporary, name)?.ok_or(GatewayError::Conflict("uploads_full"))
+/// Links the finished temporary file to the first free name that `taken` allows, never overwriting one.
+fn link(
+    directory: BorrowedFd<'_>,
+    temporary: &str,
+    name: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Result<String, GatewayError> {
+    shared::link_avoiding(directory, temporary, name, taken)?
+        .ok_or(GatewayError::Conflict("uploads_full"))
 }

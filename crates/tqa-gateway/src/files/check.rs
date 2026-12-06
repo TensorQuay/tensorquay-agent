@@ -1,17 +1,18 @@
 //! The message endpoint's attachment check: a message names only uploaded files of its task's workspace.
-use super::endpoints::Tree;
 use super::path::{self, WorkspacePath};
 use crate::{GatewayError, app::State, auth::User};
 use std::os::fd::AsFd;
 use tqa_types::ConversationId;
 
 /// Each attachment must name an existing regular file under the task's workspace `uploads/`, reached without a
-/// link; checked before the message is stored. On microVM installs a live sandbox answers (ADR-0030); none is started
-/// here, since the caller holds the task's row: [`prepare_attachments`] starts one first.
+/// link; checked before the message is stored. On a microVM workspace an upload the gateway keeps needs no sandbox
+/// (ADR-0030's amendment of 6 Dec 2026); any other attachment is checked by a live sandbox's runtime (ADR-0030), under
+/// the name the runtime stored a kept upload as. None is started here, since the caller holds the task's row:
+/// [`prepare_attachments`] starts one first.
 ///
 /// # Errors
 /// `400 attachment_missing`, the workspace access errors of the file routes, `409 sandbox_not_ready` on a microVM
-/// install without a live sandbox, host I/O failures.
+/// workspace without a live sandbox when an attachment is not kept, host I/O failures.
 pub(crate) async fn check_attachments(
     state: &State,
     user: &User,
@@ -33,16 +34,34 @@ pub(crate) async fn check_attachments(
                 })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let root = match super::endpoints::tree(state, user, id, (false, false)).await? {
-        Tree::Directory(root) => root,
-        Tree::Runtime(link) => {
-            return if super::linked::all_files(state, &link, &paths).await? {
-                Ok(())
-            } else {
-                Err(GatewayError::AttachmentMissing)
-            };
+    let workspace = super::endpoints::access(state, user.id, id, false).await?;
+    if workspace.block_images() {
+        let (kept, aliases) = super::kept::Keeper::of(state).names(workspace.id).await?;
+        let mut inside = attachments
+            .iter()
+            .filter(|reference| !kept_name(reference, &kept))
+            .cloned()
+            .collect::<Vec<_>>();
+        if inside.is_empty() {
+            return Ok(());
         }
-    };
+        super::kept::follow(&mut inside, &aliases);
+        let paths = inside
+            .iter()
+            .map(|reference| {
+                WorkspacePath::parse(reference).map_err(|_| GatewayError::AttachmentMissing)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(link) = super::holder::live(state, id, workspace.id).await? else {
+            return Err(GatewayError::Conflict("sandbox_not_ready"));
+        };
+        return if super::linked::all_files(state, &link, &paths).await? {
+            Ok(())
+        } else {
+            Err(GatewayError::AttachmentMissing)
+        };
+    }
+    let root = state.storage.workspace(workspace.id).await?;
     super::endpoints::blocking(move || {
         let root = match path::open_root(&root) {
             Ok(root) => root,
@@ -76,6 +95,15 @@ pub(crate) async fn prepare_attachments(
     if attachments.is_empty() || !on_microvm(state, id).await {
         return;
     }
+    // Uploads the gateway keeps need no sandbox for the check: the message then waits for a place like any other.
+    if let Ok(workspace) = super::endpoints::access(state, user.id, id, false).await
+        && let Ok((kept, _)) = super::kept::Keeper::of(state).names(workspace.id).await
+        && attachments
+            .iter()
+            .all(|reference| kept_name(reference, &kept))
+    {
+        return;
+    }
     if let Err(error) = super::endpoints::tree(state, user, id, (true, false)).await {
         tracing::debug!(
             code = error.code(),
@@ -101,4 +129,11 @@ async fn on_microvm(state: &State, id: &ConversationId) -> bool {
     .ok()
     .flatten()
     .is_some_and(|backend| backend == "firecracker")
+}
+
+/// Whether `reference` names one of the kept uploads.
+fn kept_name(reference: &str, kept: &std::collections::BTreeSet<String>) -> bool {
+    reference
+        .strip_prefix(&format!("{}/", super::upload::DIRECTORY))
+        .is_some_and(|name| kept.contains(name))
 }

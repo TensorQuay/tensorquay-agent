@@ -468,6 +468,42 @@ impl SandboxManager {
         self.retire_for_switch(&id, super::Teardown::HandOver)
     }
 
+    /// Makes room for a files request that must start its task's sandbox while no place is free (ADR-0030's amendment
+    /// of 6 Dec 2026, point 5), as for queued work: a lease holder that may hand over (idle or dead) is retired; else
+    /// the least recently active idle sandbox of the task's owner, else anyone's, is asked to retire. The request
+    /// itself never queues: it asks again for a place while it waits.
+    ///
+    /// # Errors
+    /// A bounded store failure.
+    pub(crate) async fn make_room_for_files(
+        self: &Arc<Self>,
+        id: &ConversationId,
+    ) -> Result<(), GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
+        // Its own sandbox is starting or retiring: that is the wait, and nobody else's is asked to go.
+        let own = self
+            .bounded(async {
+                Ok(sqlx::query_scalar!(
+                    "SELECT EXISTS(SELECT 1 FROM sandbox_instances WHERE conversation_id=$1) AS \"granted!\"",
+                    conversation
+                )
+                .fetch_one(&self.services.pool)
+                .await?)
+            })
+            .await?;
+        if own {
+            return Ok(());
+        }
+        if let Some(block) = self.lease_block(conversation).await? {
+            return self.hand_over(block);
+        }
+        let owner = self.owner(conversation).await?;
+        if self.evict_one(Some(owner), false).await?.is_none() {
+            self.evict_one(None, false).await?;
+        }
+        Ok(())
+    }
+
     /// Makes room when work waits: on a full host, the least recently active idle sandbox; for an owner at its cap, one
     /// of its own, since a busy or pinned own sandbox is never evicted and that owner's work stays
     /// queued. Returns the task whose only wait is then its owner's own idle sandbox retiring: from that person's side

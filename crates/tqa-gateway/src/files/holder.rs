@@ -11,20 +11,21 @@ use crate::{GatewayError, app::State, auth::User};
 /// How often a starting sandbox's link is looked for.
 const POLL: Duration = Duration::from_millis(50);
 
-/// The conversation whose runtime answers for `workspace`, the workspace of task `id`. Only with `start` may the
-/// caller's own sandbox be started; a caller inside a transaction that holds the task's row must not start it.
+/// How often a files request waiting for a place asks again.
+const ROOM_POLL: Duration = Duration::from_millis(500);
+
+/// A live sandbox's runtime that mounts `workspace`, the workspace of task `id`: the task's own, else the lease
+/// holder's; `None` when no sandbox on it is ready.
 ///
 /// # Errors
-/// `409 sandbox_not_ready` when no sandbox is live and none may be started, or it did not become ready in time;
-/// `429 busy` while a slot is awaited; store failures.
-pub(super) async fn runtime(
+/// Store failures.
+pub(super) async fn live(
     state: &State,
-    user: &User,
     id: &ConversationId,
-    (workspace, start): (uuid::Uuid, bool),
-) -> Result<ConversationId, GatewayError> {
+    workspace: uuid::Uuid,
+) -> Result<Option<ConversationId>, GatewayError> {
     if state.links.is_ready(id).await {
-        return Ok(id.clone());
+        return Ok(Some(id.clone()));
     }
     let held = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut connection = state.pool.acquire().await?;
@@ -38,17 +39,76 @@ pub(super) async fn runtime(
             .parse()
             .map_err(|_| GatewayError::Io)?;
         if state.links.is_ready(&holder).await {
-            return Ok(holder);
+            return Ok(Some(holder));
         }
     }
-    if !start
-        || crate::conversations::authorize(state, user, id, false)
-            .await
-            .is_err()
-    {
-        return Err(GatewayError::Conflict("sandbox_not_ready"));
+    Ok(None)
+}
+
+/// The conversation whose runtime answers for `workspace`, the workspace of task `id`. Only with `start` may the
+/// caller's own sandbox be started; a caller inside a transaction that holds the task's row must not start it. With
+/// `start`, a person's request, the workspace's kept uploads go in first (ADR-0030's amendment of 6 Dec 2026).
+///
+/// # Errors
+/// `409 sandbox_not_ready` when no sandbox is live and none may be started, or it did not become ready in time;
+/// `429 busy` when no place came within [`start_wait`]; store failures.
+pub(super) async fn runtime(
+    state: &State,
+    user: &User,
+    id: &ConversationId,
+    (workspace, start): (uuid::Uuid, bool),
+) -> Result<ConversationId, GatewayError> {
+    let link = match live(state, id, workspace).await? {
+        Some(link) => link,
+        None if !start
+            || crate::conversations::authorize(state, user, id, false)
+                .await
+                .is_err() =>
+        {
+            return Err(GatewayError::Conflict("sandbox_not_ready"));
+        }
+        None => started(state, id, workspace).await?,
+    };
+    if start {
+        super::kept::Keeper::of(state)
+            .copy_in_for_request(workspace, &super::linked::via(state, &link))
+            .await;
     }
-    state.manager.start_for_files(id).await?;
+    Ok(link)
+}
+
+/// How long a files request that must start its task's sandbox waits for a place, making room as queued work does,
+/// before it is refused `429 busy` (ADR-0030's amendment of 6 Dec 2026, point 5): half the gateway's I/O bound, which
+/// bounds the whole request, so the rest is left for the start.
+pub(super) fn start_wait(state: &State) -> Duration {
+    state.config.io_timeout() / 2
+}
+
+/// Starts the task's sandbox and waits for its runtime. While every place is held it asks the least recently active
+/// idle sandbox to retire, as queued work does, for up to [`start_wait`]; a lease holder that becomes ready meanwhile
+/// answers instead.
+async fn started(
+    state: &State,
+    id: &ConversationId,
+    workspace: uuid::Uuid,
+) -> Result<ConversationId, GatewayError> {
+    let waited = tokio::time::Instant::now() + start_wait(state);
+    loop {
+        match state.manager.start_for_files(id).await {
+            Ok(()) => break,
+            Err(GatewayError::Busy) if tokio::time::Instant::now() < waited => {
+                if let Some(link) = live(state, id, workspace).await? {
+                    return Ok(link);
+                }
+                state.manager.make_room_for_files(id).await?;
+                tokio::select! {
+                    () = tokio::time::sleep(ROOM_POLL) => {}
+                    () = state.cancel.cancelled() => return Err(GatewayError::Cancelled),
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
     let deadline = tokio::time::Instant::now() + state.config.sandbox.ready();
     while tokio::time::Instant::now() < deadline {
         if state.links.is_ready(id).await {

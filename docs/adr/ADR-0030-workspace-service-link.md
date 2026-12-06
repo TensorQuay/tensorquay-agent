@@ -67,6 +67,50 @@ so that both backends produce identical snapshots.
 - The codecs, the gateway's reply validation and the service's path confinement are parsers and validators: 100 % lines and regions
   plus mutation testing (ENGINEERING-GUARDRAILS §2.2).
 
+## Amendment 2026-12-06: a person's files never wait for a sandbox place (18.4.0)
+
+**Context.** The 18.4.0 real-use run (5 and 6 Dec 2026, the local 27B model, the default four places) found that a
+person's upload to a microVM task was refused `429 busy` whenever every place was held. Decision 5 starts the task's
+sandbox for any files request, and the code refused the request instead of queueing it. Queued work retires the least
+recently active idle sandbox to make room (GW-I-158); a files request did not, so it waited until someone else's work
+made room or an idle sandbox timed out (`idle_seconds`, 600). Most places were held by idle sandboxes of finished tasks.
+14 of 20 microVM tasks waited 20 s to 10½ min to attach their files, and one was refused for 15 min and never started.
+The web said "Upload failed" and held Send. Docker workspaces never wait: an upload is written to the host folder. On 6
+Dec 2026 the Product Owner chose that an upload must never need a place, as on Docker.
+
+**Decision.**
+
+1. **An upload needs no sandbox.** With a live sandbox on the workspace (the task's own or the lease holder's), the
+   upload goes through it as before. With none, the gateway keeps it under its storage root, in `staged/<workspace>/`,
+   with Docker's rules: the name sanitised; never overwriting, so a name the workspace is known to hold, or another
+   kept upload's, gets the next free one; the per-file limit; and the upload space counted as the kept bytes plus what
+   the workspace's `uploads/` held when the gateway last counted it. The answer is the same `201` with the same
+   `uploads/<name>` path. The names the workspace is known to hold are those of its latest run-changes snapshot and
+   every upload the gateway stored in it since.
+2. **Kept uploads go in first.** Before the gateway uses a live sandbox on that workspace, it copies every kept upload
+   into `uploads/` through the workspace service (the same `upload` operation), oldest first, and removes each kept
+   copy once the runtime has stored it: before a user message is delivered (and before that message's run-changes
+   snapshot), and before a files request is answered. A failed copy keeps the upload for the next time and is logged;
+   it never holds a message back.
+3. **A name taken inside is followed.** The runtime names a copied upload as Docker would. If it stores it under
+   another name (a file the gateway did not know of, such as one the agent made, took the name), the message being
+   delivered names the stored file, and for 7 days a message that names the kept name attaches the stored file.
+4. **Attachments are checked without a sandbox** when each names a kept upload. A message naming a file that only the
+   sandbox holds still needs it, as before.
+5. **A read makes room.** A files request that must start the task's sandbox while every place is held asks for the
+   least recently active idle sandbox to retire, as queued work does (a lease holder that may hand over goes first; a
+   busy or pinned sandbox never goes), and waits for a place for up to half the gateway's I/O bound (`io_timeout`,
+   which bounds every request; 5 s by default), leaving the rest for the start. Only then is it refused, `429 busy`
+   with `Retry-After`. The web says it is waiting for a free place and asks again by itself.
+6. Kept uploads are removed with their workspace.
+
+**Consequences.**
+
+- On a microVM install, a person's upload, and a message that attaches it, never wait for a place.
+- The next run starts after its kept uploads are copied in, at the link's speed.
+- Kept uploads use the gateway's storage, at most the upload space per workspace.
+- Opening the files of a stopped task can still wait while every place runs a task, and the page says so.
+
 ## Links
 
 - ARCHITECTURE §3, §4.5, §4.6, §9, §12, §15; ENGINEERING-GUARDRAILS §1.4, §1.11, §8; DEV-GUIDELINES rules 7-10, 14, 22

@@ -138,6 +138,39 @@ fn gw_i_045_finished_files_take_the_first_free_name() -> Result {
 
 // TEST: GW-I-013
 #[test]
+fn gw_i_409_a_kept_upload_skips_the_names_its_workspace_holds() -> Result {
+    let (_temporary, root) = workspace()?;
+    let root = path::open_root(&root)?;
+    let uploads = directory(root.as_fd())?;
+    let held = ["data.csv", "data-2.csv"];
+    let mut stored = Vec::new();
+    for round in 0..2 {
+        let temporary = format!("{TEMPORARY_PREFIX}{round}");
+        fs::write(
+            format!(
+                "/proc/self/fd/{}/{temporary}",
+                std::os::fd::AsRawFd::as_raw_fd(&uploads)
+            ),
+            "abc",
+        )?;
+        stored.push(
+            link_avoiding(uploads.as_fd(), &temporary, "data.csv", |name| held.contains(&name))?
+                .ok_or("no free name")?,
+        );
+    }
+    // Neither name the workspace holds, and the second never overwrites the first one kept here.
+    assert_eq!(stored, ["data-3.csv", "data-4.csv"]);
+    // Every candidate taken: no name, nothing linked.
+    assert_eq!(
+        link_avoiding(uploads.as_fd(), &format!("{TEMPORARY_PREFIX}0"), "x.txt", |_| true)?,
+        None
+    );
+    // Two stored names and their two temporaries, three bytes each: nothing else was linked.
+    assert_eq!(used_in(uploads.as_fd())?, 12);
+    Ok(())
+}
+
+#[test]
 fn gw_i_045_an_uploads_link_is_refused_and_a_missing_one_is_created() -> Result {
     let (temporary, root) = workspace()?;
     let opened = path::open_root(&root)?;

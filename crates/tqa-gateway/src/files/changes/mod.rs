@@ -5,10 +5,10 @@
 pub(crate) mod blobs;
 pub(crate) mod compare;
 mod endpoints;
-mod linked;
+pub(crate) mod linked;
 mod live;
 pub(crate) mod manifest;
-mod store;
+pub(crate) mod store;
 
 pub(crate) use endpoints::{diff, run_changes};
 

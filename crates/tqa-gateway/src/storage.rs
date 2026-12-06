@@ -14,6 +14,11 @@ mod tests;
 const HANDED: &str = "handed";
 /// The screenshot store's directory under the storage root (ADR-0039 section 9).
 const SCREENS: &str = "screens";
+/// Uploads kept for microVM workspaces with no live sandbox, by workspace (ADR-0030's amendment of 6 Dec 2026).
+const STAGED: &str = "staged";
+
+/// One lock per workspace for its kept uploads: keeping one, copying them in and reading the ledger never interleave.
+type KeptLocks = std::sync::Mutex<std::collections::HashMap<uuid::Uuid, Arc<tokio::sync::Mutex<()>>>>;
 
 #[derive(Clone)]
 pub(crate) struct Storage {
@@ -22,6 +27,7 @@ pub(crate) struct Storage {
     cancel: CancellationToken,
     /// The resolved install tier of read-only skills; `None` when not configured. Only Docker sandboxes mount it.
     skills_install: Option<Arc<PathBuf>>,
+    kept: Arc<KeptLocks>,
 }
 
 impl Storage {
@@ -32,7 +38,7 @@ impl Storage {
         let root = crate::io::bounded(config.io_timeout(), &cancel, async {
             create_private(&config.storage_root).await?;
             let root = tokio::fs::canonicalize(&config.storage_root).await?;
-            for name in ["blobs", "workspaces", "runtime-state", HANDED] {
+            for name in ["blobs", "workspaces", "runtime-state", HANDED, STAGED] {
                 create_private(&root.join(name)).await?;
             }
             Ok(root)
@@ -43,6 +49,7 @@ impl Storage {
             timeout: config.io_timeout(),
             cancel,
             skills_install: None,
+            kept: Arc::default(),
         })
     }
 
@@ -100,6 +107,34 @@ impl Storage {
         Some(metadata.blocks().saturating_mul(512))
     }
 
+    /// Where a microVM workspace's kept uploads and their ledger are, without creating it.
+    pub fn staged_path(&self, id: uuid::Uuid) -> PathBuf {
+        self.root.join(STAGED).join(id.to_string())
+    }
+
+    /// A microVM workspace's kept-uploads directory, created private when missing.
+    ///
+    /// # Errors
+    /// A storage failure or the bound elapsing.
+    pub async fn staged(&self, id: uuid::Uuid) -> Result<PathBuf, GatewayError> {
+        let path = self.staged_path(id);
+        crate::io::bounded(self.timeout, &self.cancel, async {
+            create_private(&self.root.join(STAGED)).await?;
+            create_private(&path).await
+        })
+        .await?;
+        Ok(path)
+    }
+
+    /// The lock of a workspace's kept uploads.
+    ///
+    /// # Errors
+    /// `503 store_unavailable` when the lock table was poisoned.
+    pub fn kept_lock(&self, id: uuid::Uuid) -> Result<Arc<tokio::sync::Mutex<()>>, GatewayError> {
+        let mut locks = self.kept.lock().map_err(|_| GatewayError::StoreUnavailable)?;
+        Ok(Arc::clone(locks.entry(id).or_default()))
+    }
+
     /// A workspace's directory, without creating it.
     pub fn workspace_path(&self, id: uuid::Uuid) -> PathBuf {
         self.root.join("workspaces").join(id.to_string())
@@ -125,7 +160,10 @@ impl Storage {
     pub async fn remove_workspace_tree(&self, id: uuid::Uuid) -> Result<(), GatewayError> {
         let path = self.root.join("workspaces").join(id.to_string());
         let image = path.with_extension("ext4");
+        let kept = self.staged_path(id);
         crate::io::bounded(self.timeout, &self.cancel, async {
+            // Its kept uploads go with it (ADR-0030's amendment of 6 Dec 2026, point 6).
+            remove_tree(&kept).await?;
             match tokio::fs::remove_file(&image).await {
                 Ok(()) => return Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

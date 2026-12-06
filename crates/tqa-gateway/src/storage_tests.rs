@@ -63,11 +63,18 @@ async fn gw_i_057_block_image_storage_never_touches_a_workspace_tree()
             .await
             .is_some_and(|bytes| bytes >= 8192)
     );
+    // Uploads kept for it while no sandbox ran are private, and go with it (ADR-0030's amendment of 6 Dec 2026).
+    let kept = storage.staged(id).await?;
+    assert_eq!(kept, root.path().join("staged").join(id.to_string()));
+    assert_eq!(std::fs::metadata(&kept)?.permissions().mode() & 0o777, 0o700);
+    std::fs::create_dir(kept.join("uploads"))?;
+    std::fs::write(kept.join("uploads").join("a.txt"), b"a")?;
     // A same-named directory is never followed or removed beside an image; only the image goes.
     std::fs::create_dir(storage.workspace_path(id))?;
     std::fs::write(storage.workspace_path(id).join("keep"), b"x")?;
     storage.remove_workspace_tree(id).await?;
     assert!(!image.exists());
+    assert!(!kept.exists());
     assert!(storage.workspace_path(id).join("keep").exists());
     // Without an image, the workspace is a Docker one (both backends run side by side): its tree goes.
     storage.remove_workspace_tree(id).await?;

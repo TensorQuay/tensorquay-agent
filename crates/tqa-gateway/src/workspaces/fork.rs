@@ -186,8 +186,18 @@ async fn copy_image_in_background(
         let copied =
             tokio::task::spawn_blocking(move || image_copy::copy_image(&from, &to, quota)).await;
         let outcome = match copied {
-            // A workspace never started has no image yet: the fork is empty, and its first start creates one.
-            Ok(Ok(allocated)) => Some(allocated.unwrap_or(0)),
+            // A workspace never started has no image yet: the fork is empty, and its first start creates one. The
+            // uploads the gateway keeps for the source go with the copy, as `uploads/` does in a folder's.
+            Ok(Ok(allocated)) => match crate::files::kept::Keeper::of(&owned)
+                .copy_to_fork(source, fork)
+                .await
+            {
+                Ok(()) => Some(allocated.unwrap_or(0)),
+                Err(error) => {
+                    tracing::warn!(workspace_id = %fork, code = error.code(), "kept uploads not copied to a fork");
+                    None
+                }
+            },
             Ok(Err(error)) => {
                 let reason = if matches!(error, CopyError::Exceeded) {
                     "quota"

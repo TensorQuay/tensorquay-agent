@@ -12,6 +12,7 @@ mod check;
 pub(crate) mod digest;
 mod endpoints;
 mod holder;
+pub(crate) mod kept;
 mod linked;
 mod memory;
 mod remote;

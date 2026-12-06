@@ -104,12 +104,30 @@ pub fn link(
     temporary: &str,
     name: &str,
 ) -> Result<Option<String>, TreeError> {
+    link_avoiding(directory, temporary, name, |_| false)
+}
+
+/// As [`link`], skipping every candidate `taken` says is in use elsewhere: the gateway keeps a microVM workspace's
+/// uploads while it has no sandbox and must not choose a name its `uploads/` already holds (ADR-0030's amendment of
+/// 6 Dec 2026).
+///
+/// # Errors
+/// Host I/O failures.
+pub fn link_avoiding(
+    directory: BorrowedFd<'_>,
+    temporary: &str,
+    name: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Option<String>, TreeError> {
     for attempt in 1..=MAX_SUFFIX {
         let candidate = if attempt == 1 {
             name.to_owned()
         } else {
             numbered(name, attempt)
         };
+        if taken(&candidate) {
+            continue;
+        }
         match sys::linkat(
             directory,
             temporary,
