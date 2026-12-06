@@ -45,7 +45,12 @@ async fn upload(
     Ok((status, response.json().await.unwrap_or(Value::Null)))
 }
 
-async fn message(f: &Fixture, cookie: &str, id: &ConversationId, attachments: &[&str]) -> Result<u16> {
+async fn message(
+    f: &Fixture,
+    cookie: &str,
+    id: &ConversationId,
+    attachments: &[&str],
+) -> Result<u16> {
     let accepted = f
         .action(
             &format!("/api/v1/conversations/{id}/messages"),
@@ -79,7 +84,10 @@ fn kept(f: &Fixture, workspace: uuid::Uuid) -> Result<Files> {
     }
     for entry in std::fs::read_dir(directory)? {
         let entry = entry?;
-        let name = entry.file_name().into_string().map_err(|_| "a non-UTF-8 name")?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "a non-UTF-8 name")?;
         files.insert(name, std::fs::read(entry.path())?);
     }
     Ok(files)
@@ -143,8 +151,12 @@ async fn delivery(
                         .iter()
                         .map(|(name, size)| link::item(name, "file", *size))
                         .collect();
-                    link::reply(runtime, request_id, &[json!({"kind": "listing", "items": items})])
-                        .await?;
+                    link::reply(
+                        runtime,
+                        request_id,
+                        &[json!({"kind": "listing", "items": items})],
+                    )
+                    .await?;
                 }
                 WorkspaceOp::Upload {
                     name,
@@ -158,7 +170,11 @@ async fn delivery(
                     let size = receiving.len() as u64;
                     let mut result = json!({"kind": "uploaded", "received": size});
                     if last {
-                        let as_name = stored.get(name.as_str()).copied().unwrap_or(name.as_str()).to_owned();
+                        let as_name = stored
+                            .get(name.as_str())
+                            .copied()
+                            .unwrap_or(name.as_str())
+                            .to_owned();
                         result["file"] = json!({"path": format!("uploads/{as_name}"), "name": as_name, "size": size});
                         uploads.push((name, std::mem::take(&mut receiving)));
                     }
@@ -199,24 +215,36 @@ async fn gw_i_409_an_upload_without_a_live_sandbox_is_kept_at_once(pool: PgPool)
         let first = upload(f, &cookie, id, "My Report.pdf", vec![1_u8; 700].into()).await?;
         assert_eq!(
             first,
-            (201, json!({"path": "uploads/My_Report.pdf", "name": "My_Report.pdf", "size": 700}))
+            (
+                201,
+                json!({"path": "uploads/My_Report.pdf", "name": "My_Report.pdf", "size": 700})
+            )
         );
         let second = upload(f, &cookie, id, "My Report.pdf", vec![2_u8; 700].into()).await?;
         assert_eq!(second.0, 201);
         assert_eq!(second.1["path"], "uploads/My_Report-2.pdf");
         // Docker's limits: the upload space, and the per-file limit while the body streams.
         let full = upload(f, &cookie, id, "c.bin", vec![0_u8; 700].into()).await?;
-        assert_eq!((full.0, &full.1["error"]["code"]), (409, &json!("uploads_full")));
+        assert_eq!(
+            (full.0, &full.1["error"]["code"]),
+            (409, &json!("uploads_full"))
+        );
         let streamed = reqwest::Body::wrap_stream(futures::stream::iter(
             [vec![0_u8; 700], vec![0_u8; 700]].map(Ok::<_, std::io::Error>),
         ));
         let large = upload(f, &cookie, id, "d.bin", streamed).await?;
-        assert_eq!((large.0, &large.1["error"]["code"]), (413, &json!("upload_too_large")));
+        assert_eq!(
+            (large.0, &large.1["error"]["code"]),
+            (413, &json!("upload_too_large"))
+        );
         // A read share cannot upload.
         let (reader, reader_cookie) = f.member("reader@example.invalid").await?;
         let shared = f
             .client
-            .put(f.url(&format!("/api/v1/workspaces/{workspace}/shares/{}", reader.id)))
+            .put(f.url(&format!(
+                "/api/v1/workspaces/{workspace}/shares/{}",
+                reader.id
+            )))
             .header("origin", f.origin())
             .header("cookie", &cookie)
             .json(&json!({"access": "read"}))
@@ -234,10 +262,19 @@ async fn gw_i_409_an_upload_without_a_live_sandbox_is_kept_at_once(pool: PgPool)
                 ("My_Report-2.pdf".to_owned(), vec![2_u8; 700]),
             ])
         );
-        let staged = f.config_storage_root().join("staged").join(workspace.to_string());
+        let staged = f
+            .config_storage_root()
+            .join("staged")
+            .join(workspace.to_string());
         assert_eq!(std::fs::metadata(&staged)?.permissions().mode() & 0o077, 0);
         // A message attaching them is accepted without a sandbox: it waits for a place like any other.
-        let status = message(f, &cookie, id, &["uploads/My_Report.pdf", "uploads/My_Report-2.pdf"]).await?;
+        let status = message(
+            f,
+            &cookie,
+            id,
+            &["uploads/My_Report.pdf", "uploads/My_Report-2.pdf"],
+        )
+        .await?;
         assert_eq!(status, 202);
         // Nothing was started for any of it.
         assert!(f.backend.created(id).is_none(), "no sandbox was started");
@@ -311,11 +348,23 @@ async fn gw_i_410_a_files_read_copies_kept_uploads_in_first(pool: PgPool) -> Tes
         let kept_upload = upload(f, &cookie, &id, "plan.md", b"# Plan\n".to_vec().into()).await?;
         assert_eq!(kept_upload.0, 201);
         // Opening the task's files starts its sandbox; the kept upload goes in before the listing is answered.
-        let listing = link::get(f, &format!("/api/v1/conversations/{id}/files?path=uploads"), &cookie);
+        let listing = link::get(
+            f,
+            &format!("/api/v1/conversations/{id}/files?path=uploads"),
+            &cookie,
+        );
         let mut runtime = started_runtime(f, &id).await?;
         let (asked, op) = link::request(&mut runtime).await?;
-        assert!(matches!(op, WorkspaceOp::List { ref path, .. } if path == "uploads"), "{op:?}");
-        link::reply(&mut runtime, asked, &[json!({"kind": "listing", "items": []})]).await?;
+        assert!(
+            matches!(op, WorkspaceOp::List { ref path, .. } if path == "uploads"),
+            "{op:?}"
+        );
+        link::reply(
+            &mut runtime,
+            asked,
+            &[json!({"kind": "listing", "items": []})],
+        )
+        .await?;
         let (asked, op) = link::request(&mut runtime).await?;
         let WorkspaceOp::Upload { name, last, .. } = op else {
             return Err(format!("expected the kept upload, got {op:?}").into());
@@ -325,9 +374,17 @@ async fn gw_i_410_a_files_read_copies_kept_uploads_in_first(pool: PgPool) -> Tes
             "file": {"path": "uploads/plan.md", "name": "plan.md", "size": 7}});
         link::reply(&mut runtime, asked, &[stored]).await?;
         let (asked, op) = link::request(&mut runtime).await?;
-        assert!(matches!(op, WorkspaceOp::List { ref path, .. } if path == "uploads"), "{op:?}");
+        assert!(
+            matches!(op, WorkspaceOp::List { ref path, .. } if path == "uploads"),
+            "{op:?}"
+        );
         let items = [link::item("plan.md", "file", 7)];
-        link::reply(&mut runtime, asked, &[json!({"kind": "listing", "items": items})]).await?;
+        link::reply(
+            &mut runtime,
+            asked,
+            &[json!({"kind": "listing", "items": items})],
+        )
+        .await?;
         let answer = listing.await??;
         assert_eq!(answer.status, 200);
         assert_eq!(answer.json()?["items"][0]["name"], "plan.md");
@@ -347,11 +404,20 @@ async fn gw_i_411_a_files_read_retires_an_idle_sandbox_for_its_place(pool: PgPoo
         let idle = f.conversation(owner.id).await?;
         let _idle_runtime = f.runtime(&idle).await?;
         let next = f.conversation(owner.id).await?;
-        let listing = link::get(f, &format!("/api/v1/conversations/{}/files", next.id), &cookie);
+        let listing = link::get(
+            f,
+            &format!("/api/v1/conversations/{}/files", next.id),
+            &cookie,
+        );
         let mut runtime = started_runtime(f, &next.id).await?;
         let (asked, op) = link::request(&mut runtime).await?;
         assert!(matches!(op, WorkspaceOp::List { .. }), "{op:?}");
-        link::reply(&mut runtime, asked, &[json!({"kind": "listing", "items": []})]).await?;
+        link::reply(
+            &mut runtime,
+            asked,
+            &[json!({"kind": "listing", "items": []})],
+        )
+        .await?;
         assert_eq!(listing.await??.status, 200);
         f.until_released(&idle.id).await
     })
@@ -368,7 +434,7 @@ async fn gw_i_411_a_files_read_is_refused_only_when_no_sandbox_can_go(pool: PgPo
         let _busy = busy_place(f).await?;
         let next = f.conversation(owner.id).await?;
         let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(std::time::Duration::from_mins(1))
             .build()?;
         let began = std::time::Instant::now();
         let answer = client
@@ -381,12 +447,25 @@ async fn gw_i_411_a_files_read_is_refused_only_when_no_sandbox_can_go(pool: PgPo
         let status = answer.status().as_u16();
         let retry = answer.headers().contains_key("retry-after");
         let body = answer.json::<Value>().await?;
-        assert_eq!((status, &body["error"]["code"]), (429, &json!("busy")), "{body} after {waited:?}");
+        assert_eq!(
+            (status, &body["error"]["code"]),
+            (429, &json!("busy")),
+            "{body} after {waited:?}"
+        );
         assert!(retry, "a refusal says when to ask again");
         // Half the request's bound (`io_timeout`, 10 s here) is spent waiting for a place; the rest is the start's.
-        assert!(waited >= std::time::Duration::from_secs(5), "it waited for a place: {waited:?}");
-        assert!(waited < std::time::Duration::from_secs(10), "refused within the request's bound: {waited:?}");
-        assert!(f.backend.created(&next.id).is_none(), "the busy sandbox kept its place");
+        assert!(
+            waited >= std::time::Duration::from_secs(5),
+            "it waited for a place: {waited:?}"
+        );
+        assert!(
+            waited < std::time::Duration::from_secs(10),
+            "refused within the request's bound: {waited:?}"
+        );
+        assert!(
+            f.backend.created(&next.id).is_none(),
+            "the busy sandbox kept its place"
+        );
         Ok(())
     })
     .await

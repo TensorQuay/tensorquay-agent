@@ -63,8 +63,7 @@ pub(crate) fn store_avoiding(
     }
     let temporary = format!("{TEMPORARY_PREFIX}{}", uuid::Uuid::now_v7().simple());
     let written = write(directory.as_fd(), &temporary, chunks);
-    let linked =
-        written.and_then(|()| link(directory.as_fd(), &temporary, &sanitise(name), taken));
+    let linked = written.and_then(|()| link(directory.as_fd(), &temporary, &sanitise(name), taken));
     let _ = sys::unlinkat(&directory, temporary.as_str(), AtFlags::empty());
     let stored = linked?;
     Ok(Stored {

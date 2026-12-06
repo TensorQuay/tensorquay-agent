@@ -66,7 +66,10 @@ async fn gw_i_057_block_image_storage_never_touches_a_workspace_tree()
     // Uploads kept for it while no sandbox ran are private, and go with it (ADR-0030's amendment of 6 Dec 2026).
     let kept = storage.staged(id).await?;
     assert_eq!(kept, root.path().join("staged").join(id.to_string()));
-    assert_eq!(std::fs::metadata(&kept)?.permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        std::fs::metadata(&kept)?.permissions().mode() & 0o777,
+        0o700
+    );
     std::fs::create_dir(kept.join("uploads"))?;
     std::fs::write(kept.join("uploads").join("a.txt"), b"a")?;
     // A same-named directory is never followed or removed beside an image; only the image goes.

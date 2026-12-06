@@ -18,7 +18,8 @@ const SCREENS: &str = "screens";
 const STAGED: &str = "staged";
 
 /// One lock per workspace for its kept uploads: keeping one, copying them in and reading the ledger never interleave.
-type KeptLocks = std::sync::Mutex<std::collections::HashMap<uuid::Uuid, Arc<tokio::sync::Mutex<()>>>>;
+type KeptLocks =
+    std::sync::Mutex<std::collections::HashMap<uuid::Uuid, Arc<tokio::sync::Mutex<()>>>>;
 
 #[derive(Clone)]
 pub(crate) struct Storage {
@@ -131,7 +132,10 @@ impl Storage {
     /// # Errors
     /// `503 store_unavailable` when the lock table was poisoned.
     pub fn kept_lock(&self, id: uuid::Uuid) -> Result<Arc<tokio::sync::Mutex<()>>, GatewayError> {
-        let mut locks = self.kept.lock().map_err(|_| GatewayError::StoreUnavailable)?;
+        let mut locks = self
+            .kept
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
         Ok(Arc::clone(locks.entry(id).or_default()))
     }
 

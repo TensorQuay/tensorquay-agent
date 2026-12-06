@@ -23,20 +23,29 @@ fn gw_i_410_attachments_follow_only_their_aliases() {
     follow(&mut attachments, &aliases);
     assert_eq!(
         attachments,
-        ["uploads/data-2.csv", "uploads/other.csv", "reports/data.csv"]
+        [
+            "uploads/data-2.csv",
+            "uploads/other.csv",
+            "reports/data.csv"
+        ]
     );
 }
 
 #[test]
 fn gw_i_410_the_ledger_records_what_was_stored_and_forgets_old_aliases() {
     let mut ledger = Ledger::default();
-    ledger.aliases.insert("a.txt".into(), ("a-2.txt".into(), 100));
+    ledger
+        .aliases
+        .insert("a.txt".into(), ("a-2.txt".into(), 100));
     ledger
         .aliases
         .insert("b.txt".into(), ("b-2.txt".into(), 100 + ALIAS_SECONDS));
     // Seven days on, the first alias goes; the second is younger.
     assert!(ledger.forget_old(100 + ALIAS_SECONDS));
-    assert_eq!(ledger.followed(), BTreeMap::from([("b.txt".into(), "b-2.txt".into())]));
+    assert_eq!(
+        ledger.followed(),
+        BTreeMap::from([("b.txt".into(), "b-2.txt".into())])
+    );
     assert!(!ledger.forget_old(100 + ALIAS_SECONDS));
     // A stored file replaces the listing, and a name stored now no longer names an older file.
     ledger.stored(BTreeMap::from([("old.bin".into(), 5)]), &stored("b.txt", 7));
@@ -56,7 +65,10 @@ fn gw_i_409_a_ledger_is_replaced_whole_and_an_unreadable_one_starts_again() -> R
     ledger.held.insert("x.csv".into(), 3);
     ledger.write(&path)?;
     assert_eq!(Ledger::read(&path).held, ledger.held);
-    assert!(!path.with_extension("json.new").exists(), "nothing left beside it");
+    assert!(
+        !path.with_extension("json.new").exists(),
+        "nothing left beside it"
+    );
     fs::write(&path, b"{not json")?;
     assert!(Ledger::read(&path).held.is_empty());
     Ok(())
@@ -88,7 +100,9 @@ fn gw_i_409_kept_names_avoid_the_snapshot_the_ledger_and_the_aliases() -> Result
     let mut ledger = Ledger::default();
     ledger.held.insert("report.pdf".into(), 12);
     ledger.held.insert("data.csv".into(), 4);
-    ledger.aliases.insert("plan.md".into(), ("plan-2.md".into(), now()));
+    ledger
+        .aliases
+        .insert("plan.md".into(), ("plan-2.md".into(), now()));
     ledger.write(&directory.join(LEDGER))?;
     let known = known(storage.path(), workspace, Some(snapshot), &directory);
     // Only `uploads/`'s own files; the ledger's size is the later one; an aliased name is taken but holds nothing.
@@ -101,7 +115,10 @@ fn gw_i_409_kept_names_avoid_the_snapshot_the_ledger_and_the_aliases() -> Result
         ])
     );
     // A snapshot that can't be read leaves the ledger.
-    assert_eq!(known_without_snapshot(storage.path(), workspace, &directory).len(), 3);
+    assert_eq!(
+        known_without_snapshot(storage.path(), workspace, &directory).len(),
+        3
+    );
     Ok(())
 }
 
@@ -118,7 +135,10 @@ fn gw_i_410_kept_uploads_go_oldest_first_and_a_left_temporary_is_swept() -> Resu
         let path = uploads.join(name);
         fs::write(&path, name)?;
         let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds.unsigned_abs());
-        fs::File::options().write(true).open(&path)?.set_modified(time)
+        fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(time)
     };
     at("later.txt", 2_000)?;
     at("b-first.txt", 1_000)?;
@@ -126,11 +146,17 @@ fn gw_i_410_kept_uploads_go_oldest_first_and_a_left_temporary_is_swept() -> Resu
     at(".hidden", 500)?;
     at(&format!("{TEMPORARY_PREFIX}left"), 500)?;
     fs::create_dir(uploads.join("folder"))?;
-    let names: Vec<String> = listed(directory.path())?.into_iter().map(|(name, _)| name).collect();
+    let names: Vec<String> = listed(directory.path())?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     assert_eq!(names, ["a-first.txt", "b-first.txt", "later.txt"]);
     sweep(directory.path())?;
     assert!(!uploads.join(format!("{TEMPORARY_PREFIX}left")).exists());
-    assert!(uploads.join(".hidden").exists(), "only an upload's temporary is swept");
+    assert!(
+        uploads.join(".hidden").exists(),
+        "only an upload's temporary is swept"
+    );
     // None kept yet: nothing listed, nothing swept.
     let empty = tempfile::tempdir()?;
     assert!(listed(empty.path())?.is_empty());

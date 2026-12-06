@@ -154,15 +154,22 @@ fn gw_i_409_a_kept_upload_skips_the_names_its_workspace_holds() -> Result {
             "abc",
         )?;
         stored.push(
-            link_avoiding(uploads.as_fd(), &temporary, "data.csv", |name| held.contains(&name))?
-                .ok_or("no free name")?,
+            link_avoiding(uploads.as_fd(), &temporary, "data.csv", |name| {
+                held.contains(&name)
+            })?
+            .ok_or("no free name")?,
         );
     }
     // Neither name the workspace holds, and the second never overwrites the first one kept here.
     assert_eq!(stored, ["data-3.csv", "data-4.csv"]);
     // Every candidate taken: no name, nothing linked.
     assert_eq!(
-        link_avoiding(uploads.as_fd(), &format!("{TEMPORARY_PREFIX}0"), "x.txt", |_| true)?,
+        link_avoiding(
+            uploads.as_fd(),
+            &format!("{TEMPORARY_PREFIX}0"),
+            "x.txt",
+            |_| true
+        )?,
         None
     );
     // Two stored names and their two temporaries, three bytes each: nothing else was linked.

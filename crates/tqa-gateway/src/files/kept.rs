@@ -87,6 +87,15 @@ impl Ledger {
         self.aliases.remove(&stored.name);
     }
 
+    /// Records the kept upload `name`, which the runtime stored, under its own name or another, at `now`.
+    fn copied(&mut self, name: &str, held: BTreeMap<String, u64>, stored: &UploadedFile, now: u64) {
+        self.stored(held, stored);
+        if stored.name != name {
+            self.aliases
+                .insert(name.to_owned(), (stored.name.clone(), now));
+        }
+    }
+
     /// The aliases, kept name to stored name.
     fn followed(&self) -> BTreeMap<String, String> {
         self.aliases
@@ -252,10 +261,7 @@ impl<'a> Keeper<'a> {
             };
             match super::linked::upload_via(via, &name, pieces(file), self.limits()).await {
                 Ok((stored, held)) => {
-                    ledger.stored(held, &stored);
-                    if stored.name != name {
-                        ledger.aliases.insert(name.clone(), (stored.name, now));
-                    }
+                    ledger.copied(&name, held, &stored, now);
                     changed = true;
                     let directory = directory.clone();
                     blocking(move || remove_kept(&directory, &name)).await?;
@@ -293,7 +299,10 @@ impl<'a> Keeper<'a> {
                 drop(tqa_tools::workspace_tree::upload::directory(root.as_fd())?);
             }
             for (name, _) in kept {
-                std::fs::copy(from.join(DIRECTORY).join(&name), to.join(DIRECTORY).join(&name))?;
+                std::fs::copy(
+                    from.join(DIRECTORY).join(&name),
+                    to.join(DIRECTORY).join(&name),
+                )?;
             }
             match std::fs::copy(from.join(LEDGER), to.join(LEDGER)) {
                 Ok(_) => Ok(()),

@@ -351,7 +351,9 @@ where
     S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
 {
     let held = uploads_held(via).await?;
-    let used = held.values().fold(0_u64, |used, size| used.saturating_add(*size));
+    let used = held
+        .values()
+        .fold(0_u64, |used, size| used.saturating_add(*size));
     let mut incoming = Incoming {
         body,
         buffer: Vec::new(),
