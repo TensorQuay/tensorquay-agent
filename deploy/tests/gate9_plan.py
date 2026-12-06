@@ -42,7 +42,7 @@ FIGURES = {
 FLOORS = {"PERF-001": 0.05, "PERF-002": 0.5, "PERF-003": 1.0, "PERF-010": 50.0, "PERF-011": 50.0,
           "cpu_p95_percent": 2.0, "rss_peak_bytes": 10_000_000}
 # Results each run writes: PERF-010 a fresh-sandbox and a returning-task one; PERF-011 the first start, a new task, a
-# returning task and a new task's upload
+# returning task and a new task's first files listing (until 18.4.0 its first upload, which started the VM then)
 PARTS = {"PERF-010": 2, "PERF-011": 4}
 TAG = re.compile(r"(TQA_[A-Z_]+_IMAGE)=(sha256:[0-9a-f]{64})")
 

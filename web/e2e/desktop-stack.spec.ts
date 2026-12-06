@@ -188,7 +188,8 @@ async function openScreen(page: Page) {
 
 /**
  * The Live picture's mean brightness (0 black to 255 white) over the whole frame, read from its canvas as the page
- * draws it, with the frame's size: an empty canvas reads as size 0.
+ * draws it, with the frame's size and its mean opacity: an empty canvas reads as size 0, and a sized one the screen
+ * client hasn't drawn yet reads as opacity 0 (its pixels are transparent, so their brightness also reads 0).
  */
 async function liveBrightness(page: Page) {
   return panel(page)
@@ -197,7 +198,12 @@ async function liveBrightness(page: Page) {
     .evaluate((canvas: HTMLCanvasElement) => {
       const context = canvas.getContext("2d", { willReadFrequently: true });
       if (!context || canvas.width === 0 || canvas.height === 0)
-        return { width: canvas.width, height: canvas.height, mean: 0 };
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          mean: 0,
+          alpha: 0,
+        };
       const pixels = context.getImageData(
         0,
         0,
@@ -205,12 +211,16 @@ async function liveBrightness(page: Page) {
         canvas.height,
       ).data;
       let sum = 0;
-      for (let i = 0; i < pixels.length; i += 4)
+      let opaque = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
         sum += (pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0);
+        opaque += pixels[i + 3] ?? 0;
+      }
       return {
         width: canvas.width,
         height: canvas.height,
         mean: Math.round(sum / (pixels.length / 4) / 3),
+        alpha: Math.round(opaque / (pixels.length / 4)),
       };
     });
 }
@@ -327,8 +337,23 @@ test("WEB-E2E-072 Take over and Hand back: control, Expand, the keyboard, a relo
   ).toBeVisible();
   // SBX-C-024 (real-world use before 17.0): the desktop's browser restarts at the grant, and the Live picture is never
   // black meanwhile: at the grant, then 1 s and 2 s after it. One sample each, so a shorter black gap passes unseen.
-  const seen: { at: number; width: number; height: number; mean: number }[] =
-    [];
+  // The picture must have its first frame before Take over: the panel says "Watching." from the gateway's first
+  // control message, before the screen client's own handshake and first frame (about 100 ms more), and a grant that
+  // came first was sampled on the undrawn canvas, whose transparent pixels read 0 like black (the 18.4.0 integration,
+  // 6 Dec 2026: 7 of 30 runs of these steps; a person sees the panel's own surface then, WEB-U-477, never black).
+  await expect
+    .poll(async () => (await liveBrightness(page)).alpha, {
+      message: "the Live picture's first frame before Take over",
+      timeout: scaled(30_000),
+    })
+    .toBe(255);
+  const seen: {
+    at: number;
+    width: number;
+    height: number;
+    mean: number;
+    alpha: number;
+  }[] = [];
   await takeOver(page, async () => {
     const granted = Date.now();
     for (const at of [0, 1, 2]) {
