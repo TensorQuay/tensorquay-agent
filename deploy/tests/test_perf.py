@@ -374,7 +374,8 @@ class MicrovmFilesStartTests(unittest.TestCase):
         with patch.object(perf_start, "time", self.clock()), \
                 patch.object(perf_start, "vm_hosts", side_effect=lambda _stack, task: steps.append("hosts") or []), \
                 patch.object(perf_start, "vm_host_times", return_value=(1000.2, 1000.3, 1000.7)), \
-                patch.object(perf_start, "delete_task", side_effect=lambda _stack, task: steps.append("deleted " + task)):
+                patch.object(perf_start, "delete_task",
+                             side_effect=lambda _stack, task: steps.append("deleted " + task)):
             total, split = perf_start.vm_files(stack)
         self.assertEqual(sent, [("POST", "http://gw/api/v1/conversations/c1/uploads?name=data.csv", b"a,b\n1,2\n"),
                                 ("GET", "http://gw/api/v1/conversations/c1/files?path=uploads", None)])
@@ -388,7 +389,8 @@ class MicrovmFilesStartTests(unittest.TestCase):
 
     def test_an_upload_that_starts_a_vm_fails_the_sample(self):
         stack, sent = self.stack()
-        with patch.object(perf_start, "time", self.clock()), patch.object(perf_start, "vm_hosts", return_value=["host"]):
+        with patch.object(perf_start, "time", self.clock()), \
+                patch.object(perf_start, "vm_hosts", return_value=["host"]):
             with self.assertRaisesRegex(Exception, "an upload with no sandbox running started a VM host"):
                 perf_start.vm_files(stack)
         self.assertEqual([method for method, _url, _data in sent], ["POST"])

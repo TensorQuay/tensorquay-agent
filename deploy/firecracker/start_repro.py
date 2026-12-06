@@ -7,10 +7,11 @@ registered, 1 start in 31; `docs/evals/gate-8.md`, finding 1). Two modes, each o
 
 `product`: each start is a new task's first upload and then its first files listing (as PERF-011's files sample):
 the gateway keeps the upload without a VM (ADR-0030's amendment of 6 Dec 2026; until 18.4.0 the upload started it) and
-the listing starts the VM; then the task is deleted and its VM host is waited out. A failed start is recorded and the loop goes on; it stops early only after
-`MAX_CONSECUTIVE_FAILURES` failures in a row, so a broken stack isn't hammered. The engine's own record of every VM
-host's end (`die` with its exit code) and every VM host's log come from the stack's recorder; the gateway's WARN lines
-say what it saw (SBX-F-038 names a crash's step or Firecracker's code).
+the listing starts the VM; then the task is deleted and its VM host is waited out. A failed start is recorded and
+the loop goes on; it stops early only after `MAX_CONSECUTIVE_FAILURES` failures in a row, so a broken stack isn't
+hammered. The engine's own record of every VM host's end (`die` with its exit code) and every VM host's log come
+from the stack's recorder; the gateway's WARN lines say what it saw (SBX-F-038 names a crash's step or Firecracker's
+code).
 
 `bare`: one task's VM host is cloned from `docker inspect`: the same image, user, capabilities, devices, limits and
 network, with copies of its `/vm` files (made by a helper container, so owners and modes stay), and none of the
