@@ -469,9 +469,10 @@ impl SandboxManager {
     }
 
     /// Makes room for a files request that must start its task's sandbox while no place is free (ADR-0030's amendment
-    /// of 6 Dec 2026, point 5), as for queued work: a lease holder that may hand over (idle or dead) is retired; else
-    /// the least recently active idle sandbox of the task's owner, else anyone's, is asked to retire. The request
-    /// itself never queues: it asks again for a place while it waits.
+    /// of 6 Dec 2026, point 5), as for queued work: a lease holder that may hand over (idle or dead) is retired; for an
+    /// owner at its cap, the least recently active idle sandbox of its own; on a full host, the owner's, else anyone's.
+    /// Nobody else's sandbox goes when that frees no place for this one. The request itself never queues: it asks
+    /// again for a place while it waits.
     ///
     /// # Errors
     /// A bounded store failure.
@@ -497,8 +498,26 @@ impl SandboxManager {
         if let Some(block) = self.lease_block(conversation).await? {
             return self.hand_over(block);
         }
+        let (on_host, of_owner) = self
+            .bounded(async {
+                let count = sqlx::query_scalar!("SELECT count(*) FROM sandbox_instances")
+                    .fetch_one(&self.services.pool)
+                    .await?
+                    .unwrap_or(0);
+                let owned = sqlx::query_scalar!("SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE c.owner_id=(SELECT owner_id FROM conversations WHERE id=$1)", conversation)
+                    .fetch_one(&self.services.pool)
+                    .await?
+                    .unwrap_or(0);
+                Ok((count, owned))
+            })
+            .await?;
+        let limits = self.services.settings.current().limits;
         let owner = self.owner(conversation).await?;
-        if self.evict_one(Some(owner), false).await?.is_none() {
+        if of_owner >= i64::from(limits.per_user) {
+            self.evict_one(Some(owner), false).await?;
+        } else if on_host >= i64::from(limits.slots)
+            && self.evict_one(Some(owner), false).await?.is_none()
+        {
             self.evict_one(None, false).await?;
         }
         Ok(())

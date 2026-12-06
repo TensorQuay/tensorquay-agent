@@ -165,9 +165,18 @@ impl Storage {
         let path = self.root.join("workspaces").join(id.to_string());
         let image = path.with_extension("ext4");
         let kept = self.staged_path(id);
+        // Its kept uploads go with it (ADR-0030's amendment of 6 Dec 2026, point 6), under their lock, so an upload
+        // being kept meanwhile goes too; then the lock itself, so the table holds only workspaces that exist.
+        let lock = self.kept_lock(id)?;
+        let removed = {
+            let _kept = lock.lock().await;
+            crate::io::bounded(self.timeout, &self.cancel, remove_tree(&kept)).await
+        };
+        if let Ok(mut locks) = self.kept.lock() {
+            locks.remove(&id);
+        }
+        removed?;
         crate::io::bounded(self.timeout, &self.cancel, async {
-            // Its kept uploads go with it (ADR-0030's amendment of 6 Dec 2026, point 6).
-            remove_tree(&kept).await?;
             match tokio::fs::remove_file(&image).await {
                 Ok(()) => return Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

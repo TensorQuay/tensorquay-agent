@@ -20,7 +20,7 @@ fn gw_i_410_attachments_follow_only_their_aliases() {
         "uploads/other.csv".to_owned(),
         "reports/data.csv".to_owned(),
     ];
-    follow(&mut attachments, &aliases);
+    assert_eq!(follow(&mut attachments, &aliases), ["data.csv"]);
     assert_eq!(
         attachments,
         [
@@ -28,6 +28,28 @@ fn gw_i_410_attachments_follow_only_their_aliases() {
             "uploads/other.csv",
             "reports/data.csv"
         ]
+    );
+}
+
+#[test]
+fn gw_i_410_a_delivered_message_uses_its_aliases_up() {
+    let mut ledger = Ledger::default();
+    ledger
+        .aliases
+        .insert("data.csv".into(), ("data-2.csv".into(), 100));
+    ledger
+        .aliases
+        .insert("plan.md".into(), ("plan-2.md".into(), 100));
+    let mut first = vec!["uploads/data.csv".to_owned()];
+    assert!(ledger.follow_once(&mut first));
+    assert_eq!(first, ["uploads/data-2.csv"]);
+    // The next message naming `data.csv` means the file under that name now; an alias no message used stays.
+    let mut later = vec!["uploads/data.csv".to_owned()];
+    assert!(!ledger.follow_once(&mut later));
+    assert_eq!(later, ["uploads/data.csv"]);
+    assert_eq!(
+        ledger.followed(),
+        BTreeMap::from([("plan.md".into(), "plan-2.md".into())])
     );
 }
 

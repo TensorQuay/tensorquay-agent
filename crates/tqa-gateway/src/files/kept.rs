@@ -4,7 +4,7 @@
 //! oldest first, before the gateway next uses a live sandbox on it: before a user message is delivered and before a
 //! person's files request is answered. A ledger beside the kept files says what the workspace's `uploads/` held when the
 //! gateway last listed it (names a kept upload avoids, and the upload space they use), and which kept names the
-//! runtime stored under another name.
+//! runtime stored under another name, until a message attaches them.
 use std::{
     collections::{BTreeMap, BTreeSet},
     os::fd::AsFd,
@@ -41,12 +41,13 @@ const LEDGER: &str = "ledger.json";
 const PIECE: usize = tqa_types::WORKSPACE_CHUNK_BYTES;
 
 /// What a workspace's `uploads/` was last seen to hold, and the kept names stored under another name.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct Ledger {
     /// The regular files of `uploads/` when the gateway last listed it, by name, with their sizes.
     #[serde(default)]
     held: BTreeMap<String, u64>,
-    /// A kept name the runtime stored under another name: that name, and when (Unix seconds).
+    /// A kept name the runtime stored under another name, which no message has attached yet: that name, and when
+    /// (Unix seconds).
     #[serde(default)]
     aliases: BTreeMap<String, (String, u64)>,
 }
@@ -102,6 +103,17 @@ impl Ledger {
             .iter()
             .map(|(kept, (stored, _))| (kept.clone(), stored.clone()))
             .collect()
+    }
+
+    /// Points each of a delivered message's attachments that names an aliased kept name at the stored file, and
+    /// forgets each alias so used: that message carried the person's upload, and a later one naming the name means
+    /// the file under it then (one the person picked from the files, say). Whether any was used.
+    fn follow_once(&mut self, attachments: &mut [String]) -> bool {
+        let used = follow(attachments, &self.followed());
+        for name in &used {
+            self.aliases.remove(name);
+        }
+        !used.is_empty()
     }
 }
 
@@ -226,7 +238,10 @@ impl<'a> Keeper<'a> {
     }
 
     /// Copies every kept upload of `workspace` into it through `via`, oldest first, removing each once the runtime
-    /// has stored it, and answers the aliases. A failed copy keeps that upload and the later ones for the next time.
+    /// has stored it, then points `attachments` (a message being delivered, else none) at the files their kept names
+    /// were stored as. A copy the workspace refuses for good (its upload space taken meanwhile by files made inside,
+    /// or a lower per-file limit) keeps that upload and goes on with the next; any other failure keeps it and the
+    /// later ones for the next time.
     ///
     /// # Errors
     /// Host I/O failures of the kept files or the ledger; a copy's own failure is logged.
@@ -234,10 +249,11 @@ impl<'a> Keeper<'a> {
         &self,
         workspace: Uuid,
         via: &Via<'_>,
-    ) -> Result<BTreeMap<String, String>, GatewayError> {
+        attachments: &mut [String],
+    ) -> Result<(), GatewayError> {
         let directory = self.storage.staged_path(workspace);
         if !tokio::fs::try_exists(&directory).await.unwrap_or(false) {
-            return Ok(BTreeMap::new());
+            return Ok(());
         }
         let lock = self.storage.kept_lock(workspace)?;
         let _kept = lock.lock().await;
@@ -253,18 +269,28 @@ impl<'a> Keeper<'a> {
         };
         let now = now();
         let mut changed = ledger.forget_old(now);
-        for (name, _) in kept {
+        for (name, size) in kept {
             let file = {
                 let directory = directory.clone();
                 let name = name.clone();
                 blocking(move || open_kept(&directory, &name)).await?
             };
-            match super::linked::upload_via(via, &name, pieces(file), self.limits()).await {
+            match super::linked::upload_via(via, &name, pieces(file), self.limits(), Some(size))
+                .await
+            {
                 Ok((stored, held)) => {
                     ledger.copied(&name, held, &stored, now);
-                    changed = true;
-                    let directory = directory.clone();
-                    blocking(move || remove_kept(&directory, &name)).await?;
+                    // Recorded, then removed, in one blocking step that runs to its end even when the request that
+                    // asked is dropped: an upload the runtime stored is never copied again, nor its alias lost.
+                    let settled = (directory.clone(), ledger.clone());
+                    blocking(move || settle(&settled.0, &settled.1, &name)).await?;
+                    changed = false;
+                }
+                Err(
+                    error @ (GatewayError::UploadTooLarge | GatewayError::Conflict("uploads_full")),
+                ) => {
+                    tracing::warn!(workspace_id = %workspace, code = error.code(),
+                        "a kept upload was refused by its workspace; it stays kept, and the next ones go in");
                 }
                 Err(error) => {
                     tracing::warn!(workspace_id = %workspace, code = error.code(),
@@ -273,11 +299,11 @@ impl<'a> Keeper<'a> {
                 }
             }
         }
-        let followed = ledger.followed();
+        changed |= ledger.follow_once(attachments);
         if changed {
             blocking(move || ledger.write(&ledger_path)).await?;
         }
-        Ok(followed)
+        Ok(())
     }
 
     /// Copies the kept uploads of `source`, and its ledger, to a new fork of it.
@@ -315,15 +341,15 @@ impl<'a> Keeper<'a> {
 
     /// [`Self::copy_in`] before a person's files request is answered: a failure is logged, never refused.
     pub(crate) async fn copy_in_for_request(&self, workspace: Uuid, via: &Via<'_>) {
-        if let Err(error) = self.copy_in(workspace, via).await {
+        if let Err(error) = self.copy_in(workspace, via, &mut []).await {
             tracing::warn!(workspace_id = %workspace, code = error.code(), "kept uploads were not copied in");
         }
     }
 }
 
 /// Just before a user message is handed to the runtime of `id`: on a microVM workspace its kept uploads go in first,
-/// and an attachment naming a kept upload the runtime stored under another name names the stored file. Logged on
-/// failure; the message is never held back.
+/// and an attachment naming a kept upload the runtime stored under another name names the stored file (once: see
+/// [`Ledger::follow_once`]). Logged on failure; the message is never held back.
 pub(crate) async fn before_delivery(
     services: &crate::manager::Services,
     config: &GatewayConfig,
@@ -356,25 +382,29 @@ pub(crate) async fn before_delivery(
             timeout: config.io_timeout(),
             cancel: &services.cancel,
         };
-        let aliases = keeper.copy_in(binding.id, &via).await?;
-        follow(attachments, &aliases);
-        Ok::<(), GatewayError>(())
+        keeper.copy_in(binding.id, &via, attachments).await
     };
     if let Err(error) = delivered.await {
         tracing::warn!(conversation = %id, code = error.code(), "kept uploads were not copied in before delivery");
     }
 }
 
-/// Points each attachment that names an aliased kept name at the stored file.
-pub(crate) fn follow(attachments: &mut [String], aliases: &BTreeMap<String, String>) {
+/// Points each attachment that names an aliased kept name at the stored file; the kept names followed.
+pub(crate) fn follow(
+    attachments: &mut [String],
+    aliases: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut used = Vec::new();
     for attachment in attachments {
-        if let Some(stored) = attachment
+        if let Some((kept, stored)) = attachment
             .strip_prefix(&format!("{DIRECTORY}/"))
-            .and_then(|name| aliases.get(name))
+            .and_then(|name| aliases.get_key_value(name))
         {
+            used.push(kept.clone());
             *attachment = format!("{DIRECTORY}/{stored}");
         }
     }
+    used
 }
 
 /// The names the workspace is known to hold, with their sizes: its latest snapshot's `uploads/` files, what the ledger
@@ -403,6 +433,12 @@ fn known(
         known.entry(kept).or_insert(0);
     }
     known
+}
+
+/// Records `ledger` for the kept upload `name` the runtime stored, then removes that kept file.
+fn settle(directory: &Path, ledger: &Ledger, name: &str) -> Result<(), GatewayError> {
+    ledger.write(&directory.join(LEDGER))?;
+    remove_kept(directory, name)
 }
 
 /// Removes temporary files left by uploads that never finished. Only with the workspace's lock held: no upload is

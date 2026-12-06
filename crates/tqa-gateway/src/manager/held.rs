@@ -370,6 +370,10 @@ impl SandboxManager {
         // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
         crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame).await;
         crate::files::changes::before_delivery(&self.services, &self.config, id, &frame).await;
+        // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
+        if let Some(turn) = slot.turns.lock().turn.as_mut() {
+            turn.at = Instant::now();
+        }
         // A channel's wake in this turn is the one its run is charged to (ADR-0014's amendment of 20 Nov 2026, A5):
         // marked before the hand-over, since the run may start before anything after it, and unmarked if it fails.
         let conversation = crate::conversations::uuid(id)?;

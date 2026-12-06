@@ -90,19 +90,24 @@ Dec 2026 the Product Owner chose that an upload must never need a place, as on D
 2. **Kept uploads go in first.** Before the gateway uses a live sandbox on that workspace, it copies every kept upload
    into `uploads/` through the workspace service (the same `upload` operation), oldest first, and removes each kept
    copy once the runtime has stored it: before a user message is delivered (and before that message's run-changes
-   snapshot), and before a files request is answered. A failed copy keeps the upload for the next time and is logged;
-   it never holds a message back.
+   snapshot), and before a files request is answered. Each copy is recorded and its kept file removed in one step,
+   so a request that goes away never leaves an upload to be copied twice. A copy the workspace refuses for good (its
+   upload space taken meanwhile by files made inside it, or a lower per-file limit) keeps that upload until there is
+   room and goes on with the next; any other failed copy keeps it and the later ones for the next time. Failures are
+   logged; they never hold a message back.
 3. **A name taken inside is followed.** The runtime names a copied upload as Docker would. If it stores it under
-   another name (a file the gateway did not know of, such as one the agent made, took the name), the message being
-   delivered names the stored file, and for 7 days a message that names the kept name attaches the stored file.
+   another name (a file the gateway did not know of, such as one the agent made, took the name), the next message
+   delivered that names the kept name, within 7 days, names the stored file: it carries the person's upload. A later
+   message naming that name means the file under it then, as one picked from the files does.
 4. **Attachments are checked without a sandbox** when each names a kept upload. A message naming a file that only the
    sandbox holds still needs it, as before.
 5. **A read makes room.** A files request that must start the task's sandbox while every place is held asks for the
-   least recently active idle sandbox to retire, as queued work does (a lease holder that may hand over goes first; a
-   busy or pinned sandbox never goes), and waits for a place for up to half the gateway's I/O bound (`io_timeout`,
+   least recently active idle sandbox to retire, as queued work does: a lease holder that may hand over goes first; for
+   an owner at its cap, only an idle sandbox of its own; on a full host, the owner's, else anyone's; a busy or pinned
+   sandbox never goes, and nobody else's goes when that frees no place for this one. It waits for a place for up to half the gateway's I/O bound (`io_timeout`,
    which bounds every request; 5 s by default), leaving the rest for the start. Only then is it refused, `429 busy`
    with `Retry-After`. The web says it is waiting for a free place and asks again by itself.
-6. Kept uploads are removed with their workspace.
+6. Kept uploads are removed with their workspace, and copied with a fork before its image.
 
 **Consequences.**
 
@@ -110,6 +115,11 @@ Dec 2026 the Product Owner chose that an upload must never need a place, as on D
 - The next run starts after its kept uploads are copied in, at the link's speed.
 - Kept uploads use the gateway's storage, at most the upload space per workspace.
 - Opening the files of a stopped task can still wait while every place runs a task, and the page says so.
+- The transcript shows what the agent was given: the stored name, where the runtime stored an upload under another
+  name than the one the person was given.
+- A kept upload the workspace refuses for good stays kept until there is room; a message that attached it reaches the
+  agent without it, as on Docker when a file goes between the check and the delivery.
+- A fork taken while kept uploads go into its source may hold one of them twice, the second under the next free name.
 
 ## Links
 

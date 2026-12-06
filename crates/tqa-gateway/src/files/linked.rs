@@ -334,10 +334,13 @@ pub(super) async fn upload<S, E>(
 where
     S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
 {
-    Ok(upload_via(&via(state, link), name, body, limits).await?.0)
+    Ok(upload_via(&via(state, link), name, body, limits, None)
+        .await?
+        .0)
 }
 
-/// As [`upload`], through `via`; also the files `uploads/` held before it, by name with their sizes.
+/// As [`upload`], through `via`; also the files `uploads/` held before it, by name with their sizes. A body whose
+/// `size` is known is refused over a limit before any of it goes.
 ///
 /// # Errors
 /// As [`upload`].
@@ -346,6 +349,7 @@ pub(crate) async fn upload_via<S, E>(
     name: &str,
     body: S,
     limits: super::upload::Limits,
+    size: Option<u64>,
 ) -> Result<(tqa_types::UploadedFile, BTreeMap<String, u64>), GatewayError>
 where
     S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
@@ -364,6 +368,14 @@ where
     };
     if used > limits.per_workspace {
         return Err(GatewayError::Conflict("uploads_full"));
+    }
+    if let Some(size) = size {
+        if size > limits.per_file {
+            return Err(GatewayError::UploadTooLarge);
+        }
+        if size > incoming.space {
+            return Err(GatewayError::Conflict("uploads_full"));
+        }
     }
     let upload_id = via.links.workspace.upload_id();
     let mut offset = 0;

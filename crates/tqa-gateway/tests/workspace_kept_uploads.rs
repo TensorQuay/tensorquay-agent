@@ -319,10 +319,11 @@ async fn gw_i_410_kept_uploads_go_in_before_the_message_under_the_name_stored(
         );
         assert_eq!(attachments(&first.message), ["uploads/data-2.csv"]);
         assert!(kept(f, workspace)?.is_empty(), "nothing stays kept once stored");
-        // A later message naming the kept name attaches the stored file: checked, and delivered, under that name.
+        // That message carried the person's upload. A later one naming `data.csv` means the file under that name now
+        // (picked from the files, which show both): checked, and delivered, as named.
         let (sent, checked) = tokio::join!(message(f, &cookie, &id, &["uploads/data.csv"]), async {
             let (asked, op) = link::request(&mut runtime).await?;
-            assert_eq!(op, WorkspaceOp::Stat { paths: vec!["uploads/data-2.csv".into()] });
+            assert_eq!(op, WorkspaceOp::Stat { paths: vec!["uploads/data.csv".into()] });
             let stats = json!({"kind": "stats", "items": [{"exists": true, "kind": "file", "size": 4}]});
             link::reply(&mut runtime, asked, &[stats]).await?;
             Ok::<_, Box<dyn std::error::Error>>(())
@@ -331,7 +332,7 @@ async fn gw_i_410_kept_uploads_go_in_before_the_message_under_the_name_stored(
         assert_eq!(sent?, 202);
         let second = delivery(&mut runtime, &[], &BTreeMap::new(), &files).await?;
         assert!(second.uploads.is_empty(), "nothing more to copy");
-        assert_eq!(attachments(&second.message), ["uploads/data-2.csv"]);
+        assert_eq!(attachments(&second.message), ["uploads/data.csv"]);
         Ok(())
     })
     .await
@@ -370,15 +371,19 @@ async fn gw_i_410_a_files_read_copies_kept_uploads_in_first(pool: PgPool) -> Tes
             return Err(format!("expected the kept upload, got {op:?}").into());
         };
         assert_eq!((name.as_str(), last), ("plan.md", true));
+        // The agent made a `plan.md` meanwhile: the person's is stored as `plan-2.md`.
         let stored = json!({"kind": "uploaded", "received": 7,
-            "file": {"path": "uploads/plan.md", "name": "plan.md", "size": 7}});
+            "file": {"path": "uploads/plan-2.md", "name": "plan-2.md", "size": 7}});
         link::reply(&mut runtime, asked, &[stored]).await?;
         let (asked, op) = link::request(&mut runtime).await?;
         assert!(
             matches!(op, WorkspaceOp::List { ref path, .. } if path == "uploads"),
             "{op:?}"
         );
-        let items = [link::item("plan.md", "file", 7)];
+        let items = [
+            link::item("plan-2.md", "file", 7),
+            link::item("plan.md", "file", 9),
+        ];
         link::reply(
             &mut runtime,
             asked,
@@ -387,7 +392,114 @@ async fn gw_i_410_a_files_read_copies_kept_uploads_in_first(pool: PgPool) -> Tes
         .await?;
         let answer = listing.await??;
         assert_eq!(answer.status, 200);
-        assert_eq!(answer.json()?["items"][0]["name"], "plan.md");
+        assert_eq!(answer.json()?["items"][0]["name"], "plan-2.md");
+        // The message the person was writing still names the upload as they were told: it gets their file, once.
+        let files: Files = [
+            ("uploads/plan.md".to_owned(), b"# Agent
+
+".to_vec()),
+            ("uploads/plan-2.md".to_owned(), b"# Plan
+".to_vec()),
+        ]
+        .into();
+        for (named, delivered) in [("plan-2.md", "uploads/plan-2.md"), ("plan.md", "uploads/plan.md")] {
+            let (sent, checked) = tokio::join!(message(f, &cookie, &id, &["uploads/plan.md"]), async {
+                let (asked, op) = link::request(&mut runtime).await?;
+                assert_eq!(op, WorkspaceOp::Stat { paths: vec![format!("uploads/{named}")] });
+                let stats = json!({"kind": "stats", "items": [{"exists": true, "kind": "file", "size": 7}]});
+                link::reply(&mut runtime, asked, &[stats]).await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            });
+            checked?;
+            assert_eq!(sent?, 202);
+            let sent = delivery(&mut runtime, &[], &BTreeMap::new(), &files).await?;
+            assert_eq!(attachments(&sent.message), [delivered]);
+        }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-410
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_410_a_kept_upload_the_workspace_refuses_holds_none_of_the_next_back(
+    pool: PgPool,
+) -> TestResult {
+    let config = firecracker("[files]\nupload_bytes=1024\nuploads_bytes=2048\n");
+    support::run_configured(pool, None, &config, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = conversation.id.clone();
+        let workspace = workspace_of(f, &id).await?;
+        for (name, size) in [("a.txt", 100), ("b.bin", 900), ("c.txt", 100)] {
+            let (status, _) = upload(f, &cookie, &id, name, vec![b'x'; size].into()).await?;
+            assert_eq!(status, 201, "{name} is kept");
+        }
+        assert_eq!(message(f, &cookie, &id, &["uploads/c.txt"]).await?, 202);
+        // Code in the sandbox filled `uploads/` meanwhile (1500 of 2048 bytes): `b.bin` no longer fits, and is refused
+        // before any of it goes; `c.txt` still goes in before the message.
+        let mut runtime = started_runtime(f, &id).await?;
+        let sent = delivery(
+            &mut runtime,
+            &[("big.bin", 1500)],
+            &BTreeMap::new(),
+            &Files::new(),
+        )
+        .await?;
+        let copied: Vec<&str> = sent.uploads.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(copied, ["a.txt", "c.txt"]);
+        assert_eq!(attachments(&sent.message), ["uploads/c.txt"]);
+        let left: Vec<String> = kept(f, workspace)?.into_keys().collect();
+        assert_eq!(
+            left,
+            ["b.bin"],
+            "the refused upload stays kept for when there is room"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-411
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_411_a_files_read_retires_nobody_elses_sandbox_for_its_owners_cap(
+    pool: PgPool,
+) -> TestResult {
+    let config = firecracker("[admission]\nslots=3\nper_user=1\n");
+    support::run_configured(pool, None, &config, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        // The owner's one place runs a turn; another person's finished task idles; a place is free on the host.
+        let own = f.conversation(owner.id).await?;
+        let mut own_runtime = f.runtime(&own).await?;
+        own_runtime.send(&started("own")?).await?;
+        f.until_sequence(&own.id, 1).await?;
+        let (other, _) = f.member("idle@example.invalid").await?;
+        let idle = f.conversation(other.id).await?;
+        let _idle_runtime = f.runtime(&idle).await?;
+        let next = f.conversation(owner.id).await?;
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_mins(1))
+            .build()?;
+        let answer = client
+            .get(f.url(&format!("/api/v1/conversations/{}/files", next.id)))
+            .header("origin", f.origin())
+            .header("cookie", &cookie)
+            .send()
+            .await?;
+        assert_eq!(
+            answer.status().as_u16(),
+            429,
+            "only the owner's own place would do"
+        );
+        // Retiring the other person's sandbox would free a place this read can't use.
+        let live: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1")
+                .bind(uuid::Uuid::parse_str(idle.id.as_str())?)
+                .fetch_one(&f.pool)
+                .await?;
+        assert_eq!(live, 1, "the other person's idle sandbox stays");
         Ok(())
     })
     .await

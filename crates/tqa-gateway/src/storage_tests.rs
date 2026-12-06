@@ -72,12 +72,20 @@ async fn gw_i_057_block_image_storage_never_touches_a_workspace_tree()
     );
     std::fs::create_dir(kept.join("uploads"))?;
     std::fs::write(kept.join("uploads").join("a.txt"), b"a")?;
+    drop(storage.kept_lock(id)?);
     // A same-named directory is never followed or removed beside an image; only the image goes.
     std::fs::create_dir(storage.workspace_path(id))?;
     std::fs::write(storage.workspace_path(id).join("keep"), b"x")?;
     storage.remove_workspace_tree(id).await?;
     assert!(!image.exists());
     assert!(!kept.exists());
+    assert!(
+        !storage
+            .kept
+            .lock()
+            .is_ok_and(|locks| locks.contains_key(&id)),
+        "its kept uploads' lock goes with it"
+    );
     assert!(storage.workspace_path(id).join("keep").exists());
     // Without an image, the workspace is a Docker one (both backends run side by side): its tree goes.
     storage.remove_workspace_tree(id).await?;

@@ -466,7 +466,8 @@ pub(crate) async fn upload(
             keeper.copy_in_for_request(workspace.id, &via).await;
             let name = upload::sanitise(&query.name);
             let (stored, held) =
-                super::linked::upload_via(&via, &name, body.into_data_stream(), limits).await?;
+                super::linked::upload_via(&via, &name, body.into_data_stream(), limits, None)
+                    .await?;
             keeper.record(workspace.id, held, &stored).await;
             return Ok((
                 StatusCode::CREATED,
