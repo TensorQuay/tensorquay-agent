@@ -115,4 +115,5 @@ Dec 2026 the Product Owner chose that an upload must never need a place, as on D
 
 - ARCHITECTURE §3, §4.5, §4.6, §9, §12, §15; ENGINEERING-GUARDRAILS §1.4, §1.11, §8; DEV-GUIDELINES rules 7-10, 14, 22
 - ADR-0006 (Firecracker), ADR-0011 (revision 7 is shared), ADR-0026 (protocol revision)
-- TEST-PLAN GW-I-057, GW-I-064, WEB-E2E-021
+- TEST-PLAN GW-I-057, GW-I-064, WEB-E2E-021; the amendment of 6 Dec 2026: GW-I-409, GW-I-410, GW-I-411, WEB-U-564,
+  E2E-VM-013

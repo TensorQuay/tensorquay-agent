@@ -74,7 +74,7 @@ beforeEach(() => {
     return Promise.resolve(
       Response.json(answer?.body ?? refusal(404, "not_found").body, {
         status: answer ? (answer.status ?? 200) : 404,
-        headers: answer?.headers,
+        ...(answer?.headers ? { headers: answer.headers } : {}),
       }),
     );
   });
