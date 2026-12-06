@@ -912,6 +912,10 @@ mod death_tests;
 #[path = "backend_image_tests.rs"]
 mod image_tests;
 
+#[cfg(test)]
+#[path = "folder_image_tests.rs"]
+mod folder_image_tests;
+
 /// How many of a dead VM host's last output lines are read to explain its end.
 const VM_HOST_LOG_LINES: usize = 80;
 /// The most of its own lines a report keeps, and the most characters of each.

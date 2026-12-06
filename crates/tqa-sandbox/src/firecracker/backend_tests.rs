@@ -72,6 +72,8 @@ pub(super) struct FakeEngine {
     pub(super) removed: Mutex<Vec<String>>,
     /// Creates still in flight in the engine, holding their names: the look-ups left before each lands (SBX-F-035).
     pub(super) in_flight: Mutex<HashMap<String, (u32, Container)>>,
+    /// Scripted exit codes for the next folder helpers, in order; none left is 0 (SBX-F-041).
+    pub(super) folder_exits: Mutex<std::collections::VecDeque<i64>>,
 }
 
 #[async_trait]
@@ -194,6 +196,9 @@ impl Engine for FakeEngine {
                 .and_then(|arg| arg.strip_prefix("/img/"))
                 .ok_or(SandboxError::NotFound)?;
             fs::write(Path::new(&directory).join(file), b"").map_err(|_| SandboxError::NotFound)?;
+        }
+        if cmd.first().map(String::as_str) == Some("/bin/bash") {
+            return self.folder_helper(body, &cmd);
         }
         // The image helper, told from the probes (also `/bin/sh -c`) by its script running mkfs.
         if is_image_helper(&cmd) {
