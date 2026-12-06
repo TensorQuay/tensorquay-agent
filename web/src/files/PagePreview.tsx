@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
 import "./changes-catalogue";
+import { filesRetry } from "./file-errors";
 import { heldPages, useFreezeWatch } from "./freeze-watch";
 import { blockedHosts, readPage } from "./page-hosts";
 import { type SiteReport, siteReportLine, siteReportPart } from "./site-report";
@@ -90,7 +91,7 @@ export function PagePreview({
     queryFn: ({ signal }) => mintSitePass(api, conversationId, folder, signal),
     enabled: framed,
     staleTime: 10 * 60 * 1000,
-    retry: false,
+    ...filesRetry,
     // A refused pass stays refused for this view: Expand's second frame falls back at once instead of asking again.
     retryOnMount: false,
   });

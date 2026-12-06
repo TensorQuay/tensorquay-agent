@@ -14,9 +14,10 @@ import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ChangeSummary } from "./ChangeRow";
-import { filesFailure } from "./file-errors";
+import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
 import "./changes-catalogue";
 import { parseHunk, type Hunk } from "./hunk-header";
+import { SlotWait } from "./SlotWait";
 
 /** The gateway's diff bound (files.diff_bytes); the note names it when a diff stops early. */
 const DIFF_BYTES = 512 * 1024;
@@ -75,7 +76,7 @@ export function DiffView({
     queryKey: ["diff", conversationId, run, path],
     queryFn: ({ signal }) =>
       runChangeDiff(api, conversationId, run, path, signal),
-    retry: false,
+    ...filesRetry,
   });
   const back = (
     <Button variant="ghost" className="changes-back" onClick={onBack}>
@@ -87,7 +88,11 @@ export function DiffView({
     return (
       <>
         {back}
-        <Skeleton label={t("changes.opening")} />
+        {waitingForSlot(diff.failureReason) ? (
+          <SlotWait />
+        ) : (
+          <Skeleton label={t("changes.opening")} />
+        )}
       </>
     );
   if (diff.isError)

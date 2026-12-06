@@ -4,6 +4,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 
+import { filesRetry } from "./file-errors";
+
 /**
  * Whether the task's workspace has nothing in its top folder: true or false once listed, null while it isn't (or can't
  * be). The Files panel's own query for that folder, so the two share one request and never disagree.
@@ -18,7 +20,7 @@ export function useWorkspaceEmpty(
       api.files(conversationId, "", pageParam ?? undefined, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_after,
-    retry: false,
+    ...filesRetry,
     enabled,
   });
   const first = root.data?.pages[0];

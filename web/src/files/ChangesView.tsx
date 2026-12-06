@@ -16,7 +16,9 @@ import { Skeleton } from "../ui/Skeleton";
 import { ChangeRow } from "./ChangeRow";
 import { DiffView } from "./DiffView";
 import "./changes-catalogue";
+import { filesRetry, waitingForSlot } from "./file-errors";
 import { previewKind } from "./file-kind";
+import { SlotWait } from "./SlotWait";
 
 /** A run by its message's first line and when it started. */
 export type RunChoice = { id: string; label: string; startedAt: string | null };
@@ -120,6 +122,7 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
   changes_unavailable: "changes.unavailable",
   not_found: "changes.unavailable",
   files_unavailable: "files.unavailable",
+  busy: "files.busy",
 };
 
 function ChangeList({
@@ -137,16 +140,21 @@ function ChangeList({
   const changes = useQuery({
     queryKey: ["changes", conversationId, run],
     queryFn: ({ signal }) => api.runChanges(conversationId, run, signal),
-    retry: false,
+    ...filesRetry,
   });
-  if (changes.isPending) return <Skeleton label={t("changes.loading")} />;
+  if (changes.isPending)
+    return waitingForSlot(changes.failureReason) ? (
+      <SlotWait />
+    ) : (
+      <Skeleton label={t("changes.loading")} />
+    );
   if (changes.isError) {
     const code = changes.error instanceof ApiError ? changes.error.code : "";
     const key = REFUSALS[code];
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(key ?? "changes.failed")}</p>
-        {!key && (
+        {(!key || code === "busy") && (
           <Button variant="secondary" onClick={() => void changes.refetch()}>
             {t("common.tryAgain")}
           </Button>

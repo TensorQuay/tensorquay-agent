@@ -7,6 +7,8 @@ import { api } from "../api/client";
 import type { RunChanges } from "../protocol/generated/api";
 import type { Transcript } from "../transcript/types";
 
+import { filesRetry } from "./file-errors";
+
 /** The gateway keeps this many snapshots per workspace ([files] snapshots_kept default). */
 const RECENT_RUNS = 20;
 const closed = (data: RunChanges | undefined) => data?.live === false;
@@ -31,7 +33,7 @@ export function useChangedFiles(
       queryKey: ["changes", conversationId, run],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         api.runChanges(conversationId, run, signal),
-      retry: false,
+      ...filesRetry,
       staleTime: (query: Query<RunChanges>) =>
         closed(query.state.data) ? Infinity : 30_000,
       refetchOnWindowFocus: (query: Query<RunChanges>) =>

@@ -13,6 +13,7 @@ import { fileContent } from "../api/previews";
 import { useT } from "../i18n/I18nProvider";
 import { Icon } from "../ui/Icon";
 
+import { filesRetry } from "./file-errors";
 import { extension, IMAGE_TYPES } from "./file-kind";
 import { MAX_IMAGE_BYTES, useImageBytes } from "./image-bytes";
 import "./changes-catalogue";
@@ -61,7 +62,7 @@ function Picture({
     enabled: near,
     // A sent file is read again when the Files panel refreshes it, not on every focus of the window.
     staleTime: Infinity,
-    retry: false,
+    ...filesRetry,
   });
   const bytes = useImageBytes(conversationId, path, file.data);
   // Only a read that never succeeded: a refresh failing later leaves the picture as it was.
