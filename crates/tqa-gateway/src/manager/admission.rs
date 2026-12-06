@@ -468,6 +468,61 @@ impl SandboxManager {
         self.retire_for_switch(&id, super::Teardown::HandOver)
     }
 
+    /// Makes room for a files request that must start its task's sandbox while no place is free (ADR-0030's amendment
+    /// of 6 Dec 2026, point 5), as for queued work: a lease holder that may hand over (idle or dead) is retired; for an
+    /// owner at its cap, the least recently active idle sandbox of its own; on a full host, the owner's, else anyone's.
+    /// Nobody else's sandbox goes when that frees no place for this one. The request itself never queues: it asks
+    /// again for a place while it waits.
+    ///
+    /// # Errors
+    /// A bounded store failure.
+    pub(crate) async fn make_room_for_files(
+        self: &Arc<Self>,
+        id: &ConversationId,
+    ) -> Result<(), GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
+        // Its own sandbox is starting or retiring: that is the wait, and nobody else's is asked to go.
+        let own = self
+            .bounded(async {
+                Ok(sqlx::query_scalar!(
+                    "SELECT EXISTS(SELECT 1 FROM sandbox_instances WHERE conversation_id=$1) AS \"granted!\"",
+                    conversation
+                )
+                .fetch_one(&self.services.pool)
+                .await?)
+            })
+            .await?;
+        if own {
+            return Ok(());
+        }
+        if let Some(block) = self.lease_block(conversation).await? {
+            return self.hand_over(block);
+        }
+        let (on_host, of_owner) = self
+            .bounded(async {
+                let count = sqlx::query_scalar!("SELECT count(*) FROM sandbox_instances")
+                    .fetch_one(&self.services.pool)
+                    .await?
+                    .unwrap_or(0);
+                let owned = sqlx::query_scalar!("SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE c.owner_id=(SELECT owner_id FROM conversations WHERE id=$1)", conversation)
+                    .fetch_one(&self.services.pool)
+                    .await?
+                    .unwrap_or(0);
+                Ok((count, owned))
+            })
+            .await?;
+        let limits = self.services.settings.current().limits;
+        let owner = self.owner(conversation).await?;
+        if of_owner >= i64::from(limits.per_user) {
+            self.evict_one(Some(owner), false).await?;
+        } else if on_host >= i64::from(limits.slots)
+            && self.evict_one(Some(owner), false).await?.is_none()
+        {
+            self.evict_one(None, false).await?;
+        }
+        Ok(())
+    }
+
     /// Makes room when work waits: on a full host, the least recently active idle sandbox; for an owner at its cap, one
     /// of its own, since a busy or pinned own sandbox is never evicted and that owner's work stays
     /// queued. Returns the task whose only wait is then its owner's own idle sandbox retiring: from that person's side

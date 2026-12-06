@@ -23,7 +23,11 @@ const entry = (
   kind: FileEntry["kind"] = "file",
   size = 12,
 ): FileEntry => ({ name, kind, size, modified_at });
-type Answer = { status?: number; body: unknown };
+type Answer = {
+  status?: number;
+  body: unknown;
+  headers?: Record<string, string>;
+};
 let folders: Record<string, Answer[]> = {};
 let contents: Record<string, Answer> = {};
 const fetch = vi.fn<typeof globalThis.fetch>();
@@ -70,6 +74,7 @@ beforeEach(() => {
     return Promise.resolve(
       Response.json(answer?.body ?? refusal(404, "not_found").body, {
         status: answer ? (answer.status ?? 200) : 404,
+        ...(answer?.headers ? { headers: answer.headers } : {}),
       }),
     );
   });
@@ -294,6 +299,49 @@ describe("WEB-U-022 files panel", () => {
       key: "Escape",
     });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+// On a microVM task the files need the task's sandbox. With every slot in use the gateway first asks an idle sandbox to
+// make room, then answers 429 busy (ADR-0030's amendment of 6 Dec 2026): the panel says it waits and asks again by
+// itself, where it used to say "The files could not be loaded".
+describe("WEB-U-564 a files read waits for a free slot", () => {
+  const busy = (): Answer => ({
+    ...refusal(429, "busy"),
+    headers: { "retry-after": "1" },
+  });
+  const waiting = "Waiting for a free slot to open the files…";
+
+  it("says it waits, then lists the folder once a slot is free", async () => {
+    folders[""] = [busy(), busy(), page("", [entry("README.md")])];
+    show();
+    expect(await screen.findByText(waiting)).toBeVisible();
+    expect(screen.queryByText("The files could not be loaded.")).toBeNull();
+    await waitFor(
+      async () => expect(await listed()).toEqual(["README.md12 B"]),
+      { timeout: 6000 },
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  }, 10_000);
+
+  it("says it waits while a file's preview is busy, then shows it", async () => {
+    contents["README.md"] = busy();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /README/ }));
+    expect(await screen.findByText(waiting)).toBeVisible();
+    contents["README.md"] = text("README.md", "# Title\n");
+    expect(
+      await screen.findByText("Title", {}, { timeout: 6000 }),
+    ).toBeVisible();
+  }, 10_000);
+
+  it("never asks again for any other refusal", async () => {
+    folders[""] = [refusal(500, "internal"), page("", [entry("README.md")])];
+    show();
+    expect(
+      await screen.findByText("The files could not be loaded."),
+    ).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -29,6 +29,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **An upload to a microVM task never waits for a free slot (GW-I-409, GW-I-410, GW-I-411, WEB-U-564).** A task's files
+  on a microVM are inside its VM, so an upload needed the VM running. While every slot was taken, by other tasks or by
+  idle VMs of finished ones, the upload was refused: the file showed "Upload failed" and Send was held. In our test
+  with the default four slots, 14 of 20 microVM tasks waited up to 10½ minutes to attach their files. Now the gateway
+  keeps the upload on its own storage at once, named and limited as on Docker, and copies it into the VM when the VM
+  next starts, before the agent sees the message. Opening a stopped task's files first asks an idle VM to make room,
+  as a waiting task does; with every slot running a task, the Files panel says "Waiting for a free slot to open the
+  files…" and opens them by itself when one frees. In every language. Docker workspaces were never affected.
 - **A local model's check says it can take a few minutes (WEB-U-095).** On a computer without a GPU, the first check
   of a local model also loads it, and took about 4½ minutes in our test with a 4B model, where the dialog said "a
   minute or two". It now says "a few minutes" before the check and while it starts, and when a check runs out of

@@ -183,6 +183,19 @@ async fn copy_image_in_background(
     );
     let owned = state.clone();
     state.tasks.spawn(async move {
+        // The uploads the gateway keeps for the source go with the copy, as `uploads/` does in a folder's: first, so
+        // one copied into the source meanwhile is in its image when that is copied (at worst in the fork twice, the
+        // second under the next free name), never in neither.
+        if let Err(error) = crate::files::kept::Keeper::of(&owned)
+            .copy_to_fork(source, fork)
+            .await
+        {
+            tracing::warn!(workspace_id = %fork, code = error.code(), "kept uploads not copied to a fork");
+            if finish(&owned, fork, None).await.is_err() {
+                tracing::warn!(workspace_id = %fork, "workspace fork outcome could not be recorded");
+            }
+            return;
+        }
         let copied =
             tokio::task::spawn_blocking(move || image_copy::copy_image(&from, &to, quota)).await;
         let outcome = match copied {

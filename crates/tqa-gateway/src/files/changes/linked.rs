@@ -30,7 +30,10 @@ pub(crate) struct Via<'a> {
 }
 
 impl Via<'_> {
-    async fn ask(&self, op: WorkspaceOp) -> Result<Vec<tqa_types::WorkspaceReply>, GatewayError> {
+    pub(crate) async fn ask(
+        &self,
+        op: WorkspaceOp,
+    ) -> Result<Vec<tqa_types::WorkspaceReply>, GatewayError> {
         self.links
             .workspace(self.conversation, op, self.timeout, self.cancel)
             .await

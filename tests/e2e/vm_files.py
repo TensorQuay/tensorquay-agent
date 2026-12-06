@@ -1,8 +1,9 @@
 """E2E-VM-013 (ADR-0030): workspace files on the microVM backend, end to end over the public API. The gateway never
 reads a microVM workspace on the host: every files operation below is answered by the runtime inside the guest, over
-the link. An upload with no live sandbox starts the owner's VM; a message attaches it; a run writes files that are
-listed, previewed and downloaded; a second run's changes are compared live and after the next snapshot; the workspace
-is forked and read back in a new task. Counts and timings are printed per operation.
+the link. An upload with no live sandbox is kept by the gateway and starts no VM; a message attaching it starts the
+owner's VM, which takes the kept upload before the message (ADR-0030's amendment of 6 Dec 2026); a run writes files
+that are listed, previewed and downloaded; a second run's changes are compared live and after the next snapshot; the
+workspace is forked and read back in a new task. Counts and timings are printed per operation.
 Run from the repository root on a prepared KVM host (deploy/firecracker/README.md), one stack at a time:
     TQA_DOCKER_TESTS=1 TQA_VMM_IMAGE=<tqa-vmm image> TQA_FC_KERNEL_DIR=<kernel dir> \\
         TQA_RUNTIME_IMAGE=<runtime> TQA_GATEWAY_IMAGE=<gateway> TQA_FAKE_MODEL_IMAGE=<fake model> python3 tests/e2e/vm_files.py
@@ -89,12 +90,13 @@ def check(demo):
     assert ready["sandbox"]["backend"] == "firecracker", ready
     conversation = demo.request("/api/v1/conversations", {"title": "Files", "model_route": "local"})["id"]
     base = "/api/v1/conversations/{}".format(conversation)
-    # An upload with no live sandbox: the owner's VM starts, and the runtime stores it under a free name.
-    status, body = timed("upload (VM start)", lambda: raw(
+    # An upload with no live sandbox is kept by the gateway at once, named as on Docker (ADR-0030's amendment of
+    # 6 Dec 2026): no VM starts for it.
+    status, body = timed("upload (kept)", lambda: raw(
         demo, "POST", base + "/uploads?name=data.csv", b"a,b\n1,2\n", "application/octet-stream"))
     uploaded = json.loads(body)
     assert status == 201 and uploaded == {"path": "uploads/data.csv", "name": "data.csv", "size": 8}, uploaded
-    assert len(demo.vm_hosts()) == 1, "the upload started the owner's VM"
+    assert len(demo.vm_hosts()) == 0, "the kept upload started no VM"
     # A message attaching it; the run writes files and reads the upload in the guest.
     first, stored = timed("message + run 1", lambda: message(demo, conversation, "Write the notes", ["uploads/data.csv"]))
     results = stack.tool_results(stored)

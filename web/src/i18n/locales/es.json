@@ -1155,6 +1155,8 @@
     "files.running": "El agente está trabajando; los archivos pueden cambiar.",
     "files.unavailable": "Los archivos no están disponibles en este entorno.",
     "files.failed": "No se pudieron cargar los archivos.",
+    "files.waitingForSlot": "Esperando un hueco libre para abrir los archivos…",
+    "files.busy": "Todos los huecos están en uso, así que los archivos aún no se pueden abrir. Reintenta en un momento.",
     "files.goneFolder": "Esta carpeta ya no está.",
     "files.goneFile": "Este archivo ya no está.",
     "files.outside": "Ese archivo está fuera del espacio de trabajo de esta tarea, por lo que no se puede mostrar aquí.",

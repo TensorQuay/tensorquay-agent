@@ -67,8 +67,63 @@ so that both backends produce identical snapshots.
 - The codecs, the gateway's reply validation and the service's path confinement are parsers and validators: 100 % lines and regions
   plus mutation testing (ENGINEERING-GUARDRAILS §2.2).
 
+## Amendment 2026-12-06: a person's files never wait for a sandbox place (18.4.0)
+
+**Context.** The 18.4.0 real-use run (5 and 6 Dec 2026, the local 27B model, the default four places) found that a
+person's upload to a microVM task was refused `429 busy` whenever every place was held. Decision 5 starts the task's
+sandbox for any files request, and the code refused the request instead of queueing it. Queued work retires the least
+recently active idle sandbox to make room (GW-I-158); a files request did not, so it waited until someone else's work
+made room or an idle sandbox timed out (`idle_seconds`, 600). Most places were held by idle sandboxes of finished tasks.
+14 of 20 microVM tasks waited 20 s to 10½ min to attach their files, and one was refused for 15 min and never started.
+The web said "Upload failed" and held Send. Docker workspaces never wait: an upload is written to the host folder. On 6
+Dec 2026 the Product Owner chose that an upload must never need a place, as on Docker.
+
+**Decision.**
+
+1. **An upload needs no sandbox.** With a live sandbox on the workspace (the task's own or the lease holder's), the
+   upload goes through it as before. With none, the gateway keeps it under its storage root, in `staged/<workspace>/`,
+   with Docker's rules: the name sanitised; never overwriting, so a name the workspace is known to hold, or another
+   kept upload's, gets the next free one; the per-file limit; and the upload space counted as the kept bytes plus what
+   the workspace's `uploads/` held when the gateway last counted it. The answer is the same `201` with the same
+   `uploads/<name>` path. The names the workspace is known to hold are those of its latest run-changes snapshot and
+   every upload the gateway stored in it since.
+2. **Kept uploads go in first.** Before the gateway uses a live sandbox on that workspace, it copies every kept upload
+   into `uploads/` through the workspace service (the same `upload` operation), oldest first, and removes each kept
+   copy once the runtime has stored it: before a user message is delivered (and before that message's run-changes
+   snapshot), and before a files request is answered. Each copy is recorded and its kept file removed in one step,
+   so a request that goes away never leaves an upload to be copied twice. A copy the workspace refuses for good (its
+   upload space taken meanwhile by files made inside it, or a lower per-file limit) keeps that upload until there is
+   room and goes on with the next; any other failed copy keeps it and the later ones for the next time. Failures are
+   logged; they never hold a message back.
+3. **A name taken inside is followed.** The runtime names a copied upload as Docker would. If it stores it under
+   another name (a file the gateway did not know of, such as one the agent made, took the name), the next message
+   delivered that names the kept name, within 7 days, names the stored file: it carries the person's upload. A later
+   message naming that name means the file under it then, as one picked from the files does.
+4. **Attachments are checked without a sandbox** when each names a kept upload. A message naming a file that only the
+   sandbox holds still needs it, as before.
+5. **A read makes room.** A files request that must start the task's sandbox while every place is held asks for the
+   least recently active idle sandbox to retire, as queued work does: a lease holder that may hand over goes first; for
+   an owner at its cap, only an idle sandbox of its own; on a full host, the owner's, else anyone's; a busy or pinned
+   sandbox never goes, and nobody else's goes when that frees no place for this one. It waits for a place for up to half the gateway's I/O bound (`io_timeout`,
+   which bounds every request; 5 s by default), leaving the rest for the start. Only then is it refused, `429 busy`
+   with `Retry-After`. The web says it is waiting for a free place and asks again by itself.
+6. Kept uploads are removed with their workspace, and copied with a fork before its image.
+
+**Consequences.**
+
+- On a microVM install, a person's upload, and a message that attaches it, never wait for a place.
+- The next run starts after its kept uploads are copied in, at the link's speed.
+- Kept uploads use the gateway's storage, at most the upload space per workspace.
+- Opening the files of a stopped task can still wait while every place runs a task, and the page says so.
+- The transcript shows what the agent was given: the stored name, where the runtime stored an upload under another
+  name than the one the person was given.
+- A kept upload the workspace refuses for good stays kept until there is room; a message that attached it reaches the
+  agent without it, as on Docker when a file goes between the check and the delivery.
+- A fork taken while kept uploads go into its source may hold one of them twice, the second under the next free name.
+
 ## Links
 
 - ARCHITECTURE §3, §4.5, §4.6, §9, §12, §15; ENGINEERING-GUARDRAILS §1.4, §1.11, §8; DEV-GUIDELINES rules 7-10, 14, 22
 - ADR-0006 (Firecracker), ADR-0011 (revision 7 is shared), ADR-0026 (protocol revision)
-- TEST-PLAN GW-I-057, GW-I-064, WEB-E2E-021
+- TEST-PLAN GW-I-057, GW-I-064, WEB-E2E-021; the amendment of 6 Dec 2026: GW-I-409, GW-I-410, GW-I-411, WEB-U-564,
+  E2E-VM-013

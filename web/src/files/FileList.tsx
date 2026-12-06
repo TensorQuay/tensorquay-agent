@@ -11,9 +11,10 @@ import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 
-import { filesFailure } from "./file-errors";
+import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
 import { FileRow } from "./FileRow";
 import { child } from "./FilesPanel";
+import { SlotWait } from "./SlotWait";
 
 /** One folder, directories first as the gateway sorts them; links are shown but never followed. */
 export function FileList({
@@ -35,9 +36,14 @@ export function FileList({
       api.files(conversationId, folder, pageParam ?? undefined, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_after,
-    retry: false,
+    ...filesRetry,
   });
-  if (pages.isPending) return <Skeleton label={t("files.loading")} />;
+  if (pages.isPending)
+    return waitingForSlot(pages.failureReason) ? (
+      <SlotWait />
+    ) : (
+      <Skeleton label={t("files.loading")} />
+    );
   if (pages.isError) {
     const failure = filesFailure(pages.error, "files.goneFolder");
     return (
@@ -48,7 +54,7 @@ export function FileList({
             {t("files.backToRoot")}
           </Button>
         ) : (
-          failure.key === "files.failed" && (
+          (failure.key === "files.failed" || failure.key === "files.busy") && (
             <Button variant="secondary" onClick={() => void pages.refetch()}>
               {t("common.tryAgain")}
             </Button>

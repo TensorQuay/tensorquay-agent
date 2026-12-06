@@ -1160,6 +1160,8 @@
     "files.running": "The agent is working; files may change.",
     "files.unavailable": "Files are not available in this environment.",
     "files.failed": "The files could not be loaded.",
+    "files.waitingForSlot": "Waiting for a free slot to open the files…",
+    "files.busy": "All slots are in use, so the files can't open yet. Try again in a moment.",
     "files.goneFolder": "This folder is no longer there.",
     "files.goneFile": "This file is no longer there.",
     "files.outside": "That file is outside this task’s workspace, so it can’t be shown here.",

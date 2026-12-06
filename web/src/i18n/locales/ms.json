@@ -1156,6 +1156,8 @@
     "files.running": "Ejen sedang bekerja; fail mungkin berubah.",
     "files.unavailable": "Fail tidak tersedia dalam persekitaran ini.",
     "files.failed": "Fail tidak dapat dimuat.",
+    "files.waitingForSlot": "Menunggu slot kosong untuk membuka fail…",
+    "files.busy": "Semua slot sedang digunakan, jadi fail belum boleh dibuka. Cuba lagi sebentar lagi.",
     "files.goneFolder": "Folder ini tidak lagi wujud.",
     "files.goneFile": "Fail ini tidak lagi wujud.",
     "files.outside": "Fail itu berada di luar ruang kerja tugasan ini, jadi ia tidak dapat ditunjukkan di sini.",

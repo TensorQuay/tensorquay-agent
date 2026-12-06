@@ -1155,6 +1155,8 @@
     "files.running": "L’agent travaille ; les fichiers peuvent changer.",
     "files.unavailable": "Les fichiers ne sont pas disponibles dans cet environnement.",
     "files.failed": "Impossible de charger les fichiers.",
+    "files.waitingForSlot": "En attente d’un emplacement libre pour ouvrir les fichiers…",
+    "files.busy": "Tous les emplacements sont occupés : les fichiers ne peuvent pas encore s’ouvrir. Réessayez dans un instant.",
     "files.goneFolder": "Ce dossier n’existe plus.",
     "files.goneFile": "Ce fichier n’existe plus.",
     "files.outside": "Ce fichier est en dehors de l’espace de travail de cette tâche, il ne peut donc pas être affiché ici.",

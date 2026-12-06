@@ -220,7 +220,7 @@ impl SandboxManager {
     }
 
     /// The conversation's owner.
-    async fn owner(&self, conversation: uuid::Uuid) -> Result<uuid::Uuid, GatewayError> {
+    pub(super) async fn owner(&self, conversation: uuid::Uuid) -> Result<uuid::Uuid, GatewayError> {
         let pool = &self.services.pool;
         self.bounded(async {
             sqlx::query_scalar!(

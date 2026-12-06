@@ -15,6 +15,7 @@ import { MenuButton } from "../ui/MenuButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import "./changes-catalogue";
+import { filesRetry } from "./file-errors";
 
 /** From this many sheets the picker is a list, not a row of buttons (§7 List tools). */
 const PICKER_LIST = 8;
@@ -105,7 +106,7 @@ export function SheetPreview({
       }
     },
     enabled: small,
-    retry: false,
+    ...filesRetry,
     // Switching sheets keeps the picker and the last table until the next one arrives.
     placeholderData: keepPreviousData,
   });

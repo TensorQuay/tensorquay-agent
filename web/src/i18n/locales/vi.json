@@ -1156,6 +1156,8 @@
     "files.running": "Tác nhân đang làm việc; tệp có thể thay đổi.",
     "files.unavailable": "Tệp không khả dụng trong môi trường này.",
     "files.failed": "Không thể tải tệp.",
+    "files.waitingForSlot": "Đang chờ vị trí trống để mở tệp…",
+    "files.busy": "Mọi vị trí đều đang được dùng nên chưa thể mở tệp. Hãy thử lại sau giây lát.",
     "files.goneFolder": "Thư mục này không còn tồn tại.",
     "files.goneFile": "Tệp này không còn tồn tại.",
     "files.outside": "Tệp đó nằm ngoài không gian làm việc của tác vụ này, nên không thể hiển thị ở đây.",

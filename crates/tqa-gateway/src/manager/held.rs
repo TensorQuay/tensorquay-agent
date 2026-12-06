@@ -309,9 +309,11 @@ impl SandboxManager {
     async fn deliver_one(
         &self,
         id: &ConversationId,
-        frame: ClientFrame,
+        mut frame: ClientFrame,
         (key, user): (&str, uuid::Uuid),
     ) -> Result<(), GatewayError> {
+        // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
+        crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame).await;
         crate::files::changes::before_delivery(&self.services, &self.config, id, &frame).await;
         self.bounded(self.services.links.deliver(id, frame)).await?;
         self.bounded(async {
@@ -357,7 +359,7 @@ impl SandboxManager {
         };
         let keys: Vec<String> = rows.iter().map(|row| row.key.clone()).collect();
         let users: Vec<uuid::Uuid> = rows.iter().map(|row| row.user).collect();
-        let (frame, delivery) = self.with_host_keys(id, frame, &users).await;
+        let (mut frame, delivery) = self.with_host_keys(id, frame, &users).await;
         // The turn is in flight before the runtime can answer it: a busy refusal right away still finds it.
         slot.turns.lock().turn = Some(Turn {
             rows: keys.iter().cloned().zip(users.iter().copied()).collect(),
@@ -365,7 +367,13 @@ impl SandboxManager {
             at: Instant::now(),
             delivery,
         });
+        // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
+        crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame).await;
         crate::files::changes::before_delivery(&self.services, &self.config, id, &frame).await;
+        // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
+        if let Some(turn) = slot.turns.lock().turn.as_mut() {
+            turn.at = Instant::now();
+        }
         // A channel's wake in this turn is the one its run is charged to (ADR-0014's amendment of 20 Nov 2026, A5):
         // marked before the hand-over, since the run may start before anything after it, and unmarked if it fails.
         let conversation = crate::conversations::uuid(id)?;

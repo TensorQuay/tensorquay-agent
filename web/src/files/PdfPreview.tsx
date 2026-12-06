@@ -9,6 +9,7 @@ import { formatNumber, formatSize } from "../i18n/message";
 import type { MessageKey } from "../i18n/translate";
 import { Skeleton } from "../ui/Skeleton";
 
+import { filesRetry } from "./file-errors";
 import { pdfFailure, type PdfFailure } from "./pdf-failure";
 import "./changes-catalogue";
 
@@ -55,7 +56,7 @@ export function PdfPreview({
     queryFn: async ({ signal }) =>
       (await api.fileBlob(conversationId, path, signal)).arrayBuffer(),
     enabled: small,
-    retry: false,
+    ...filesRetry,
     // Keyed by the version's etag, whose bytes never change: opening wide reuses them instead of fetching again.
     staleTime: Infinity,
   });

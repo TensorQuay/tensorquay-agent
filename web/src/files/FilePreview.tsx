@@ -13,7 +13,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 
-import { filesFailure } from "./file-errors";
+import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
 import { previewKind } from "./file-kind";
 import { MAX_IMAGE_BYTES } from "./image-bytes";
 import { PagePreview } from "./PagePreview";
@@ -25,6 +25,7 @@ import {
   TextView,
 } from "./preview-kinds";
 import { SheetPreview } from "./SheetPreview";
+import { SlotWait } from "./SlotWait";
 import { useSplit, type SplitMode } from "./split-context";
 import "./changes-catalogue";
 
@@ -81,17 +82,27 @@ export function FilePreview({
   const content = useQuery({
     queryKey: ["file", conversationId, path],
     queryFn: ({ signal }) => fileContent(api, conversationId, path, signal),
-    retry: false,
+    ...filesRetry,
   });
   // The page loaded the session before the panel; the preview only reads it.
   const limits = useSession(false).data?.limits ?? PREVIEW_LIMITS;
   const name = path.slice(path.lastIndexOf("/") + 1);
-  if (content.isPending) return <Skeleton label={t("files.opening")} />;
+  if (content.isPending)
+    return waitingForSlot(content.failureReason) ? (
+      <SlotWait />
+    ) : (
+      <Skeleton label={t("files.opening")} />
+    );
   if (content.isError) {
     const failure = filesFailure(content.error, "files.goneFile");
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(failure.key)}</p>
+        {failure.key === "files.busy" && (
+          <Button variant="secondary" onClick={() => void content.refetch()}>
+            {t("common.tryAgain")}
+          </Button>
+        )}
         <Button variant="secondary" onClick={onBack}>
           {t("files.backToFolder")}
         </Button>

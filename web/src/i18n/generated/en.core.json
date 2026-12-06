@@ -322,6 +322,8 @@
     "files.close": "Close panel",
     "files.unavailable": "Files are not available in this environment.",
     "files.failed": "The files could not be loaded.",
+    "files.waitingForSlot": "Waiting for a free slot to open the files…",
+    "files.busy": "All slots are in use, so the files can't open yet. Try again in a moment.",
     "run.fallbackParse": "The model's answer couldn't be used",
     "run.recoveryIn": "Environment stopped {losses, plural, one {once} other {# times}}; restarting in {seconds} s",
     "run.recoveryNow": "Environment stopped {losses, plural, one {once} other {# times}}; restarting now",

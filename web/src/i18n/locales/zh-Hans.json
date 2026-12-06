@@ -1158,6 +1158,8 @@
     "files.running": "智能体正在工作，文件可能会变化。",
     "files.unavailable": "此环境暂不支持文件。",
     "files.failed": "无法加载文件。",
+    "files.waitingForSlot": "正在等待空闲位置以打开文件…",
+    "files.busy": "所有位置都在使用中，暂时无法打开文件。请稍后重试。",
     "files.goneFolder": "此文件夹已不存在。",
     "files.goneFile": "此文件已不存在。",
     "files.outside": "该文件不在此任务的工作区内，无法在这里显示。",

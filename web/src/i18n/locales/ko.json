@@ -1156,6 +1156,8 @@
     "files.running": "에이전트가 작업 중입니다. 파일이 변경될 수 있습니다.",
     "files.unavailable": "이 환경에서는 파일을 사용할 수 없습니다.",
     "files.failed": "파일을 불러올 수 없습니다.",
+    "files.waitingForSlot": "파일을 열기 위해 빈 슬롯을 기다리는 중…",
+    "files.busy": "모든 슬롯이 사용 중이라 아직 파일을 열 수 없습니다. 잠시 후 다시 시도하세요.",
     "files.goneFolder": "이 폴더는 더 이상 존재하지 않습니다.",
     "files.goneFile": "이 파일은 더 이상 존재하지 않습니다.",
     "files.outside": "해당 파일은 이 작업의 워크스페이스 밖에 있어 여기에 표시할 수 없습니다.",

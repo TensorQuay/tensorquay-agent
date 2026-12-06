@@ -456,13 +456,19 @@ pub(crate) async fn upload(
     if declared.is_some_and(|length| length > limits.per_file) {
         return Err(GatewayError::UploadTooLarge);
     }
-    let root = match tree(&state, &user, &id, (true, true)).await? {
-        Tree::Directory(root) => root,
-        Tree::Runtime(link) => {
+    let workspace = access(&state, user.id, &id, true).await?;
+    let Stored { path, size } = if workspace.block_images() {
+        // Through a live sandbox on the workspace, its kept uploads first; with none, kept by the gateway, so an
+        // upload never waits for a sandbox place (ADR-0030's amendment of 6 Dec 2026).
+        let keeper = super::kept::Keeper::of(&state);
+        if let Some(link) = super::holder::live(&state, &id, workspace.id).await? {
+            let via = super::linked::via(&state, &link);
+            keeper.copy_in_for_request(workspace.id, &via).await;
             let name = upload::sanitise(&query.name);
-            let stored =
-                super::linked::upload(&state, &link, &name, body.into_data_stream(), limits)
+            let (stored, held) =
+                super::linked::upload_via(&via, &name, body.into_data_stream(), limits, None)
                     .await?;
+            keeper.record(workspace.id, held, &stored).await;
             return Ok((
                 StatusCode::CREATED,
                 Json(UploadResponse {
@@ -472,7 +478,33 @@ pub(crate) async fn upload(
                 }),
             ));
         }
+        let chunks = received(body, limits).await?;
+        keeper.keep(workspace.id, query.name, chunks).await?
+    } else {
+        let root = state.storage.workspace(workspace.id).await?;
+        let chunks = received(body, limits).await?;
+        let name = query.name;
+        blocking(move || {
+            let root = path::open_root(&root)?;
+            upload::store(root.as_fd(), &name, &chunks, limits)
+        })
+        .await?
     };
+    let name = path
+        .strip_prefix(&format!("{}/", upload::DIRECTORY))
+        .unwrap_or(&path)
+        .to_owned();
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadResponse { path, name, size }),
+    ))
+}
+
+/// An upload's body, within the per-file limit.
+///
+/// # Errors
+/// `413 upload_too_large` as soon as the received bytes pass the limit; `400` for an unreadable body.
+async fn received(body: axum::body::Body, limits: Limits) -> Result<Vec<Vec<u8>>, GatewayError> {
     let mut chunks = Vec::new();
     let mut received: u64 = 0;
     let mut stream = body.into_data_stream();
@@ -485,18 +517,5 @@ pub(crate) async fn upload(
         }
         chunks.push(chunk.to_vec());
     }
-    let name = query.name;
-    let Stored { path, size } = blocking(move || {
-        let root = path::open_root(&root)?;
-        upload::store(root.as_fd(), &name, &chunks, limits)
-    })
-    .await?;
-    let name = path
-        .strip_prefix(&format!("{}/", upload::DIRECTORY))
-        .unwrap_or(&path)
-        .to_owned();
-    Ok((
-        StatusCode::CREATED,
-        Json(UploadResponse { path, name, size }),
-    ))
+    Ok(chunks)
 }

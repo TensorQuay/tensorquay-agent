@@ -7,7 +7,9 @@ use base64::Engine as _;
 use futures::Stream;
 use tqa_types::{ConversationId, EntryKind, ListItem, WORKSPACE_CHUNK_BYTES, WorkspaceOp};
 
-use super::{path::WorkspacePath, remote};
+use std::collections::BTreeMap;
+
+use super::{changes::linked::Via, path::WorkspacePath, remote};
 use crate::{GatewayError, app::State};
 
 /// The longest name the runtime accepts after `after`.
@@ -32,6 +34,16 @@ fn name(name: &str) -> bool {
         && !name.contains(['/', '\0'])
 }
 
+/// The runtime link of `link`, with the gateway's I/O bound.
+pub(crate) fn via<'a>(state: &'a State, link: &'a ConversationId) -> Via<'a> {
+    Via {
+        links: &state.links,
+        conversation: link,
+        timeout: state.config.io_timeout(),
+        cancel: &state.cancel,
+    }
+}
+
 /// One page of a directory: its items and the name to continue after. An `after` that names no entry gives an empty
 /// page, as on Docker.
 ///
@@ -44,6 +56,16 @@ pub(super) async fn list(
     after: Option<String>,
     limit: usize,
 ) -> Result<(Vec<ListItem>, Option<String>), GatewayError> {
+    list_via(&via(state, link), target, after, limit).await
+}
+
+/// As [`list`], through `via`.
+async fn list_via(
+    via: &Via<'_>,
+    target: &WorkspacePath,
+    after: Option<String>,
+    limit: usize,
+) -> Result<(Vec<ListItem>, Option<String>), GatewayError> {
     if after.as_deref().is_some_and(|after| !name(after)) {
         return Ok((Vec::new(), None));
     }
@@ -52,11 +74,7 @@ pub(super) async fn list(
         after,
         limit: u32::try_from(limit).map_err(|_| GatewayError::Io)?,
     };
-    let parts = state
-        .links
-        .workspace(link, op, state.config.io_timeout(), &state.cancel)
-        .await?;
-    remote::listing(parts, limit, target.is_root())
+    remote::listing(via.ask(op).await?, limit, target.is_root())
 }
 
 /// One chunk at `offset`.
@@ -211,28 +229,30 @@ const USAGE_PAGES: usize = 20;
 /// Entries per page when counting.
 const USAGE_PAGE: usize = 500;
 
-/// Bytes of regular files in `uploads/` (none when it does not exist yet). Advisory: the runtime reports
-/// the sizes, and code in the sandbox can change them; the workspace image's size is what really bounds a microVM
-/// workspace.
+/// The regular files in `uploads/` by name, with their sizes (none when it does not exist yet). Advisory: the runtime
+/// reports the sizes, and code in the sandbox can change them; the workspace image's size is what really bounds a
+/// microVM workspace.
 ///
 /// # Errors
 /// `409 uploads_full` past [`USAGE_PAGES`] pages; as [`list`] otherwise.
-async fn usage(state: &State, link: &ConversationId) -> Result<u64, GatewayError> {
+async fn uploads_held(via: &Via<'_>) -> Result<BTreeMap<String, u64>, GatewayError> {
     let directory = WorkspacePath::parse(super::upload::DIRECTORY)?;
     let mut after = None;
-    let mut used: u64 = 0;
+    let mut held = BTreeMap::new();
     for _ in 0..USAGE_PAGES {
-        let (items, next) = match list(state, link, &directory, after, USAGE_PAGE).await {
+        let (items, next) = match list_via(via, &directory, after, USAGE_PAGE).await {
             Ok(page) => page,
-            Err(GatewayError::NotFound) => return Ok(0),
+            Err(GatewayError::NotFound) => return Ok(held),
             Err(error) => return Err(error),
         };
-        used = items
-            .iter()
-            .filter(|item| item.kind == EntryKind::File)
-            .fold(used, |used, item| used.saturating_add(item.size));
+        held.extend(
+            items
+                .into_iter()
+                .filter(|item| item.kind == EntryKind::File)
+                .map(|item| (item.name, item.size)),
+        );
         match next {
-            None => return Ok(used),
+            None => return Ok(held),
             some => after = some,
         }
     }
@@ -314,7 +334,30 @@ pub(super) async fn upload<S, E>(
 where
     S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
 {
-    let used = usage(state, link).await?;
+    Ok(upload_via(&via(state, link), name, body, limits, None)
+        .await?
+        .0)
+}
+
+/// As [`upload`], through `via`; also the files `uploads/` held before it, by name with their sizes. A body whose
+/// `size` is known is refused over a limit before any of it goes.
+///
+/// # Errors
+/// As [`upload`].
+pub(crate) async fn upload_via<S, E>(
+    via: &Via<'_>,
+    name: &str,
+    body: S,
+    limits: super::upload::Limits,
+    size: Option<u64>,
+) -> Result<(tqa_types::UploadedFile, BTreeMap<String, u64>), GatewayError>
+where
+    S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
+{
+    let held = uploads_held(via).await?;
+    let used = held
+        .values()
+        .fold(0_u64, |used, size| used.saturating_add(*size));
     let mut incoming = Incoming {
         body,
         buffer: Vec::new(),
@@ -326,7 +369,15 @@ where
     if used > limits.per_workspace {
         return Err(GatewayError::Conflict("uploads_full"));
     }
-    let upload_id = state.links.workspace.upload_id();
+    if let Some(size) = size {
+        if size > limits.per_file {
+            return Err(GatewayError::UploadTooLarge);
+        }
+        if size > incoming.space {
+            return Err(GatewayError::Conflict("uploads_full"));
+        }
+    }
+    let upload_id = via.links.workspace.upload_id();
     let mut offset = 0;
     loop {
         incoming.fill().await?;
@@ -340,9 +391,7 @@ where
             last,
         };
         // The body is read ahead meanwhile, so a client that leaves ends the upload (and cancels the chunk) at once.
-        let request = state
-            .links
-            .workspace(link, op, state.config.io_timeout(), &state.cancel);
+        let request = via.ask(op);
         tokio::pin!(request);
         let parts = loop {
             tokio::select! {
@@ -351,7 +400,7 @@ where
             }
         };
         if let Some(stored) = remote::uploaded(parts, offset, length, last)? {
-            return Ok(stored);
+            return Ok((stored, held));
         }
         offset += length;
     }

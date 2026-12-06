@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 
+import { filesRetry } from "./file-errors";
+
 /** An image larger than this isn't fetched to be drawn: the Files panel's preview and a sent message's picture. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -22,6 +24,6 @@ export function useImageBytes(
     enabled: file !== undefined && file.size <= MAX_IMAGE_BYTES,
     // A version's bytes never change: neither showing the page again nor the window's focus reads them again.
     staleTime: Infinity,
-    retry: false,
+    ...filesRetry,
   });
 }
