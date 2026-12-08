@@ -1,4 +1,5 @@
-//! SBX-F-029: one helper container makes a new task's missing images.
+//! SBX-F-029: one helper container makes a new task's missing images. SBX-F-041: the VM configuration follows what
+//! the VM host image offers.
 use std::{error::Error, fs, sync::Arc};
 
 use bollard::models::ContainerCreateBody;
@@ -98,5 +99,35 @@ async fn sbx_f_029_a_failed_image_helper_fails_the_create_and_leaves_no_image()
         assert!(!root.path().join(image).exists(), "{image}");
     }
     assert!(engine.containers.lock().map_err(|_| "lock")?.is_empty());
+    Ok(())
+}
+
+// TEST: SBX-F-041
+#[tokio::test]
+async fn sbx_f_041_the_vm_configuration_follows_what_the_vm_host_image_offers()
+-> Result<(), Box<dyn Error>> {
+    for (label, engine_and_pci) in [(Some("threads"), (true, false)), (None, (false, true))] {
+        let root = tempfile::tempdir()?;
+        let engine = Arc::new(FakeEngine {
+            block_io_label: label.map(str::to_owned),
+            ..FakeEngine::default()
+        });
+        let (backend, spec) = backend(root.path(), engine).await?;
+        let handle = backend.create(spec, CancellationToken::new()).await?;
+        let vm = fs::read_to_string(
+            root.path()
+                .join("sandboxes")
+                .join(&handle.id)
+                .join("vm.json"),
+        )?;
+        assert_eq!(
+            (
+                vm.contains("\"io_engine\": \"Async\""),
+                vm.contains(" pci=off ")
+            ),
+            engine_and_pci,
+            "{label:?}: {vm}"
+        );
+    }
     Ok(())
 }

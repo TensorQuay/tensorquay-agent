@@ -328,36 +328,6 @@ pub(super) async fn backend(
     Ok((FirecrackerBackend::with_engine(config, engine).await?, spec))
 }
 
-// TEST: SBX-F-041
-#[tokio::test]
-async fn sbx_f_041_the_vm_configuration_follows_what_the_vm_host_image_offers()
--> Result<(), Box<dyn Error>> {
-    for (label, engine_and_pci) in [(Some("threads"), (true, false)), (None, (false, true))] {
-        let root = tempfile::tempdir()?;
-        let engine = Arc::new(FakeEngine {
-            block_io_label: label.map(str::to_owned),
-            ..FakeEngine::default()
-        });
-        let (backend, spec) = backend(root.path(), engine).await?;
-        let handle = backend.create(spec, CancellationToken::new()).await?;
-        let vm = fs::read_to_string(
-            root.path()
-                .join("sandboxes")
-                .join(&handle.id)
-                .join("vm.json"),
-        )?;
-        assert_eq!(
-            (
-                vm.contains("\"io_engine\": \"Async\""),
-                vm.contains(" pci=off ")
-            ),
-            engine_and_pci,
-            "{label:?}: {vm}"
-        );
-    }
-    Ok(())
-}
-
 #[tokio::test]
 async fn sbx_f_017_create_provisions_the_vm_and_destroy_removes_everything()
 -> Result<(), Box<dyn Error>> {
