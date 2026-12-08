@@ -29,6 +29,21 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A microVM task's disk is about as fast as the host's (PERF-012, SBX-F-003, SBX-F-039, SBX-F-041).** Inside a
+  microVM, every write was handled one request at a time and copied twice on the host before it reached the disk.
+  Small random writes were throttled long before the disk was busy. The VM fell short of our bar of 70 % of the host's
+  speed, and 18.4.0 waited for a proper fix. The VM host image now builds Firecracker 1.17.0 from its source with one
+  patch (`images/vmm/firecracker/`):
+  - each task drive uses a few worker threads that write straight to the disk, past the host's page cache;
+  - the VM uses PCI;
+  - the guest starts writing back sooner.
+  In our tests all 18 runs passed, at one and two vCPUs: random reads and writes at 0.73 or better, sequential
+  writes above the host's speed and sequential reads about equal to it. Isolation is unchanged:
+  - Docker's default security profile still confines the VM host;
+  - Firecracker's own filters allow no io_uring;
+  - every Firecracker thread, the new ones included, runs under its seccomp filter, which SBX-F-003 now checks thread
+    by thread.
+  Docker workspaces were never affected.
 - **An upload to a microVM task never waits for a free slot (GW-I-409, GW-I-410, GW-I-411, WEB-U-564).** A task's files
   on a microVM are inside its VM, so an upload needed the VM running. While every slot was taken, by other tasks or by
   idle VMs of finished ones, the upload was refused: the file showed "Upload failed" and Send was held. In our test
@@ -81,6 +96,9 @@ a new advisory in the spreadsheet preview reader. No database migration and no p
   where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
   shows. No database migration: going back is pulling 18.3.3's images.
 - **Nothing to change in an installation that works.**
+- **MicroVMs:** `deploy/pull-images.sh --microvms` brings the new VM host image, with its own Firecracker build. Each
+  microVM uses it from its next start. The guest kernel is the same. Building the images from source
+  (`deploy/build-images.sh`) now compiles Firecracker, which takes a few minutes more.
 
 ## 18.3.3 (2 December 2026)
 
