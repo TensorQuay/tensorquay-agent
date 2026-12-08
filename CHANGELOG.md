@@ -47,6 +47,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   the hand-over of a workspace to the next task on it. A Stop now frees the slot at once (GW-I-408, GW-U-245). Before,
   since 17.0, it happened when the stopped run's end was recorded before the Stop itself.
 
+### Security
+
+- **JSON is read with serde_json 1.0.157** (it was 1.0.151). Three advisories dated 6 December came out after 18.3.4.
+  The one that matters here is RUSTSEC-2026-0650: a crafted JSON text could get past serde_json's nesting limit and
+  overflow the stack, which stops the whole process. The gateway and the agent runtime read JSON from requests, models
+  and tools, and the feature it needs is on in both, because the web framework and the database library turn it on. So
+  we treat it as reachable. RUSTSEC-2026-0649 concerns `RawValue`, which no code of ours uses. RUSTSEC-2026-0659 changes
+  an error message only. No other crate changes. The update keeps the dependency audit (G-05) clean.
+
 ## 18.3.4 (4 December 2026)
 
 Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
