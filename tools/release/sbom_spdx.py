@@ -66,6 +66,8 @@ def _package(package, spdx_id):
         entry["checksums"] = [{"algorithm": "SHA256", "checksumValue": package.sha256}]
     if package.kind == "deb":
         entry["sourceInfo"] = "built package from: {} {}".format(package.source_name, package.source_version)
+    elif package.source_info:
+        entry["sourceInfo"] = package.source_info
     return entry
 
 

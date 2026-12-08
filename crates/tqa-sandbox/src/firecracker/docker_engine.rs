@@ -247,6 +247,19 @@ impl Engine for DockerEngine {
         }
     }
 
+    async fn image_label(&self, image: &str, key: &str) -> Result<Option<String>, SandboxError> {
+        let inspected = self
+            .request(
+                (Call::InspectImage, image),
+                self.docker.inspect_image(image),
+            )
+            .await?;
+        Ok(inspected
+            .config
+            .and_then(|config| config.labels)
+            .and_then(|mut labels| labels.remove(key)))
+    }
+
     async fn networks(&self) -> Result<crate::EngineNetworks, SandboxError> {
         let networks = self
             .request(

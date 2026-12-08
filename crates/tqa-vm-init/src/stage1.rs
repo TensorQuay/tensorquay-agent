@@ -25,7 +25,7 @@ use crate::{
 
 const NOSUID_NODEV: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
 /// Sysctls written before any sandbox process exists; user namespaces off lets the filter leave `clone` alone.
-const SYSCTLS: [(&str, &str); 5] = [
+const SYSCTLS: [(&str, &str); 7] = [
     ("user/max_user_namespaces", "0"),
     ("kernel/kptr_restrict", "2"),
     ("kernel/dmesg_restrict", "1"),
@@ -33,7 +33,15 @@ const SYSCTLS: [(&str, &str); 5] = [
     // defence in depth for background writes; tool results rely on the runtime's flush (`sync_before_result`).
     ("vm/dirty_expire_centisecs", WRITE_BACK_CENTISECONDS),
     ("vm/dirty_writeback_centisecs", WRITE_BACK_CENTISECONDS),
+    // PERF-012 (ADR-0006 amendment, 8 Dec 2026): write-back starts at 4 MiB of dirty data instead of a share of
+    // memory, so the host disk works beside the writer, and a writer is throttled only at 60 % of memory. The 6.16+
+    // ext4 large folios dirty a whole folio for a small random write; with the default 20 % a small VM throttled its
+    // writers long before the disk was busy.
+    ("vm/dirty_background_bytes", DIRTY_BACKGROUND_BYTES),
+    ("vm/dirty_ratio", "60"),
 ];
+/// 4 MiB: the guest starts writing dirty data back from here (PERF-012).
+const DIRTY_BACKGROUND_BYTES: &str = "4194304";
 /// One second, in the kernel's unit for the write-back sysctls.
 const WRITE_BACK_CENTISECONDS: &str = "100";
 /// The workspace's ext4 journal commits every second (the default is five), for the same reason.

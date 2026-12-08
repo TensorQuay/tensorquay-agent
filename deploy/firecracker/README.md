@@ -67,7 +67,8 @@ suites retry their preflight once after 35 seconds for the same reason.
 Build these once per release, from the repository root, as the service account (no root):
 
 ```sh
-# The VM host image: Firecracker (release checksum verified), the guest init, the launcher and the rootfs builder.
+# The VM host image: Firecracker (built from its pinned source with one patch, images/vmm/firecracker), the guest
+# init, the launcher and the rootfs builder. Firecracker's build takes a few minutes.
 docker build -f images/vmm/Dockerfile --target vmm -t tqa-vmm .
 docker image inspect -f '{{.Id}}' tqa-vmm          # the ID for [firecracker] vmm_image
 
@@ -247,3 +248,16 @@ a bare tag, since the engine is shared.
 `docs/evals/gate-8.md`): `product` starts a new task's VM about 500 times through the product, `bare` runs a clone
 of one VM host about 500 times without the gateway. Each counts every start's end instead of stopping at the first
 failure, and writes `summary.json` and the VM hosts' logs to `--out`. It needs a quiet KVM host for about an hour.
+
+## 8. Licences
+
+Adding microVMs says this before anything is pulled or built (the Product Owner's choice of 8 Dec 2026: a notice, no
+prompt):
+
+| Part | Licence | Where it comes from |
+|---|---|---|
+| Firecracker, the VM host | Apache-2.0 | Built from v1.17.0's source in the VM host image, with our patch (`images/vmm/firecracker/`, Apache-2.0). Its own dependency policy allows only permissive licences (MIT, Apache-2.0, BSD, ISC). Its licence files are in `/usr/share/doc/firecracker`. |
+| The guest kernel | GPL-2.0 | Linux, built on your computer from kernel.org's source (section 3). TensorQuay Agent never ships a kernel binary (ADR-0006, point 8). |
+
+The image build uses libseccomp (LGPL-2.1) only to compile Firecracker's seccomp filters; the build checks that none
+of it is in the shipped binary. Docker sandboxes, the default, use neither part.

@@ -10,6 +10,9 @@
 !images/rootfs/mkrootfs.sh
 !images/vmm
 !images/vmm/launch.sh
+!images/vmm/firecracker
+!images/vmm/firecracker/README.md
+!images/vmm/firecracker/firecracker-block-threads.patch
 **/target
 **/*.log
 **/tests

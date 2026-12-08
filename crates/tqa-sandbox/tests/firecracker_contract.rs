@@ -56,6 +56,11 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let status = std::fs::read_to_string(format!("/proc/{pid}/status"));
+    let baseline = container_filters(&support::env("TQA_VMM_IMAGE")?);
+    let threads = match &baseline {
+        Ok(baseline) => settled_threads(&pid, *baseline).await,
+        Err(_) => vmm_threads(&pid),
+    };
     let inspect = run(Command::new("docker").args([
         "inspect",
         "-f",
@@ -64,14 +69,7 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
     ]));
     host.backend.destroy(&handle).await?;
     let status = status.map_err(|_| "the Firecracker process was not observed")?;
-    let field = |name: &str| {
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{name}:")))
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned()
-    };
+    let field = |name: &str| status_field(&status, name);
     let vmm = engine_uid(10_000)?.to_string();
     assert_eq!(
         field("Uid").split_whitespace().collect::<Vec<_>>(),
@@ -86,12 +84,109 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
         (field("NoNewPrivs"), field("Seccomp")),
         ("1".to_owned(), "2".to_owned())
     );
+    let baseline =
+        baseline.map_err(|error| format!("the container's own filters were not read: {error}"))?;
+    assert_every_thread_filtered(
+        &threads.map_err(|_| "the VMM's threads were not observed")?,
+        baseline,
+    );
     // The guest's memory plus the configured VM host overhead (512 MiB by default since the G-13-full fix).
     assert_eq!(
         inspect?,
         format!("true {} false", memory + host.vmm_overhead)
     );
     Ok(())
+}
+
+fn status_field(status: &str, name: &str) -> String {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{name}:")))
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Every thread's name and status, read while the VM runs.
+fn vmm_threads(pid: &str) -> std::io::Result<Vec<(String, String)>> {
+    Ok(std::fs::read_dir(format!("/proc/{pid}/task"))?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+            let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+            Some((comm.trim().to_owned(), status))
+        })
+        .collect())
+}
+
+/// How many seccomp filters a process in a VM host container starts with: the engine's default profile, under the
+/// options the backend gives the VM host (no-new-privileges and no other security option).
+fn container_filters(image: &str) -> Result<u32, Box<dyn std::error::Error>> {
+    let status = run(Command::new("docker").args([
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--security-opt",
+        "no-new-privileges",
+        "--entrypoint",
+        "cat",
+        image,
+        "/proc/self/status",
+    ]))?;
+    Ok(status_field(&status, "Seccomp_filters").parse()?)
+}
+
+/// Whether the VMM has its eight block I/O workers (the task's two drives, four each) and every thread carries exactly
+/// one filter more than the container started with: Firecracker's own (vmm or vcpu), installed by each thread.
+fn every_thread_filtered(threads: &[(String, String)], baseline: u32) -> bool {
+    threads
+        .iter()
+        .filter(|(name, _)| name.starts_with("fc_blk_io"))
+        .count()
+        == 8
+        && threads.iter().all(|(_, status)| {
+            status_field(status, "Seccomp_filters") == (baseline + 1).to_string()
+        })
+}
+
+/// The VMM's threads once the workers exist and every thread has installed its filter (Firecracker filters the vmm
+/// thread just before its event loop, after the drives are built), or the last reading after 30 seconds.
+async fn settled_threads(pid: &str, baseline: u32) -> std::io::Result<Vec<(String, String)>> {
+    let mut threads = vmm_threads(pid)?;
+    for _ in 0..60 {
+        if every_thread_filtered(&threads, baseline) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        threads = vmm_threads(pid)?;
+    }
+    Ok(threads)
+}
+
+/// Every thread is filtered by Firecracker, the block I/O workers too (ADR-0006 amendment of 8 Dec 2026): each
+/// installs the vmm filter on itself. The engine's profile alone shows as `Seccomp: 2` on every thread, so the count of
+/// filters is what tells a filtered worker from an unfiltered one.
+fn assert_every_thread_filtered(threads: &[(String, String)], baseline: u32) {
+    let summary: Vec<(String, String)> = threads
+        .iter()
+        .map(|(name, status)| (name.clone(), status_field(status, "Seccomp_filters")))
+        .collect();
+    assert!(
+        every_thread_filtered(threads, baseline),
+        "every thread needs {} filters, eight fc_blk_io workers: {summary:?}",
+        baseline + 1
+    );
+    for (name, status) in threads {
+        assert_eq!(
+            (
+                status_field(status, "NoNewPrivs"),
+                status_field(status, "Seccomp")
+            ),
+            ("1".to_owned(), "2".to_owned()),
+            "thread {name}"
+        );
+    }
 }
 
 fn unix_now() -> Result<u64, Box<dyn std::error::Error>> {

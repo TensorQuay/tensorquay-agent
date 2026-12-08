@@ -268,5 +268,28 @@ class Document(unittest.TestCase):
         self.assertIn("(https://snapshot.debian.org/package/glibc/2.41-12/)", text)
 
 
+class FirecrackerComponent(unittest.TestCase):
+    """The VM host's Firecracker is our build (ADR-0006 amendment of 8 Dec 2026): its entry names the pinned source
+    archive by checksum and says how it was built from it."""
+
+    def test_firecracker_names_its_pinned_source_archive_and_our_patch(self):
+        import hashlib
+        import re
+
+        import sbom_artefacts as artefacts
+
+        package = artefacts.firecracker()
+        dockerfile = (artefacts.REPOSITORY / "images/vmm/Dockerfile").read_text()
+        pinned = re.search(r"^ARG FIRECRACKER_SOURCE_SHA256=([0-9a-f]{64})$", dockerfile, re.M).group(1)
+        patch = hashlib.sha256((artefacts.REPOSITORY / artefacts.FIRECRACKER_PATCH).read_bytes()).hexdigest()
+        self.assertEqual(package.sha256, pinned)
+        self.assertIn(artefacts.FIRECRACKER_PATCH, package.source_info)
+        self.assertIn(patch, package.source_info)
+        self.assertIn("musl from Debian trixie", package.source_info)
+        entry = spdx._package(package, "SPDXRef-generic-firecracker")
+        self.assertEqual(entry["sourceInfo"], package.source_info)
+        self.assertEqual(entry["checksums"], [{"algorithm": "SHA256", "checksumValue": pinned}])
+
+
 if __name__ == "__main__":
     unittest.main()

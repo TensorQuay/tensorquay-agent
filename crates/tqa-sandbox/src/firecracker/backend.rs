@@ -75,6 +75,8 @@ pub struct FirecrackerBackend {
     /// How a start's engine calls are retried while the engine is too busy to answer (SBX-F-028, SBX-F-030), inside
     /// the start's create budget (SBX-F-031).
     retry: Retry,
+    /// What the VM host image's Firecracker offers the task's drives (its label, read once at start).
+    block_io: launch::BlockIo,
 }
 
 impl FirecrackerBackend {
@@ -133,6 +135,19 @@ impl FirecrackerBackend {
         for name in engine.helpers(&config.network).await? {
             engine.remove(&name).await?;
         }
+        // A VM host image older than this gateway gets the configuration it can run (ADR-0006 amendment of 8 Dec 2026).
+        let block_io = launch::BlockIo::from_label(
+            engine
+                .image_label(&config.vmm_image.to_string(), launch::BLOCK_IO_LABEL)
+                .await?
+                .as_deref(),
+        );
+        if block_io == launch::BlockIo::Stock {
+            tracing::warn!(
+                "the VM host image predates the faster microVM disk (PERF-012): its tasks' drives keep the Sync engine; \
+                 deploy/microvms.sh updates the image"
+            );
+        }
         let backend = Self {
             owner: (root.uid(), root.gid()),
             config,
@@ -141,6 +156,7 @@ impl FirecrackerBackend {
             verified,
             creating: std::sync::Mutex::default(),
             retry: Retry::default(),
+            block_io,
         };
         backend.check_storage_helper().await?;
         Ok(backend)
@@ -322,7 +338,7 @@ impl FirecrackerBackend {
         .await?;
         let directory = self.sandbox_dir(name);
         let contents = device::document(spec, self.config.gateway_address.into())?;
-        let vm = serde_json::to_vec_pretty(&launch::vm_config(spec)?)
+        let vm = serde_json::to_vec_pretty(&launch::vm_config(spec, self.block_io)?)
             .map_err(|_| SandboxError::Backend("encoding the VM description failed".into()))?;
         let rules = rules::ruleset(self.config.gateway_address, &self.config.gateway_ports);
         let (target, uid) = (directory.clone(), self.config.vmm_file_uid);

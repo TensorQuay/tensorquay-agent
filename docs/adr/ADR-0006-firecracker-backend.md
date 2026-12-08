@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-09-26), on the condition stated under Consequences; amended 2026-11-29 (both backends side by side)
+Accepted (2026-09-26), on the condition stated under Consequences; amended 2026-11-29 (both backends side by side);
+amended 2026-12-08 (the task's drives on worker threads past the host page cache, a patched Firecracker, PCI)
 
 ## Date
 
@@ -63,7 +64,9 @@ The reference deployment already runs a rootless container engine for the Docker
      survives a host crash as on the Docker backend's bind mount. Firecracker's default, `Unsafe`, offers the guest no
      flush, which risks the guest filesystem as well as the last writes. The read-only rootfs and config device, and the
      exit record (read while the host is up), keep the default. The engine stays `io_engine: Sync`; `Async` (a
-     developer preview in v1.17.0) is only an experiment for now (SBX-F-039);
+     developer preview in v1.17.0) is only an experiment for now (SBX-F-039). Superseded on 8 Dec 2026: the workspace
+     and state drives use `Async`, which in our build is worker threads past the host page cache (see the amendment
+     below);
    - a read-only config device (one JSON document of at most 64 KiB, zero-padded) with the runtime token and non-secret settings.
    The token never appears on the kernel command line, in the VMM configuration, in the container's environment or
    labels, or in inspect output (ADR-0018). The guest init copies it to a tmpfs file readable only by the sandbox
@@ -88,7 +91,8 @@ The reference deployment already runs a rootless container engine for the Docker
 8. **Pins:**
    - Firecracker v1.17.0 (x86_64 release archive, Apache-2.0), the first release with official support for 6.18
      guest kernels. The image build verifies the archive against the release's published checksum file, and both
-     hashes are recorded in the VM host image and the kernel manifest;
+     hashes are recorded in the VM host image and the kernel manifest. Since 8 Dec 2026 the image builds v1.17.0 from
+     the tag's source archive (SHA-256 pinned) with one patch (see the amendment below);
    - the guest kernel is Linux 6.18.54 longterm, built locally from the kernel.org archive (verified by SHA-256) with
      Firecracker's 6.18 guest configuration plus a committed fragment;
    - the kernel is GPL-2.0-only, and is an aggregated artefact that is never linked;
@@ -174,6 +178,73 @@ microVM, which has no shared filesystem), so the unit that runs in one or the ot
   installation's behaviour until someone changes the choice. An existing workspace keeps the backend it was made with:
   moving one, first planned for 18.3.1, was dropped by the product owner on 4 Dec 2026.
 - Tests: GW-U-242, GW-U-243, GW-I-055, GW-I-403, GW-I-404, SBX-U-026, SBX-U-027, SBX-D-010, SBX-F-040, WEB-U-555.
+
+## Amendment: the task's drives on worker threads, past the host page cache, with PCI (8 Dec 2026)
+
+PERF-012 holds a microVM's disk work to 70 % of the host's. It failed on writes, and the Product Owner held 18.4.0 for
+a proper fix, with no waiver (7 Dec 2026). There were two causes:
+
+- **Every write was copied twice.** It went into the guest's page cache, then through Firecracker's one-at-a-time
+  `Sync` engine into the host's page cache, and only then to the disk.
+- **Small random writes dirtied large folios.** 6.16+ ext4 uses large folios, so a small random write dirtied a
+  whole folio and throttled the writer long before the disk was busy.
+
+Older or capped guest kernels traded random for sequential writes and never passed. So did Cloud Hypervisor, larger
+requests, and direct I/O one request at a time. Direct I/O with many requests in flight passed every run (33 of 33).
+Firecracker's only way to do that is its io_uring engine, a developer preview, and Docker's default seccomp profile
+refuses io_uring. The Product Owner asked how other sandboxes handle disk speed, and recalled that microVMs exist for
+isolation. They then chose worker threads over io_uring (8 Dec 2026): no host kernel interface that a VMM escape could
+newly reach.
+
+- **Our own Firecracker build.** The VM host image builds v1.17.0 from the tag's source archive (SHA-256 pinned) with
+  `images/vmm/firecracker/firecracker-block-threads.patch`, which is Apache-2.0 and described in that folder's README.
+  The patch makes four changes:
+  - `io_engine: "Async"` runs each drive's requests on worker threads (4 by default). A lone read runs on the VMM
+    thread.
+  - A writable `Async` drive opens with `O_DIRECT` when the file takes 512-byte direct I/O, and as before otherwise.
+  - No seccomp filter allows io_uring. The vmm filter gains `preadv` and `pwritev`.
+  - Each worker installs the vmm filter on itself before it takes any request, and before the event loop runs.
+  `firecracker.json` records the source, patch and binary hashes, and the binary is built, not downloaded.
+- **The workspace and state drives use `Async`**, keeping `Writeback` (SBX-F-039). The rootfs, config and exit
+  drives keep Firecracker's defaults.
+- **PCI.** The VMM runs with `--enable-pci` and the guest no longer boots with `pci=off`. Without it, random write
+  stayed at 0.17–0.64. PCI is generally available since Firecracker 1.13 (only device hot-plug is a preview), and the
+  kernel build checks `CONFIG_PCI`, `CONFIG_PCI_MSI` and `CONFIG_VIRTIO_PCI`. It is the one guest-facing change: the
+  guest drives Firecracker's PCI transport instead of MMIO.
+- **Guest write-back.** The guest init sets `vm.dirty_background_bytes` to 4 MiB, so write-back runs beside the
+  writer, and `vm.dirty_ratio` to 60. The one-second expiry and the `commit=1` journal are unchanged.
+- **Mixed releases.** `gateway.toml` pins the VM host image by ID, so a gateway can meet an older image after an
+  upgrade, or a newer one after going back. The image carries the label `org.tensorquay.vmm.block-io=threads`. The
+  gateway reads it once when the backend starts, and sends `Async` drives and no `pci=off` only to an image with it;
+  stock Firecracker's `Async` engine is io_uring, which the VM host's profile refuses. The launcher enables PCI unless
+  the kernel command line turns it off. Every combination starts VMs, at the old speed until both are new (SBX-F-041).
+- **Licences.** Firecracker and the patch are Apache-2.0. libseccomp (LGPL-2.1) is a build tool for Firecracker's
+  filters only, and the image build fails if any of it is in the binary. The guest kernel stays GPL-2.0, built on
+  the user's computer (point 8). The Product Owner chose a plain notice when microVMs are added, with no prompt
+  (8 Dec 2026; `deploy/firecracker/README.md`, section 8).
+- **What stays the same:**
+  - the escape boundary and the container's seccomp profile (Docker's default);
+  - the VMM's uid, capabilities and `no_new_privs`;
+  - the durability of a task's `fsync`, which is still an `fsync` of the image;
+  - the `Sync` path, for any drive whose file refuses direct I/O.
+- **Results** (8 Dec 2026, PERF-012 with one warm-up and 14 rounds per run, on the release candidate's gateway with
+  Docker's default profile): all 18 runs at the default four workers passed with PCI, at one and two vCPUs, and so
+  did 3 at eight. The lowest run, at one vCPU, measured random read 0.75 and random write 0.73, against 0.70. Each
+  image read back a 64 MiB file exactly.
+- **Consequences:**
+  - We maintain a patch. Every Firecracker update re-applies it and reruns its unit tests, PERF-012 and the microVM
+    gates (the README).
+  - The VM host image now compiles Firecracker: a few minutes in the release build, nothing on a user's computer,
+    which pulls the image.
+  - Task data no longer stays in the host's page cache. A VM's reads of its own data come from the disk (or the
+    guest's cache), and the host keeps that memory.
+  - Drive patching and drives added after boot cannot use `Async`. Our launch uses neither.
+- **Tests:**
+  - SBX-F-039 (the drives' engine) and SBX-F-041 (PCI on);
+  - SBX-F-003 (every VMM thread, the workers included, carries Firecracker's own filter on top of the engine's);
+  - the guest probe's write-back settings;
+  - the patch's unit tests;
+  - PERF-012.
 
 ## Links
 

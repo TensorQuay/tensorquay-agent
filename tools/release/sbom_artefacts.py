@@ -4,6 +4,7 @@ project's own files.
 """
 
 from dataclasses import dataclass, field, replace
+import hashlib
 from pathlib import Path
 import re
 import tomllib
@@ -74,13 +75,24 @@ def go():
         download_location="https://go.dev/dl/go{}.src.tar.gz".format(version))
 
 
+FIRECRACKER_PATCH = "images/vmm/firecracker/firecracker-block-threads.patch"
+
+
 def firecracker():
+    """Firecracker as the VM host image builds it (ADR-0006 amendment of 8 Dec 2026): the tag's pinned source archive with
+    our patch, statically linked with the build stage's musl from Debian."""
     text = _read("images/vmm/Dockerfile")
     version = _pin(text, r"^ARG FIRECRACKER_VERSION=(\S+)", "Firecracker")
+    source = _pin(text, r"^ARG FIRECRACKER_SOURCE_SHA256=([0-9a-f]{64})$", "Firecracker's source archive")
+    snapshot = _pin(text, r"snapshot\.debian\.org/archive/debian/(\d{8}T\d{6}Z)/ trixie main", "the Debian snapshot")
+    patch = hashlib.sha256((REPOSITORY / FIRECRACKER_PATCH).read_bytes()).hexdigest()
     return sources.Package(
         name="firecracker", version=version.lstrip("v"), kind="generic", license="Apache-2.0",
         download_location="https://github.com/firecracker-microvm/firecracker/archive/refs/tags/{}.tar.gz".format(
-            version))
+            version),
+        sha256=source,
+        source_info="built from this source archive with TensorQuay's patch {} (Apache-2.0, sha256 {}), statically "
+                    "linked with musl from Debian trixie (snapshot {})".format(FIRECRACKER_PATCH, patch, snapshot))
 
 
 def project(version, paths):

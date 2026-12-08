@@ -85,15 +85,16 @@ class SharedForm(unittest.TestCase):
                 self.assertEqual(download_problems(path.read_text()), [])
 
     def test_the_guarded_downloads_are_all_there(self):
-        # The class, counted: Go, npm and its two replaced packages, the kernel and its configuration, Firecracker and
-        # its published checksum file. A download that leaves the shared form would leave this count.
+        # The class, counted: Go, npm and its two replaced packages, the kernel and its configuration, and Firecracker's
+        # source archive (built from source since 8 Dec 2026, ADR-0006). A download that leaves the shared form would
+        # leave this count.
         fetched = 0
         for path in dockerfiles():
             for line in instructions(path.read_text()):
                 if shared(line):
                     fetched += len(re.findall(r"(?:https://\S+|\"\$\(cat [^)]*\)\"|\$\{?\w*URL\}?)\s+/\S+",
                                               line.split("&&", 1)[0]))
-        self.assertEqual(fetched, 8)
+        self.assertEqual(fetched, 7)
 
     def test_the_shared_form_passes(self):
         self.assertEqual(download_problems(self.GOOD), [])

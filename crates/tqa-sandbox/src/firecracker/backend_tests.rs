@@ -68,6 +68,8 @@ pub(super) struct FakeEngine {
     pub(super) create_latency: Mutex<Option<Duration>>,
     /// The image helper exits non-zero without writing anything (SBX-F-029).
     pub(super) fail_mkfs: bool,
+    /// The VM host image's block I/O label (SBX-F-041); none, as on an image from before 8 Dec 2026, by default.
+    pub(super) block_io_label: Option<String>,
     /// Each removal's container name, in order (SBX-F-033).
     pub(super) removed: Mutex<Vec<String>>,
     /// Creates still in flight in the engine, holding their names: the look-ups left before each lands (SBX-F-035).
@@ -78,6 +80,10 @@ pub(super) struct FakeEngine {
 impl Engine for FakeEngine {
     async fn image_present(&self, _: &str) -> Result<bool, SandboxError> {
         Ok(true)
+    }
+    async fn image_label(&self, _: &str, key: &str) -> Result<Option<String>, SandboxError> {
+        assert_eq!(key, "org.tensorquay.vmm.block-io");
+        Ok(self.block_io_label.clone())
     }
     async fn network(&self, _: &str) -> Result<NetworkState, SandboxError> {
         Ok(NetworkState::Internal)

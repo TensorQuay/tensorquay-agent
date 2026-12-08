@@ -25,6 +25,31 @@ pub(crate) const MIN_VM_MEMORY: u64 = 256 * MIB;
 const MAX_VCPUS: u32 = 32;
 const VMM_PIDS: i64 = 64;
 
+/// The VM host image's label that says what its Firecracker offers (images/vmm/Dockerfile).
+pub(crate) const BLOCK_IO_LABEL: &str = "org.tensorquay.vmm.block-io";
+
+/// What the VM host image's Firecracker offers the task's drives, read from [`BLOCK_IO_LABEL`] when the backend starts
+/// (ADR-0006 amendment of 8 Dec 2026, PERF-012).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BlockIo {
+    /// Our Firecracker build (`threads`): the `Async` engine is worker threads past the host page cache, and the
+    /// launcher turns PCI on unless the kernel command line turns it off.
+    Threads,
+    /// A VM host image from before that build (no label): stock Firecracker, whose `Async` engine is `io_uring`, which
+    /// the VM host's seccomp profile refuses. The `Sync` engine and no PCI, as before.
+    Stock,
+}
+
+impl BlockIo {
+    pub(crate) fn from_label(value: Option<&str>) -> Self {
+        if value == Some("threads") {
+            Self::Threads
+        } else {
+            Self::Stock
+        }
+    }
+}
+
 /// Host paths of one VM's files.
 pub(crate) struct Files<'a> {
     pub(crate) kernel: &'a Path,
@@ -35,11 +60,12 @@ pub(crate) struct Files<'a> {
     pub(crate) sandbox_dir: &'a Path,
 }
 
-/// The Firecracker configuration: fixed paths inside the container, the fixed command line, the spec's size.
+/// The Firecracker configuration: fixed paths inside the container, the fixed command line, the spec's size, and the
+/// task drives' engine and PCI as the VM host image offers them.
 ///
 /// # Errors
 /// Returns `InvalidSpec` for more than 32 vCPUs, or memory below [`MIN_VM_MEMORY`] or not a whole number of MiB.
-pub(crate) fn vm_config(spec: &SandboxSpec) -> Result<Value, SandboxError> {
+pub(crate) fn vm_config(spec: &SandboxSpec, block_io: BlockIo) -> Result<Value, SandboxError> {
     let vcpus = spec.cpu.millicores().div_ceil(1000);
     if vcpus > MAX_VCPUS {
         return Err(SandboxError::invalid(
@@ -63,17 +89,27 @@ pub(crate) fn vm_config(spec: &SandboxSpec) -> Result<Value, SandboxError> {
     let drive = |id: &str, root: bool, read_only: bool| json!({ "drive_id": id, "path_on_host": format!("{VM_DIR}/{id}.img"), "is_root_device": root, "is_read_only": read_only });
     // The task's data: the guest's flushes reach the image on the host (an fsync), so a task's fsync survives a host
     // crash, as on the Docker backend's bind mount. Firecracker's default, `Unsafe`, offers the guest no flush at all,
-    // which risks the guest filesystem, not just the last writes (SBX-F-039).
+    // which risks the guest filesystem, not just the last writes (SBX-F-039). On our Firecracker build their engine is
+    // `Async`: several worker threads writing past the host page cache (ADR-0006 amendment of 8 Dec 2026, PERF-012;
+    // images/vmm/firecracker/README.md), not io_uring.
     let durable = |id: &str| {
         let mut entry = drive(id, false, false);
         entry["cache_type"] = json!("Writeback");
+        if block_io == BlockIo::Threads {
+            entry["io_engine"] = json!("Async");
+        }
         entry
+    };
+    // PCI with our build (SBX-F-041): the launcher enables it unless this turns it off.
+    let pci = match block_io {
+        BlockIo::Threads => "",
+        BlockIo::Stock => "pci=off ",
     };
     Ok(json!({
         "boot-source": {
             "kernel_image_path": format!("{VM_DIR}/vmlinux"),
             "boot_args": format!(
-                "console=ttyS0 reboot=k panic=1 pci=off quiet init=/usr/sbin/tqa-vm-init {}",
+                "console=ttyS0 reboot=k panic=1 {pci}quiet init=/usr/sbin/tqa-vm-init {}",
                 rules::kernel_ip_argument()
             ),
         },

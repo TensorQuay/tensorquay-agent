@@ -48,10 +48,11 @@ a secret in any other shape reaches the guest like any other file of the image.
 an older builder; rebuild it (images/rootfs)". Rebuild each template's rootfs with this script after upgrading.
 
 The builder image ID pins the guest init and `mkrootfs.sh`, because both are copied into it.
-The VM host image also carries `/usr/local/lib/tqa/firecracker.json` with:
+The VM host image builds Firecracker from its release tag's source with one patch (`images/vmm/firecracker/`, ADR-0006
+amendment of 8 Dec 2026). It also carries `/usr/local/lib/tqa/firecracker.json` with:
 - the Firecracker version;
-- the release archive's SHA-256 and that of the published checksum file, both pinned in the Dockerfile and checked at
-  build time;
+- the source archive's SHA-256, pinned in the Dockerfile and checked at build time;
+- the patch's SHA-256;
 - the installed binary's SHA-256.
 
 ## Guest kernel
