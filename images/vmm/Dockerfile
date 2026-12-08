@@ -20,41 +20,57 @@ WORKDIR /arch
 RUN test "${TARGETARCH:-amd64}" = amd64 || { echo "The microVM backend (Firecracker) is amd64-only; on ${TARGETARCH} use the Docker backend (the default), which needs no VM host image." >&2; exit 1; } \
     && echo x86_64 > machine
 
-FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS firecracker
-# The release below is arch-check's machine; the pins are the x86_64 release's.
+# Firecracker, built from the release tag's source with our patch (ADR-0006 amendment of 8 Dec 2026, PERF-012;
+# images/vmm/firecracker/README.md): the `Async` engine runs on worker threads instead of io_uring, writable `Async`
+# drives skip the host page cache, and no seccomp filter allows io_uring. The same toolchain family as the guest init;
+# a glibc build host with the musl target, as Firecracker's own build, since bindgen loads libclang from build scripts.
+FROM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS firecracker
+# The build below is arch-check's machine; the pins are the x86_64 build's.
 COPY --from=arch-check /arch/machine /tmp/machine
 RUN test "$(cat /tmp/machine)" = x86_64
-# Python and CA certificates for the download, from the vmm stage's signed snapshot (apt verifies every package hash).
+# The build tools from the vmm stage's signed snapshot (apt verifies every package hash). libseccomp (LGPL-2.1) is
+# linked only into Firecracker's build script, which compiles the seccomp filters; none of it is in the binary.
 RUN printf '%s\n' \
     'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261020T000000Z/ trixie main' \
     > /etc/apt/sources.list \
     && rm /etc/apt/sources.list.d/debian.sources \
     && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
     && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-       python3 ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+       python3 ca-certificates musl-tools clang libclang-dev cmake make perl patch libseccomp-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add x86_64-unknown-linux-musl \
+    && for h in linux asm-generic; do ln -s /usr/include/$h /usr/include/x86_64-linux-musl/$h; done \
+    && ln -s /usr/include/x86_64-linux-gnu/asm /usr/include/x86_64-linux-musl/asm
 ARG FIRECRACKER_VERSION=v1.17.0
-# Both pins are the release's published values: the archive's SHA-256 and that of its published checksum file. The
-# build fails on any other content, and the archive is verified again against the published file. The helper tries a
-# file again after a network error (REL-U-012); a wrong file fails at once.
-ARG FIRECRACKER_SHA256=06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558
-ARG FIRECRACKER_SUMS_SHA256=b89dea3edf551929f151b95d31168677ad2b8bb257d1d87a08470f7299749b7c
-WORKDIR /tmp/release
+# The release tag's source archive, its SHA-256 pinned (the archive's tree is the tag's tree); the build fails on any
+# other content. The helper tries again after a network error (REL-U-012); a wrong file fails at once.
+ARG FIRECRACKER_SOURCE_SHA256=1f61367c07266dc9caa5135d655ba532a3d6a994b9320eec85de5efcbd8a759f
+WORKDIR /tmp/src
 RUN --mount=type=bind,source=images/fetch.py,target=/tmp/fetch.py python3 /tmp/fetch.py \
-      https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/firecracker-${FIRECRACKER_VERSION}-x86_64.tgz \
-      /tmp/release/firecracker-${FIRECRACKER_VERSION}-x86_64.tgz \
-      https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/firecracker-${FIRECRACKER_VERSION}-x86_64.tgz.sha256.txt \
-      /tmp/release/SHA256 \
-    && printf '%s  %s\n' "$FIRECRACKER_SHA256" "firecracker-${FIRECRACKER_VERSION}-x86_64.tgz" \
-       "$FIRECRACKER_SUMS_SHA256" SHA256 | sha256sum -c \
-    && sha256sum -c --strict SHA256 \
-    && tar --no-same-owner -xzf "firecracker-${FIRECRACKER_VERSION}-x86_64.tgz" -C /tmp \
-    && release="/tmp/release-${FIRECRACKER_VERSION}-x86_64" \
-    && install -D -m 0755 "$release/firecracker-${FIRECRACKER_VERSION}-x86_64" /out/usr/local/bin/firecracker \
-    && install -D -m 0644 -t /out/usr/share/doc/firecracker "$release/LICENSE" "$release/NOTICE" "$release/THIRD-PARTY" \
+      https://github.com/firecracker-microvm/firecracker/archive/refs/tags/${FIRECRACKER_VERSION}.tar.gz \
+      /tmp/src/firecracker.tar.gz \
+    && printf '%s  %s\n' "$FIRECRACKER_SOURCE_SHA256" firecracker.tar.gz | sha256sum -c \
+    && tar --no-same-owner -xzf firecracker.tar.gz
+COPY images/vmm/firecracker/ /tmp/patch/
+# Firecracker's rust-toolchain.toml names 1.97.0; this image's 1.97.1 (a patch release) builds it as tested. Cargo.lock
+# pins every crate and its checksum (--locked), and its one git dependency (micro_http) by commit, which cargo's own git
+# client fetches (Firecracker's config asks for the git program, which this stage does not install). Like the release
+# binary, it keeps its symbols and carries no debug information.
+ENV RUSTUP_TOOLCHAIN=1.97.1 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo \
+    CARGO_NET_GIT_FETCH_WITH_CLI=false \
+    CC_x86_64_unknown_linux_musl=musl-gcc \
+    BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_musl=-I/usr/include/x86_64-linux-musl
+RUN cd "firecracker-${FIRECRACKER_VERSION#v}" \
+    && patch -p1 --forward --fuzz=0 --no-backup-if-mismatch < /tmp/patch/firecracker-block-threads.patch \
+    && cargo build --locked --release -p firecracker --bin firecracker --target x86_64-unknown-linux-musl \
+    && install -D -m 0755 build/cargo_target/x86_64-unknown-linux-musl/release/firecracker \
+       /out/usr/local/bin/firecracker \
+    && install -D -m 0644 -t /out/usr/share/doc/firecracker LICENSE NOTICE THIRD-PARTY \
+       /tmp/patch/firecracker-block-threads.patch /tmp/patch/README.md \
     && mkdir -p /out/usr/local/lib/tqa \
-    && printf '{\n  "version": "%s",\n  "archive_sha256": "%s",\n  "published_checksum_file_sha256": "%s",\n  "binary_sha256": "%s"\n}\n' \
-       "$FIRECRACKER_VERSION" "$(cut -d' ' -f1 SHA256)" "$(sha256sum SHA256 | cut -d' ' -f1)" \
+    && printf '{\n  "version": "%s",\n  "source_sha256": "%s",\n  "patch_sha256": "%s",\n  "binary_sha256": "%s"\n}\n' \
+       "$FIRECRACKER_VERSION" "$FIRECRACKER_SOURCE_SHA256" \
+       "$(sha256sum /tmp/patch/firecracker-block-threads.patch | cut -d' ' -f1)" \
        "$(sha256sum /out/usr/local/bin/firecracker | cut -d' ' -f1)" >/out/usr/local/lib/tqa/firecracker.json
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS vmm

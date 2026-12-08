@@ -67,7 +67,8 @@ suites retry their preflight once after 35 seconds for the same reason.
 Build these once per release, from the repository root, as the service account (no root):
 
 ```sh
-# The VM host image: Firecracker (release checksum verified), the guest init, the launcher and the rootfs builder.
+# The VM host image: Firecracker (built from its pinned source with one patch, images/vmm/firecracker), the guest
+# init, the launcher and the rootfs builder. Firecracker's build takes a few minutes.
 docker build -f images/vmm/Dockerfile --target vmm -t tqa-vmm .
 docker image inspect -f '{{.Id}}' tqa-vmm          # the ID for [firecracker] vmm_image
 

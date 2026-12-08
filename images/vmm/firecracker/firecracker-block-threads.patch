@@ -1,0 +1,1094 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TensorQuay <dev@tensorquay.com>
+Date: Tue, 8 Dec 2026 00:00:00 +0800
+Subject: [PATCH] block: worker-thread engine for Async drives, direct I/O for
+ writable Async drives, no io_uring in the filters
+
+---
+ .../seccomp/x86_64-unknown-linux-musl.json    |  24 +-
+ src/firecracker/src/api_server_adapter.rs     |  17 +-
+ src/firecracker/src/main.rs                   |  12 +
+ .../src/devices/virtio/block/virtio/device.rs | 165 ++++---
+ .../virtio/block/virtio/io/async_io.rs        | 120 ++---
+ .../src/devices/virtio/block/virtio/io/mod.rs |   3 +
+ .../virtio/block/virtio/io/thread_io.rs       | 465 ++++++++++++++++++
+ .../src/devices/virtio/block/virtio/mod.rs    |   4 +
+ src/vmm/src/seccomp.rs                        |  15 +
+ 9 files changed, 653 insertions(+), 172 deletions(-)
+ create mode 100644 src/vmm/src/devices/virtio/block/virtio/io/thread_io.rs
+
+diff --git a/resources/seccomp/x86_64-unknown-linux-musl.json b/resources/seccomp/x86_64-unknown-linux-musl.json
+index 8ecbc1c..d1c0259 100644
+--- a/resources/seccomp/x86_64-unknown-linux-musl.json
++++ b/resources/seccomp/x86_64-unknown-linux-musl.json
+@@ -42,6 +42,14 @@
+             {
+                 "syscall": "fsync"
+             },
++            {
++                "syscall": "preadv",
++                "comment": "TensorQuay patch: block I/O worker threads read at a position"
++            },
++            {
++                "syscall": "pwritev",
++                "comment": "TensorQuay patch: block I/O worker threads write at a position"
++            },
+             {
+                 "syscall": "fallocate",
+                 "comment": "Used by the VirtIO block device to punch holes for discard on regular backing files",
+@@ -62,18 +70,6 @@
+                 "syscall": "eventfd2",
+                 "comment": "Used for creating io_uring completion event, on drive patch"
+             },
+-            {
+-                "syscall": "io_uring_enter",
+-                "comment": "Used for submitting io_uring requests"
+-            },
+-            {
+-                "syscall": "io_uring_setup",
+-                "comment": "Used on drive patch"
+-            },
+-            {
+-                "syscall": "io_uring_register",
+-                "comment": "Used on drive patch"
+-            },
+             {
+                 "syscall": "brk",
+                 "comment": "Called for expanding the heap"
+@@ -1127,10 +1123,6 @@
+                 "syscall": "eventfd2",
+                 "comment": "Needed for recreating the MSI-X vector eventfds when a PCI device is reset by the guest (MsixVectorGroup recreated from the vCPU thread)"
+             },
+-            {
+-                "syscall": "io_uring_enter",
+-                "comment": "Needed to drain the async block IO engine's io_uring when the device is reset by the guest (from the vCPU thread)"
+-            },
+             {
+                 "syscall": "epoll_ctl",
+                 "comment": "Needed to remove the vsock muxer's connection and listener epoll listeners when the device is reset by the guest (from the vCPU thread)"
+diff --git a/src/firecracker/src/api_server_adapter.rs b/src/firecracker/src/api_server_adapter.rs
+index 70abff4..c8dc79d 100644
+--- a/src/firecracker/src/api_server_adapter.rs
++++ b/src/firecracker/src/api_server_adapter.rs
+@@ -1,5 +1,7 @@
+ // Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: block I/O worker threads install the vmm seccomp filter before the event loop.
+ 
+ use std::os::unix::io::AsRawFd;
+ use std::path::PathBuf;
+@@ -250,12 +252,15 @@ pub(crate) fn run_with_api(
+     // INVARIANT: seccomp must be applied before entering the event loop.
+     // No guest-facing operations may occur between builder return and filter installation.
+     let result = build_result.and_then(|vmm| {
+-        vmm::seccomp::apply_filter(
+-            seccomp_filters
+-                .get("vmm")
+-                .ok_or(ApiServerError::MissingSeccompFilter)?,
+-        )
+-        .map_err(ApiServerError::SeccompFilter)?;
++        let vmm_filter = seccomp_filters
++            .get("vmm")
++            .ok_or(ApiServerError::MissingSeccompFilter)?;
++        // TensorQuay patch: as in run_without_api, the block I/O worker threads install the vmm filter, each on
++        // itself, before the vmm thread does and before the event loop hands them any request. Fail closed.
++        if let Err(err) = vmm::devices::virtio::block::virtio::install_worker_filters(vmm_filter) {
++            panic!("Block I/O workers could not install the vmm seccomp filter: {err}");
++        }
++        vmm::seccomp::apply_filter(vmm_filter).map_err(ApiServerError::SeccompFilter)?;
+ 
+         firecracker_metrics
+             .lock()
+diff --git a/src/firecracker/src/main.rs b/src/firecracker/src/main.rs
+index 8baa66a..4ec99c7 100644
+--- a/src/firecracker/src/main.rs
++++ b/src/firecracker/src/main.rs
+@@ -1,5 +1,7 @@
+ // Copyright 2018 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: block I/O worker threads install the vmm seccomp filter before the event loop.
+ 
+ #[cfg(all(feature = "fuzzing", not(debug_assertions)))]
+ compile_error!(
+@@ -653,6 +655,16 @@ fn run_without_api(
+     )
+     .map_err(RunWithoutApiError::BuildMicroVMFromJson)?;
+ 
++    // TensorQuay patch: the block I/O worker threads install the vmm filter, each on itself, before the vmm thread
++    // does and before the event loop hands them any request. Fail closed if one cannot.
++    if let Err(err) = vmm::devices::virtio::block::virtio::install_worker_filters(
++        seccomp_filters
++            .get("vmm")
++            .ok_or(RunWithoutApiError::MissingSeccompFilter)?,
++    ) {
++        panic!("Block I/O workers could not install the vmm seccomp filter: {err}");
++    }
++
+     // INVARIANT: seccomp must be applied before entering the event loop.
+     vmm::seccomp::apply_filter(
+         seccomp_filters
+diff --git a/src/vmm/src/devices/virtio/block/virtio/device.rs b/src/vmm/src/devices/virtio/block/virtio/device.rs
+index 78c1add..7cecc75 100644
+--- a/src/vmm/src/devices/virtio/block/virtio/device.rs
++++ b/src/vmm/src/devices/virtio/block/virtio/device.rs
+@@ -1,6 +1,8 @@
+ // Copyright 2020 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
+ //
++// Modified by TensorQuay, 2026: writable Async drives open with O_DIRECT when the file takes it.
++//
+ // Portions Copyright 2017 The Chromium OS Authors. All rights reserved.
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the THIRD-PARTY file.
+@@ -75,6 +77,39 @@ impl DiskProperties {
+             .map_err(|x| VirtioBlockError::BackingFile(x, disk_image_path.to_string()))
+     }
+ 
++    // TensorQuay patch: a writable drive on the Async engine opens with O_DIRECT, so its data goes to the host disk
++    // once instead of through the host page cache as well; kept only if a 512-byte direct read at a 512-byte (not
++    // page) aligned address works, as the guest's sectors are 512 bytes. Otherwise None: the caller opens as before.
++    fn open_file_direct(disk_image_path: &str) -> Option<File> {
++        use std::os::unix::fs::OpenOptionsExt;
++
++        let file = OpenOptions::new()
++            .read(true)
++            .write(true)
++            .custom_flags(libc::O_DIRECT)
++            .open(PathBuf::from(&disk_image_path))
++            .ok()?;
++        let layout = std::alloc::Layout::from_size_align(8192, 4096).ok()?;
++        // SAFETY: the layout has a non-zero size.
++        let base = unsafe { std::alloc::alloc(layout) };
++        if base.is_null() {
++            return None;
++        }
++        // SAFETY: base + 512 .. base + 1024 lies inside the 8192-byte allocation.
++        let read = unsafe { libc::pread(file.as_raw_fd(), base.add(512).cast(), 512, 0) };
++        // SAFETY: base was allocated above with this layout.
++        unsafe { std::alloc::dealloc(base, layout) };
++        if read < 0 {
++            warn!(
++                "Direct I/O is not available for {}: {}; using the host page cache.",
++                disk_image_path,
++                std::io::Error::last_os_error()
++            );
++            return None;
++        }
++        Some(file)
++    }
++
+     // Helper function that gets the size of the file
+     fn file_size(disk_image_path: &str, disk_image: &mut File) -> Result<u64, VirtioBlockError> {
+         let disk_size = disk_image
+@@ -100,7 +135,15 @@ impl DiskProperties {
+         is_disk_read_only: bool,
+         file_engine_type: FileEngineType,
+     ) -> Result<Self, VirtioBlockError> {
+-        let mut disk_image = Self::open_file(&disk_image_path, is_disk_read_only)?;
++        let direct = if !is_disk_read_only && file_engine_type == FileEngineType::Async {
++            Self::open_file_direct(&disk_image_path)
++        } else {
++            None
++        };
++        let mut disk_image = match direct {
++            Some(file) => file,
++            None => Self::open_file(&disk_image_path, is_disk_read_only)?,
++        };
+         let disk_size = Self::file_size(&disk_image_path, &mut disk_image)?;
+         let image_id = Self::build_disk_image_id(&disk_image);
+ 
+@@ -122,10 +165,12 @@ impl DiskProperties {
+         let mut disk_image = Self::open_file(&disk_image_path, is_disk_read_only)?;
+         let disk_size = Self::file_size(&disk_image_path, &mut disk_image)?;
+ 
+-        self.image_id = Self::build_disk_image_id(&disk_image);
++        // TensorQuay patch: nothing changes unless the engine takes the new file (the Async engine refuses it).
++        let image_id = Self::build_disk_image_id(&disk_image);
+         self.file_engine
+             .update_file_path(disk_image)
+             .map_err(VirtioBlockError::FileEngine)?;
++        self.image_id = image_id;
+         self.nsectors = disk_size >> SECTOR_SHIFT;
+         self.file_path = disk_image_path;
+ 
+@@ -1901,71 +1946,23 @@ mod tests {
+         }
+     }
+ 
++    // TensorQuay patch: the worker-thread engine has no submission or completion ring, so it never throttles; the
++    // virtqueue bounds what is in flight. More flushes than an io_uring ring of IO_URING_NUM_ENTRIES holds.
+     #[test]
+-    fn test_io_engine_throttling() {
+-        // FullSQueue BlockError
+-        {
+-            let mut block = default_block(FileEngineType::Async);
+-
+-            let mem = default_mem();
+-            let interrupt = default_interrupt();
+-            let vq = VirtQueue::new(GuestAddress(0), &mem, IO_URING_NUM_ENTRIES * 4);
+-            block.queues[0] = vq.create_queue();
+-            block.activate(mem.clone(), interrupt).unwrap();
+-
+-            // Run scenario that doesn't trigger FullSq BlockError: Add sq_size flush requests.
+-            add_flush_requests_batch(&mut block, &vq, IO_URING_NUM_ENTRIES);
+-            simulate_queue_event(&mut block, Some(false));
+-            assert!(!block.is_io_engine_throttled);
+-            simulate_async_completion_event(&mut block, true);
+-            check_flush_requests_batch(IO_URING_NUM_ENTRIES, &vq);
+-
+-            // Run scenario that triggers FullSqError : Add sq_size + 10 flush requests.
+-            add_flush_requests_batch(&mut block, &vq, IO_URING_NUM_ENTRIES + 10);
+-            simulate_queue_event(&mut block, Some(false));
+-            assert!(block.is_io_engine_throttled);
+-            // When the async_completion_event is triggered:
+-            // 1. sq_size requests should be processed processed.
+-            // 2. is_io_engine_throttled should be set back to false.
+-            // 3. process_queue() should be called again.
+-            simulate_async_completion_event(&mut block, true);
+-            assert!(!block.is_io_engine_throttled);
+-            check_flush_requests_batch(IO_URING_NUM_ENTRIES, &vq);
+-            // check that process_queue() was called again resulting in the processing of the
+-            // remaining 10 ops.
+-            simulate_async_completion_event(&mut block, true);
+-            assert!(!block.is_io_engine_throttled);
+-            check_flush_requests_batch(IO_URING_NUM_ENTRIES + 10, &vq);
+-        }
+-
+-        // FullCQueue BlockError
+-        {
+-            let mut block = default_block(FileEngineType::Async);
+-
+-            let mem = default_mem();
+-            let interrupt = default_interrupt();
+-            let vq = VirtQueue::new(GuestAddress(0), &mem, IO_URING_NUM_ENTRIES * 4);
+-            block.queues[0] = vq.create_queue();
+-            block.activate(mem.clone(), interrupt).unwrap();
+-
+-            // Run scenario that triggers FullCqError. Push 2 * IO_URING_NUM_ENTRIES and wait for
+-            // completion. Then try to push another entry.
+-            add_flush_requests_batch(&mut block, &vq, IO_URING_NUM_ENTRIES);
+-            simulate_queue_event(&mut block, Some(false));
+-            assert!(!block.is_io_engine_throttled);
+-            thread::sleep(Duration::from_millis(150));
+-            add_flush_requests_batch(&mut block, &vq, IO_URING_NUM_ENTRIES);
+-            simulate_queue_event(&mut block, Some(false));
+-            assert!(!block.is_io_engine_throttled);
+-            thread::sleep(Duration::from_millis(150));
++    fn test_thread_engine_never_throttles() {
++        let mut block = default_block(FileEngineType::Async);
++        let mem = default_mem();
++        let interrupt = default_interrupt();
++        let vq = VirtQueue::new(GuestAddress(0), &mem, IO_URING_NUM_ENTRIES * 4);
++        block.queues[0] = vq.create_queue();
++        block.activate(mem.clone(), interrupt).unwrap();
+ 
+-            add_flush_requests_batch(&mut block, &vq, 1);
+-            simulate_queue_event(&mut block, Some(false));
+-            assert!(block.is_io_engine_throttled);
+-            simulate_async_completion_event(&mut block, true);
+-            assert!(!block.is_io_engine_throttled);
+-            check_flush_requests_batch(IO_URING_NUM_ENTRIES * 2, &vq);
+-        }
++        add_flush_requests_batch(&mut block, &vq, IO_URING_NUM_ENTRIES + 10);
++        simulate_queue_event(&mut block, Some(false));
++        assert!(!block.is_io_engine_throttled);
++        simulate_async_completion_event(&mut block, true);
++        assert!(!block.is_io_engine_throttled);
++        check_flush_requests_batch(IO_URING_NUM_ENTRIES + 10, &vq);
+     }
+ 
+     #[test]
+@@ -2143,9 +2140,45 @@ mod tests {
+         }
+     }
+ 
++    // TensorQuay patch: the Async (worker-thread) engine refuses a new file and the drive is left as it was.
++    #[test]
++    fn test_an_async_drive_refuses_a_new_file_and_stays_as_it_was() {
++        let mut block = default_block(FileEngineType::Async);
++        let mem = default_mem();
++        let interrupt = default_interrupt();
++        let vq = VirtQueue::new(GuestAddress(0), &mem, 16);
++        set_queue(&mut block, 0, vq.create_queue());
++        block.activate(mem, interrupt).unwrap();
++        let (ino, image_id, path) = (
++            block.disk.file_engine.file().metadata().unwrap().st_ino(),
++            block.disk.image_id,
++            block.disk.file_path.clone(),
++        );
++        let f = TempFile::new().unwrap();
++
++        let err = block
++            .update_disk_image(String::from(f.as_path().to_str().unwrap()))
++            .unwrap_err();
++
++        assert!(matches!(
++            err,
++            VirtioBlockError::FileEngine(block_io::BlockIoError::Async(
++                async_io::AsyncIoError::NotImplemented
++            ))
++        ));
++        assert_eq!(
++            block.disk.file_engine.file().metadata().unwrap().st_ino(),
++            ino
++        );
++        assert_eq!(block.disk.image_id, image_id);
++        assert_eq!(block.disk.file_path, path);
++    }
++
+     #[test]
+     fn test_update_disk_image() {
+-        for engine in [FileEngineType::Sync, FileEngineType::Async] {
++        // TensorQuay patch: the Sync engine only; see the test above for Async.
++        {
++            let engine = FileEngineType::Sync;
+             let mut block = default_block(engine);
+             let mem = default_mem();
+             let interrupt = default_interrupt();
+diff --git a/src/vmm/src/devices/virtio/block/virtio/io/async_io.rs b/src/vmm/src/devices/virtio/block/virtio/io/async_io.rs
+index 26a1f9a..3379fbe 100644
+--- a/src/vmm/src/devices/virtio/block/virtio/io/async_io.rs
++++ b/src/vmm/src/devices/virtio/block/virtio/io/async_io.rs
+@@ -1,20 +1,19 @@
+ // Copyright 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: the Async engine runs its requests on worker threads (thread_io) instead of io_uring.
+ 
+ use std::fmt::Debug;
+ use std::fs::File;
+-use std::os::fd::RawFd;
+-use std::os::unix::io::AsRawFd;
+ 
+ use vm_memory::{GuestMemoryBackend, GuestMemoryError};
+ use vmm_sys_util::eventfd::EventFd;
+ 
++use crate::devices::virtio::block::virtio::PendingRequest;
+ use crate::devices::virtio::block::virtio::io::RequestError;
+-use crate::devices::virtio::block::virtio::{IO_URING_NUM_ENTRIES, PendingRequest};
+-use crate::io_uring::operation::{Cqe, OpCode, Operation};
+-use crate::io_uring::restriction::Restriction;
+-use crate::io_uring::{IoUring, IoUringError};
+-use crate::logger::log_dev_preview_warning;
++use crate::devices::virtio::block::virtio::io::thread_io::{ThreadIo, ThreadOp, workers_from_env};
++use crate::io_uring::IoUringError;
++use crate::io_uring::operation::Cqe;
+ use crate::vstate::memory::{GuestAddress, GuestMemoryExtension, GuestMemoryMmap};
+ 
+ #[derive(Debug, thiserror::Error, displaydoc::Display)]
+@@ -38,7 +37,7 @@ pub enum AsyncIoError {
+ #[derive(Debug)]
+ pub struct AsyncFileEngine {
+     file: File,
+-    ring: IoUring<WrappedRequest>,
++    pool: ThreadIo<WrappedRequest>,
+     completion_evt: EventFd,
+ }
+ 
+@@ -70,46 +69,21 @@ impl WrappedRequest {
+ }
+ 
+ impl AsyncFileEngine {
+-    fn new_ring(
+-        file: &File,
+-        completion_fd: RawFd,
+-    ) -> Result<IoUring<WrappedRequest>, IoUringError> {
+-        IoUring::new(
+-            u32::from(IO_URING_NUM_ENTRIES),
+-            vec![file],
+-            vec![
+-                // Make sure we only allow operations on pre-registered fds.
+-                Restriction::RequireFixedFds,
+-                // Allowlist of opcodes.
+-                Restriction::AllowOpCode(OpCode::Read),
+-                Restriction::AllowOpCode(OpCode::Write),
+-                Restriction::AllowOpCode(OpCode::Fsync),
+-            ],
+-            Some(completion_fd),
+-        )
+-    }
+-
+     pub fn from_file(file: File) -> Result<AsyncFileEngine, AsyncIoError> {
+-        log_dev_preview_warning("Async file IO", Option::None);
+-
+         let completion_evt = EventFd::new(libc::EFD_NONBLOCK).map_err(AsyncIoError::EventFd)?;
+-        let ring =
+-            Self::new_ring(&file, completion_evt.as_raw_fd()).map_err(AsyncIoError::IoUring)?;
++        let pool =
++            ThreadIo::new(&file, workers_from_env(), &completion_evt).map_err(AsyncIoError::IO)?;
+ 
+         Ok(AsyncFileEngine {
+             file,
+-            ring,
++            pool,
+             completion_evt,
+         })
+     }
+ 
+-    pub fn update_file(&mut self, file: File) -> Result<(), AsyncIoError> {
+-        let ring = Self::new_ring(&file, self.completion_evt.as_raw_fd())
+-            .map_err(AsyncIoError::IoUring)?;
+-
+-        self.file = file;
+-        self.ring = ring;
+-        Ok(())
++    pub fn update_file(&mut self, _file: File) -> Result<(), AsyncIoError> {
++        // The workers hold the file and run under seccomp already: a drive's file cannot be swapped here.
++        Err(AsyncIoError::NotImplemented)
+     }
+ 
+     pub fn file(&self) -> &File {
+@@ -139,19 +113,14 @@ impl AsyncFileEngine {
+         };
+ 
+         let wrapped_user_data = WrappedRequest::new_with_dirty_tracking(addr, req);
+-
+-        self.ring
+-            .push(Operation::read(
+-                0,
+-                buf as usize,
+-                count,
+-                offset,
+-                wrapped_user_data,
+-            ))
+-            .map_err(|(io_uring_error, data)| RequestError {
+-                req: data.req,
+-                error: AsyncIoError::IoUring(io_uring_error),
+-            })
++        self.pool.push(
++            ThreadOp::Read,
++            buf as usize,
++            count,
++            offset,
++            wrapped_user_data,
++        );
++        Ok(())
+     }
+ 
+     pub fn push_write(
+@@ -173,30 +142,20 @@ impl AsyncFileEngine {
+         };
+ 
+         let wrapped_user_data = WrappedRequest::new(req);
+-
+-        self.ring
+-            .push(Operation::write(
+-                0,
+-                buf as usize,
+-                count,
+-                offset,
+-                wrapped_user_data,
+-            ))
+-            .map_err(|(io_uring_error, data)| RequestError {
+-                req: data.req,
+-                error: AsyncIoError::IoUring(io_uring_error),
+-            })
++        self.pool.push(
++            ThreadOp::Write,
++            buf as usize,
++            count,
++            offset,
++            wrapped_user_data,
++        );
++        Ok(())
+     }
+ 
+     pub fn push_flush(&mut self, req: PendingRequest) -> Result<(), RequestError<AsyncIoError>> {
+-        let wrapped_user_data = WrappedRequest::new(req);
+-
+-        self.ring
+-            .push(Operation::fsync(0, wrapped_user_data))
+-            .map_err(|(io_uring_error, data)| RequestError {
+-                req: data.req,
+-                error: AsyncIoError::IoUring(io_uring_error),
+-            })
++        self.pool
++            .push(ThreadOp::Flush, 0, 0, 0, WrappedRequest::new(req));
++        Ok(())
+     }
+ 
+     pub fn discard(&mut self, _range: (u64, u32)) -> Result<u32, AsyncIoError> {
+@@ -204,17 +163,12 @@ impl AsyncFileEngine {
+     }
+ 
+     pub fn kick_submission_queue(&mut self) -> Result<(), AsyncIoError> {
+-        self.ring
+-            .submit()
+-            .map(|_| ())
+-            .map_err(AsyncIoError::IoUring)
++        self.pool.submit();
++        Ok(())
+     }
+ 
+     pub fn drain(&mut self, discard_cqes: bool) -> Result<(), AsyncIoError> {
+-        self.ring
+-            .submit_and_wait_all()
+-            .map(|_| ())
+-            .map_err(AsyncIoError::IoUring)?;
++        self.pool.wait_idle();
+ 
+         if discard_cqes {
+             // Drain the completion queue so that we may deallocate the user_data fields.
+@@ -228,15 +182,13 @@ impl AsyncFileEngine {
+         self.drain(discard_cqes)?;
+ 
+         // Sync data out to physical media on host.
+-        // We don't need to call flush first since all the ops are performed through io_uring
+-        // and Rust shouldn't manage any data in its internal buffers.
+         self.file.sync_all().map_err(AsyncIoError::SyncAll)?;
+ 
+         Ok(())
+     }
+ 
+     fn do_pop(&mut self) -> Result<Option<Cqe<WrappedRequest>>, AsyncIoError> {
+-        self.ring.pop().map_err(AsyncIoError::IoUring)
++        Ok(self.pool.pop().map(|(res, data)| Cqe::new(res, data)))
+     }
+ 
+     pub fn pop(
+diff --git a/src/vmm/src/devices/virtio/block/virtio/io/mod.rs b/src/vmm/src/devices/virtio/block/virtio/io/mod.rs
+index 0987a89..dfe9013 100644
+--- a/src/vmm/src/devices/virtio/block/virtio/io/mod.rs
++++ b/src/vmm/src/devices/virtio/block/virtio/io/mod.rs
+@@ -1,8 +1,11 @@
+ // Copyright 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: the thread_io module (the Async engine's worker threads).
+ 
+ pub mod async_io;
+ pub mod sync_io;
++pub mod thread_io;
+ 
+ use std::fmt::Debug;
+ use std::fs::File;
+diff --git a/src/vmm/src/devices/virtio/block/virtio/io/thread_io.rs b/src/vmm/src/devices/virtio/block/virtio/io/thread_io.rs
+new file mode 100644
+index 0000000..9d8bc44
+--- /dev/null
++++ b/src/vmm/src/devices/virtio/block/virtio/io/thread_io.rs
+@@ -0,0 +1,465 @@
++// Copyright 2026 TensorQuay. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Block I/O on a few worker threads (TensorQuay patch): the engine behind `io_engine: "Async"` in this build, in place
++//! of io_uring, so the VMM needs no io_uring system call at all.
++//!
++//! The workers are spawned while the device is built, before any seccomp filter applies (thread creation is not in the
++//! "vmm" filter). Each then waits for [`install_worker_filters`], which `main` calls before the vmm thread installs its
++//! own filter and before the event loop runs: a worker installs the "vmm" filter on itself and only then takes
++//! requests, so it can never do more than the vmm thread could. Both start paths (`--no-api` and the API server) do
++//! this. An engine asked for on a thread that is filtered already (a drive added after boot) is refused rather than
++//! left unfiltered.
++//!
++//! Jobs are staged while the device walks its queue and handed out together at [`ThreadIo::submit`] (the engine's
++//! kick). A read that is alone (the only staged job, nothing in flight) runs at once on the calling thread, as the
++//! Sync engine does, so one-at-a-time reads pay no hand-off to a worker and back; anything else runs on the workers
++//! concurrently. Flushes are not ordered against writes in flight, as with io_uring: the guest waits for the writes a
++//! flush must cover before it sends the flush.
++
++use std::collections::VecDeque;
++use std::fmt::Debug;
++use std::fs::File;
++use std::os::unix::io::AsRawFd;
++use std::sync::mpsc::{Receiver, Sender, channel};
++use std::sync::{Arc, Condvar, Mutex};
++
++use vmm_sys_util::eventfd::EventFd;
++
++use crate::seccomp::BpfProgram;
++
++/// The default number of worker threads per drive.
++pub const DEFAULT_WORKERS: usize = 4;
++
++/// One operation a worker runs.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ThreadOp {
++    /// Read `len` bytes at `offset` into memory at `buf`.
++    Read,
++    /// Write `len` bytes at `offset` from memory at `buf`.
++    Write,
++    /// fsync the file.
++    Flush,
++}
++
++#[derive(Debug)]
++struct Job<T> {
++    op: ThreadOp,
++    buf: usize,
++    len: u32,
++    offset: u64,
++    data: T,
++}
++
++#[derive(Debug)]
++struct State<T> {
++    jobs: VecDeque<Job<T>>,
++    done: VecDeque<(i32, T)>,
++    outstanding: usize,
++}
++
++#[derive(Debug)]
++struct Shared<T> {
++    state: Mutex<State<T>>,
++    work: Condvar,
++    idle: Condvar,
++}
++
++type Setup = (Sender<Arc<BpfProgram>>, Receiver<bool>);
++
++/// Workers spawned but not yet given their seccomp filter.
++static PENDING: Mutex<Vec<Setup>> = Mutex::new(Vec::new());
++
++/// The worker count: `TQA_FC_BLOCK_THREADS` if set to 1..=64, else [`DEFAULT_WORKERS`].
++pub fn workers_from_env() -> usize {
++    parse_workers(std::env::var("TQA_FC_BLOCK_THREADS").ok().as_deref())
++}
++
++fn parse_workers(value: Option<&str>) -> usize {
++    value
++        .and_then(|value| value.parse::<usize>().ok())
++        .filter(|count| (1..=64).contains(count))
++        .unwrap_or(DEFAULT_WORKERS)
++}
++
++/// Gives every worker spawned so far the filter and waits until each has installed it.
++pub fn install_worker_filters(filter: &Arc<BpfProgram>) -> Result<(), String> {
++    let pending = std::mem::take(&mut *PENDING.lock().expect("Poisoned lock"));
++    for (filter_tx, ack_rx) in pending {
++        filter_tx
++            .send(filter.clone())
++            .map_err(|_| "a block I/O worker has gone".to_string())?;
++        match ack_rx.recv() {
++            Ok(true) => {}
++            Ok(false) => {
++                return Err("a block I/O worker could not install its seccomp filter".into());
++            }
++            Err(_) => return Err("a block I/O worker has gone".into()),
++        }
++    }
++    Ok(())
++}
++
++/// A pool of workers that run reads, writes and flushes on one file and signal `completion_evt` after each.
++#[derive(Debug)]
++pub struct ThreadIo<T> {
++    shared: Arc<Shared<T>>,
++    staged: Vec<Job<T>>,
++    file: Arc<File>,
++    completion_evt: EventFd,
++}
++
++impl<T: Debug + Send + 'static> ThreadIo<T> {
++    /// Spawns `workers` threads for `file`; they take no request before [`install_worker_filters`] has run.
++    pub fn new(file: &File, workers: usize, completion_evt: &EventFd) -> std::io::Result<Self> {
++        Self::with_gate(file, workers, completion_evt, !cfg!(test))
++    }
++
++    /// As [`ThreadIo::new`]; with `gated` false the workers start at once (unit tests, which install no filter).
++    pub(crate) fn with_gate(
++        file: &File,
++        workers: usize,
++        completion_evt: &EventFd,
++        gated: bool,
++    ) -> std::io::Result<Self> {
++        if crate::seccomp::is_filtered_thread() {
++            return Err(std::io::Error::other(
++                "block I/O worker threads must be created before seccomp applies (an Async drive is configured \
++                 before boot)",
++            ));
++        }
++        let shared = Arc::new(Shared {
++            state: Mutex::new(State {
++                jobs: VecDeque::new(),
++                done: VecDeque::new(),
++                outstanding: 0,
++            }),
++            work: Condvar::new(),
++            idle: Condvar::new(),
++        });
++        let file = Arc::new(file.try_clone()?);
++        let own_evt = completion_evt.try_clone()?;
++        let mut pending = PENDING.lock().expect("Poisoned lock");
++        for index in 0..workers.max(1) {
++            let worker_shared = shared.clone();
++            let worker_file = file.clone();
++            let worker_evt = completion_evt.try_clone()?;
++            let gate = if gated {
++                let (filter_tx, filter_rx) = channel::<Arc<BpfProgram>>();
++                let (ack_tx, ack_rx) = channel::<bool>();
++                pending.push((filter_tx, ack_rx));
++                Some((filter_rx, ack_tx))
++            } else {
++                None
++            };
++            std::thread::Builder::new()
++                .name(format!("fc_blk_io{index}"))
++                .spawn(move || worker(worker_shared, worker_file, worker_evt, gate))?;
++        }
++        Ok(Self {
++            shared,
++            staged: Vec::new(),
++            file,
++            completion_evt: own_evt,
++        })
++    }
++
++    /// Stages one operation; [`ThreadIo::submit`] hands it out.
++    pub fn push(&mut self, op: ThreadOp, buf: usize, len: u32, offset: u64, data: T) {
++        self.staged.push(Job {
++            op,
++            buf,
++            len,
++            offset,
++            data,
++        });
++    }
++
++    /// Hands the staged operations out: a lone read with nothing in flight runs here, the rest go to the workers.
++    pub fn submit(&mut self) {
++        self.dispatch(true);
++    }
++
++    fn dispatch(&mut self, allow_inline: bool) {
++        if self.staged.is_empty() {
++            return;
++        }
++        let mut state = self.shared.state.lock().expect("Poisoned lock");
++        if allow_inline
++            && self.staged.len() == 1
++            && self.staged[0].op == ThreadOp::Read
++            && state.outstanding == 0
++        {
++            drop(state);
++            let job = self.staged.pop().expect("one staged job");
++            let result = run(&self.file, job.op, job.buf, job.len, job.offset);
++            self.shared
++                .state
++                .lock()
++                .expect("Poisoned lock")
++                .done
++                .push_back((result, job.data));
++            let _ = self.completion_evt.write(1);
++            return;
++        }
++        let count = self.staged.len();
++        state.outstanding += count;
++        state.jobs.extend(self.staged.drain(..));
++        drop(state);
++        if count == 1 {
++            self.shared.work.notify_one();
++        } else {
++            self.shared.work.notify_all();
++        }
++    }
++
++    /// The next finished operation: its result (bytes moved, or a negative errno) and its data.
++    pub fn pop(&self) -> Option<(i32, T)> {
++        self.shared
++            .state
++            .lock()
++            .expect("Poisoned lock")
++            .done
++            .pop_front()
++    }
++
++    /// Hands what is staged to the workers and waits until every operation has finished. Runs no I/O on the calling
++    /// thread: a guest device reset drains from a vCPU thread, whose filter allows no file reads or writes.
++    pub fn wait_idle(&mut self) {
++        self.dispatch(false);
++        let mut state = self.shared.state.lock().expect("Poisoned lock");
++        while state.outstanding > 0 {
++            state = self.shared.idle.wait(state).expect("Poisoned lock");
++        }
++    }
++}
++
++fn worker<T>(
++    shared: Arc<Shared<T>>,
++    file: Arc<File>,
++    completion_evt: EventFd,
++    gate: Option<(Receiver<Arc<BpfProgram>>, Sender<bool>)>,
++) {
++    if let Some((filter_rx, ack_tx)) = gate {
++        // No request is taken before the filter is in place.
++        let Ok(filter) = filter_rx.recv() else {
++            return;
++        };
++        let installed = crate::seccomp::apply_filter(&filter).is_ok();
++        let _ = ack_tx.send(installed);
++        if !installed {
++            return;
++        }
++    }
++
++    loop {
++        let job = {
++            let mut state = shared.state.lock().expect("Poisoned lock");
++            loop {
++                if let Some(job) = state.jobs.pop_front() {
++                    break job;
++                }
++                state = shared.work.wait(state).expect("Poisoned lock");
++            }
++        };
++        let result = run(&file, job.op, job.buf, job.len, job.offset);
++        {
++            let mut state = shared.state.lock().expect("Poisoned lock");
++            state.done.push_back((result, job.data));
++            state.outstanding -= 1;
++            if state.outstanding == 0 {
++                shared.idle.notify_all();
++            }
++        }
++        let _ = completion_evt.write(1);
++    }
++}
++
++fn last_errno() -> i32 {
++    std::io::Error::last_os_error()
++        .raw_os_error()
++        .unwrap_or(libc::EIO)
++}
++
++/// Runs one operation; returns the bytes moved, or a negative errno (-EIO when the file ends first).
++fn run(file: &File, op: ThreadOp, buf: usize, len: u32, offset: u64) -> i32 {
++    let fd = file.as_raw_fd();
++    if op == ThreadOp::Flush {
++        loop {
++            // SAFETY: fd is an open file for the lifetime of `file`.
++            if unsafe { libc::fsync(fd) } == 0 {
++                return 0;
++            }
++            let errno = last_errno();
++            if errno != libc::EINTR {
++                return -errno;
++            }
++        }
++    }
++
++    let len = len as usize;
++    let mut done = 0usize;
++    while done < len {
++        let Some(position) = offset
++            .checked_add(done as u64)
++            .and_then(|position| libc::off_t::try_from(position).ok())
++        else {
++            return -libc::EINVAL;
++        };
++        let iov = libc::iovec {
++            iov_base: (buf + done) as *mut libc::c_void,
++            iov_len: len - done,
++        };
++        // SAFETY: `buf..buf + len` is memory the caller checked (guest memory from get_slice, mapped for the life of
++        // the VM, as for the io_uring engine); fd is an open file for the lifetime of `file`.
++        let moved = unsafe {
++            if op == ThreadOp::Write {
++                libc::pwritev(fd, &iov, 1, position)
++            } else {
++                libc::preadv(fd, &iov, 1, position)
++            }
++        };
++        if moved < 0 {
++            let errno = last_errno();
++            if errno == libc::EINTR {
++                continue;
++            }
++            return -errno;
++        }
++        if moved == 0 {
++            return -libc::EIO;
++        }
++        done += usize::try_from(moved).expect("moved is positive");
++    }
++    i32::try_from(done).unwrap_or(i32::MAX)
++}
++
++#[cfg(test)]
++mod tests {
++    use std::io::{Read, Seek, SeekFrom, Write};
++    use std::time::Duration;
++
++    use vmm_sys_util::tempfile::TempFile;
++
++    use super::*;
++
++    /// Tests with gated workers run one at a time: install_worker_filters starts every pool's waiting workers.
++    static GATED: Mutex<()> = Mutex::new(());
++
++    fn pool(file: &File, workers: usize, gated: bool) -> (ThreadIo<u32>, EventFd) {
++        let evt = EventFd::new(libc::EFD_NONBLOCK).unwrap();
++        (
++            ThreadIo::with_gate(file, workers, &evt, gated).unwrap(),
++            evt,
++        )
++    }
++
++    fn file_with(bytes: &[u8]) -> (TempFile, File) {
++        let temp = TempFile::new().unwrap();
++        let mut file = temp.as_file().try_clone().unwrap();
++        file.write_all(bytes).unwrap();
++        (temp, file)
++    }
++
++    #[test]
++    fn test_writes_go_to_the_workers_and_land() {
++        let (_temp, mut file) = file_with(&[0u8; 4096]);
++        let (mut io, _evt) = pool(&file, 4, false);
++        let chunks: Vec<Vec<u8>> = (0..8u8).map(|i| vec![i + 1; 512]).collect();
++        for (i, chunk) in chunks.iter().enumerate() {
++            let tag = u32::try_from(i).unwrap();
++            io.push(
++                ThreadOp::Write,
++                chunk.as_ptr() as usize,
++                512,
++                u64::from(tag) * 512,
++                tag,
++            );
++        }
++        io.wait_idle();
++        let mut seen = Vec::new();
++        while let Some((res, tag)) = io.pop() {
++            assert_eq!(res, 512);
++            seen.push(tag);
++        }
++        seen.sort_unstable();
++        assert_eq!(seen, (0..8).collect::<Vec<u32>>());
++        let mut back = vec![0u8; 4096];
++        file.seek(SeekFrom::Start(0)).unwrap();
++        file.read_exact(&mut back).unwrap();
++        for (i, chunk) in chunks.iter().enumerate() {
++            assert_eq!(&back[i * 512..(i + 1) * 512], chunk.as_slice());
++        }
++    }
++
++    #[test]
++    fn test_a_lone_read_runs_on_the_calling_thread() {
++        let _gate = GATED.lock().unwrap_or_else(|poison| poison.into_inner());
++        let (_temp, file) = file_with(&[7u8; 1024]);
++        // Gated workers never start in this test: a read handed to them would never finish.
++        let (mut io, evt) = pool(&file, 2, true);
++        let mut buf = vec![0u8; 512];
++        io.push(ThreadOp::Read, buf.as_mut_ptr() as usize, 512, 512, 9);
++        io.submit();
++        assert_eq!(io.pop(), Some((512, 9)));
++        assert_eq!(evt.read().unwrap(), 1);
++        assert_eq!(buf, vec![7u8; 512]);
++        // Its gated workers stay waiting; another test's install_worker_filters may start them, which is harmless.
++    }
++
++    #[test]
++    fn test_wait_idle_runs_no_io_on_the_calling_thread() {
++        let _gate = GATED.lock().unwrap_or_else(|poison| poison.into_inner());
++        let (_temp, file) = file_with(&[3u8; 1024]);
++        let (mut io, _evt) = pool(&file, 1, true);
++        let mut buf = vec![0u8; 512];
++        io.push(ThreadOp::Read, buf.as_mut_ptr() as usize, 512, 0, 4);
++        // What wait_idle hands out first: a lone read must still go to the (held) worker.
++        io.dispatch(false);
++        assert_eq!(io.pop(), None, "the staged read ran on the calling thread");
++        assert_eq!(io.shared.state.lock().unwrap().outstanding, 1);
++        install_worker_filters(&Arc::new(Vec::new())).unwrap();
++        io.wait_idle();
++        assert_eq!(io.pop(), Some((512, 4)));
++        assert_eq!(buf, vec![3u8; 512]);
++    }
++
++    #[test]
++    fn test_gated_workers_wait_for_their_filter() {
++        let _gate = GATED.lock().unwrap_or_else(|poison| poison.into_inner());
++        let (_temp, file) = file_with(&[0u8; 1024]);
++        let (mut io, _evt) = pool(&file, 2, true);
++        let data = vec![5u8; 512];
++        io.push(ThreadOp::Write, data.as_ptr() as usize, 512, 0, 1);
++        io.submit();
++        std::thread::sleep(Duration::from_millis(100));
++        assert_eq!(io.pop(), None, "a worker ran a request before its filter");
++        // An empty program installs no filter (as with --no-seccomp) and lets the workers start.
++        install_worker_filters(&Arc::new(Vec::new())).unwrap();
++        io.wait_idle();
++        assert_eq!(io.pop(), Some((512, 1)));
++    }
++
++    #[test]
++    fn test_flush_and_a_read_past_the_end() {
++        let (_temp, file) = file_with(&[1u8; 512]);
++        let (mut io, _evt) = pool(&file, 1, false);
++        let mut buf = vec![0u8; 512];
++        io.push(ThreadOp::Flush, 0, 0, 0, 1);
++        io.push(ThreadOp::Read, buf.as_mut_ptr() as usize, 512, 4096, 2);
++        io.wait_idle();
++        let mut results = vec![io.pop().unwrap(), io.pop().unwrap()];
++        results.sort_by_key(|(_, tag)| *tag);
++        assert_eq!(results, vec![(0, 1), (-libc::EIO, 2)]);
++    }
++
++    #[test]
++    fn test_worker_count() {
++        assert_eq!(parse_workers(None), DEFAULT_WORKERS);
++        assert_eq!(parse_workers(Some("8")), 8);
++        assert_eq!(parse_workers(Some("64")), 64);
++        assert_eq!(parse_workers(Some("0")), DEFAULT_WORKERS);
++        assert_eq!(parse_workers(Some("65")), DEFAULT_WORKERS);
++        assert_eq!(parse_workers(Some("four")), DEFAULT_WORKERS);
++    }
++}
+diff --git a/src/vmm/src/devices/virtio/block/virtio/mod.rs b/src/vmm/src/devices/virtio/block/virtio/mod.rs
+index df69437..bf20635 100644
+--- a/src/vmm/src/devices/virtio/block/virtio/mod.rs
++++ b/src/vmm/src/devices/virtio/block/virtio/mod.rs
+@@ -1,11 +1,15 @@
+ // Copyright 2018 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: re-exports install_worker_filters.
+ 
+ //! Implements a virtio block device.
+ 
+ pub mod device;
+ mod event_handler;
+ mod io;
++/// TensorQuay patch: block I/O worker threads install the vmm filter (see io::thread_io).
++pub use self::io::thread_io::install_worker_filters;
+ pub mod metrics;
+ pub mod persist;
+ pub mod request;
+diff --git a/src/vmm/src/seccomp.rs b/src/vmm/src/seccomp.rs
+index 82e30fa..3ff9ce3 100644
+--- a/src/vmm/src/seccomp.rs
++++ b/src/vmm/src/seccomp.rs
+@@ -1,10 +1,24 @@
+ // Copyright 2024 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
++//
++// Modified by TensorQuay, 2026: each thread records whether a filter was installed on it.
+ 
++use std::cell::Cell;
+ use std::collections::HashMap;
+ use std::io::Read;
+ use std::sync::Arc;
+ 
++thread_local! {
++    /// Whether `apply_filter` installed a filter on this thread (TensorQuay patch: block I/O workers are refused once
++    /// the creating thread is filtered, since they could not then be created and filtered safely).
++    static FILTERED: Cell<bool> = const { Cell::new(false) };
++}
++
++/// Whether a seccomp filter was installed on the calling thread by [`apply_filter`].
++pub fn is_filtered_thread() -> bool {
++    FILTERED.with(Cell::get)
++}
++
+ // This byte limit is passed to `bitcode` to guard against a potential memory
+ // allocation DOS caused by binary filters that are too large.
+ // This limit can be safely determined since the maximum length of a BPF
+@@ -133,6 +147,7 @@ pub fn apply_filter(bpf_filter: BpfProgramRef) -> Result<(), InstallationError>
+         }
+     }
+ 
++    FILTERED.with(|filtered| filtered.set(true));
+     Ok(())
+ }
+ 
