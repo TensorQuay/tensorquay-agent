@@ -213,6 +213,15 @@ newly reach.
   guest drives Firecracker's PCI transport instead of MMIO.
 - **Guest write-back.** The guest init sets `vm.dirty_background_bytes` to 4 MiB, so write-back runs beside the
   writer, and `vm.dirty_ratio` to 60. The one-second expiry and the `commit=1` journal are unchanged.
+- **Mixed releases.** `gateway.toml` pins the VM host image by ID, so a gateway can meet an older image after an
+  upgrade, or a newer one after going back. The image carries the label `org.tensorquay.vmm.block-io=threads`. The
+  gateway reads it once when the backend starts, and sends `Async` drives and no `pci=off` only to an image with it;
+  stock Firecracker's `Async` engine is io_uring, which the VM host's profile refuses. The launcher enables PCI unless
+  the kernel command line turns it off. Every combination starts VMs, at the old speed until both are new (SBX-F-041).
+- **Licences.** Firecracker and the patch are Apache-2.0. libseccomp (LGPL-2.1) is a build tool for Firecracker's
+  filters only, and the image build fails if any of it is in the binary. The guest kernel stays GPL-2.0, built on
+  the user's computer (point 8). The Product Owner chose a plain notice when microVMs are added, with no prompt
+  (8 Dec 2026; `deploy/firecracker/README.md`, section 8).
 - **What stays the same:**
   - the escape boundary and the container's seccomp profile (Docker's default);
   - the VMM's uid, capabilities and `no_new_privs`;
@@ -232,7 +241,7 @@ newly reach.
   - Drive patching and drives added after boot cannot use `Async`. Our launch uses neither.
 - **Tests:**
   - SBX-F-039 (the drives' engine) and SBX-F-041 (PCI on);
-  - SBX-F-003 (every VMM thread, the workers included, under seccomp with `no_new_privs`);
+  - SBX-F-003 (every VMM thread, the workers included, carries Firecracker's own filter on top of the engine's);
   - the guest probe's write-back settings;
   - the patch's unit tests;
   - PERF-012.

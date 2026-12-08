@@ -43,7 +43,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   - Firecracker's own filters allow no io_uring;
   - every Firecracker thread, the new ones included, runs under its seccomp filter, which SBX-F-003 now checks thread
     by thread.
-  Docker workspaces were never affected.
+  Docker workspaces were never affected. Adding microVMs now says which licences apply to what it builds on your
+  computer: the Linux guest kernel (GPL-2.0), which we never ship, and Firecracker (Apache-2.0).
 - **An upload to a microVM task never waits for a free slot (GW-I-409, GW-I-410, GW-I-411, WEB-U-564).** A task's files
   on a microVM are inside its VM, so an upload needed the VM running. While every slot was taken, by other tasks or by
   idle VMs of finished ones, the upload was refused: the file showed "Upload failed" and Send was held. In our test
@@ -96,9 +97,11 @@ a new advisory in the spreadsheet preview reader. No database migration and no p
   where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
   shows. No database migration: going back is pulling 18.3.3's images.
 - **Nothing to change in an installation that works.**
-- **MicroVMs:** `deploy/pull-images.sh --microvms` brings the new VM host image, with its own Firecracker build. Each
-  microVM uses it from its next start. The guest kernel is the same. Building the images from source
-  (`deploy/build-images.sh`) now compiles Firecracker, which takes a few minutes more.
+- **MicroVMs: run `deploy/microvms.sh` with this release's version after the pull.** `gateway.toml` names the VM host
+  image by its ID, and that command pins the new one: its own Firecracker build, the faster disk. Until then, microVMs
+  keep starting with the old image at the old speed: the gateway sends an older image the configuration it can run.
+  Each microVM uses the new image from its next start. Building the images from source (`deploy/build-images.sh`) now
+  compiles Firecracker, which takes a few minutes more.
 
 ## 18.3.3 (2 December 2026)
 
