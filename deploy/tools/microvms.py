@@ -30,6 +30,10 @@ VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$")
 KERNEL_FILES = ("vmlinux", "manifest.json")
 # The guest kernel compiles from source: minutes on a desktop, longer on a small machine.
 KERNEL_SECONDS = 3 * 3600
+# Said before anything is pulled or built (the Product Owner's choice of 8 Dec 2026: a plain notice, no prompt).
+LICENCES = ("Licences: the guest kernel is Linux (GPL-2.0), built on this computer from kernel.org's source; TensorQuay "
+            "Agent never ships it. The VM host runs Firecracker (Apache-2.0) with our patch (Apache-2.0). "
+            "deploy/firecracker/README.md#8-licences has the details.")
 
 
 def parse(argv):
@@ -225,6 +229,7 @@ class MicroVMs:
         with_section(self.gateway_toml.read_text(), "sha256:" + "0" * 64)
         version = self.version()
         self.host()
+        self.io.say(LICENCES)
         if self.args.dry_run:
             self.io.say("Would pull tensorquay-agent-vmm:{} and tag it tqa-vmm:local, build the guest kernel here and "
                         "copy it into {}, add [firecracker] to {} and restart the gateway.".format(

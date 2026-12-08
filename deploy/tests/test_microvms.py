@@ -242,6 +242,22 @@ class MicroVMsTests(unittest.TestCase):
                                                                                    ["docker", "build"])])
         self.assertEqual(self.toml.read_text(), self.before)
 
+    # TEST: REL-U-017
+    def test_the_licences_are_said_once_before_the_kernel_is_built_and_in_a_dry_run(self):
+        # The Product Owner's choice of 8 Dec 2026: a plain notice of what is built here and its licence, no prompt.
+        code, said = self.run_it(FakeSystem())
+        self.assertEqual(code, 0, said)
+        notices = [index for index, line in enumerate(said) if line == microvms.LICENCES]
+        building = next(index for index, line in enumerate(said) if line.startswith("Building the guest kernel"))
+        self.assertEqual(len(notices), 1, said)
+        self.assertLess(notices[0], building)
+        for words in ("Linux (GPL-2.0)", "built on this computer", "never ships it", "Firecracker (Apache-2.0)"):
+            self.assertIn(words, microvms.LICENCES)
+        code, said = self.run_it(FakeSystem(), "--dry-run", "18.3.1")
+        self.assertEqual(code, 0)
+        self.assertEqual(said[-2:], [microvms.LICENCES, said[-1]])
+        self.assertIn("Would pull", said[-1])
+
 
 if __name__ == "__main__":
     unittest.main()
