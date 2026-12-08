@@ -23,12 +23,12 @@ fn sbx_f_013_vm_configuration_golden() -> Result<(), Box<dyn Error>> {
     let expected = json!({
         "boot-source": {
             "kernel_image_path": "/vm/vmlinux",
-            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet init=/usr/sbin/tqa-vm-init ip=169.254.100.2::169.254.100.1:255.255.255.252::eth0:off"
+            "boot_args": "console=ttyS0 reboot=k panic=1 quiet init=/usr/sbin/tqa-vm-init ip=169.254.100.2::169.254.100.1:255.255.255.252::eth0:off"
         },
         "drives": [
             { "drive_id": "rootfs", "path_on_host": "/vm/rootfs.img", "is_root_device": true, "is_read_only": true },
-            { "drive_id": "workspace", "path_on_host": "/vm/workspace.img", "is_root_device": false, "is_read_only": false, "cache_type": "Writeback" },
-            { "drive_id": "state", "path_on_host": "/vm/state.img", "is_root_device": false, "is_read_only": false, "cache_type": "Writeback" },
+            { "drive_id": "workspace", "path_on_host": "/vm/workspace.img", "is_root_device": false, "is_read_only": false, "cache_type": "Writeback", "io_engine": "Async" },
+            { "drive_id": "state", "path_on_host": "/vm/state.img", "is_root_device": false, "is_read_only": false, "cache_type": "Writeback", "io_engine": "Async" },
             { "drive_id": "config", "path_on_host": "/vm/config.img", "is_root_device": false, "is_read_only": true },
             { "drive_id": "exit", "path_on_host": "/vm/exit.img", "is_root_device": false, "is_read_only": false }
         ],
@@ -191,12 +191,12 @@ fn sbx_c_020_the_microvm_refuses_a_desktop_sandbox_until_its_rootfs_has_one()
     Ok(())
 }
 
-// TEST: SBX-F-039
+// TEST: SBX-F-039, SBX-F-041
 #[test]
-fn sbx_f_039_the_tasks_drives_write_back_and_the_others_keep_firecrackers_default()
+fn sbx_f_039_the_tasks_drives_write_back_on_the_thread_engine_and_the_others_keep_firecrackers_default()
 -> Result<(), Box<dyn Error>> {
     let config = vm_config(&spec()?)?;
-    let caches: Vec<(String, Option<String>)> = config["drives"]
+    let drives: Vec<(String, Option<String>, Option<String>)> = config["drives"]
         .as_array()
         .ok_or("no drives")?
         .iter()
@@ -204,19 +204,37 @@ fn sbx_f_039_the_tasks_drives_write_back_and_the_others_keep_firecrackers_defaul
             (
                 drive["drive_id"].as_str().unwrap_or_default().to_owned(),
                 drive["cache_type"].as_str().map(str::to_owned),
+                drive["io_engine"].as_str().map(str::to_owned),
             )
         })
         .collect();
+    let task = |id: &str| {
+        (
+            id.to_owned(),
+            Some("Writeback".to_owned()),
+            Some("Async".to_owned()),
+        )
+    };
+    let default = |id: &str| (id.to_owned(), None, None);
     assert_eq!(
-        caches,
+        drives,
         vec![
-            ("rootfs".to_owned(), None),
-            ("workspace".to_owned(), Some("Writeback".to_owned())),
-            ("state".to_owned(), Some("Writeback".to_owned())),
-            ("config".to_owned(), None),
-            ("exit".to_owned(), None),
+            default("rootfs"),
+            task("workspace"),
+            task("state"),
+            default("config"),
+            default("exit")
         ],
-        "a task's fsync reaches the host disk for its workspace and state; read-only drives take no writes"
+        "a task's fsync reaches the host disk for its workspace and state, which use the worker-thread engine (direct \
+         to the host disk); read-only drives take no writes"
+    );
+    // SBX-F-041: the guest kernel may use PCI (the VMM runs with --enable-pci); nothing turns it off.
+    let boot_args = config["boot-source"]["boot_args"]
+        .as_str()
+        .ok_or("no boot args")?;
+    assert!(
+        !boot_args.split(' ').any(|arg| arg == "pci=off"),
+        "{boot_args}"
     );
     Ok(())
 }

@@ -63,17 +63,20 @@ pub(crate) fn vm_config(spec: &SandboxSpec) -> Result<Value, SandboxError> {
     let drive = |id: &str, root: bool, read_only: bool| json!({ "drive_id": id, "path_on_host": format!("{VM_DIR}/{id}.img"), "is_root_device": root, "is_read_only": read_only });
     // The task's data: the guest's flushes reach the image on the host (an fsync), so a task's fsync survives a host
     // crash, as on the Docker backend's bind mount. Firecracker's default, `Unsafe`, offers the guest no flush at all,
-    // which risks the guest filesystem, not just the last writes (SBX-F-039).
+    // which risks the guest filesystem, not just the last writes (SBX-F-039). Their engine is `Async`, which in the VM
+    // host image's Firecracker build is several worker threads writing past the host page cache (ADR-0006 amendment of
+    // 8 Dec 2026, PERF-012; images/vmm/firecracker/README.md), not io_uring.
     let durable = |id: &str| {
         let mut entry = drive(id, false, false);
         entry["cache_type"] = json!("Writeback");
+        entry["io_engine"] = json!("Async");
         entry
     };
     Ok(json!({
         "boot-source": {
             "kernel_image_path": format!("{VM_DIR}/vmlinux"),
             "boot_args": format!(
-                "console=ttyS0 reboot=k panic=1 pci=off quiet init=/usr/sbin/tqa-vm-init {}",
+                "console=ttyS0 reboot=k panic=1 quiet init=/usr/sbin/tqa-vm-init {}",
                 rules::kernel_ip_argument()
             ),
         },

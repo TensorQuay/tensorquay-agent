@@ -25,4 +25,4 @@ printf 'launch: network ready, starting Firecracker\n' >&2
 cd /
 exec setpriv --reuid="$VMM_UID" --regid="$VMM_UID" --clear-groups \
     --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-    -- /usr/local/bin/firecracker --no-api --config-file /vm/vm.json
+    -- /usr/local/bin/firecracker --no-api --config-file /vm/vm.json --enable-pci

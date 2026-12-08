@@ -56,6 +56,7 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let status = std::fs::read_to_string(format!("/proc/{pid}/status"));
+    let threads = vmm_threads(&pid);
     let inspect = run(Command::new("docker").args([
         "inspect",
         "-f",
@@ -64,14 +65,7 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
     ]));
     host.backend.destroy(&handle).await?;
     let status = status.map_err(|_| "the Firecracker process was not observed")?;
-    let field = |name: &str| {
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{name}:")))
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned()
-    };
+    let field = |name: &str| status_field(&status, name);
     let vmm = engine_uid(10_000)?.to_string();
     assert_eq!(
         field("Uid").split_whitespace().collect::<Vec<_>>(),
@@ -86,12 +80,58 @@ async fn sbx_f_003_the_vmm_runs_unprivileged_and_confined() -> TestResult {
         (field("NoNewPrivs"), field("Seccomp")),
         ("1".to_owned(), "2".to_owned())
     );
+    assert_every_thread_filtered(&threads.map_err(|_| "the VMM's threads were not observed")?);
     // The guest's memory plus the configured VM host overhead (512 MiB by default since the G-13-full fix).
     assert_eq!(
         inspect?,
         format!("true {} false", memory + host.vmm_overhead)
     );
     Ok(())
+}
+
+fn status_field(status: &str, name: &str) -> String {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{name}:")))
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Every thread's name and status, read while the VM runs.
+fn vmm_threads(pid: &str) -> std::io::Result<Vec<(String, String)>> {
+    Ok(std::fs::read_dir(format!("/proc/{pid}/task"))?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+            let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+            Some((comm.trim().to_owned(), status))
+        })
+        .collect())
+}
+
+/// Every thread is filtered, the block I/O workers too (ADR-0006 amendment of 8 Dec 2026): each installs the vmm filter
+/// before the main thread does, so with the main thread filtered they are. The task's two drives have four each.
+fn assert_every_thread_filtered(threads: &[(String, String)]) {
+    let names: Vec<&str> = threads.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| name.starts_with("fc_blk_io"))
+            .count(),
+        8,
+        "{names:?}"
+    );
+    for (name, status) in threads {
+        assert_eq!(
+            (
+                status_field(status, "NoNewPrivs"),
+                status_field(status, "Seccomp")
+            ),
+            ("1".to_owned(), "2".to_owned()),
+            "thread {name}"
+        );
+    }
 }
 
 fn unix_now() -> Result<u64, Box<dyn std::error::Error>> {

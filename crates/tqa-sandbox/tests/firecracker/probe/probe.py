@@ -159,6 +159,11 @@ def durability():
         with open("/proc/sys/vm/" + name) as value:
             text = value.read().strip()
         check(name, text == "100", text)
+    # PERF-012 (ADR-0006 amendment, 8 Dec 2026): write-back from 4 MiB of dirty data, writers throttled at 60 %.
+    for name, expected in (("dirty_background_bytes", "4194304"), ("dirty_ratio", "60")):
+        with open("/proc/sys/vm/" + name) as value:
+            text = value.read().strip()
+        check(name, text == expected, text)
     with open("/proc/mounts") as mounts:
         workspace = [line.split() for line in mounts if line.split()[1:2] == ["/workspace"]]
     check("workspace_commit_1s", len(workspace) == 1 and "commit=1" in workspace[0][3].split(","), workspace)
