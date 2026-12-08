@@ -70,6 +70,10 @@ pub(crate) enum Created {
 pub(crate) trait Engine: Send + Sync {
     /// Whether an image is present locally.
     async fn image_present(&self, image: &str) -> Result<bool, SandboxError>;
+    /// One of a local image's labels; `None` when it has no such label (or the engine cannot say).
+    async fn image_label(&self, _image: &str, _key: &str) -> Result<Option<String>, SandboxError> {
+        Ok(None)
+    }
     /// Whether the named network exists and is internal.
     async fn network(&self, name: &str) -> Result<NetworkState, SandboxError>;
     /// Every network's subnets and gateways (ADR-0035 amendment); none unless the engine says otherwise.

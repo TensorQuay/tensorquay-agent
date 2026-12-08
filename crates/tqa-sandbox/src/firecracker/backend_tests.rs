@@ -68,6 +68,8 @@ pub(super) struct FakeEngine {
     pub(super) create_latency: Mutex<Option<Duration>>,
     /// The image helper exits non-zero without writing anything (SBX-F-029).
     pub(super) fail_mkfs: bool,
+    /// The VM host image's block I/O label (SBX-F-041); none, as on an image from before 8 Dec 2026, by default.
+    pub(super) block_io_label: Option<String>,
     /// Each removal's container name, in order (SBX-F-033).
     pub(super) removed: Mutex<Vec<String>>,
     /// Creates still in flight in the engine, holding their names: the look-ups left before each lands (SBX-F-035).
@@ -78,6 +80,10 @@ pub(super) struct FakeEngine {
 impl Engine for FakeEngine {
     async fn image_present(&self, _: &str) -> Result<bool, SandboxError> {
         Ok(true)
+    }
+    async fn image_label(&self, _: &str, key: &str) -> Result<Option<String>, SandboxError> {
+        assert_eq!(key, "org.tensorquay.vmm.block-io");
+        Ok(self.block_io_label.clone())
     }
     async fn network(&self, _: &str) -> Result<NetworkState, SandboxError> {
         Ok(NetworkState::Internal)
@@ -320,6 +326,36 @@ pub(super) async fn backend(
 ) -> Result<(FirecrackerBackend, SandboxSpec), Box<dyn Error>> {
     let (config, spec) = host(root)?;
     Ok((FirecrackerBackend::with_engine(config, engine).await?, spec))
+}
+
+// TEST: SBX-F-041
+#[tokio::test]
+async fn sbx_f_041_the_vm_configuration_follows_what_the_vm_host_image_offers()
+-> Result<(), Box<dyn Error>> {
+    for (label, engine_and_pci) in [(Some("threads"), (true, false)), (None, (false, true))] {
+        let root = tempfile::tempdir()?;
+        let engine = Arc::new(FakeEngine {
+            block_io_label: label.map(str::to_owned),
+            ..FakeEngine::default()
+        });
+        let (backend, spec) = backend(root.path(), engine).await?;
+        let handle = backend.create(spec, CancellationToken::new()).await?;
+        let vm = fs::read_to_string(
+            root.path()
+                .join("sandboxes")
+                .join(&handle.id)
+                .join("vm.json"),
+        )?;
+        assert_eq!(
+            (
+                vm.contains("\"io_engine\": \"Async\""),
+                vm.contains(" pci=off ")
+            ),
+            engine_and_pci,
+            "{label:?}: {vm}"
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]

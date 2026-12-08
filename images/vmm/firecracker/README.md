@@ -4,7 +4,12 @@ The VM host image builds Firecracker from the source of its release tag. It appl
 `firecracker-block-threads.patch`, instead of using the published binary (ADR-0006, amendment of 8 Dec 2026).
 `images/vmm/Dockerfile` pins:
 - the version (`FIRECRACKER_VERSION`);
-- the source archive's SHA-256 (`FIRECRACKER_SOURCE_SHA256`; the archive's tree is the tag's tree).
+- the source archive's SHA-256 (`FIRECRACKER_SOURCE_SHA256`; the archive's tree is the tag's tree);
+- the toolchain Firecracker's `rust-toolchain.toml` names (1.97.0), since a standard library change can make a system
+  call its seccomp filters do not allow.
+
+GitHub generates tag archives. If it ever changes how, the build stops at the checksum: compare the new archive's tree
+with the tag (`git archive v1.17.0`) before pinning it again.
 
 The build applies the patch with no fuzz and runs `cargo build --locked`: Firecracker's `Cargo.lock` pins every crate
 by checksum, and its one git dependency (`micro_http`) by commit. The image carries
@@ -42,7 +47,7 @@ This ran with Docker's default profile and no io_uring anywhere.
 2. **Writable `Async` drives skip the host page cache.**
    - They open with `O_DIRECT` when a 512-byte direct read at a 512-byte (not page) aligned address works. The
      guest's sectors are 512 bytes.
-   - Otherwise they open as before and say so in the log.
+   - Otherwise, or when the direct open itself fails, they open as before and say so in the log.
    - Read-only drives and `Sync` drives are unchanged.
 3. **No seccomp filter allows io_uring.**
    - `io_uring_setup`, `io_uring_enter` and `io_uring_register` leave the vmm filter, and `io_uring_enter` leaves the
@@ -63,6 +68,13 @@ This ran with Docker's default profile and no io_uring anywhere.
 - `Async` drives take no discard, as upstream;
 - a drive added after boot cannot use `Async`.
 
+## The image label
+
+The VM host image carries `org.tensorquay.vmm.block-io=threads`. A gateway sends the task's drives `io_engine: "Async"`
+and boots without `pci=off` only to an image with this label; to an older image it sends the `Sync` engine and
+`pci=off`, as before. The launcher enables PCI unless the kernel command line turns it off. So a gateway and a VM host
+image from different releases still start VMs (SBX-F-041), at the old speed until both are this release's.
+
 ## Moving to a new Firecracker release
 
 1. Apply the patch to the new tag with `git am` and resolve any conflicts. Regenerate it with
@@ -71,7 +83,7 @@ This ran with Docker's default profile and no io_uring anywhere.
    (`cargo test -p vmm --lib -- --test-threads=1 devices::virtio::block seccomp`). Run them outside Docker's seccomp
    profile, since a seccomp test reads its own thread's level. Then run clippy with Firecracker's workspace lints and
    `cargo fmt --check`.
-3. Update `FIRECRACKER_VERSION` and `FIRECRACKER_SOURCE_SHA256`.
+3. Update `FIRECRACKER_VERSION`, `FIRECRACKER_SOURCE_SHA256` and the Rust image to the new `rust-toolchain.toml`.
 4. Run PERF-012, the KVM gate and the microVM end-to-end tests on the new VM host image.
 
 Before dropping the patch, check that upstream's own engines pass PERF-012 under Docker's default seccomp profile.

@@ -8,13 +8,13 @@ Subject: [PATCH] block: worker-thread engine for Async drives, direct I/O for
  .../seccomp/x86_64-unknown-linux-musl.json    |  24 +-
  src/firecracker/src/api_server_adapter.rs     |  17 +-
  src/firecracker/src/main.rs                   |  12 +
- .../src/devices/virtio/block/virtio/device.rs | 165 ++++---
+ .../src/devices/virtio/block/virtio/device.rs | 174 ++++---
  .../virtio/block/virtio/io/async_io.rs        | 120 ++---
  .../src/devices/virtio/block/virtio/io/mod.rs |   3 +
  .../virtio/block/virtio/io/thread_io.rs       | 465 ++++++++++++++++++
  .../src/devices/virtio/block/virtio/mod.rs    |   4 +
  src/vmm/src/seccomp.rs                        |  15 +
- 9 files changed, 653 insertions(+), 172 deletions(-)
+ 9 files changed, 662 insertions(+), 172 deletions(-)
  create mode 100644 src/vmm/src/devices/virtio/block/virtio/io/thread_io.rs
 
 diff --git a/resources/seccomp/x86_64-unknown-linux-musl.json b/resources/seccomp/x86_64-unknown-linux-musl.json
@@ -130,7 +130,7 @@ index 8baa66a..4ec99c7 100644
      vmm::seccomp::apply_filter(
          seccomp_filters
 diff --git a/src/vmm/src/devices/virtio/block/virtio/device.rs b/src/vmm/src/devices/virtio/block/virtio/device.rs
-index 78c1add..7cecc75 100644
+index 78c1add..f07b0a7 100644
 --- a/src/vmm/src/devices/virtio/block/virtio/device.rs
 +++ b/src/vmm/src/devices/virtio/block/virtio/device.rs
 @@ -1,6 +1,8 @@
@@ -142,7 +142,7 @@ index 78c1add..7cecc75 100644
  // Portions Copyright 2017 The Chromium OS Authors. All rights reserved.
  // Use of this source code is governed by a BSD-style license that can be
  // found in the THIRD-PARTY file.
-@@ -75,6 +77,39 @@ impl DiskProperties {
+@@ -75,6 +77,48 @@ impl DiskProperties {
              .map_err(|x| VirtioBlockError::BackingFile(x, disk_image_path.to_string()))
      }
  
@@ -152,16 +152,29 @@ index 78c1add..7cecc75 100644
 +    fn open_file_direct(disk_image_path: &str) -> Option<File> {
 +        use std::os::unix::fs::OpenOptionsExt;
 +
-+        let file = OpenOptions::new()
++        let unavailable = |reason: &dyn std::fmt::Display| {
++            warn!(
++                "Direct I/O is not available for {}: {}; using the host page cache.",
++                disk_image_path, reason
++            );
++        };
++        let file = match OpenOptions::new()
 +            .read(true)
 +            .write(true)
 +            .custom_flags(libc::O_DIRECT)
 +            .open(PathBuf::from(&disk_image_path))
-+            .ok()?;
++        {
++            Ok(file) => file,
++            Err(err) => {
++                unavailable(&err);
++                return None;
++            }
++        };
 +        let layout = std::alloc::Layout::from_size_align(8192, 4096).ok()?;
 +        // SAFETY: the layout has a non-zero size.
 +        let base = unsafe { std::alloc::alloc(layout) };
 +        if base.is_null() {
++            unavailable(&"no memory for the probe read");
 +            return None;
 +        }
 +        // SAFETY: base + 512 .. base + 1024 lies inside the 8192-byte allocation.
@@ -169,11 +182,7 @@ index 78c1add..7cecc75 100644
 +        // SAFETY: base was allocated above with this layout.
 +        unsafe { std::alloc::dealloc(base, layout) };
 +        if read < 0 {
-+            warn!(
-+                "Direct I/O is not available for {}: {}; using the host page cache.",
-+                disk_image_path,
-+                std::io::Error::last_os_error()
-+            );
++            unavailable(&std::io::Error::last_os_error());
 +            return None;
 +        }
 +        Some(file)
@@ -182,7 +191,7 @@ index 78c1add..7cecc75 100644
      // Helper function that gets the size of the file
      fn file_size(disk_image_path: &str, disk_image: &mut File) -> Result<u64, VirtioBlockError> {
          let disk_size = disk_image
-@@ -100,7 +135,15 @@ impl DiskProperties {
+@@ -100,7 +144,15 @@ impl DiskProperties {
          is_disk_read_only: bool,
          file_engine_type: FileEngineType,
      ) -> Result<Self, VirtioBlockError> {
@@ -199,7 +208,7 @@ index 78c1add..7cecc75 100644
          let disk_size = Self::file_size(&disk_image_path, &mut disk_image)?;
          let image_id = Self::build_disk_image_id(&disk_image);
  
-@@ -122,10 +165,12 @@ impl DiskProperties {
+@@ -122,10 +174,12 @@ impl DiskProperties {
          let mut disk_image = Self::open_file(&disk_image_path, is_disk_read_only)?;
          let disk_size = Self::file_size(&disk_image_path, &mut disk_image)?;
  
@@ -213,7 +222,7 @@ index 78c1add..7cecc75 100644
          self.nsectors = disk_size >> SECTOR_SHIFT;
          self.file_path = disk_image_path;
  
-@@ -1901,71 +1946,23 @@ mod tests {
+@@ -1901,71 +1955,23 @@ mod tests {
          }
      }
  
@@ -300,7 +309,7 @@ index 78c1add..7cecc75 100644
      }
  
      #[test]
-@@ -2143,9 +2140,45 @@ mod tests {
+@@ -2143,9 +2149,45 @@ mod tests {
          }
      }
  

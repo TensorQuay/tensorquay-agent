@@ -22,14 +22,16 @@ RUN test "${TARGETARCH:-amd64}" = amd64 || { echo "The microVM backend (Firecrac
 
 # Firecracker, built from the release tag's source with our patch (ADR-0006 amendment of 8 Dec 2026, PERF-012;
 # images/vmm/firecracker/README.md): the `Async` engine runs on worker threads instead of io_uring, writable `Async`
-# drives skip the host page cache, and no seccomp filter allows io_uring. The same toolchain family as the guest init;
-# a glibc build host with the musl target, as Firecracker's own build, since bindgen loads libclang from build scripts.
-FROM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS firecracker
+# drives skip the host page cache, and no seccomp filter allows io_uring. The toolchain is the one Firecracker's
+# rust-toolchain.toml pins (1.97.0), since a standard library change can make a system call its filters don't allow; a
+# glibc build host with the musl target, as Firecracker's own build, since bindgen loads libclang from build scripts.
+FROM rust:1.97.0-slim-trixie@sha256:686a437ead83701e8f871e66e838c3ec55f46b5fc235b025756396ac823bdc51 AS firecracker
 # The build below is arch-check's machine; the pins are the x86_64 build's.
 COPY --from=arch-check /arch/machine /tmp/machine
 RUN test "$(cat /tmp/machine)" = x86_64
 # The build tools from the vmm stage's signed snapshot (apt verifies every package hash). libseccomp (LGPL-2.1) is
-# linked only into Firecracker's build script, which compiles the seccomp filters; none of it is in the binary.
+# linked only into Firecracker's build script, which compiles the seccomp filters. The build below fails if any of it
+# is in the binary; its pattern must first match the library itself, so the check cannot pass by matching nothing.
 RUN printf '%s\n' \
     'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261020T000000Z/ trixie main' \
     > /etc/apt/sources.list \
@@ -43,7 +45,9 @@ RUN printf '%s\n' \
     && ln -s /usr/include/x86_64-linux-gnu/asm /usr/include/x86_64-linux-musl/asm
 ARG FIRECRACKER_VERSION=v1.17.0
 # The release tag's source archive, its SHA-256 pinned (the archive's tree is the tag's tree); the build fails on any
-# other content. The helper tries again after a network error (REL-U-012); a wrong file fails at once.
+# other content. GitHub generates these archives: if it ever changes how, the build stops here until the pin is
+# checked against the tag again (images/vmm/firecracker/README.md). The helper tries again after a network error
+# (REL-U-012); a wrong file fails at once.
 ARG FIRECRACKER_SOURCE_SHA256=1f61367c07266dc9caa5135d655ba532a3d6a994b9320eec85de5efcbd8a759f
 WORKDIR /tmp/src
 RUN --mount=type=bind,source=images/fetch.py,target=/tmp/fetch.py python3 /tmp/fetch.py \
@@ -52,11 +56,10 @@ RUN --mount=type=bind,source=images/fetch.py,target=/tmp/fetch.py python3 /tmp/f
     && printf '%s  %s\n' "$FIRECRACKER_SOURCE_SHA256" firecracker.tar.gz | sha256sum -c \
     && tar --no-same-owner -xzf firecracker.tar.gz
 COPY images/vmm/firecracker/ /tmp/patch/
-# Firecracker's rust-toolchain.toml names 1.97.0; this image's 1.97.1 (a patch release) builds it as tested. Cargo.lock
-# pins every crate and its checksum (--locked), and its one git dependency (micro_http) by commit, which cargo's own git
-# client fetches (Firecracker's config asks for the git program, which this stage does not install). Like the release
-# binary, it keeps its symbols and carries no debug information.
-ENV RUSTUP_TOOLCHAIN=1.97.1 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo \
+# Cargo.lock pins every crate and its checksum (--locked), and its one git dependency (micro_http) by commit, which
+# cargo's own git client fetches (Firecracker's config asks for the git program, which this stage does not install).
+# Like the release binary, it keeps its symbols and carries no debug information.
+ENV RUSTUP_TOOLCHAIN=1.97.0 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo \
     CARGO_NET_GIT_FETCH_WITH_CLI=false \
     CC_x86_64_unknown_linux_musl=musl-gcc \
     BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_musl=-I/usr/include/x86_64-linux-musl
@@ -65,6 +68,10 @@ RUN cd "firecracker-${FIRECRACKER_VERSION#v}" \
     && cargo build --locked --release -p firecracker --bin firecracker --target x86_64-unknown-linux-musl \
     && install -D -m 0755 build/cargo_target/x86_64-unknown-linux-musl/release/firecracker \
        /out/usr/local/bin/firecracker \
+    && libseccomp="$(find /usr/lib -type f -name 'libseccomp.so.2*' | head -n 1)" \
+    && grep -a -q -E 'seccomp_(init|rule_add|export_bpf)' "$libseccomp" \
+    && if grep -a -q -E 'seccomp_(init|rule_add|export_bpf)' /out/usr/local/bin/firecracker; then \
+         echo "libseccomp (LGPL) is in the Firecracker binary; it must stay a build tool only" >&2; exit 1; fi \
     && install -D -m 0644 -t /out/usr/share/doc/firecracker LICENSE NOTICE THIRD-PARTY \
        /tmp/patch/firecracker-block-threads.patch /tmp/patch/README.md \
     && mkdir -p /out/usr/local/lib/tqa \
@@ -93,6 +100,10 @@ COPY --chmod=0755 images/vmm/launch.sh /usr/local/lib/tqa/launch
 LABEL org.opencontainers.image.title="TensorQuay Agent VM host" \
       org.opencontainers.image.description="Firecracker and its per-VM network and storage tools" \
       org.opencontainers.image.licenses="Apache-2.0"
+# What this image's Firecracker offers the gateway (ADR-0006 amendment of 8 Dec 2026): the task's drives on worker
+# threads, and PCI unless the kernel command line turns it off. A gateway sends the faster VM configuration only to an
+# image with this label, so a gateway and a VM host image from different releases still start VMs.
+LABEL org.tensorquay.vmm.block-io="threads"
 # The VMM's fixed unprivileged uid (ADR-0006). Setup steps that need the container's namespaced root say so explicitly.
 USER 10000:10000
 HEALTHCHECK NONE

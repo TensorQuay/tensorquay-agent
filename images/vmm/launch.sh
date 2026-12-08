@@ -22,7 +22,14 @@ step=rules
 nft -f /vm/rules.nft
 printf 'launch: network ready, starting Firecracker\n' >&2
 
+# PCI unless the gateway's kernel command line turns it off (ADR-0006 amendment of 8 Dec 2026, SBX-F-041): a gateway
+# from before that release boots its guests with pci=off, which needs the devices on MMIO.
+pci=(--enable-pci)
+if grep -q '[" ]pci=off[" ]' /vm/vm.json; then
+    pci=()
+fi
+
 cd /
 exec setpriv --reuid="$VMM_UID" --regid="$VMM_UID" --clear-groups \
     --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-    -- /usr/local/bin/firecracker --no-api --config-file /vm/vm.json --enable-pci
+    -- /usr/local/bin/firecracker --no-api --config-file /vm/vm.json "${pci[@]}"
