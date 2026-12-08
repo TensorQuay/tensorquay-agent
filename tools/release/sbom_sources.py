@@ -72,6 +72,8 @@ class Package:
     architecture: str = ""
     # Where the licence text is, for a `LicenseRef` (a path in the image, or a URL).
     license_notice: str = ""
+    # How a component we build ourselves was made from its source (SPDX `sourceInfo`), e.g. a patch applied.
+    source_info: str = ""
 
     @property
     def purl(self):
