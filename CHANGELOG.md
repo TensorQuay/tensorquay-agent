@@ -3,6 +3,17 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **A command the agent runs can take up to 10 minutes, and keeps what it printed if it is stopped (TOOL-U-006).** Every
+  command was stopped after 30 seconds, a limit the agent was never told, and a stopped command came back as "timeout"
+  with everything it had printed thrown away: installing packages, a build or a long script often ended there, and the
+  agent ran it again or gave up (18.4.0's known issue). Now a command runs 2 minutes, or up to 10 when the agent asks
+  for longer, and the agent is told both limits. A command stopped at its limit comes back with what it printed and how
+  to ask for more time. Stop and Send now still end a running command at once.
+
 ## 18.4.0 (12 December 2026)
 
 Send now: a message you send while the agent works can go at once, stopping the run as Stop does, so the agent takes

@@ -23,7 +23,7 @@ pub use builtin::{MAX_NOTES_BYTES, PAGE_MARK, PDF_SUMMARY, PICTURE_SUMMARY};
 pub use context::{
     MAX_READ_FILE_BYTES, MIN_PAGE_BYTES, NoteWriter, READ_PAGE_BYTES, ToolContext, ToolLimits,
 };
-pub use error::ToolError;
+pub use error::{StoppedOutput, ToolError};
 pub use git_env::{GIT_SAFETY_ENV, HostKeyEnv};
 pub use image::{
     FileStamp, ImageData, ImageError, probe_image, read_image, read_workspace_bytes,

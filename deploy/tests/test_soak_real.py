@@ -7,6 +7,11 @@ import soak_real as real
 from soak_audit import AuditError, RunAudit
 from soak_chaos import restart_times
 
+# A stopped command's text since 18.4.1 (TOOL-U-006): the limit it reached, then what it printed.
+STOPPED_SINCE_1841 = ("timeout: the command was stopped after 2 minutes, the limit when timeout_ms isn't set. A slow "
+                      "command, such as an install or a build, can ask for up to 600000 (10 minutes) with timeout_ms. "
+                      "What it printed before it was stopped:\nsoak-12")
+
 
 class Route(unittest.TestCase):
     def test_the_route_points_the_local_name_at_the_model_endpoint(self):
@@ -117,13 +122,13 @@ class Audit(unittest.TestCase):
             self.assertEqual(audit.tool_outcomes, {"read_file.model_error": 1}, code)
 
     def test_a_real_model_still_fails_the_soak_on_a_system_error(self):
-        for content in ("io: Input/output error", "timeout: tool deadline elapsed", "workspace_full: no room",
-                        "mcp_error: down", "invalid_args"):
+        for content in ("io: Input/output error", "timeout: tool deadline elapsed", STOPPED_SINCE_1841,
+                        "workspace_full: no room", "mcp_error: down", "invalid_args"):
             with self.assertRaises(AuditError, msg=content):
                 self.tool_error(RunAudit(scripted_tools=False), content)
 
     @staticmethod
-    def shell_timeout(audit, timeout_ms, seconds):
+    def shell_timeout(audit, timeout_ms, seconds, content="timeout: tool deadline elapsed"):
         """A shell call and its timed-out result; the 17 Nov run's model asked for 10 s on "sleep 20"."""
         arguments = {"command": "printf soak-12 > soak.txt; sleep 20; cat soak.txt", "cwd": "/workspace"}
         if timeout_ms is not None:
@@ -133,19 +138,22 @@ class Audit(unittest.TestCase):
         audit.record({"type": "event", "seq": 2, "run_id": "r", "ts": "2000-01-01T00:00:10Z",
                       "event": {"type": "tool.start", "call_id": "t"}})
         audit.record({"type": "event", "seq": 3, "run_id": "r", "ts": "2000-01-01T00:00:{:02d}Z".format(10 + seconds),
-                      "event": {"type": "tool.result", "call_id": "t", "status": "error",
-                                "content": "timeout: tool deadline elapsed"}})
+                      "event": {"type": "tool.result", "call_id": "t", "status": "error", "content": content}})
 
     def test_a_deadline_the_model_set_itself_is_its_own_mistake(self):
-        audit = RunAudit(scripted_tools=False)
-        self.shell_timeout(audit, 10000, 10)
-        self.assertEqual(audit.tool_outcomes, {"shell.model_error": 1})
-        self.assertEqual(audit.model_errors[0]["code"], "timeout_requested")
+        # Up to 18.4.0 a stopped command read only "timeout: tool deadline elapsed"; since 18.4.1 the limit it reached
+        # and what it printed follow (TOOL-U-006).
+        for content in ("timeout: tool deadline elapsed", STOPPED_SINCE_1841):
+            audit = RunAudit(scripted_tools=False)
+            self.shell_timeout(audit, 10000, 10, content)
+            self.assertEqual(audit.tool_outcomes, {"shell.model_error": 1}, content)
+            self.assertEqual(audit.model_errors[0]["code"], "timeout_requested")
 
     def test_a_timeout_under_the_default_deadline_or_far_from_the_asked_one_still_fails(self):
-        for timeout_ms, seconds in ((None, 10), (10000, 40), (60000, 10)):
-            with self.assertRaises(AuditError, msg=str((timeout_ms, seconds))):
-                self.shell_timeout(RunAudit(scripted_tools=False), timeout_ms, seconds)
+        for content in ("timeout: tool deadline elapsed", STOPPED_SINCE_1841):
+            for timeout_ms, seconds in ((None, 10), (10000, 40), (60000, 10)):
+                with self.assertRaises(AuditError, msg=str((timeout_ms, seconds, content))):
+                    self.shell_timeout(RunAudit(scripted_tools=False), timeout_ms, seconds, content)
 
     def test_the_scripted_model_still_fails_on_any_tool_error(self):
         with self.assertRaises(AuditError):
