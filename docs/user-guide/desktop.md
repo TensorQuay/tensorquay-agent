@@ -25,9 +25,10 @@ open it again. While the agent is acting on the desktop, the **Screen** button s
 the agent is using the desktop", so you can see it start with the panel closed.
 
 The screen is live. A line above it says what is happening, such as "Watching. The agent is working." **Expand**
-opens the screen wide, over the task, with the same line and buttons, so you can take over and sign in there; Escape
-closes it. While you have control and the keyboard is in the screen, Escape goes to the desktop: press it twice to
-give the keyboard back to the page, then once more to close. Other things the panel may say:
+opens the screen wide beside the chat, as a file's preview opens, with the same line and buttons, so you can take
+over and sign in there. **Full width** gives it the whole task area, **Show chat** brings the chat back, and the ✕
+(or Escape) goes back to the panel. While you have control and the keyboard is in the screen, Escape goes to the
+desktop: press it twice to give the keyboard back to the page, then once more to go back. Other things the panel may say:
 
 - "The desktop isn't running. It starts when you send a message." The desktop runs only while its environment is up.
   When the environment isn't running, the panel shows the replay instead (see below).
@@ -73,16 +74,19 @@ control, double-click again.
 
 ## Sign-ins
 If the agent needs to work in an account, take over and sign in yourself. Never give the agent a password in a
-message. A sign-in made during Take over lasts for the agent's next run only, as the panel says while you have
-control, unless you keep it (see [Keep the sign-in for this task](#keep-the-sign-in-for-this-task)). When that run
-ends, the browser forgets it, so every later run starts signed out. A new environment, another task on the same workspace, and anyone you share the
-workspace with all start signed out too.
+message. A sign-in lasts while the task's desktop keeps running, as the panel says while you have control: "A sign-in
+here lasts while this desktop keeps running, until someone clears its sign-ins." When a run ends, or you stop it, the
+browser stays as the agent left it, with its pages open and anything it started still playing, so you can look at
+the result or take over from there. The desktop stops after sitting idle for a while, when its place is needed for a
+waiting Desktop task, or at the installation's time limit, and its sign-ins go with it; to hold it longer, keep the
+sign-in (see [Keep the sign-in for this task](#keep-the-sign-in-for-this-task)). A new environment, another task on
+the same workspace, and anyone you share the workspace with all start signed out.
 
 To end a sign-in at once, open the panel's ⋯ menu and choose **Clear the browser's sign-ins**, then **Clear sign-ins**
 to confirm. This empties the desktop browser's sign-ins, cookies and site data. It doesn't sign you out of applications
-on the desktop, which keep their own. It is available only when the agent isn't working, and only while a sign-in can
-remain: once a run has ended since your last Take over, and the sign-in isn't kept, the menu says "The browser is
-already signed out: each run ends that way." The panel says
+on the desktop, which keep their own. It is available only when the agent isn't working, and only once something has
+used the browser: before the first run or Take over, and right after a clear, the menu says "Nothing to clear: the
+browser hasn't been used since it started or was last cleared." The panel says
 **Clearing the browser's sign-ins…** until the desktop confirms, then "The desktop browser's sign-ins were cleared."
 If the browser couldn't be cleared, or the desktop didn't confirm in time, the panel says so: "The browser's sign-ins
 couldn't be cleared, so they may remain. Try again." or "Clearing the browser's sign-ins wasn't confirmed, so they may
@@ -92,15 +96,15 @@ next Take over.
 ### Keep the sign-in for this task
 <!-- Tests: WEB-U-475, GW-I-324, RT-I-060. -->
 To work in an account over several messages, open the panel's ⋯ menu and turn on **Keep the sign-in for this task**.
-It is off unless you turn it on, and the menu says what it does: "The browser stays signed in between the agent's
-runs, until you turn this off or clear its sign-ins." A sign-in you make during Take over then stays through the runs
-that follow. Under the panel, a line says what ends it: "The desktop keeps running meanwhile. The sign-in ends when its
+It is off unless you turn it on, and the menu says what it does: "The desktop stays on between your messages, so its
+browser stays signed in, until you turn this off or clear its sign-ins." Without it the desktop stops after sitting
+idle, and the sign-in with it. Under the panel, a line says what ends it: "The desktop keeps running meanwhile. The sign-in ends when its
 sign-ins are cleared, this is turned off, the task is deleted, or the desktop reaches the installation's limit of …
 hours." (with your installation's own number: 8 by default). While the switch is on, the desktop isn't stopped for sitting idle
 between your messages, so the sign-in waits for you; the installation's time limit for a desktop still ends it, as the
 line says. Anyone who may send to the task can turn the switch on or off, and the transcript notes each change and who
-made it: "The desktop browser's sign-in is kept for this task." or "The desktop browser's sign-in is no longer kept: it
-ends with the next run." Turned off between runs, the browser is cleared at once and started again; turned off during
+made it: "The desktop browser's sign-in is kept for this task." or "The desktop browser's sign-in is no longer kept: its
+sign-ins are cleared now, or when the current run ends." Turned off between runs, the browser is cleared at once and started again; turned off during
 a run, that run's end does it. If the switch couldn't be changed, the panel says "The setting didn't change. Try
 again." **Clear the browser's sign-ins** works as before while the switch is on. The switch is for a task with a
 desktop; switching the task to another environment turns it off.

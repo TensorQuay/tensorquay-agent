@@ -114,17 +114,20 @@ impl Supervisor {
         tqa_tools::builtin::computer::cdp::profile_dir()
     }
 
-    /// Every run of a desktop session starts signed out (ADR-0039 section 6, amended 7 Oct 2026): when a
-    /// run ends, the browser closes and its profile is emptied. A sign-in made during a Take over, after the run it
-    /// cancelled has ended, so serves the run that follows it, and no later one. Once the reset is over the gateway is
-    /// told (`screen.reset`), and only then gives a Take over control (RT-I-051).
+    /// A run of a desktop session has ended (ADR-0039 section 6, amended 10 Dec 2026, RT-I-070): the browser and its
+    /// profile stay as the run left them, so a page the agent left open for the person (music playing, a form filled
+    /// in) is still there, and the gateway is told the reset kept them (`screen.reset` with `kept`), so a waiting Take
+    /// over goes ahead (RT-I-051). A sign-in lasts while the sandbox runs, until Sign out everywhere or the switch
+    /// turned off. Two ends still empty the browser, unless the task keeps its sign-in: the first since this runtime
+    /// started (its session's start), and that of a run during which the task stopped keeping its sign-in.
     pub(super) async fn signed_out_after_run(&mut self) {
         if !self.desktop() {
             return;
         }
-        // The task keeps its sign-in (revision 15, ADR-0039 section 6, amended for 18.0): the profile and the browser
-        // stay as the run left them, and the gateway is told the reset kept them, so a waiting Take over goes ahead.
-        if self.keeps_sign_in() {
+        let session_start = std::mem::take(&mut self.session_start_reset);
+        let release_due = std::mem::take(&mut self.release_at_run_end);
+        let release = (session_start || release_due) && !self.keeps_sign_in();
+        if !release {
             // The browser is checked, and started again if it died during the run, before anyone types into it
             // (the review of 15 Nov 2026): `ready` says what it found, as the wipe path's does.
             let ready = self.reopen_browser().await;
@@ -183,14 +186,19 @@ impl Supervisor {
             .is_some_and(|session| session.keep_sign_in)
     }
 
-    /// The task's switch changed (revision 15, ADR-0039 section 6, amended for 18.0). Off with no run going, the
-    /// profile is emptied at once and the browser started again, announced as a run's end reset is; off during a run,
-    /// that run's end does it; on, nothing happens until a run ends.
+    /// The task's switch changed (revision 15, ADR-0039 section 6, amended for 18.0 and on 10 Dec 2026). Off with no
+    /// run going, the profile is emptied at once and the browser started again, announced as a run's end reset is; off
+    /// during a run, that run's end does it (RT-I-070); on, nothing happens, and a release still due is dropped.
     async fn screen_keep_sign_in(&mut self, on: bool) {
         if let Some(session) = self.session.as_mut() {
             session.keep_sign_in = on;
         }
-        if on || !self.desktop() || !self.runs.is_empty() {
+        if on || !self.desktop() {
+            self.release_at_run_end = false;
+            return;
+        }
+        if !self.runs.is_empty() {
+            self.release_at_run_end = true;
             return;
         }
         let (ok, ready) = match crate::desktop::sign_out(

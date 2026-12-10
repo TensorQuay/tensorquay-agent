@@ -8,6 +8,8 @@ import {
   socket,
 } from "../test/screen-socket";
 
+import { SplitHarness } from "./split-harness";
+
 vi.mock("@novnc/novnc", () => ({ default: FakeScreenClient }));
 vi.mock("../api/stream", () => ({
   openScreenSocket: (path: string) => new FakeSocket(path),
@@ -65,7 +67,9 @@ describe("WEB-U-334 no empty picture box, and Expand only with a picture", () =>
     FakeScreenClient.autoConnect = false;
     const { ScreenPanel } = await import("./ScreenPanel");
     const { container } = render(
-      <ScreenPanel conversationId="task-1" working={false} />,
+      <SplitHarness>
+        <ScreenPanel conversationId="task-1" working={false} />
+      </SplitHarness>,
     );
     act(() => socket().open());
     await settle();

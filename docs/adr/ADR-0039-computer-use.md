@@ -397,6 +397,37 @@ thing.
   (`document.readyState` complete; about:blank counts). No key is sent to find out: it would leave marks in the
   person's browser. Each reopen logs one line with whether it is ready, what ended it, and what the launch, the focus
   and the answer took (RT-I-057).
+- **The browser stays as the run left it (amended 10 Dec 2026, for 18.4.1; the Product Owner's real use).** On a
+  Desktop task whose result was the page itself (music playing on a video site), the run's end showed the person a
+  blank browser. The Product Owner decided that the run's end must leave what the agent did. Since 18.4.1:
+  - **A run's end keeps the browser.** Every run's end (completed, failed or cancelled, by Stop or a Take over) leaves
+    the browser and its profile as the run left them, as the switch above did; the runtime's `screen.reset` says
+    `kept`, and a waiting Take over is granted as before. This replaces "every run starts signed out" above: a sign-in
+    made by the agent in a run or by a person in a Take over lasts while the desktop's sandbox runs.
+  - **What still ends a sign-in:** Sign out everywhere; the switch turned off; the sandbox's end (it idles out after
+    the installation's idle time, gives way to a waiting Desktop, reaches its lifetime, or its task is deleted or
+    switched to another environment); a runtime restart. A new sandbox, a fork, another task on the workspace and a
+    person the workspace is shared with start signed out as before: the profile lives in the sandbox's tmpfs.
+  - **The switch keeps the desktop itself.** "Keep the sign-in for this task" now means the sandbox is kept through
+    idle and never evicted, as before, so the browser and its sign-ins last up to the lifetime limit.
+  - **Giving way (section 10, amended 17 Oct 2026):** an idle Desktop gives way to a waiting one unless a person took
+    over since its last run's end (their sign-in serves the next run) or its task keeps its sign-in. The gateway marks
+    a desktop released at every run's end, kept or emptied, and at a sign-out, and holds it from a Take over until the
+    next run's end; in memory only, so after a restart no desktop is released until its next run's end (fails safe).
+    The browser and its sign-ins go with a desktop that gives way.
+  - **The agent is told** (TOOL-U-163) that the browser stays open as it leaves it when its turn ends, so a page it
+    opens for the person stays there, and that a sign-in only the person can do is still done by Take over.
+  - **The Screen panel** offers Sign out everywhere whenever a run or a Take over came since the last clear, and the
+    line under Take over says a sign-in lasts while the desktop runs, until someone clears it.
+  - **The switch turned off during a run** still empties the browser at that run's end, the one run's end that does;
+    the front-window rule of 18.2.1 (RT-I-066, RT-I-067) applies to that reset. Turned off between runs, it empties the
+    browser at once, as before.
+  - **Accepted trade-off:** between runs of the same task the agent can use a site signed into earlier on that
+    desktop, and anyone who may send to the task can ask it to, until the desktop stops or someone clears it. The
+    network allow-list still bounds where it goes. An older runtime (before 18.4.1) still empties the profile at every
+    run's end; the gateway handles both answers as before.
+  - **[Take over and the agent's last page](../design/take-over-last-page.md)** no longer arises at a run's end: the
+    person takes over the page the agent stopped on.
 - **Sign out everywhere** on the Screen panel's ⋯ ends the session at once (the browser restarted with an empty
   profile); the transcript notes that it was done. Its answer (`screen.sign_out.done`) comes once the browser has
   started again, with the same `ready` as a run's end reset (amended 19 Oct 2026, an integration run's `sec_059_a`

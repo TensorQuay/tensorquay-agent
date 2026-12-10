@@ -167,12 +167,16 @@ export function FilesPanel({
   const [mode, setMode] = useState<SplitMode>("panel");
   const [share, setShare] = useState<number | null>(null);
   const [layoutWidth, setLayoutWidth] = useState(0);
+  // A file's preview and the desktop's screen open wide the same way (WEB-U-494, WEB-U-565).
   const splitting =
-    docks && mode !== "panel" && current === "files" && file !== null;
+    docks &&
+    mode !== "panel" &&
+    ((current === "files" && file !== null) || current === "screen");
   // Another file, another tab or the panel's own narrowing ends the split.
-  const [splitFor, setSplitFor] = useState(file);
-  if (splitFor !== file) {
-    setSplitFor(file);
+  const splitOf = current === "screen" ? "\nscreen" : file;
+  const [splitFor, setSplitFor] = useState(splitOf);
+  if (splitFor !== splitOf) {
+    setSplitFor(splitOf);
     setMode("panel");
   }
   useEffect(() => {
@@ -221,9 +225,10 @@ export function FilesPanel({
     const element = aside.current;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Nor inside the desktop's picture while this tab has control: that Escape is the desktop's (WEB-U-565).
       if (
         event.target instanceof Element &&
-        event.target.closest("dialog[open]")
+        event.target.closest("dialog[open], .screen-picture[data-control]")
       )
         return;
       event.stopPropagation();
@@ -324,21 +329,26 @@ export function FilesPanel({
         tabIndex={0}
         // In the split the tabs give way to the file's header: no tab to label it then.
         {...(splitting
-          ? { role: "region", "aria-label": file ?? undefined }
+          ? // The screen is its own named region inside: no second one of the same name around it.
+            current === "screen"
+            ? {}
+            : { role: "region", "aria-label": file ?? undefined }
           : { role: "tabpanel", ...tabPanelIds(FILES_PANEL_ID, current) })}
       >
         {current === "screen" ? (
           <Suspense fallback={<Skeleton label={t("screen.connecting")} />}>
-            <ScreenPanel
-              conversationId={conversationId}
-              working={running}
-              steps={screenSteps}
-              runStarts={runStarts}
-              notices={screenNotices}
-              signInMayRemain={signInMayRemain}
-              keepSignIn={keepSignIn}
-              handedBack={screenHandedBack}
-            />
+            <SplitContext.Provider value={split}>
+              <ScreenPanel
+                conversationId={conversationId}
+                working={running}
+                steps={screenSteps}
+                runStarts={runStarts}
+                notices={screenNotices}
+                signInMayRemain={signInMayRemain}
+                keepSignIn={keepSignIn}
+                handedBack={screenHandedBack}
+              />
+            </SplitContext.Provider>
           </Suspense>
         ) : current === "context" ? (
           <Suspense fallback={<Skeleton label={t("context.loading")} />}>

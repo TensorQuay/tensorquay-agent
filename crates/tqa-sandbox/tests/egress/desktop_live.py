@@ -13,7 +13,7 @@ owned stack:
   screenshot store is full ("Not kept."), read in the browser (`web/e2e/screen-stack.spec.ts`, phase `record`).
 - `sign-in`: WEB-E2E-037 on the stack and SEC-059's stack half. The Screen panel watching a real run, its pictures and
   replay; Take over to sign in to a site by hand in the desktop's browser, Hand back; the run that follows is signed
-  in, the one after is not; with a sign-in in the profile, a share holder's, a fork's and another of the owner's
+  in and so is the next (18.4.1); with a sign-in in the profile, a share holder's, a fork's and another of the owner's
   tasks on the workspace all start signed out; Sign out everywhere from the panel, and the next run is signed out; the
   site's cookie is never anywhere in a sandbox but the browser's tmpfs.
 - `kept`: WEB-E2E-125, a desktop sign-in kept for the whole task (ADR-0039 §6 as amended for 18.0; desktop_kept.py):
@@ -786,13 +786,13 @@ def sign_in(stack, directory):
     acted(stack, task, watched[5], "button", "Save")
     refused(watched[7], "stale_ref", "e9 isn't in snapshot")
     assert whoami(runs_of[1]) == "in", "the run after the Take over's sign-in wasn't signed in"
-    assert whoami(runs_of[2]) == "out", "the run after that was still signed in"
-    assert stack.cookies(task) == [], "the site's cookie outlived the run it served: {}".format(stack.cookies(task))
-    assert stack.browser_cookies(task) == [], "the browser still holds the site's cookie after the run it served"
-    print("SEC-059 live: the Take over's sign-in served the next run and was gone after it; WEB-E2E-037 watched, "
-          "replayed and took over a real desktop", flush=True)
+    assert whoami(runs_of[2]) == "in", "the run after that had lost the sign-in: a run's end emptied the browser"
+    assert stack.browser_up(task), "no browser on the desktop after the runs"
+    assert stack.browser_cookies(task), "the browser lost the site's cookie at a run's end"
+    print("SEC-059 live: the Take over's sign-in served the next two runs and the browser kept it; WEB-E2E-037 "
+          "watched, replayed and took over a real desktop", flush=True)
 
-    # A sign-in in the profile, and no run after it: a fork's desktop starts signed out, and leaves it as it is.
+    # A sign-in in the profile (made again by hand): a fork's desktop starts signed out, and leaves it as it is.
     held = hand_sign_in(stack, directory / "sign-in.json", task, login)
     fork = stack.request("/api/v1/workspaces/{}/fork".format(workspace), {"name": "Desktop fork"})["id"]
     deadline = time.monotonic() + 120

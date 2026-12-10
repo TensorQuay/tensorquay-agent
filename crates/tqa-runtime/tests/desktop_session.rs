@@ -1,13 +1,14 @@
-//! SEC-059's runtime half (ADR-0039 section 6, amended 7 Oct 2026): every run of a desktop session starts
-//! signed out, except that a sign-in made during a Take over serves the run that follows it. The profile holding that
-//! sign-in is still there when the next run starts; when that run ends it is gone, so the run after starts signed
-//! out. After every reset, and after Sign out everywhere, the runtime starts its browser again, blank, on
-//! the emptied profile, so a Take over always finds the runtime's own browser to sign in with.
+//! SEC-059's runtime half (ADR-0039 section 6, amended 10 Dec 2026): a run's end leaves the desktop browser and its
+//! profile as the run left them, so a page the agent left open and a sign-in last across runs while the sandbox runs.
+//! The session's start still empties the profile (a runtime restart starts signed out), Sign out everywhere still does,
+//! and so does the end of a run during which the task stopped keeping its sign-in. After each of those the runtime
+//! starts its browser again, blank, on the emptied profile, so a Take over always finds the runtime's own browser.
 #[path = "support/fixture.rs"]
 mod support;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use support::*;
+use tqa_testkit::{Script, Scripted};
 use tqa_types::ClientFrame;
 
 fn desktop_session() -> Result<ClientFrame, Box<dyn std::error::Error>> {
@@ -20,9 +21,12 @@ fn desktop_session() -> Result<ClientFrame, Box<dyn std::error::Error>> {
 }
 
 // TEST: SEC-059
-// TEST: GW-I-222
+// TEST: RT-I-070
+/// A run's end keeps the browser and its sign-in (ADR-0039 section 6, amended 10 Dec 2026): with no switch, a sign-in
+/// made during a Take over is still in the profile after the run that follows it and after the next, each end said
+/// with `kept` once the browser was checked; Sign out everywhere still empties it.
 #[tokio::test]
-async fn sec_059_a_take_over_sign_in_serves_the_next_run_and_no_later_one() -> TestResult {
+async fn rt_i_070_a_run_end_keeps_the_browser_and_its_sign_in() -> TestResult {
     let browser = tempfile::tempdir()?;
     let profile = browser.path().join("profile");
     let cookies = profile.join("Default").join("Cookies");
@@ -38,21 +42,84 @@ async fn sec_059_a_take_over_sign_in_serves_the_next_run_and_no_later_one() -> T
     signed_in_by_hand(&reopened, 1, &profile, &cookies).await?;
     f.gateway.send(user()).await?;
     f.wait_event("run.completed").await?;
-    // The run that followed the sign-in has ended: the sign-in is gone, and the browser is back, blank, on the emptied
-    // profile, so a Take over before the next run finds it.
-    blank(&reopened, 2, &profile).await?;
-    // The next run starts signed out, and its end leaves the profile empty again.
+    // The run's end kept the sign-in: the browser was checked (the test's stand-in counts a check as a start), never
+    // the profile emptied, and the gateway told `kept`.
+    wait_for(|| reopened.load(Ordering::SeqCst) == 2).await?;
+    frames_counted(&f, 1, kept_reset).await?;
+    assert!(
+        cookies.is_file(),
+        "the sign-in is still there after the run"
+    );
+    // The next run's end keeps it too.
     f.gateway.send(user()).await?;
-    wait_for(|| {
-        f.gateway
-            .frames()
-            .iter()
-            .filter(|frame| matches!(frame, tqa_types::ServerFrame::Event { event, .. } if event_name(event) == "run.completed"))
-            .count()
-            == 2
+    frames_counted(&f, 2, |frame| is_event(frame, "run.completed")).await?;
+    frames_counted(&f, 2, kept_reset).await?;
+    assert!(cookies.is_file(), "and after the run after it");
+    assert_eq!(
+        reopened.load(Ordering::SeqCst),
+        3,
+        "checked at each run's end"
+    );
+    // Sign out everywhere still empties it, and the browser starts again blank.
+    f.gateway.send(ClientFrame::ScreenSignOut {}).await?;
+    frames_counted(&f, 1, |frame| {
+        matches!(
+            frame,
+            tqa_types::ServerFrame::ScreenSignOutDone { ok: true, .. }
+        )
     })
     .await?;
-    blank(&reopened, 3, &profile).await?;
+    blank(&reopened, 4, &profile).await?;
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    Ok(())
+}
+
+// TEST: RT-I-070
+/// The switch turned off while a run goes on (ADR-0039 section 6, amended 10 Dec 2026): that run's end empties the
+/// browser, announced as a clean reset, the one run's end that does; the next run's end keeps again.
+#[tokio::test]
+async fn rt_i_070_the_switch_turned_off_during_a_run_empties_at_that_runs_end() -> TestResult {
+    let browser = tempfile::tempdir()?;
+    let profile = browser.path().join("profile");
+    let cookies = profile.join("Default").join("Cookies");
+    // The first run waits in a command long enough for the switch to be turned off during it.
+    let waits = Script::new(vec![Scripted::ToolCall {
+        name: "shell".into(),
+        arguments_json: json!({ "command": "sleep 2" }).to_string(),
+        split_into: 1,
+    }]);
+    let f = Fixture::new(vec![waits, answer(), answer()]).await?;
+    let mut session = serde_json::to_value(desktop_session()?)?;
+    session["keep_sign_in"] = json!(true);
+    f.gateway
+        .set_session(ClientFrame::parse(&serde_json::to_vec(&session)?)?)?;
+    f.gateway.set_bound(true);
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.browser_profile.lock().map_err(|_| "lock")? = Some(profile.clone());
+    let reopened = testing.browser_reopened.clone();
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    // The switch is on from the start: the session's start kept the profile (one kept reset) and checked the browser.
+    signed_in_by_hand(&reopened, 1, &profile, &cookies).await?;
+    f.gateway.send(user()).await?;
+    frames_counted(&f, 1, |frame| is_event(frame, "run.started")).await?;
+    f.gateway
+        .send(ClientFrame::ScreenKeepSignIn { on: false })
+        .await?;
+    f.wait_event("run.completed").await?;
+    // That run's end emptied the profile and started the browser again, said as a clean reset (not kept).
+    blank(&reopened, 2, &profile).await?;
+    frames_counted(&f, 1, |frame| clean_reset(frame) && !kept_reset(frame)).await?;
+    // The next run's end keeps, as every run's end does.
+    signed_in_by_hand(&reopened, 2, &profile, &cookies).await?;
+    f.gateway.send(user()).await?;
+    frames_counted(&f, 2, |frame| is_event(frame, "run.completed")).await?;
+    frames_counted(&f, 2, kept_reset).await?;
+    assert!(
+        cookies.is_file(),
+        "the run after the release kept the sign-in"
+    );
     stop(shutdown, task).await?;
     f.gateway.shutdown().await?;
     Ok(())
@@ -182,8 +249,8 @@ async fn rt_i_051_a_desktop_run_end_reset_is_announced_once_it_is_over() -> Test
     blank(&reopened, 1, &profile).await?;
     f.gateway.send(user()).await?;
     f.wait_event("run.completed").await?;
-    // The run's reset is announced after its end, once the browser has started again on the emptied profile. (The
-    // session's bootstrap ends like a run, so a reset may come before the run too.)
+    // The run's reset is announced after its end, once the browser has been checked (kept since 18.4.1). (The
+    // session's bootstrap ends like a run, so a reset, the session start's emptying one, may come before the run too.)
     let after_end = || {
         let frames = f.gateway.frames();
         let ended = frames.iter().position(|frame| {
@@ -203,7 +270,8 @@ async fn rt_i_051_a_desktop_run_end_reset_is_announced_once_it_is_over() -> Test
         .iter()
         .filter(|frame| clean_reset(frame))
         .count();
-    // Each reset went once the browser was started again (the session's first start is its bootstrap's reset).
+    // Each reset went once the browser was started again or checked (the session's first start is its bootstrap's
+    // reset).
     assert_eq!(reopened.load(Ordering::SeqCst), resets);
     stop(shutdown, task).await?;
     f.gateway.shutdown().await?;

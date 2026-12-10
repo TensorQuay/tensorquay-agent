@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // noVNC's own pointer capture, unmodified: what the picture's mousedown calls (rfb.js, `setCapture(this._canvas)`).
@@ -9,6 +9,8 @@ import {
   FakeSocket,
   socket,
 } from "../test/screen-socket";
+
+import { SplitHarness } from "./split-harness";
 
 vi.mock("@novnc/novnc", () => ({ default: FakeScreenClient }));
 vi.mock("../api/stream", () => ({
@@ -25,44 +27,44 @@ const captured = () =>
   (document as Document & { captureElement?: Element | null }).captureElement;
 
 // WEB-U-336: a press on the picture makes noVNC capture the pointer: a layer over the whole page, hidden again by a
-// mouseup that reaches it or the window. In the expanded screen, a modal dialog in the top layer above that layer, the
-// mouseup stops at the picture's canvas, so the layer stayed over the page once the dialog closed and took the next
-// click (Hand back's, WEB-E2E-072 on the stack). The panel lets the capture go when the dialog closes, however it
-// closes, and when its screen client leaves.
+// mouseup that reaches it or the window. When the mouseup stops at the picture's canvas, the layer stays over the page
+// and takes the next click (Hand back's, WEB-E2E-072 on the stack, found while the expanded screen was a dialog). The
+// panel lets the capture go when the expanded screen goes back to the panel, however it does, and when its screen
+// client leaves.
 describe("WEB-U-336 the expanded screen lets the pointer go", () => {
   async function pressedInExpand() {
     const { ScreenPanel } = await import("./ScreenPanel");
     const shown = render(
-      <ScreenPanel conversationId="task-1" working={false} />,
+      <SplitHarness>
+        <ScreenPanel conversationId="task-1" working={false} />
+      </SplitHarness>,
     );
     await act(async () => {
       socket().open();
       await Promise.resolve();
     });
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    const dialog = screen.getByRole("dialog", { name: "Screen" });
+    expect(screen.getByRole("button", { name: "Full width" })).toBeVisible();
     // The screen client's canvas inside the picture, pressed: noVNC captures the pointer and shows its layer.
     const canvas = document.createElement("canvas");
-    within(dialog).getByRole("img").appendChild(canvas);
+    screen.getByRole("img").appendChild(canvas);
     setCapture(canvas);
     expect(layer()).toBeVisible();
-    return { dialog, shown };
+    return { shown };
   }
 
-  it("hides noVNC's capture layer when the dialog closes from its button", async () => {
-    const { dialog } = await pressedInExpand();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close dialog" }),
-    );
-    expect(screen.queryByRole("dialog")).toBeNull();
+  it("hides noVNC's capture layer when the expanded screen goes back to the panel from its button", async () => {
+    await pressedInExpand();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the panel" }));
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
     expect(layer()).not.toBeVisible();
     expect(captured()).toBeNull();
   });
 
-  it("hides it when the dialog closes because the screen stopped being live", async () => {
+  it("hides it when the expanded screen closes because the screen stopped being live", async () => {
     await pressedInExpand();
     act(() => socket().shut(4409, "sandbox_not_running"));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
     expect(layer()).not.toBeVisible();
     expect(captured()).toBeNull();
   });
@@ -74,8 +76,9 @@ describe("WEB-U-336 the expanded screen lets the pointer go", () => {
     expect(captured()).toBeNull();
   });
 
-  it("leaves a capture alone while the dialog stays open, so a press and a drag on the picture still work", async () => {
+  it("leaves a capture alone while the screen stays expanded, so a press and a drag on the picture still work", async () => {
     await pressedInExpand();
+    fireEvent.click(screen.getByRole("button", { name: "Full width" }));
     expect(layer()).toBeVisible();
     expect(captured()).not.toBeNull();
   });
