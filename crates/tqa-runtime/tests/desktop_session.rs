@@ -249,7 +249,7 @@ async fn rt_i_051_a_desktop_run_end_reset_is_announced_once_it_is_over() -> Test
     blank(&reopened, 1, &profile).await?;
     f.gateway.send(user()).await?;
     f.wait_event("run.completed").await?;
-    // The run's reset is announced after its end, once the browser has been checked (kept since 18.4.1). (The
+    // The run's reset is announced after its end, once the browser has been checked (kept since 18.4.0). (The
     // session's bootstrap ends like a run, so a reset, the session start's emptying one, may come before the run too.)
     let after_end = || {
         let frames = f.gateway.frames();

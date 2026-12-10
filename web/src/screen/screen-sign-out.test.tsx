@@ -145,7 +145,7 @@ describe("WEB-U-244 WEB-U-259 Clear the desktop browser's sign-ins", () => {
     );
   });
 
-  // A UX review before 17.0, reworded for 18.4.1: with nothing in the browser to clear the action says so instead of clearing
+  // A UX review before 17.0, reworded for 18.4.0: with nothing in the browser to clear the action says so instead of clearing
   // what is already clear; offered whenever the page can't tell (the prop's default).
   it("says there is nothing to clear when no sign-in can remain", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");

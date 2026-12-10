@@ -60,7 +60,7 @@ export function screenNoticeWords(
 
 /**
  * Whether the desktop's browser may still hold a sign-in, so clearing it can matter (ADR-0039 §6, amended 10 Dec 2026;
- * WEB-U-476). Since 18.4.1 a run's end leaves the browser as it is, so a sign-in made by the agent in a run or by a
+ * WEB-U-476). Since 18.4.0 a run's end leaves the browser as it is, so a sign-in made by the agent in a run or by a
  * person in a Take over lasts until the browser is cleared. It may remain when anything has used the browser since it
  * was last cleared: a run that was going or started after the clear, or a Take over or hand-back after it. A clear is
  * Sign out everywhere, or the task's switch turned off: between runs that empties at once, during a run at that run's

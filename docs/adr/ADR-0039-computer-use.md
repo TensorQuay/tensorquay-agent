@@ -397,9 +397,9 @@ thing.
   (`document.readyState` complete; about:blank counts). No key is sent to find out: it would leave marks in the
   person's browser. Each reopen logs one line with whether it is ready, what ended it, and what the launch, the focus
   and the answer took (RT-I-057).
-- **The browser stays as the run left it (amended 10 Dec 2026, for 18.4.1; the Product Owner's real use).** On a
+- **The browser stays as the run left it (amended 10 Dec 2026, for 18.4.0; the Product Owner's real use).** On a
   Desktop task whose result was the page itself (music playing on a video site), the run's end showed the person a
-  blank browser. The Product Owner decided that the run's end must leave what the agent did. Since 18.4.1:
+  blank browser. The Product Owner decided that the run's end must leave what the agent did. Since 18.4.0:
   - **A run's end keeps the browser.** Every run's end (completed, failed or cancelled, by Stop or a Take over) leaves
     the browser and its profile as the run left them, as the switch above did; the runtime's `screen.reset` says
     `kept`, and a waiting Take over is granted as before. This replaces "every run starts signed out" above: a sign-in
@@ -421,10 +421,14 @@ thing.
     line under Take over says a sign-in lasts while the desktop runs, until someone clears it.
   - **The switch turned off during a run** still empties the browser at that run's end, the one run's end that does;
     the front-window rule of 18.2.1 (RT-I-066, RT-I-067) applies to that reset. Turned off between runs, it empties the
-    browser at once, as before.
+    browser at once, as before. An emptying that fails stays due: the next run's end tries again.
+  - **A session that starts by resuming an interrupted run** empties the browser before the run goes on (the session's
+    start, which otherwise happens at the idle first end), so that run's end keeps what the run left.
+  - **A kept end that finds the browser dead** starts it again and gives the front back to the window the run left
+    (the front-window rule), so a blank browser never covers it.
   - **Accepted trade-off:** between runs of the same task the agent can use a site signed into earlier on that
     desktop, and anyone who may send to the task can ask it to, until the desktop stops or someone clears it. The
-    network allow-list still bounds where it goes. An older runtime (before 18.4.1) still empties the profile at every
+    network allow-list still bounds where it goes. An older runtime (before 18.4.0) still empties the profile at every
     run's end; the gateway handles both answers as before.
   - **[Take over and the agent's last page](../design/take-over-last-page.md)** no longer arises at a run's end: the
     person takes over the page the agent stopped on.

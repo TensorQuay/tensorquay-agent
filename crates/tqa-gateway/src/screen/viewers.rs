@@ -359,7 +359,7 @@ impl<T> Screens<T> {
         });
     }
 
-    /// A run's end kept the browser and its profile (every run's end since 18.4.1, ADR-0039 section 6, amended 10 Dec
+    /// A run's end kept the browser and its profile (every run's end since 18.4.0, ADR-0039 section 6, amended 10 Dec
     /// 2026): a waiting Take over is granted, nothing is marked unclean, and the desktop is released, so idle it may give
     /// way unless its task keeps its sign-in (GW-U-200).
     pub(super) fn kept_after_run(&self, conversation: &ConversationId, ready: bool) {

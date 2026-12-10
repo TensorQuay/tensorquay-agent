@@ -223,7 +223,7 @@ fn gw_u_215_a_reset_that_kept_the_browser_grants_plain_and_releases_the_desktop(
     // A clean reset first: the profile is known empty, so the idle desktop may give way.
     screens.reset_done(&id, true, true);
     assert!(screens.may_retire(&id));
-    // A run ends and its reset says kept (every run's end since 18.4.1, ADR-0039 section 6, amended 10 Dec 2026).
+    // A run ends and its reset says kept (every run's end since 18.4.0, ADR-0039 section 6, amended 10 Dec 2026).
     // Control is granted plain (nothing is unclean), and the idle desktop is released: it gives way with what the
     // agent left in it, unless its task keeps its sign-in, which the admission's own query leaves out (GW-I-308).
     screens.run_ended(&id);
@@ -589,7 +589,7 @@ async fn gw_u_196_the_due_mark_goes_with_the_sandbox_or_the_task()
 // TEST: GW-U-200
 /// Real-world use before 17.0 (17 Oct 2026): desktop tasks waited minutes for desktops whose tasks had finished. An
 /// idle desktop may give way to a waiting one once it is released: a run's end (its browser kept, as every run's end
-/// does since 18.4.1, or emptied) or a sign-out came, and no Take over since (a hand sign-in serves the run after it,
+/// does since 18.4.0, or emptied) or a sign-out came, and no Take over since (a hand sign-in serves the run after it,
 /// ADR-0039 section 6, amended 10 Dec 2026). Unknown is never released: a task this gateway hasn't seen end a run
 /// (after a restart too) or a new sandbox keeps its desktop.
 #[test]
@@ -622,7 +622,7 @@ fn gw_u_200_a_desktop_gives_way_once_released_by_a_run_end()
     );
     screens.reset_done(&id, true, true);
     assert!(screens.may_retire(&id), "the next run's end released it");
-    // A Take over again, then a run's end that kept the browser (18.4.1): released as well.
+    // A Take over again, then a run's end that kept the browser (18.4.0): released as well.
     let _ = screens
         .with(&id, |screen| screen.open(1))
         .ok_or("store")?

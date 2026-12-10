@@ -67,7 +67,8 @@ struct Supervisor {
     release_at_run_end: bool,
     /// No run has ended since this runtime started: the first end (the session's bootstrap) empties the browser, so a
     /// runtime restart in the same sandbox starts signed out (ADR-0039 section 6, "Take over always finds the runtime's
-    /// browser"), unless the task keeps its sign-in.
+    /// browser"), unless the task keeps its sign-in. A session that starts by resuming an interrupted run empties it
+    /// before that run goes on instead, so the run's end keeps what the run left.
     session_start_reset: bool,
     #[cfg(feature = "testing")]
     testing: crate::testing::TestingHooks,

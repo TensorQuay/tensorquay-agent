@@ -1,6 +1,6 @@
 # Take over and the agent's last page
 
-**State:** closed, 10 Dec 2026: no longer needed. Since 18.4.1 a run's end leaves the desktop's browser as the agent
+**State:** closed, 10 Dec 2026: no longer needed. Since 18.4.0 a run's end leaves the desktop's browser as the agent
 left it (ADR-0039 section 6, amended 10 Dec 2026, the Product Owner's decision), so a person who takes over finds the
 page the agent stopped on. Kept for the record. Proposed 18 Oct 2026. **Decides:** the Product Owner (what the person sees), the technical lead (the
 protocol change). **Builds on:** ADR-0039 section 6 (Take over and sign-ins).

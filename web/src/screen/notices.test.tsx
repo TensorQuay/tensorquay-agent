@@ -225,7 +225,7 @@ describe("WEB-U-245 the screen notices", () => {
     ).toBe(false);
   });
 
-  // ADR-0039 §6, amended 10 Dec 2026 (18.4.1): a run's end leaves the browser as it is, so a sign-in may remain
+  // ADR-0039 §6, amended 10 Dec 2026 (18.4.0): a run's end leaves the browser as it is, so a sign-in may remain
   // whenever a run or a Take over has used the browser since it was last cleared; when the page can't tell, it may.
   it("tells when the desktop's browser may still hold a sign-in", () => {
     const at = (kind: ScreenNoticeView["kind"], minute: number) => ({

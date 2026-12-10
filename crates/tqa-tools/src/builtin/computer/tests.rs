@@ -866,7 +866,7 @@ async fn tool_u_034_a_null_word_ref_is_absent_and_the_text_goes_to_the_focus() -
 // TEST: TOOL-U-163
 /// The tool says what happens to the browser when the agent's turn ends, and how a person signs in (the owner's real
 /// use, 23 Nov 2026): the agent told the person to type their password in the window, or to paste it in the chat; the
-/// way that works is Take over, and no password belongs in the chat. Since 18.4.1 (the owner, 10 Dec 2026) the turn's
+/// way that works is Take over, and no password belongs in the chat. Since 18.4.0 (the owner, 10 Dec 2026) the turn's
 /// end leaves the browser as the agent left it (ADR-0039 section 6), and the tool says so, never that it closes.
 #[test]
 fn tool_u_163_the_tool_says_how_a_person_signs_in_and_that_the_browser_stays_open() {

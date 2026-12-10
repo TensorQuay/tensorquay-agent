@@ -306,7 +306,7 @@ test("WEB-E2E-037 a screenshot not kept, and one refused as too detailed", async
 
 // WEB-E2E-037, Expand in control at a laptop's height (a pass over the pages before 17.0): at 1280×800 the picture
 // filled the width at 16:10 and pushed Hand back, ⋯ and the lines below the fold. Expand is the Files panel's split
-// since 18.4.1 (WEB-U-565: beside the chat, then the full width, never a dialog); in both, everything fits without
+// since 18.4.0 (WEB-U-565: beside the chat, then the full width, never a dialog); in both, everything fits without
 // scrolling: the status, the picture, its controls and the lines, at each size; the picture keeps a usable size.
 for (const [width, height] of [
   [1280, 800],

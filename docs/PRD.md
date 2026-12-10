@@ -407,7 +407,7 @@ with slots, queue, eviction, parking and pin (ADR-0016).
     in 17.0, a sign-in a person makes during Take over lasts for the agent's next run only, then the desktop's browser
     forgets it, so work inside an account means a Take over and a sign-in before each message. Since 18.0 a task's
     "Keep the sign-in for this task" switch (off by default) keeps it until the switch is turned off, Sign out
-    everywhere, or the sandbox's end; each change is noted in the transcript with who made it. **Since 18.4.1 (the
+    everywhere, or the sandbox's end; each change is noted in the transcript with who made it. **Since 18.4.0 (the
     Product Owner, 10 Dec 2026, ADR-0039 §6 amended):** a run's end leaves the desktop's browser as the agent left it,
     its pages and sign-ins included, so the result stays on the screen; sign-ins end with the desktop (idle, freed for
     a waiting task, its longest life, the task deleted) or when someone clears them, and the switch keeps the desktop
