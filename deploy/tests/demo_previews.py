@@ -8,6 +8,7 @@ form, a popup, the top window) against a witness server run here. The browser ca
 control request proves it), so a witness that sees nothing else proves nothing left the sandboxed page."""
 
 import base64
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -268,11 +269,13 @@ def commands(witness):
 def site_archive(witness):
     """The site files as a gzip tar (sorted, fixed times), to unpack under the site folder."""
     buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz", compresslevel=9) as archive:
-        for name, content in sorted(site_files(witness).items()):
-            info = tarfile.TarInfo(name)
-            info.size, info.mtime, info.mode = len(content), 0, 0o644
-            archive.addfile(info, io.BytesIO(content))
+    # The gzip stream's own time is fixed too: left to the clock, two builds a second apart differ.
+    with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=9, mtime=0) as stream:
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            for name, content in sorted(site_files(witness).items()):
+                info = tarfile.TarInfo(name)
+                info.size, info.mtime, info.mode = len(content), 0, 0o644
+                archive.addfile(info, io.BytesIO(content))
     return buffer.getvalue()
 
 
