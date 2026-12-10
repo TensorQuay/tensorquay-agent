@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "Desktop diserahkan balik apabila pelayan dimulakan semula.",
     "screen.minutes": "{minutes, plural, other {# min}}",
     "screen.expand": "Kembangkan",
+    "screen.closeExpanded": "Kembali ke panel",
     "screen.more": "Lagi tindakan untuk skrin",
     "screen.signOutEverywhere": "Kosongkan log masuk pelayar",
     "screen.keepSignIn": "Kekalkan log masuk untuk tugasan ini",

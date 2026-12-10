@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "เดสก์ท็อปถูกส่งกลับเมื่อเซิร์ฟเวอร์รีสตาร์ท",
     "screen.minutes": "{minutes, plural, other {# นาที}}",
     "screen.expand": "ขยาย",
+    "screen.closeExpanded": "กลับไปที่แผง",
     "screen.more": "การดำเนินการเพิ่มเติมสำหรับหน้าจอ",
     "screen.signOutEverywhere": "ล้างการเข้าสู่ระบบของเบราว์เซอร์",
     "screen.keepSignIn": "รักษาการเข้าสู่ระบบสำหรับงานนี้",

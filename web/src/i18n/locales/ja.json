@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "サーバーが再起動されたため、デスクトップが返却されました。",
     "screen.minutes": "{minutes, plural, other {# 分}}",
     "screen.expand": "展開",
+    "screen.closeExpanded": "パネルに戻る",
     "screen.more": "スクリーンに関するその他の操作",
     "screen.signOutEverywhere": "ブラウザのサインインをすべて解除",
     "screen.keepSignIn": "このタスクのサインインを保持",

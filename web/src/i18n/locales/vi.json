@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "Màn hình desktop đã được trả lại khi máy chủ khởi động lại.",
     "screen.minutes": "{minutes, plural, other {# phút}}",
     "screen.expand": "Mở rộng",
+    "screen.closeExpanded": "Quay lại bảng",
     "screen.more": "Thêm thao tác cho màn hình",
     "screen.signOutEverywhere": "Xóa các phiên đăng nhập của trình duyệt",
     "screen.keepSignIn": "Giữ phiên đăng nhập cho tác vụ này",

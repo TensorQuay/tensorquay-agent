@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "服务器重启时，桌面已交还。",
     "screen.minutes": "{minutes} 分钟",
     "screen.expand": "展开",
+    "screen.closeExpanded": "返回面板",
     "screen.more": "屏幕的更多操作",
     "screen.signOutEverywhere": "清除浏览器的登录",
     "screen.keepSignIn": "为此任务保留登录",

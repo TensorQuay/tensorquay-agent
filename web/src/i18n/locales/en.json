@@ -359,6 +359,7 @@
     "screen.noticeHandedBackRestart": "The desktop was handed back when the server restarted.",
     "screen.minutes": "{minutes, plural, one {# min} other {# min}}",
     "screen.expand": "Expand",
+    "screen.closeExpanded": "Back to the panel",
     "screen.more": "More actions for the screen",
     "screen.signOutEverywhere": "Clear the browser's sign-ins",
     "screen.keepSignIn": "Keep the sign-in for this task",

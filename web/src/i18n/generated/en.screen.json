@@ -16,6 +16,7 @@
     "screen.replayNext": "Next step",
     "screen.replaySlider": "Step",
     "screen.expand": "Expand",
+    "screen.closeExpanded": "Back to the panel",
     "screen.more": "More actions for the screen",
     "screen.signOutEverywhere": "Clear the browser's sign-ins",
     "screen.keepSignIn": "Keep the sign-in for this task",

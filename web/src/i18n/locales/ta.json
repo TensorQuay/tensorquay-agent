@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "சேவையகம் மீண்டும் தொடங்கியபோது திரை திருப்பித் தரப்பட்டது.",
     "screen.minutes": "{minutes, plural, one {# நிமி} other {# நிமி}}",
     "screen.expand": "விரி",
+    "screen.closeExpanded": "பலகத்திற்குத் திரும்பு",
     "screen.more": "திரைக்கான கூடுதல் செயல்கள்",
     "screen.signOutEverywhere": "வெளியீட்டின் உள்நுழைவுகளை அழி",
     "screen.keepSignIn": "இந்தப் பணிக்கு உள்நுழைவை வைத்திரு",

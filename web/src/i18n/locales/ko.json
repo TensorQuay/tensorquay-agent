@@ -357,6 +357,7 @@
     "screen.noticeHandedBackRestart": "서버가 재시작되면서 데스크톱이 에이전트에 반환되었습니다.",
     "screen.minutes": "{minutes, plural, other {#분}}",
     "screen.expand": "펼치기",
+    "screen.closeExpanded": "패널로 돌아가기",
     "screen.more": "화면의 추가 작업",
     "screen.signOutEverywhere": "브라우저 로그인 정보 지우기",
     "screen.keepSignIn": "이 작업에 대한 로그인 유지",

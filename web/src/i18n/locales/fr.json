@@ -356,6 +356,7 @@
     "screen.noticeHandedBackClosed": "Le bureau a été rendu lorsque sa page s’est fermée, après {time}.",
     "screen.noticeHandedBackRestart": "Le bureau a été rendu lors du redémarrage du serveur.",
     "screen.expand": "Déplier",
+    "screen.closeExpanded": "Revenir au panneau",
     "screen.more": "Plus d’actions pour l’écran",
     "screen.signOutEverywhere": "Effacer les connexions du navigateur",
     "screen.keepSignIn": "Conserver la connexion pour cette tâche",

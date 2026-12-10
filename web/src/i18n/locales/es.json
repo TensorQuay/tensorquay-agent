@@ -356,6 +356,7 @@
     "screen.noticeHandedBackClosed": "El control del escritorio se devolvió al cerrar su página, después de {time}.",
     "screen.noticeHandedBackRestart": "El control del escritorio se devolvió al reiniciar el servidor.",
     "screen.expand": "Expandir",
+    "screen.closeExpanded": "Volver al panel",
     "screen.more": "Más acciones para la pantalla",
     "screen.signOutEverywhere": "Borrar las sesiones iniciadas en el navegador",
     "screen.keepSignIn": "Mantener la sesión iniciada para esta tarea",
