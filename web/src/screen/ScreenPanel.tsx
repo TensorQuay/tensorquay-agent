@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useSplit, type SplitMode } from "../files/split-context";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import type { ScreenNoticeView } from "../transcript/types";
@@ -23,7 +24,6 @@ import { stepPicture, type ReplayStep } from "./replay-steps";
 import type { ScreenState } from "./screen-state";
 import { SignOutDialog } from "./SignOut";
 import type { KeepSignIn } from "./use-keep-sign-in";
-import { useSplit, type SplitMode } from "../files/split-context";
 import { useScreen } from "./use-screen";
 import "./catalogue";
 
@@ -348,11 +348,11 @@ export function ScreenPanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
-  const before = useRef<SplitMode>(split.mode);
+  const modeBefore = useRef<SplitMode>(split.mode);
   const [chat, setChat] = useState("");
   useEffect(() => {
-    const from = before.current;
-    before.current = split.mode;
+    const from = modeBefore.current;
+    modeBefore.current = split.mode;
     if (from === split.mode) return;
     if (from === "panel") heading.current?.focus();
     else if (split.mode === "panel") {
@@ -582,7 +582,8 @@ export function ScreenPanel({
           >
             <Icon glyph={X} size={16} />
           </Button>
-          <p className="sr-only" role="status">
+          {/* Said once, and not a second status line: the panel has one (a UX review before 17.0). */}
+          <p className="sr-only" aria-live="polite">
             {chat}
           </p>
         </div>
