@@ -660,6 +660,8 @@
     "composer.send": "Envoyer",
     "composer.sendTip": "Envoyer · Entrée",
     "composer.sendEmptyTip": "Saisissez un message à envoyer",
+    "composer.sendEmptyOrFileTip": "Saisissez un message ou joignez un fichier à envoyer",
+    "composer.filesOnly": "{count, plural, one {Voir le fichier joint.} other {Voir les fichiers joints.}}",
     "composer.region": "Rédaction du message",
     "composer.message": "Message",
     "composer.placeholderNew": "Décrivez la tâche…",

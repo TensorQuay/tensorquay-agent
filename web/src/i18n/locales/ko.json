@@ -661,6 +661,8 @@
     "composer.send": "보내기",
     "composer.sendTip": "보내기 · Enter",
     "composer.sendEmptyTip": "보낼 메시지를 입력하세요",
+    "composer.sendEmptyOrFileTip": "보낼 메시지를 입력하거나 파일을 첨부하세요",
+    "composer.filesOnly": "{count, plural, other {첨부한 파일을 확인해 주세요.}}",
     "composer.region": "메시지 작성",
     "composer.message": "메시지",
     "composer.placeholderNew": "작업을 설명하세요…",

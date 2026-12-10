@@ -162,17 +162,25 @@ export function Composer({
   // focus to the page (WEB-U-273); Button refuses its activation while loading, and send() checks the rest.
   const [focused, setFocused] = useState(false);
   const stopHintId = useId();
+  // Files alone are a message (WEB-U-566): with a file attached and nothing typed, Send carries a standard line in the
+  // person's language, since a message's text can't be empty (the protocol's rule, openapi `Message.text`).
+  const files = attachments?.items.length ?? 0;
+  const sendable = draft.trim() !== "" || files > 0;
   const blocked = active
     ? cancelling
-    : reason !== null || waiting !== null || !canSend || !draft.trim();
+    : reason !== null || waiting !== null || !canSend || !sendable;
   // The disc's tip: Stop's reach, Sending, how to send, or what Send waits for (§5b: a disabled control says why).
   const tip = active
     ? (stopHint ?? label)
     : sending
       ? label
-      : draft.trim()
+      : sendable
         ? t("composer.sendTip")
-        : t("composer.sendEmptyTip");
+        : t(
+            attachable
+              ? "composer.sendEmptyOrFileTip"
+              : "composer.sendEmptyTip",
+          );
   async function send() {
     if (
       reason ||
@@ -180,13 +188,16 @@ export function Composer({
       sending ||
       !canSend ||
       submitting.current ||
-      !draft.trim()
+      !sendable
     )
       return;
     submitting.current = true;
     setDraft("");
     try {
-      if (!(await onSend(draft))) setDraft(draft);
+      const text = draft.trim()
+        ? draft
+        : t("composer.filesOnly", { count: files });
+      if (!(await onSend(text))) setDraft(draft);
     } finally {
       submitting.current = false;
     }
@@ -371,7 +382,7 @@ export function Composer({
           )}
         </div>
         {/* While a run goes, on its own line under the row's end, so the text keeps the row (§7 Composer). */}
-        {holds && draft.trim() && (
+        {holds && sendable && (
           <Button
             variant="secondary"
             type="button"

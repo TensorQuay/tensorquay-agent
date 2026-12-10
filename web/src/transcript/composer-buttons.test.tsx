@@ -85,7 +85,9 @@ describe("WEB-U-428 the composer bar's icon buttons", () => {
     expect(tooltip()).toBeNull();
     // Empty, Send says what it waits for; with text, how to send.
     hover(send);
-    expect(tooltip()).toHaveTextContent(en.messages["composer.sendEmptyTip"]);
+    expect(tooltip()).toHaveTextContent(
+      en.messages["composer.sendEmptyOrFileTip"],
+    );
     leave(send);
     type("Inspect the workspace");
     hover(send);
@@ -104,13 +106,13 @@ describe("WEB-U-428 the composer bar's icon buttons", () => {
     expect(send).toHaveAttribute("data-fill", "ink");
     type("");
     expect(send).toHaveAttribute("data-fill", "outline");
-    // An attachment alone leaves nothing to send: the disc stays an outline (the message needs its words).
+    // An attachment alone is a message (WEB-U-566): once it is uploaded, the disc fills.
     fireEvent.change(screen.getByLabelText("Choose files to attach"), {
       target: { files: [new File(["a"], "notes.txt", { type: "text/plain" })] },
     });
     await waitFor(() => expect(screen.getByText("notes.txt")).toBeVisible());
-    expect(send).toBeDisabled();
-    expect(send).toHaveAttribute("data-fill", "outline");
+    await waitFor(() => expect(send).toBeEnabled());
+    expect(send).toHaveAttribute("data-fill", "ink");
     // While a run is active the same button is Stop: a square on a bordered disc, as before.
     rerender(<Harness run={{ id: "run-example", status: "running" }} />);
     const stop = button("Stop");

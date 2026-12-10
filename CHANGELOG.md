@@ -29,6 +29,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A file or a photo can be sent with nothing typed (WEB-U-566).** With a file attached and an empty message box,
+  Send stayed unavailable until you typed something. Now Send (or Enter) works as soon as the upload has finished, on a
+  task and on New task, and while the agent works the file can wait as "Send after this". A message still needs
+  words for the agent, so the message says "See the attached file." for you, in your language.
 - **A microVM task's disk is about as fast as the host's (PERF-012, SBX-F-003, SBX-F-039, SBX-F-041).** Inside a
   microVM, every write was handled one request at a time and copied twice on the host before it reached the disk.
   Small random writes were throttled long before the disk was busy. The VM fell short of our bar of 70 % of the host's

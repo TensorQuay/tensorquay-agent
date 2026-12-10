@@ -661,6 +661,8 @@
     "composer.send": "Hantar",
     "composer.sendTip": "Hantar · Enter",
     "composer.sendEmptyTip": "Taip mesej untuk dihantar",
+    "composer.sendEmptyOrFileTip": "Taip mesej atau lampirkan fail untuk dihantar",
+    "composer.filesOnly": "{count, plural, other {Lihat fail yang dilampirkan.}}",
     "composer.region": "Penggubah mesej",
     "composer.message": "Mesej",
     "composer.placeholderNew": "Terangkan tugasan…",
