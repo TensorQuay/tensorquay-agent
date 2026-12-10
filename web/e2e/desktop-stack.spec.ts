@@ -389,24 +389,29 @@ test("WEB-E2E-072 Take over and Hand back: control, Expand, the keyboard, a relo
   ).toBeVisible();
   await expect(
     panel(page).getByText(
-      "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.",
+      "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
     ),
   ).toBeVisible();
-  // Expand carries the status and the controls; one Escape is the desktop's, twice gives the keyboard back, and then
-  // one more closes it.
+  // Expand opens the screen as a file opens, a split beside the chat and never a dialog (WEB-U-565), with the status
+  // and the controls; one Escape is the desktop's, twice gives the keyboard back, and then one more steps back to the
+  // panel.
   await panel(page).getByRole("button", { name: "Expand" }).click();
-  const dialog = page.getByRole("dialog", { name: "Screen" });
-  await expect(dialog.getByRole("status").first()).toHaveText(CONTROL);
-  await expect(dialog.getByRole("button", { name: "Hand back" })).toBeVisible();
-  await dialog
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const wide = panel(page).getByRole("button", { name: "Full width" });
+  await expect(wide).toBeVisible();
+  await expect(panel(page).getByRole("status").first()).toHaveText(CONTROL);
+  await expect(
+    panel(page).getByRole("button", { name: "Hand back" }),
+  ).toBeVisible();
+  await panel(page)
     // By its name: an image while watching, an application in control (the c16 a11y pass), whichever this tree has.
     .getByLabel("The agent's desktop, live, you have control", { exact: true })
     .click();
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeVisible();
+  await expect(wide).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(wide).toBeHidden();
   await expect(
     panel(page).getByRole("button", { name: "Expand" }),
   ).toBeFocused();

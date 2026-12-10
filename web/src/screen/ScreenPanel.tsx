@@ -1,14 +1,21 @@
 "use client";
 
-import { Clock, KeyRound, LogOut, Maximize2 } from "lucide-react";
+import {
+  Clock,
+  KeyRound,
+  LogOut,
+  Maximize2,
+  MessageSquare,
+  X,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useSplit, type SplitMode } from "../files/split-context";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import type { ScreenNoticeView } from "../transcript/types";
 import { ActionMenu } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 
 import { screenNoticeWords } from "./notices";
@@ -23,9 +30,9 @@ import "./catalogue";
 /**
  * Lets go of the pointer a press on the picture took (WEB-U-336). noVNC captures it on the picture's mousedown: a layer
  * over the whole page (`noVNC_mouse_capture_elem`, z-index 10000 in the body), hidden by a mouseup that reaches it or the
- * window (core/util/events.js). In the expanded screen, a modal dialog in the top layer above it, the mouseup lands on
- * the canvas, whose handler stops it, so the layer would stay over the page after the dialog closed and take the next
- * click. A mouseup on the layer is noVNC's own release: it passes the button's release to the canvas, then lets go. The
+ * window (core/util/events.js). When the mouseup lands on the canvas, whose handler stops it, the layer would stay over
+ * the page and take the next click: found in the expanded screen while it was a dialog, and still done whenever the
+ * expanded screen goes back to the panel. A mouseup on the layer is noVNC's own release: it passes the button's release to the canvas, then lets go. The
  * package exports nothing but RFB, so this goes by the layer's id; with no capture held it does nothing.
  */
 function releasePointer() {
@@ -140,7 +147,7 @@ export function ScreenPanel({
   /** The task's live screen notices: a sign-out's outcome arrives as one (WEB-U-259). */
   notices?: readonly ScreenNoticeView[];
   /**
-   * Whether the browser may hold a sign-in (ADR-0039 §6, option b: each run ends signed out); true when unknown. When
+   * Whether the browser may hold a sign-in (ADR-0039 §6: anything used it since its last clear); true when unknown. When
    * it can't, clearing is shown unavailable and says why, so it never reports clearing what was already clear.
    */
   signInMayRemain?: boolean;
@@ -157,13 +164,16 @@ export function ScreenPanel({
 }) {
   const t = useT();
   const screen = useScreen(conversationId, true, undefined, working);
-  // The picture is one element the screen client draws into, made here rather than by React, so Expand moves it into
-  // the dialog and back without a second connection (the design note §1: one live view at a time).
+  // The picture is one element the screen client draws into, made here rather than by React, so it stays the same
+  // element, and the same connection, across Expand and back (the design note §1: one live view at a time).
   const pictureRef = useRef<HTMLDivElement | null>(null);
   /** The picture's element, made once, on first use in an effect. */
   const picture = () => (pictureRef.current ??= document.createElement("div"));
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  // Expand opens the screen as files open (WEB-U-494, WEB-U-565): a split beside the chat, then the full width, the
+  // panel made wider and never a dialog over the page.
+  const split = useSplit();
+  const expanded = split.mode !== "panel";
   const client = useRef<import("@novnc/novnc").default | null>(null);
   const { state, channel } = screen;
   const control = state.kind === "control";
@@ -226,7 +236,7 @@ export function ScreenPanel({
     .some((notice) => notice.kind === "screen.signed_out");
   const unclean = state.kind === "control" && !state.resetOk && !cleared;
 
-  // The picture goes where it is shown: the panel, or the expanded dialog.
+  // The picture goes where it is shown: the panel's slot, the same one when expanded.
   useEffect(() => {
     slot?.appendChild(picture());
   }, [slot]);
@@ -297,12 +307,18 @@ export function ScreenPanel({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const now = performance.now();
-      if (now - last < RELEASE_MS) client.current?.blur();
+      // Given back from the expanded screen, the keyboard lands on the panel, not on the page's body: the next
+      // Escape is then the panel's (the split steps back), as it was the expanded dialog's (WEB-U-565). In the docked
+      // panel it lands nowhere, as before: a third Escape there would close the panel and hand the desktop back.
+      if (now - last < RELEASE_MS) {
+        client.current?.blur();
+        if (expanded) section.current?.focus();
+      }
       last = now;
     };
     target.addEventListener("keydown", onKey, true);
     return () => target.removeEventListener("keydown", onKey, true);
-  }, [typing]);
+  }, [typing, expanded]);
 
   // The picture's own attributes follow the state, as React would set them on an element of its own.
   const dimmed = state.kind === "reconnecting" || state.kind === "unavailable";
@@ -326,29 +342,37 @@ export function ScreenPanel({
     element.toggleAttribute("data-empty", !drawn);
   }, [label, state.kind, dimmed, typing, helpId, drawn]);
 
-  // The screen stopped being live while expanded (the desktop stopped, a refusal): the dialog closes, and the focus,
-  // whose opener may be gone, goes to the panel. Worked out while rendering.
-  const [refocus, setRefocus] = useState(false);
-  if (expanded && !LIVE.has(state.kind)) {
-    setExpanded(false);
-    setRefocus(true);
-  }
+  // The screen stopped being live while expanded (the desktop stopped, a refusal): it goes back to the panel.
+  const live = LIVE.has(state.kind);
+  const closeSplit = split.close;
   useEffect(() => {
-    if (refocus) section.current?.focus();
-  }, [refocus]);
-  // However the expanded screen closed, a press on its picture lets go of the pointer (WEB-U-336).
+    if (expanded && !live) closeSplit();
+  }, [expanded, live, closeSplit]);
+  // Focus follows each move, as a file's does: into the split, its name; between the split and the full width, the
+  // same button; back to the panel, Expand, or the panel itself when Expand has gone with the picture (WEB-U-270). A
+  // press on the picture lets go of the pointer then (WEB-U-336).
+  const heading = useRef<HTMLHeadingElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const expand = useRef<HTMLButtonElement>(null);
+  const modeBefore = useRef<SplitMode>(split.mode);
+  const [chat, setChat] = useState("");
   useEffect(() => {
-    if (!expanded) releasePointer();
-  }, [expanded]);
-  /**
-   * The dialog's close: from its button, or Escape (the native cancel). While this tab has control and the keyboard is
-   * in the screen, an Escape is the desktop's (twice gives the keyboard back to the page), whatever the screen client
-   * does with it, so the dialog stays (P3-a).
-   */
-  const closeExpanded = (escape: boolean) => {
-    if (escape && typing && picture().contains(document.activeElement)) return;
-    setExpanded(false);
-  };
+    const from = modeBefore.current;
+    modeBefore.current = split.mode;
+    if (from === split.mode) return;
+    if (from === "panel") heading.current?.focus();
+    else if (split.mode === "panel") {
+      releasePointer();
+      (expand.current ?? section.current)?.focus();
+    } else toggle.current?.focus();
+    setChat(
+      split.mode === "full"
+        ? t("files.chatHidden")
+        : from === "full"
+          ? t("files.chatBack")
+          : "",
+    );
+  }, [split.mode, t]);
   // Granted, the status says so only once the client takes the keys; until then it is still connecting.
   const status =
     control && !typing
@@ -377,8 +401,8 @@ export function ScreenPanel({
       {outcome ? screenNoticeWords(outcome, t) : t("screen.signingOutBrowser")}
     </p>
   );
-  // The status line, and what goes under the picture: one set, with the picture where it is shown, so the expanded
-  // screen (the size a person signs in at) has the same words and controls (a UX review before 17.0). Control granted
+  // The status line, and what goes under the picture: one set, the same in the panel and expanded (the size a person
+  // signs in at; a UX review before 17.0). Control granted
   // while the agent may still be stopping: a state to wait out, in the attention tone with a clock, until the line
   // changes as it says (a pass over the pages before 17.0; WEB-U-333).
   const late = status === "screen.controlNotReady";
@@ -527,7 +551,7 @@ export function ScreenPanel({
           <p id={helpId} className="type-small muted">
             {t("screen.controlHelp")}
           </p>
-          {/* With the switch on, its own line says when the sign-in ends: "the next run only" isn't true then. */}
+          {/* With the switch on, its own line says when the sign-in ends, so this one would only repeat it. */}
           {!keepSignIn?.on && (
             <p className="type-small muted">{t("screen.controlSignIn")}</p>
           )}
@@ -543,71 +567,76 @@ export function ScreenPanel({
       className="screen-panel stack"
       aria-label={t("screen.title")}
     >
-      {!expanded && statusLine}
-      {pictured && LIVE.has(state.kind) && (
-        <div
-          className="segmented screen-mode"
-          role="group"
-          aria-label={t("screen.mode")}
-        >
-          {(["live", "replay"] as const).map((each) => (
-            <Button
-              key={each}
-              variant="ghost"
-              aria-pressed={mode === each}
-              onClick={() => setMode(each)}
-            >
-              {t(each === "live" ? "screen.modeLive" : "screen.modeReplay")}
-            </Button>
-          ))}
-        </div>
-      )}
-      {replaying ? (
-        <Replay
-          conversationId={conversationId}
-          steps={steps}
-          runStarts={runStarts}
-        />
-      ) : (
-        !expanded && <div ref={setSlot} className="screen-slot" />
-      )}
       {expanded && (
-        <Dialog
-          open
-          title={t("screen.title")}
-          className="preview-dialog"
-          onClose={() => closeExpanded(false)}
-          onCancel={() => closeExpanded(true)}
-        >
-          <div className="screen-panel stack">
-            {statusLine}
-            <div ref={setSlot} className="screen-slot" />
-            <div className="screen-actions">
-              {holdButtons}
-              {moreButtons}
-            </div>
-            {notes}
-          </div>
-        </Dialog>
-      )}
-      {/* While expanded, the row keeps only Expand, in its place, for the focus to come back to (WEB-U-270). */}
-      <div className="screen-actions">
-        {!expanded && holdButtons}
-        {LIVE.has(state.kind) && drawn && (
+        <div className="split-heading">
+          <h2 className="split-name" tabIndex={-1} ref={heading}>
+            {t("screen.title")}
+          </h2>
+          <Button ref={toggle} variant="ghost" onClick={split.toggleFull}>
+            <Icon
+              glyph={split.mode === "full" ? MessageSquare : Maximize2}
+              size={16}
+            />
+            {t(split.mode === "full" ? "files.showChat" : "files.fullWidth")}
+          </Button>
           <Button
             variant="ghost"
-            onClick={() => {
-              setRefocus(false);
-              setExpanded(true);
-            }}
+            className="icon-button"
+            aria-label={t("screen.closeExpanded")}
+            title={t("screen.closeExpanded")}
+            onClick={split.close}
           >
-            <Icon glyph={Maximize2} size={16} />
-            {t("screen.expand")}
+            <Icon glyph={X} size={16} />
           </Button>
+          {/* Said once, and not a second status line: the panel has one (a UX review before 17.0). */}
+          <p className="sr-only" aria-live="polite">
+            {chat}
+          </p>
+        </div>
+      )}
+      {/* Expanded, the picture is held to the height left for it, and the lines take its width (screen.css). */}
+      <div className="screen-body stack">
+        {statusLine}
+        {pictured && live && (
+          <div
+            className="segmented screen-mode"
+            role="group"
+            aria-label={t("screen.mode")}
+          >
+            {(["live", "replay"] as const).map((each) => (
+              <Button
+                key={each}
+                variant="ghost"
+                aria-pressed={mode === each}
+                onClick={() => setMode(each)}
+              >
+                {t(each === "live" ? "screen.modeLive" : "screen.modeReplay")}
+              </Button>
+            ))}
+          </div>
         )}
-        {!expanded && moreButtons}
+        {replaying ? (
+          <Replay
+            conversationId={conversationId}
+            steps={steps}
+            runStarts={runStarts}
+          />
+        ) : (
+          <div ref={setSlot} className="screen-slot" />
+        )}
+        <div className="screen-actions">
+          {holdButtons}
+          {/* Where the panel docks, as for a file: below it the panel already takes the column. */}
+          {split.docks && !expanded && live && drawn && (
+            <Button ref={expand} variant="ghost" onClick={split.expand}>
+              <Icon glyph={Maximize2} size={16} />
+              {t("screen.expand")}
+            </Button>
+          )}
+          {moreButtons}
+        </div>
+        {notes}
       </div>
-      {!expanded && notes}
       {signingOut && (
         <SignOutDialog
           conversationId={conversationId}

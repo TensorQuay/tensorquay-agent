@@ -176,6 +176,52 @@ async fn gw_i_305_a_finished_desktop_gives_way_to_a_waiting_one(pool: PgPool) ->
     .await
 }
 
+// TEST: GW-I-412
+/// Since 18.4.0 a run's end keeps the browser (ADR-0039 section 6, amended 10 Dec 2026): a finished desktop whose
+/// reset said `kept` is released all the same, and gives way to a waiting one with what the agent left in it; a task
+/// that keeps its sign-in never does (admission leaves it out), until the switch is off.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_412_a_desktop_whose_run_end_kept_the_browser_gives_way_unless_it_keeps_its_sign_in(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, CONFIG, async |f| {
+        let (first, mut runtime, second, cookie) = two_desktops(f).await?;
+        sqlx::query("UPDATE conversations SET keep_sign_in=true WHERE id=$1")
+            .bind(Uuid::parse_str(first.as_str())?)
+            .execute(&f.pool)
+            .await?;
+        let run_id: tqa_types::RunId = "r-1".parse()?;
+        let started = Event::RunStarted {
+            run_id: run_id.clone(),
+        };
+        event(f, &mut runtime, &first, (1, "r-1"), started).await?;
+        event(
+            f,
+            &mut runtime,
+            &first,
+            (2, "r-1"),
+            Event::RunCompleted { run_id },
+        )
+        .await?;
+        runtime
+            .send(&ServerFrame::ScreenReset {
+                ok: true,
+                ready: true,
+                kept: true,
+            })
+            .await?;
+        message(f, &second, &cookie, "second").await?;
+        keeps_its_place(f, &second, "its task keeps its sign-in").await?;
+        sqlx::query("UPDATE conversations SET keep_sign_in=false WHERE id=$1")
+            .bind(Uuid::parse_str(first.as_str())?)
+            .execute(&f.pool)
+            .await?;
+        gives_way(f, &second).await
+    })
+    .await
+}
+
 // TEST: GW-I-305
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]

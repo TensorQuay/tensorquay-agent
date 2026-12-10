@@ -70,7 +70,7 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
     const item = await shown(false, onChange);
     expect(item).toHaveAttribute("aria-checked", "false");
     expect(item).toHaveTextContent(
-      "The browser stays signed in between the agent's runs, until you turn this off or clear its sign-ins.",
+      "The desktop stays on between your messages, so its browser stays signed in, until you turn this off or clear its sign-ins.",
     );
     // Not live: the screen's own actions aren't there, the task's setting is.
     expect(
@@ -122,11 +122,11 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
   });
 
   // The 18.0 candidate's screens (WEB-E2E-125, 16 Nov 2026): in control with the switch on, the panel said both that
-  // the sign-in is kept until its ends and that it lasts for the next run only. Only the switch's own line is true.
-  it("in control, says a sign-in lasts for the next run only while the switch is off, and never while it is on", async () => {
+  // the sign-in is kept until its ends and how long a sign-in lasts without the switch. Only the switch's own line is true.
+  it("in control, says a sign-in lasts while the desktop runs while the switch is off, and never while it is on", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");
-    const nextRunOnly =
-      "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.";
+    const whileItRuns =
+      "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.";
     const keep = (on: boolean) => ({
       on,
       pending: false,
@@ -152,7 +152,7 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
     expect(
       screen.getByText(/installation's limit of 8 hours\.$/),
     ).toBeVisible();
-    expect(screen.queryByText(nextRunOnly)).toBeNull();
+    expect(screen.queryByText(whileItRuns)).toBeNull();
     rerender(
       <ScreenPanel
         conversationId="task-1"
@@ -160,7 +160,7 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
         keepSignIn={keep(false)}
       />,
     );
-    expect(screen.getByText(nextRunOnly)).toBeVisible();
+    expect(screen.getByText(whileItRuns)).toBeVisible();
     expect(screen.queryByText(/installation's limit of 8 hours\.$/)).toBeNull();
   });
 
@@ -228,7 +228,7 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
         english,
       ),
     ).toBe(
-      "The desktop browser's sign-in is no longer kept: it ends with the next run.",
+      "The desktop browser's sign-in is no longer kept: its sign-ins are cleared now, or when the current run ends.",
     );
   });
 });

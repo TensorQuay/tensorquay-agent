@@ -305,14 +305,13 @@ test("WEB-E2E-037 a screenshot not kept, and one refused as too detailed", async
 });
 
 // WEB-E2E-037, Expand in control at a laptop's height (a pass over the pages before 17.0): at 1280×800 the picture
-// filled the dialog's width at 16:10 and pushed Hand back, ⋯ and the lines below the fold. The whole dialog fits
-// without scrolling: the status, the picture, its controls and the lines, at each size; the picture keeps a usable
-// size.
+// filled the width at 16:10 and pushed Hand back, ⋯ and the lines below the fold. Expand is the Files panel's split
+// since 18.4.0 (WEB-U-565: beside the chat, then the full width, never a dialog); in both, everything fits without
+// scrolling: the status, the picture, its controls and the lines, at each size; the picture keeps a usable size.
 for (const [width, height] of [
   [1280, 800],
   [1280, 720],
   [1440, 900],
-  [390, 844],
 ] as const)
   test(`WEB-E2E-037 Expand in control keeps its controls in view (${width}×${height})`, async ({
     page,
@@ -328,42 +327,76 @@ for (const [width, height] of [
       /^You have control\./,
     );
     await panel.getByRole("button", { name: "Expand" }).click();
-    const dialog = page.getByRole("dialog", { name: "Screen" });
-    const picture = dialog.getByRole("application", {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const aside = page.locator("aside.files-panel");
+    const picture = panel.getByRole("application", {
       name: "The agent's desktop, live, you have control",
     });
-    await expect(picture.locator("canvas").last()).toBeVisible();
-    await settled(page);
-    const content = dialog.locator(".dialog-content");
-    expect(
-      await content.evaluate(
-        (element) => element.scrollHeight <= element.clientHeight + 1,
-      ),
-    ).toBe(true);
-    const shown = await content.boundingBox();
-    if (!shown) throw new Error("The dialog's content has no box");
-    for (const part of [
-      dialog.getByRole("status").first(),
-      picture,
-      dialog.getByRole("button", { name: "Hand back" }),
-      dialog.getByRole("button", { name: "More actions for the screen" }),
-      dialog.getByText(/^Keys go to the desktop while it has focus/),
-      dialog.getByText(/^A sign-in here lasts for the agent's next run only/),
-    ]) {
-      const box = await part.boundingBox();
-      expect(box, String(part)).not.toBeNull();
-      if (!box) continue;
-      expect(box.y + box.height, `${String(part)} in view`).toBeLessThanOrEqual(
-        shown.y + shown.height + 1,
+    const fits = async (mode: "split" | "full") => {
+      await expect(aside).toHaveAttribute("data-split", mode);
+      await expect(picture.locator("canvas").last()).toBeVisible();
+      await settled(page);
+      const content = aside.locator(".files-body");
+      expect(
+        await content.evaluate(
+          (element) => element.scrollHeight <= element.clientHeight + 1,
+        ),
+        `${mode}: nothing to scroll`,
+      ).toBe(true);
+      const shown = await content.boundingBox();
+      if (!shown) throw new Error("The panel's body has no box");
+      for (const part of [
+        panel.getByRole("status").first(),
+        picture,
+        panel.getByRole("button", { name: "Hand back" }),
+        panel.getByRole("button", { name: "More actions for the screen" }),
+        panel.getByText(/^Keys go to the desktop while it has focus/),
+        panel.getByText(/^A sign-in here lasts while this desktop keeps/),
+      ]) {
+        const box = await part.boundingBox();
+        expect(box, String(part)).not.toBeNull();
+        if (!box) continue;
+        expect(
+          box.y + box.height,
+          `${mode}: ${String(part)} in view`,
+        ).toBeLessThanOrEqual(shown.y + shown.height + 1);
+        expect(
+          box.y,
+          `${mode}: ${String(part)} in view`,
+        ).toBeGreaterThanOrEqual(shown.y - 1);
+      }
+      // Still a picture to work in.
+      const box = await picture.boundingBox();
+      expect(
+        box?.width ?? 0,
+        `${mode}: the picture's width`,
+      ).toBeGreaterThanOrEqual(
+        mode === "full" ? Math.min(shown.width / 2, 640) : 320,
       );
-      expect(box.y, `${String(part)} in view`).toBeGreaterThanOrEqual(
-        shown.y - 1,
-      );
-    }
-    // Still a picture to work in: at least half the dialog's width, or 320 px wide on a phone.
-    const box = await picture.boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThanOrEqual(
-      Math.min(shown.width / 2, 320),
-    );
-    await capture(page, `expanded-control-${width}x${height}`);
+      await capture(page, `expanded-control-${mode}-${width}x${height}`);
+    };
+    await fits("split");
+    // The chat is still there beside it: the point of the split.
+    await expect(page.locator(".conversation-page")).toBeVisible();
+    await panel.getByRole("button", { name: "Full width" }).click();
+    await fits("full");
+    await expect(page.locator(".conversation-page")).toBeHidden();
+    await panel.getByRole("button", { name: "Back to the panel" }).click();
+    await expect(aside).not.toHaveAttribute("data-split");
+    await expect(panel.getByRole("button", { name: "Expand" })).toBeFocused();
   });
+
+// Below the width where the panel docks it already takes the column: no Expand, as for a file (WEB-U-565).
+test("WEB-E2E-037 a phone's Screen panel offers no Expand", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const id = await desktopTask(page);
+  await page.goto(`/c/${encodeURIComponent(id)}`);
+  await page.getByRole("button", { name: "Screen", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Screen" });
+  await expect(panel.getByRole("status").first()).toHaveText("Watching.");
+  await expect(panel.getByRole("img").locator("canvas").last()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Expand" })).toHaveCount(0);
+});
