@@ -9,8 +9,8 @@ Choose **Attach files** (the + at the bottom left of the message box; on a new t
 files**), or drag files onto the message box and drop them.
 Each file appears as a chip above your message while it uploads; **Remove** takes one off. You can attach up to
 25 MiB per file and 32 files per message. Files are uploaded in the order you added them; you can send the message
-once every upload has finished. You can send files with nothing typed: the message then says "See the attached
-file." for you, and the agent looks at the file and answers.
+once every upload has finished. You can send files with nothing typed: the message then says "See what I've
+attached." for you, and the agent looks at the files and answers.
 
 Under a sent message, an image shows as its picture and any other file as its name; choose one to open its preview
 in the Files panel. Attached files are saved in the workspace, so the agent can open them and they stay for later

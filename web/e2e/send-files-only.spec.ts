@@ -49,10 +49,10 @@ for (const [width, height] of [
     );
     await send.click();
     expect((await first).postDataJSON()).toEqual({
-      text: "See the attached file.",
+      text: "See what I've attached.",
       attachments: ["uploads/photo.png"],
     });
-    await expect(yours.first()).toContainText("See the attached file.");
+    await expect(yours.first()).toContainText("See what I've attached.");
     await expect(chips.getByRole("listitem")).toHaveCount(0);
     await expect(status).toHaveText(/^Done/, { timeout: 30_000 });
     // A sent image shows as its picture, any other file as its name.
@@ -63,7 +63,7 @@ for (const [width, height] of [
         .getByRole("listitem"),
     ).toHaveCount(1);
 
-    // Two files and Enter in the empty box: the line says files.
+    // Two files and Enter in the empty box: the same line.
     await page.getByLabel("Choose files to attach").setInputFiles([
       { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n") },
       { name: "b.csv", mimeType: "text/csv", buffer: Buffer.from("c,d\n") },
@@ -78,7 +78,7 @@ for (const [width, height] of [
     await input.focus();
     await page.keyboard.press("Enter");
     expect((await second).postDataJSON()).toEqual({
-      text: "See the attached files.",
+      text: "See what I've attached.",
       attachments: ["uploads/a.csv", "uploads/b.csv"],
     });
     await expect(yours).toHaveCount(2);

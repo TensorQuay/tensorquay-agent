@@ -663,7 +663,7 @@
     "composer.sendTip": "Gửi · Enter",
     "composer.sendEmptyTip": "Nhập tin nhắn để gửi",
     "composer.sendEmptyOrFileTip": "Nhập tin nhắn hoặc đính kèm tệp để gửi",
-    "composer.filesOnly": "{count, plural, other {Xem tệp đính kèm.}}",
+    "composer.filesOnly": "Xem tệp đính kèm.",
     "composer.region": "Soạn tin nhắn",
     "composer.message": "Tin nhắn",
     "composer.placeholderNew": "Mô tả nhiệm vụ…",

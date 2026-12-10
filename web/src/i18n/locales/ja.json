@@ -663,7 +663,7 @@
     "composer.sendTip": "送信 · Enter",
     "composer.sendEmptyTip": "送信するメッセージを入力してください",
     "composer.sendEmptyOrFileTip": "送信するメッセージを入力するか、ファイルを添付してください",
-    "composer.filesOnly": "{count, plural, other {添付したファイルを見てください。}}",
+    "composer.filesOnly": "添付したファイルを見てください。",
     "composer.region": "メッセージ入力",
     "composer.message": "メッセージ",
     "composer.placeholderNew": "タスクを説明してください…",

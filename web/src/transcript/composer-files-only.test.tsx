@@ -25,6 +25,7 @@ function Harness({
   run = idle,
   held = false,
   files = true,
+  filesAlone = true,
 }: {
   onSend: (text: string) => Promise<boolean>;
   upload?: typeof stored;
@@ -32,6 +33,7 @@ function Harness({
   run?: Transcript["run"];
   held?: boolean;
   files?: boolean;
+  filesAlone?: boolean;
 }) {
   const attachments = useAttachments(task, upload);
   return (
@@ -42,6 +44,7 @@ function Harness({
       cancelling={false}
       onStop={() => Promise.resolve()}
       onSend={onSend}
+      filesAlone={filesAlone}
       {...(files ? { attachments } : {})}
       {...(held
         ? {
@@ -80,10 +83,12 @@ describe("WEB-U-566 files alone can be sent", () => {
     await waitFor(() => expect(send()).toBeEnabled());
     fireEvent.click(send());
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-    expect(onSend).toHaveBeenCalledWith("See the attached file.");
+    expect(onSend).toHaveBeenCalledWith("See what I've attached.");
   });
 
-  it("says files for several, and sends on Enter from the empty box", async () => {
+  // One line for one file and for several: a New task retry after the files changed is then the same message, never
+  // a second task (the review of 10 Dec 2026).
+  it("says the same for several, and sends on Enter from the empty box", async () => {
     const onSend = vi.fn(() => Promise.resolve(true));
     render(<Harness onSend={onSend} />);
     attach("a.txt", "b.txt");
@@ -92,7 +97,7 @@ describe("WEB-U-566 files alone can be sent", () => {
       key: "Enter",
     });
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith("See the attached files."),
+      expect(onSend).toHaveBeenCalledWith("See what I've attached."),
     );
   });
 
@@ -107,7 +112,7 @@ describe("WEB-U-566 files alone can be sent", () => {
     type("   ");
     fireEvent.click(send());
     await waitFor(() =>
-      expect(onSend).toHaveBeenLastCalledWith("See the attached file."),
+      expect(onSend).toHaveBeenLastCalledWith("See what I've attached."),
     );
   });
 
@@ -151,7 +156,7 @@ describe("WEB-U-566 files alone can be sent", () => {
     await waitFor(() => expect(send()).toBeEnabled());
     fireEvent.click(send());
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith("See the attached file."),
+      expect(onSend).toHaveBeenCalledWith("See what I've attached."),
     );
   });
 
@@ -173,7 +178,7 @@ describe("WEB-U-566 files alone can be sent", () => {
     });
     fireEvent.click(after);
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith("See the attached file."),
+      expect(onSend).toHaveBeenCalledWith("See what I've attached."),
     );
   });
 
@@ -185,6 +190,23 @@ describe("WEB-U-566 files alone can be sent", () => {
     expect(document.querySelector(".action-tooltip")).toHaveTextContent(
       en.messages["composer.sendEmptyTip"],
     );
+  });
+
+  // While the box answers a team lead's question, the answer takes words only: a file alone there would send the
+  // standard line as the person's answer and leave the file behind (the review of 10 Dec 2026).
+  it("still needs words where files alone can't be sent", async () => {
+    const onSend = vi.fn(() => Promise.resolve(true));
+    render(<Harness onSend={onSend} filesAlone={false} />);
+    attach("photo.png");
+    await screen.findByText("photo.png");
+    expect(send()).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), {
+      key: "Enter",
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    type("Yes, go on");
+    fireEvent.click(send());
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("Yes, go on"));
   });
 
   it("keeps the same line in every language's catalogue", async () => {
@@ -202,9 +224,9 @@ describe("WEB-U-566 files alone can be sent", () => {
       const catalogue = (await import(`../i18n/locales/${name}.json`)) as {
         default: { messages: Record<string, string> };
       };
-      expect(catalogue.default.messages["composer.filesOnly"]).toMatch(
-        /^\{count, plural, .*other \{.+\}\}$/u,
-      );
+      const line = catalogue.default.messages["composer.filesOnly"];
+      expect(line).toBeTruthy();
+      expect(line).not.toContain("{");
     }
   });
 });

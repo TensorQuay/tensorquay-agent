@@ -663,7 +663,7 @@
     "composer.sendTip": "ส่ง · Enter",
     "composer.sendEmptyTip": "พิมพ์ข้อความเพื่อส่ง",
     "composer.sendEmptyOrFileTip": "พิมพ์ข้อความหรือแนบไฟล์เพื่อส่ง",
-    "composer.filesOnly": "{count, plural, other {ดูไฟล์ที่แนบมา}}",
+    "composer.filesOnly": "ดูไฟล์ที่แนบมา",
     "composer.region": "ช่องเขียนข้อความ",
     "composer.message": "ข้อความ",
     "composer.placeholderNew": "อธิบายงาน…",
