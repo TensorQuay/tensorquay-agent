@@ -149,6 +149,13 @@ for (const [width, colorScheme] of [
     await capture(page, `screen-${width}-${colorScheme}`);
     await page.keyboard.press("Escape");
 
+    // A phone's panel takes the column and offers no Expand (WEB-U-565).
+    if (width < 900) {
+      await expect(panel.getByRole("button", { name: "Expand" })).toHaveCount(
+        0,
+      );
+      return;
+    }
     // The Screen's ⋯ in the expanded screen (the split, WEB-U-565): inside the panel, under its ⋯.
     await panel.getByRole("button", { name: "Take over" }).click();
     await expect(panel.getByRole("status").first()).toHaveText(
