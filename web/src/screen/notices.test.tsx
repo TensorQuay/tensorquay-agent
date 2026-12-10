@@ -353,9 +353,9 @@ describe("WEB-U-245 the screen notices", () => {
       }),
     ).toBe(true);
     // Kept, but cleared from the panel after the hand-back, and nothing since: nothing remains.
-    expect(
-      signInMayRemain([...signedIn, at("screen.signed_out", 4)], {}),
-    ).toBe(false);
+    expect(signInMayRemain([...signedIn, at("screen.signed_out", 4)], {})).toBe(
+      false,
+    );
   });
 
   it("reads nothing for a task without a desktop, no notice in its read and no live notice", () => {
