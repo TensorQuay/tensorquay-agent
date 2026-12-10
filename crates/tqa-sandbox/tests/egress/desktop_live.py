@@ -13,7 +13,7 @@ owned stack:
   screenshot store is full ("Not kept."), read in the browser (`web/e2e/screen-stack.spec.ts`, phase `record`).
 - `sign-in`: WEB-E2E-037 on the stack and SEC-059's stack half. The Screen panel watching a real run, its pictures and
   replay; Take over to sign in to a site by hand in the desktop's browser, Hand back; the run that follows is signed
-  in and so is the one after (a run's end keeps the browser, 18.4.1); with a sign-in in the profile, a share holder's, a fork's and another of the owner's
+  in and so is the next (18.4.1); with a sign-in in the profile, a share holder's, a fork's and another of the owner's
   tasks on the workspace all start signed out; Sign out everywhere from the panel, and the next run is signed out; the
   site's cookie is never anywhere in a sandbox but the browser's tmpfs.
 - `kept`: WEB-E2E-125, a desktop sign-in kept for the whole task (ADR-0039 §6 as amended for 18.0; desktop_kept.py):
@@ -785,8 +785,6 @@ def sign_in(stack, directory):
     looked(stack, task, watched[4])
     acted(stack, task, watched[5], "button", "Save")
     refused(watched[7], "stale_ref", "e9 isn't in snapshot")
-    # Since 18.4.1 a run's end leaves the browser as the run left it (ADR-0039 section 6, amended 10 Dec 2026): the
-    # sign-in serves the run after the Take over and the one after that, and the browser still holds it.
     assert whoami(runs_of[1]) == "in", "the run after the Take over's sign-in wasn't signed in"
     assert whoami(runs_of[2]) == "in", "the run after that had lost the sign-in: a run's end emptied the browser"
     assert stack.browser_up(task), "no browser on the desktop after the runs"
