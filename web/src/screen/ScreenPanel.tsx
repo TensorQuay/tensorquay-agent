@@ -174,8 +174,6 @@ export function ScreenPanel({
   // panel made wider and never a dialog over the page.
   const split = useSplit();
   const expanded = split.mode !== "panel";
-  const expandedNow = useRef(expanded);
-  expandedNow.current = expanded;
   const client = useRef<import("@novnc/novnc").default | null>(null);
   const { state, channel } = screen;
   const control = state.kind === "control";
@@ -314,13 +312,13 @@ export function ScreenPanel({
       // panel it lands nowhere, as before: a third Escape there would close the panel and hand the desktop back.
       if (now - last < RELEASE_MS) {
         client.current?.blur();
-        if (expandedNow.current) section.current?.focus();
+        if (expanded) section.current?.focus();
       }
       last = now;
     };
     target.addEventListener("keydown", onKey, true);
     return () => target.removeEventListener("keydown", onKey, true);
-  }, [typing]);
+  }, [typing, expanded]);
 
   // The picture's own attributes follow the state, as React would set them on an element of its own.
   const dimmed = state.kind === "reconnecting" || state.kind === "unavailable";
