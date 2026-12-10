@@ -865,17 +865,17 @@ async fn tool_u_034_a_null_word_ref_is_absent_and_the_text_goes_to_the_focus() -
 
 // TEST: TOOL-U-163
 /// The tool says what happens to the browser when the agent's turn ends, and how a person signs in (the owner's real
-/// use, 23 Nov 2026): the agent opened a sign-in page, ended its turn and told the person to type their password in
-/// the window, or to paste it in the chat. The turn's end closed the browser and cleared it (ADR-0039 section 6), so
-/// the page was gone. The way that works is Take over, and no password belongs in the chat.
+/// use, 23 Nov 2026): the agent told the person to type their password in the window, or to paste it in the chat; the
+/// way that works is Take over, and no password belongs in the chat. Since 18.4.1 (the owner, 10 Dec 2026) the turn's
+/// end leaves the browser as the agent left it (ADR-0039 section 6), and the tool says so, never that it closes.
 #[test]
-fn tool_u_163_the_tool_says_how_a_person_signs_in_and_that_the_browser_closes_at_the_turns_end() {
+fn tool_u_163_the_tool_says_how_a_person_signs_in_and_that_the_browser_stays_open() {
     for view in [View::default(), vision(1280)] {
         let tool = Computer::with_view(Screen::with(vec![form()], vec![state("w1", 1)]), view);
         let description = &tool.spec().description;
         for said in [
-            "When your turn ends the browser closes and its pages and sign-ins are cleared",
-            "unless the person keeps the sign-in for this task",
+            "When your turn ends the browser stays open as you leave it",
+            "a page you open for the person (something playing, a form to check) is still there for them",
             "ask them to press Take over, sign in on the desktop and hand back",
             "never ask for a password in the chat",
             "Use the desktop's own browser",

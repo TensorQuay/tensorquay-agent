@@ -21,6 +21,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Changed
 
+- **A Desktop task's browser stays as the agent left it when a run ends (RT-I-070, GW-I-412, WEB-U-476, TOOL-U-163).**
+  Until now every run's end closed the desktop's browser, cleared its sign-ins and reopened it blank, so a task whose
+  result was the page itself (music playing, a form filled in for you to check) ended on an empty browser. Now the
+  browser, its pages and its sign-ins stay when a run ends or is stopped, and you can look at the result or take over
+  from there. Sign-ins end when the desktop stops (after sitting idle, when its place is needed for a waiting Desktop
+  task, at the installation's time limit, or when the task is deleted) or when someone chooses **Clear the browser's
+  sign-ins**, which is now offered whenever a run or a Take over has used the browser since the last clear. "Keep the
+  sign-in for this task" keeps the desktop itself running between your messages. A new environment, a fork, another
+  task on the workspace and a person you share it with still start signed out. The agent is told that the browser
+  stays open. Between runs of one task, the agent can therefore use a site signed into earlier on that desktop.
 - **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
   writers produce for a blank page, now reads as an empty page (PDF-U-001); 5.6.0 refused it. The update also bounds the
   library's decoding of fax-compressed (CCITT) and JBIG2 image streams. The reader takes only text from the library, and

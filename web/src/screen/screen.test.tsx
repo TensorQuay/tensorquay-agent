@@ -377,7 +377,7 @@ describe("WEB-U-242 the Screen panel", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.",
+        "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
       ),
     ).toBeVisible();
     expect(clients[0]?.viewOnly).toBe(false);
@@ -692,7 +692,7 @@ describe("WEB-U-242 the Screen panel", () => {
     ).toBeVisible();
     expect(
       within(dialog).getByText(
-        "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.",
+        "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
       ),
     ).toBeVisible();
     expect(

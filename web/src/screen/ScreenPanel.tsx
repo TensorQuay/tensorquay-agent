@@ -140,7 +140,7 @@ export function ScreenPanel({
   /** The task's live screen notices: a sign-out's outcome arrives as one (WEB-U-259). */
   notices?: readonly ScreenNoticeView[];
   /**
-   * Whether the browser may hold a sign-in (ADR-0039 §6, option b: each run ends signed out); true when unknown. When
+   * Whether the browser may hold a sign-in (ADR-0039 §6: anything used it since its last clear); true when unknown. When
    * it can't, clearing is shown unavailable and says why, so it never reports clearing what was already clear.
    */
   signInMayRemain?: boolean;
@@ -527,7 +527,7 @@ export function ScreenPanel({
           <p id={helpId} className="type-small muted">
             {t("screen.controlHelp")}
           </p>
-          {/* With the switch on, its own line says when the sign-in ends: "the next run only" isn't true then. */}
+          {/* With the switch on, its own line says when the sign-in ends, so this one would only repeat it. */}
           {!keepSignIn?.on && (
             <p className="type-small muted">{t("screen.controlSignIn")}</p>
           )}
