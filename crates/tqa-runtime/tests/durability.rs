@@ -96,7 +96,9 @@ async fn rt_e_010_full_journal_sends_only_io_error_and_restart_recovers_the_pref
     let path = f.directory.path().join("state/events.jsonl");
     assert_eq!(read_log(&path)?, prefix);
     hooks.fail_appends.store(true, Ordering::SeqCst);
-    f.clock.advance(Duration::from_secs(20))?;
+    // Only once no journal or link write is in flight: the jump would turn a pending one into a timeout, and the
+    // runtime would end with that instead of the failed append (CI, 10 Dec 2026).
+    f.advance_when_idle(Duration::from_secs(20)).await?;
     let error = tokio::time::timeout(tqa_testkit::deadline::scaled(Duration::from_secs(5)), task)
         .await??
         .err()
