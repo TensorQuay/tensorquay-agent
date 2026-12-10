@@ -61,6 +61,11 @@ type Props = {
   notice?: string | null;
   /** The person has no tasks yet: the placeholder's second line says how to send, never on a touch screen (WEB-U-431). */
   keyHint?: boolean;
+  /**
+   * Whether attached files alone can be sent (WEB-U-566). False while the box answers a team lead's question, which
+   * takes words only: a standard line there would be the person's answer, and the files would stay behind.
+   */
+  filesAlone?: boolean;
 };
 export type HeldMessages = {
   held: readonly QueuedMessage[];
@@ -123,6 +128,7 @@ export function Composer({
   notice = null,
   keyHint = false,
   ended = false,
+  filesAlone = true,
 }: Props) {
   const [localDraft, setLocalDraft] = useState("");
   const draft = value ?? localDraft;
@@ -162,17 +168,27 @@ export function Composer({
   // focus to the page (WEB-U-273); Button refuses its activation while loading, and send() checks the rest.
   const [focused, setFocused] = useState(false);
   const stopHintId = useId();
+  // Files alone are a message (WEB-U-566): with a file attached and nothing typed, Send carries a standard line in the
+  // person's language, since a message's text can't be empty (the protocol's rule, openapi `Message.text`). The line
+  // is the same for one file and for several, so a New task retry after the files changed is still the same message.
+  // Not where the box answers something that takes no files (`filesAlone` false): there Send still needs words.
+  const files = filesAlone ? (attachments?.items.length ?? 0) : 0;
+  const sendable = draft.trim() !== "" || files > 0;
   const blocked = active
     ? cancelling
-    : reason !== null || waiting !== null || !canSend || !draft.trim();
+    : reason !== null || waiting !== null || !canSend || !sendable;
   // The disc's tip: Stop's reach, Sending, how to send, or what Send waits for (§5b: a disabled control says why).
   const tip = active
     ? (stopHint ?? label)
     : sending
       ? label
-      : draft.trim()
+      : sendable
         ? t("composer.sendTip")
-        : t("composer.sendEmptyTip");
+        : t(
+            attachable && filesAlone
+              ? "composer.sendEmptyOrFileTip"
+              : "composer.sendEmptyTip",
+          );
   async function send() {
     if (
       reason ||
@@ -180,13 +196,14 @@ export function Composer({
       sending ||
       !canSend ||
       submitting.current ||
-      !draft.trim()
+      !sendable
     )
       return;
     submitting.current = true;
     setDraft("");
     try {
-      if (!(await onSend(draft))) setDraft(draft);
+      const text = draft.trim() ? draft : t("composer.filesOnly");
+      if (!(await onSend(text))) setDraft(draft);
     } finally {
       submitting.current = false;
     }
@@ -371,7 +388,7 @@ export function Composer({
           )}
         </div>
         {/* While a run goes, on its own line under the row's end, so the text keeps the row (§7 Composer). */}
-        {holds && draft.trim() && (
+        {holds && sendable && (
           <Button
             variant="secondary"
             type="button"

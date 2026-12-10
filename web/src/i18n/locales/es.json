@@ -661,6 +661,8 @@
     "composer.send": "Enviar",
     "composer.sendTip": "Enviar · Intro",
     "composer.sendEmptyTip": "Escribe un mensaje para enviar",
+    "composer.sendEmptyOrFileTip": "Escribe un mensaje o adjunta un archivo para enviar",
+    "composer.filesOnly": "Mira lo que adjunté.",
     "composer.region": "Redactor de mensajes",
     "composer.message": "Mensaje",
     "composer.placeholderNew": "Describe la tarea…",

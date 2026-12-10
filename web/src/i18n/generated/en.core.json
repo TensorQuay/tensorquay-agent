@@ -278,6 +278,8 @@
     "composer.send": "Send",
     "composer.sendTip": "Send · Enter",
     "composer.sendEmptyTip": "Type a message to send",
+    "composer.sendEmptyOrFileTip": "Type a message or attach a file to send",
+    "composer.filesOnly": "See what I've attached.",
     "composer.region": "Message composer",
     "composer.message": "Message",
     "composer.placeholderNew": "Describe the task…",

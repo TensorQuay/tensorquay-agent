@@ -662,6 +662,8 @@
     "composer.send": "அனுப்பு",
     "composer.sendTip": "அனுப்பு · Enter",
     "composer.sendEmptyTip": "அனுப்ப ஒரு செய்தியை எழுதுங்கள்",
+    "composer.sendEmptyOrFileTip": "அனுப்ப ஒரு செய்தியை எழுதுங்கள் அல்லது ஒரு கோப்பை இணையுங்கள்",
+    "composer.filesOnly": "நான் இணைத்ததைப் பாருங்கள்.",
     "composer.region": "செய்தி எழுதும் பகுதி",
     "composer.message": "செய்தி",
     "composer.placeholderNew": "பணியை விவரிக்கவும்…",

@@ -662,6 +662,8 @@
     "composer.send": "发送",
     "composer.sendTip": "发送 · Enter",
     "composer.sendEmptyTip": "输入消息后即可发送",
+    "composer.sendEmptyOrFileTip": "输入消息或添加附件后即可发送",
+    "composer.filesOnly": "请查看附件。",
     "composer.region": "消息编辑器",
     "composer.message": "消息",
     "composer.placeholderNew": "描述任务…",
