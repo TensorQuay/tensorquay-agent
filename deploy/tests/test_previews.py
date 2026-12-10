@@ -104,6 +104,14 @@ class ScenarioTests(unittest.TestCase):
             second = demo_previews.fixtures(WITNESS)
         self.assertEqual(first, second)
 
+    def test_the_site_archive_is_the_same_bytes_whenever_it_is_built(self):
+        # A gzip stream starts with the clock's second unless told otherwise: the scenario's command and this test's
+        # own archive, built either side of a second's step, differed and a release check failed (10 Dec 2026).
+        first = demo_previews.site_archive(WITNESS)
+        with patch("time.time", return_value=time.time() + 10):
+            self.assertEqual(demo_previews.site_archive(WITNESS), first)
+            self.assertEqual(demo_previews.commands(WITNESS)[1].count(base64.b64encode(first).decode()), 1)
+
     def test_one_shell_call_writes_every_file_then_an_answer(self):
         scenario = demo_previews.scenario(WITNESS)
         self.assertEqual(scenario["select"], "prompt")
