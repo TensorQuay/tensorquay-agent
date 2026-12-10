@@ -81,6 +81,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Security
 
+- **The serialization library is serde 1.0.230** (it was 1.0.229). Its author withdrew 1.0.229 on 8 December, when
+  1.0.230 came out. No advisory names 1.0.229 and no reason was published; 1.0.230's notes list two changes, neither
+  to how data is read or written: the code it generates drops one attribute, and its declared minimum Rust version
+  now matches its derive crate's. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
 - **JSON is read with serde_json 1.0.157** (it was 1.0.151). Three advisories dated 6 December came out after 18.3.4.
   The one that matters here is RUSTSEC-2026-0650: a crafted JSON text could get past serde_json's nesting limit and
   overflow the stack, which stops the whole process. The gateway and the agent runtime read JSON from requests, models
