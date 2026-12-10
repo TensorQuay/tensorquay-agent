@@ -1173,6 +1173,7 @@
     "files.link": "Link, not followed",
     "files.download": "Download",
     "files.binary": "This file can't be previewed. Download it to open it.",
+    "files.oldXls": "This old .xls spreadsheet can't be previewed. Save it as .xlsx to see it here, or download it to open it.",
     "files.tooLarge": "Too large to preview ({size}). Download it to open it.",
     "files.imageFailed": "This image couldn't be shown. Download it to open it.",
     "files.showSource": "Show the source",

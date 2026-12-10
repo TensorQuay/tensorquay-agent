@@ -3,6 +3,15 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- **An old .xls spreadsheet says why it isn't previewed (WEB-U-088, issue #94).** The Files panel shows XLSX, XLSM,
+  XLSB and ODS spreadsheets as a table, but for the old binary XLS format it said only "This file can't be previewed",
+  as for any file. It now says "This old .xls spreadsheet can't be previewed. Save it as .xlsx to see it here, or
+  download it to open it.", with Download as before. In every language.
+
 ## 18.4.0 (12 December 2026)
 
 Send now: a message you send while the agent works can go at once, stopping the run as Stop does, so the agent takes

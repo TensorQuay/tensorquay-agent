@@ -1171,6 +1171,7 @@
     "files.link": "链接，不跟随",
     "files.download": "下载",
     "files.binary": "此文件无法预览。请下载后打开。",
+    "files.oldXls": "此旧版 .xls 电子表格无法预览。请另存为 .xlsx 后在此查看，或下载后打开。",
     "files.tooLarge": "文件过大，无法预览（{size}）。请下载后打开。",
     "files.imageFailed": "无法显示此图片。请下载后打开。",
     "files.showSource": "显示源文件",

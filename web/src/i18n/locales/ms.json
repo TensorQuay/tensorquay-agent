@@ -1169,6 +1169,7 @@
     "files.link": "Pautan, tidak diikuti",
     "files.download": "Muat turun",
     "files.binary": "Fail ini tidak dapat dipratonton. Muat turun untuk membukanya.",
+    "files.oldXls": "Hamparan .xls lama ini tidak dapat dipratonton. Simpan sebagai .xlsx untuk melihatnya di sini, atau muat turun untuk membukanya.",
     "files.tooLarge": "Terlalu besar untuk pratonton ({size}). Muat turun untuk membukanya.",
     "files.imageFailed": "Imej ini tidak dapat ditunjukkan. Muat turun untuk membukanya.",
     "files.showSource": "Tunjukkan sumber",

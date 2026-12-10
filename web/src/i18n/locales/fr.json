@@ -1168,6 +1168,7 @@
     "files.link": "Lien, non suivi",
     "files.download": "Télécharger",
     "files.binary": "Impossible d’afficher l’aperçu de ce fichier. Téléchargez-le pour l’ouvrir.",
+    "files.oldXls": "Impossible d’afficher l’aperçu de cet ancien classeur .xls. Enregistrez-le au format .xlsx pour le voir ici, ou téléchargez-le pour l’ouvrir.",
     "files.tooLarge": "Trop volumineux pour l’aperçu ({size}). Téléchargez-le pour l’ouvrir.",
     "files.imageFailed": "Impossible d’afficher cette image. Téléchargez-la pour l’ouvrir.",
     "files.showSource": "Afficher la source",

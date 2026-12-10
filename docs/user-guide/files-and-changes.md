@@ -50,7 +50,8 @@ preview it as what it is:
   document as a web page and prints it to PDF, with no extra software to install.
 - A spreadsheet (XLSX, XLSM, XLSB or ODS, up to 10 MB) shows one sheet at a time as a table of its first 500 rows and
   50 columns, with the saved results of its formulas; choose another sheet above the table (from 8 sheets, **Sheets** opens a list you can search). A damaged or
-  password-protected spreadsheet says so. An old XLS file is not previewed.
+  password-protected spreadsheet says so. An old XLS file is not previewed: the panel says "This old .xls spreadsheet
+  can't be previewed. Save it as .xlsx to see it here, or download it to open it."
 - Any other text file shows with line numbers.
 
 Another binary file is not previewed: choose **Download** to open it on your computer. A long file shows its

@@ -647,14 +647,27 @@ describe("WEB-U-088 a spreadsheet in the Files panel", () => {
     expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
   });
 
-  it("gives legacy .xls no table, only the download", async () => {
+  // WEB-U-088 (issue #94): an old .xls says why it shows no table and how to see one, beside the download.
+  it("gives legacy .xls no table, and says to save it as .xlsx", async () => {
     files["old.xls"] = content("old.xls", 5000, null);
     show("old.xls");
+    expect(
+      await screen.findByText(
+        "This old .xls spreadsheet can't be previewed. Save it as .xlsx to see it here, or download it to open it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^This file can't be previewed/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
+    expect(sheetCalls()).toHaveLength(0);
+  });
+
+  it("keeps the plain note for another file that can't be previewed", async () => {
+    files["setup.bin"] = content("setup.bin", 5000, null);
+    show("setup.bin");
     expect(
       await screen.findByText(
         "This file can't be previewed. Download it to open it.",
       ),
     ).toBeTruthy();
-    expect(sheetCalls()).toHaveLength(0);
   });
 });
