@@ -763,6 +763,8 @@ describe("WEB-U-242 the Screen panel", () => {
       clock.mockReturnValue(900);
       fireEvent.keyDown(desktop, { key: "Escape" });
       expect(clients[0]?.blur).toHaveBeenCalledOnce();
+      // The keyboard lands on the panel, so the next Escape is the panel's (WEB-U-565).
+      expect(screen.getByRole("region", { name: "Screen" })).toHaveFocus();
       // Later, one alone is the desktop's again.
       clock.mockReturnValue(5_000);
       fireEvent.keyDown(desktop, { key: "Escape" });

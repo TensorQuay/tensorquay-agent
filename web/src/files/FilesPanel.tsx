@@ -329,11 +329,10 @@ export function FilesPanel({
         tabIndex={0}
         // In the split the tabs give way to the file's header: no tab to label it then.
         {...(splitting
-          ? {
-              role: "region",
-              "aria-label":
-                current === "screen" ? t("screen.title") : (file ?? undefined),
-            }
+          ? // The screen is its own named region inside: no second one of the same name around it.
+            current === "screen"
+            ? {}
+            : { role: "region", "aria-label": file ?? undefined }
           : { role: "tabpanel", ...tabPanelIds(FILES_PANEL_ID, current) })}
       >
         {current === "screen" ? (

@@ -307,7 +307,12 @@ export function ScreenPanel({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const now = performance.now();
-      if (now - last < RELEASE_MS) client.current?.blur();
+      // Given back, the keyboard lands on the panel, not on the page's body: the next Escape is then the panel's
+      // (the split steps back), as it was the expanded dialog's (WEB-U-565).
+      if (now - last < RELEASE_MS) {
+        client.current?.blur();
+        section.current?.focus();
+      }
       last = now;
     };
     target.addEventListener("keydown", onKey, true);

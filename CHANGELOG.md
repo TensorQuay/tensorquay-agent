@@ -21,6 +21,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Changed
 
+- **The Screen's Expand opens beside the chat, as a file does (WEB-U-565).** On a Desktop task, Expand on the Screen
+  tab opened a dialog over the page, while Expand on a file opens it wide beside the chat. Now both work the same way:
+  the screen opens beside the chat, **Full width** gives it the whole task area and **Show chat** brings the chat back,
+  and the ✕ or Escape goes back to the panel. The status line, Take over, Hand back and the ⋯ menu are there as before,
+  and the picture is sized so they stay in view. In a narrow window the panel already takes the column, so Expand is
+  not offered there.
 - **A Desktop task's browser stays as the agent left it when a run ends (RT-I-070, GW-I-412, WEB-U-476, TOOL-U-163).**
   Until now every run's end closed the desktop's browser, cleared its sign-ins and reopened it blank, so a task whose
   result was the page itself (music playing, a form filled in for you to check) ended on an empty browser. Now the

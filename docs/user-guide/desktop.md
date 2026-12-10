@@ -25,9 +25,10 @@ open it again. While the agent is acting on the desktop, the **Screen** button s
 the agent is using the desktop", so you can see it start with the panel closed.
 
 The screen is live. A line above it says what is happening, such as "Watching. The agent is working." **Expand**
-opens the screen wide, over the task, with the same line and buttons, so you can take over and sign in there; Escape
-closes it. While you have control and the keyboard is in the screen, Escape goes to the desktop: press it twice to
-give the keyboard back to the page, then once more to close. Other things the panel may say:
+opens the screen wide beside the chat, as a file's preview opens, with the same line and buttons, so you can take
+over and sign in there. **Full width** gives it the whole task area, **Show chat** brings the chat back, and the ✕
+(or Escape) goes back to the panel. While you have control and the keyboard is in the screen, Escape goes to the
+desktop: press it twice to give the keyboard back to the page, then once more to go back. Other things the panel may say:
 
 - "The desktop isn't running. It starts when you send a message." The desktop runs only while its environment is up.
   When the environment isn't running, the panel shows the replay instead (see below).

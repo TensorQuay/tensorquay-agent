@@ -149,23 +149,26 @@ for (const [width, colorScheme] of [
     await capture(page, `screen-${width}-${colorScheme}`);
     await page.keyboard.press("Escape");
 
-    // The Screen's ⋯ in its Expand dialog: inside the dialog, under its ⋯.
+    // The Screen's ⋯ in the expanded screen (the split, WEB-U-565): inside the panel, under its ⋯.
     await panel.getByRole("button", { name: "Take over" }).click();
     await expect(panel.getByRole("status").first()).toHaveText(
       /^You have control\./,
     );
     await panel.getByRole("button", { name: "Expand" }).click();
-    const dialog = page.getByRole("dialog", { name: "Screen" });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
-      dialog.getByRole("application", {
+      panel.getByRole("button", { name: "Full width" }),
+    ).toBeVisible();
+    await expect(
+      panel.getByRole("application", {
         name: "The agent's desktop, live, you have control",
       }),
     ).toBeVisible();
     await check(
       page,
-      dialog.getByRole("button", { name: screenMore }),
+      panel.getByRole("button", { name: screenMore }),
       screenMore,
-      dialog,
+      page.locator("aside[data-menu-bounds]"),
     );
     await capture(page, `expanded-${width}-${colorScheme}`);
   });
