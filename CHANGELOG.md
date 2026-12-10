@@ -3,7 +3,7 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## 18.4.0 (10 December 2026)
+## 18.4.0 (11 December 2026)
 
 Send now: a message you send while the agent works can go at once, stopping the run as Stop does, so the agent takes
 it as its next instruction. MicroVMs beside Docker in one command (`deploy/microvms.sh`, or `deploy/install.sh

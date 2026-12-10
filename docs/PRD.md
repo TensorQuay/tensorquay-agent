@@ -338,7 +338,8 @@ with slots, queue, eviction, parking and pin (ADR-0016).
 
 10. **Guardrails at the network boundary (29 Sep 2026, ADR-0035):** no per-call permission policy or approvals; the
     agent works freely inside its sandbox, and the network allow-list is the guardrail. ADR-0035's network extras
-    (§2, points 1 to 4) are still pending.
+    (§2, points 1 to 4) were decided on 8 Oct 2026: the host:port allow-list confirmed, recently refused sites with
+    Allow this site built (18.0, Settings › Internet access), per-profile lists when someone asks, observe mode dropped.
 11. **General purpose, not only coding (29 Sep 2026):** the product serves any team (research, finance, HR,
     engineering); user-facing words avoid developer and git jargon.
 12. **Per-person keys for external services (30 Sep 2026, ADR-0037, decisions 1 to 6):** a member's own keys are used
