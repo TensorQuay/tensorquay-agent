@@ -53,11 +53,15 @@ for (const [width, height] of [
       attachments: ["uploads/photo.png"],
     });
     await expect(yours.first()).toContainText("See the attached file.");
-    await expect(
-      yours.first().getByRole("list", { name: "Attached files" }),
-    ).toContainText("photo.png");
     await expect(chips.getByRole("listitem")).toHaveCount(0);
     await expect(status).toHaveText(/^Done/, { timeout: 30_000 });
+    // A sent image shows as its picture, any other file as its name.
+    await expect(
+      yours
+        .first()
+        .getByRole("list", { name: "Attached files" })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
 
     // Two files and Enter in the empty box: the line says files.
     await page.getByLabel("Choose files to attach").setInputFiles([
@@ -79,6 +83,13 @@ for (const [width, height] of [
     });
     await expect(yours).toHaveCount(2);
     await expect(status).toHaveText(/^Done/, { timeout: 30_000 });
+    // The sent message lists its files once the gateway has recorded it.
+    await expect(
+      yours
+        .last()
+        .getByRole("list", { name: "Attached files" })
+        .getByRole("listitem"),
+    ).toHaveText(["a.csv", "b.csv"]);
     await capture(page, `send-file-alone-sent-${width}`);
     expect(await axeViolations(page)).toEqual([]);
   });
