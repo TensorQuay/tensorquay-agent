@@ -174,6 +174,8 @@ export function ScreenPanel({
   // panel made wider and never a dialog over the page.
   const split = useSplit();
   const expanded = split.mode !== "panel";
+  const expandedNow = useRef(expanded);
+  expandedNow.current = expanded;
   const client = useRef<import("@novnc/novnc").default | null>(null);
   const { state, channel } = screen;
   const control = state.kind === "control";
@@ -307,11 +309,12 @@ export function ScreenPanel({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const now = performance.now();
-      // Given back, the keyboard lands on the panel, not on the page's body: the next Escape is then the panel's
-      // (the split steps back), as it was the expanded dialog's (WEB-U-565).
+      // Given back from the expanded screen, the keyboard lands on the panel, not on the page's body: the next
+      // Escape is then the panel's (the split steps back), as it was the expanded dialog's (WEB-U-565). In the docked
+      // panel it lands nowhere, as before: a third Escape there would close the panel and hand the desktop back.
       if (now - last < RELEASE_MS) {
         client.current?.blur();
-        section.current?.focus();
+        if (expandedNow.current) section.current?.focus();
       }
       last = now;
     };

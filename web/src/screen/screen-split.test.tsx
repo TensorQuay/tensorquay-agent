@@ -125,6 +125,35 @@ describe("WEB-U-565 the Screen tab expands as a file does", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  // Escape twice gives the keyboard back to the page. Expanded, it lands on the panel, so one more steps the split
+  // back, as it closed the dialog before. Docked, it lands nowhere in the panel: a third press, common when leaving a
+  // menu on the desktop, must not close the panel and with it hand the desktop back (the review of 10 Dec 2026).
+  it("lands the keyboard on the panel after Escape twice only when expanded", async () => {
+    const { panel, onClose } = await shown();
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    act(() => socket().frame(control("you")));
+    const region = screen.getByRole("region", { name: "Screen" });
+    const twice = () => {
+      const desktop = screen.getByRole("application");
+      fireEvent.keyDown(desktop, { key: "Escape" });
+      fireEvent.keyDown(desktop, { key: "Escape" });
+    };
+    twice();
+    expect(clients.at(-1)?.blur).toHaveBeenCalledOnce();
+    expect(region).not.toHaveFocus();
+    // The third press goes where the keyboard is: outside the panel, which stays open.
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
+    twice();
+    expect(region).toHaveFocus();
+    fireEvent.keyDown(region, { key: "Escape" });
+    expect(panel).not.toHaveAttribute("data-split");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   // Watching only, the picture takes no keys: an Escape there steps back like anywhere else in the panel.
   it("steps back on an Escape in the picture while only watching", async () => {
     const { panel } = await shown();

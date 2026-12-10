@@ -175,7 +175,7 @@ test("WEB-E2E-128 the Screen menu at 390 stays aligned to its ⋯", async ({
   await expect(panel.getByRole("status").first()).toHaveText("Watching.");
   const { box, more } = await openMenu(page);
   // Under its ⋯ and across from it, inside the window. Its right edge met the ⋯'s while Expand stood before the ⋯;
-  // a phone's panel offers no Expand since 18.4.1 (WEB-U-565), so the ⋯ is nearer the left and the menu, wider than
+  // a phone's panel offers no Expand since 18.4.0 (WEB-U-565), so the ⋯ is nearer the left and the menu, wider than
   // the room to the ⋯'s left, starts at the panel's edge.
   expect(box.left).toBeLessThanOrEqual(more.x + more.width);
   expect(box.right).toBeGreaterThanOrEqual(more.x);

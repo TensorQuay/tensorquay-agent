@@ -129,8 +129,24 @@ impl Supervisor {
         let release = (session_start || release_due) && !self.keeps_sign_in();
         if !release {
             // The browser is checked, and started again if it died during the run, before anyone types into it
-            // (the review of 15 Nov 2026): `ready` says what it found, as the wipe path's does.
+            // (the review of 15 Nov 2026): `ready` says what it found, as the wipe path's does. A browser started
+            // again here takes the focus, so the window the run left in front is brought back (RT-I-066): a blank
+            // browser never covers what the agent left for the person.
+            let own = self.services.cleanup.supervised().spared_browser();
+            let front = if own.is_some_and(|pid| !crate::desktop::exited(pid)) {
+                None
+            } else {
+                let x = tqa_tools::builtin::computer::x11::XDo::new(std::sync::Arc::new(
+                    tqa_tools::builtin::computer::x11::Process,
+                ));
+                let before = x.active().await.ok().flatten();
+                Some((x, before))
+            };
             let ready = self.reopen_browser().await;
+            if let Some((x, before)) = front {
+                let own = own.and_then(|pid| u32::try_from(pid).ok());
+                crate::desktop::front_again(&x, before.as_ref(), own).await;
+            }
             self.control(ServerFrame::ScreenReset {
                 ok: true,
                 ready,
@@ -168,6 +184,8 @@ impl Supervisor {
                     ?reason,
                     "desktop: the browser's profile wasn't emptied after the run"
                 );
+                // Still due: the next run's end tries again, as every run's end did before 18.4.0.
+                self.release_at_run_end = true;
                 (false, false)
             }
         };
@@ -176,6 +194,31 @@ impl Supervisor {
             ready,
             kept: false,
         });
+    }
+
+    /// A session that starts by resuming an interrupted run has no idle first end to empty the browser at, and that
+    /// run's end must keep what the run left (RT-I-070). So the session's start empties the profile here, before the
+    /// run goes on: a runtime's restart starts signed out, unless the task keeps its sign-in. A failure leaves the
+    /// release due at that run's end.
+    async fn emptied_before_a_resumed_run(&mut self) {
+        if !self.desktop() || !std::mem::take(&mut self.session_start_reset) || self.keeps_sign_in()
+        {
+            return;
+        }
+        if let Err(reason) = crate::desktop::sign_out(
+            &self.services.desktop,
+            &self.browser_profile(),
+            crate::desktop::RELEASE_WAIT,
+            &self.services.cleanup.supervised(),
+        )
+        .await
+        {
+            tracing::warn!(
+                ?reason,
+                "desktop: the browser's profile wasn't emptied before the resumed run"
+            );
+            self.release_at_run_end = true;
+        }
     }
 
     /// Whether the task keeps the desktop browser's sign-in across runs (`session.config`'s `keep_sign_in`, changed by
@@ -215,6 +258,8 @@ impl Supervisor {
                     ?reason,
                     "desktop: the browser's profile wasn't emptied when the task stopped keeping its sign-in"
                 );
+                // Still due: the next run's end tries again.
+                self.release_at_run_end = true;
                 (false, false)
             }
         };
@@ -338,6 +383,9 @@ impl Supervisor {
         // A run interrupted by the runtime's restart resumes with its keys, newly minted for this sandbox (GW-I-165).
         let host_keys = session.run_host_keys.clone();
         self.session = Some(session);
+        if !self.bootstrap_idle {
+            self.emptied_before_a_resumed_run().await;
+        }
         self.start(None, host_keys)?;
         tracing::info!("runtime session registered");
         Ok(())

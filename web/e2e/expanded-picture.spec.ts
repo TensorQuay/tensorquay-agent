@@ -9,7 +9,7 @@ import { expect, resetFront, test, type Page } from "./test";
 // WEB-E2E-131 (18.0.1): the screen picture fits where it is shown: its box and its outline (the frame, 2 px while this
 // page has control) inside the area that clips it, on all four sides, light and dark, with a desktop's classic
 // scrollbars (as WEB-E2E-128). At 1280 expanded, as the split and at full width (WEB-U-565: the Files panel's split
-// since 18.4.1, a dialog before); at 390 in the panel, which takes the column and offers no Expand.
+// since 18.4.0, a dialog before); at 390 in the panel, which takes the column and offers no Expand.
 
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 

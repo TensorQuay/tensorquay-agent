@@ -177,7 +177,7 @@ async fn gw_i_305_a_finished_desktop_gives_way_to_a_waiting_one(pool: PgPool) ->
 }
 
 // TEST: GW-I-412
-/// Since 18.4.1 a run's end keeps the browser (ADR-0039 section 6, amended 10 Dec 2026): a finished desktop whose
+/// Since 18.4.0 a run's end keeps the browser (ADR-0039 section 6, amended 10 Dec 2026): a finished desktop whose
 /// reset said `kept` is released all the same, and gives way to a waiting one with what the agent left in it; a task
 /// that keeps its sign-in never does (admission leaves it out), until the switch is off.
 #[sqlx::test]
