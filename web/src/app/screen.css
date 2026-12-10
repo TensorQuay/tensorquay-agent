@@ -70,6 +70,11 @@
      clips at its edge: where the picture takes the whole width, this keeps the frame inside (WEB-E2E-131). */
   padding-inline: calc(var(--border-width) * 2);
 }
+/* At full width the lines under the picture wrap less, so the rest of the page is shorter (19.5rem) and the picture
+   takes the height that frees. */
+.files-panel[data-split="full"] .screen-body {
+  max-width: min(1280px, calc((100dvh - 19.5rem) * 16 / 10));
+}
 /* A desktop action's pictures on its card (ADR-0039 §9): side by side where they fit, one above the other when not. */
 .screen-pictures {
   display: grid;
