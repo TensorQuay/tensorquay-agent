@@ -4,7 +4,6 @@
 #[path = "support/fixture.rs"]
 mod support;
 use serde_json::json;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::Ordering;
 use support::*;
 use tokio_util::sync::CancellationToken;
@@ -155,24 +154,25 @@ async fn rt_i_070_a_failed_emptying_is_tried_again_at_the_next_runs_end() -> Tes
     *testing.browser_profile.lock().map_err(|_| "lock")? = Some(profile.clone());
     let (shutdown, task) = f.launch_with(testing)?;
     f.gateway.wait_for_registrations(1).await?;
-    // The session's start kept the profile (the switch is on); the person signs in.
+    // The session's start kept the profile (the switch is on).
     resets(&f, 1, true, true).await?;
-    std::fs::create_dir_all(cookies.parent().ok_or("parent")?)?;
-    std::fs::write(&cookies, b"session=signed-in")?;
-    // The profile's folder can't be changed: removing what is in it fails.
-    let locked = cookies.parent().ok_or("parent")?.to_owned();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))?;
+    // A removal that fails for any user: the profile's path holds a file, so removing it as a directory is ENOTDIR.
+    // A read-only directory wouldn't do: the Docker lane runs the tests as its user namespace's root, which writes
+    // through any mode (GW-I-222's unit test says the same).
+    std::fs::remove_dir_all(&profile)?;
+    std::fs::write(&profile, b"not a directory")?;
     f.gateway
         .send(ClientFrame::ScreenKeepSignIn { on: false })
         .await?;
-    let failed = resets(&f, 1, false, false).await;
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
-    failed?;
+    resets(&f, 1, false, false).await?;
     assert!(
-        cookies.is_file(),
-        "the emptying failed: the sign-in is still there"
+        profile.is_file(),
+        "the emptying failed: nothing was removed"
     );
-    // The next run's end tries again and empties it.
+    // The profile is a directory again, with a sign-in in it: the next run's end tries again and empties it.
+    std::fs::remove_file(&profile)?;
+    std::fs::create_dir_all(cookies.parent().ok_or("parent")?)?;
+    std::fs::write(&cookies, b"session=signed-in")?;
     f.gateway.send(user()).await?;
     f.wait_event("run.completed").await?;
     resets(&f, 1, true, false).await?;
