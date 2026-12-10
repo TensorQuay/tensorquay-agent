@@ -37,8 +37,8 @@ deploy/install.sh
 ```
 
 It asks where people will open TensorQuay Agent, which model server to use (or none, for the test model), and who the
-first administrator is. It then pulls the release's images, writes the installation's files, starts it and creates that
-administrator; most of its ten minutes or so is the pull. It never changes an existing installation.
+first administrator is. It then pulls the release's images, the Workstation environment included (`--no-workstation` keeps Minimal only),
+writes the installation's files, starts it and creates that administrator; most of its ten minutes or so is the pull. It never changes an existing installation.
 `deploy/install.sh --help` lists its options. To run tasks in microVMs as well as Docker containers (an x86-64 Linux
 host with KVM), add `--microvms`; on an installation you already have, `deploy/microvms.sh` adds them. Either checks the
 computer before changing anything and, when it needs its one root step, prints that step and stops. Either builds the

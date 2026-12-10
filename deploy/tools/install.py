@@ -208,8 +208,11 @@ def parse(argv):
     add("--fake-model", action="store_true", help="the scripted test model, pulled with the release, instead of a model server")
     add("--admin-email", help="the first administrator's email")
     add("--admin-password-file", help="a file holding the first administrator's password (never the password itself)")
-    add("--workstation", action="store_true", help="also pull the Workstation environment")
-    add("--desktop", action="store_true", help="also pull the Desktop environment")
+    add("--workstation", action="store_true",
+        help="pull the Workstation environment (the default; kept so earlier commands still work)")
+    add("--no-workstation", action="store_true",
+        help="Minimal only: skip the Workstation environment (about 3.3 GB), for a small disk")
+    add("--desktop", action="store_true", help="also pull the Desktop environment (it includes Workstation)")
     add("--microvms", action="store_true",
         help="also add microVMs beside Docker (amd64 with KVM): the release's VM host image and a guest kernel built "
              "here, as deploy/microvms.sh does; exit 5 when the installation is ready but microVMs couldn't be added")
@@ -221,7 +224,10 @@ def parse(argv):
     add("--keys-readable-by-uid-1000", action="store_true",
         help="go on when rootful Docker hands the installation's keys to this computer's uid 1000, another account")
     add("--upgrade", action="store_true", help=argparse.SUPPRESS)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.no_workstation and (args.workstation or args.desktop):
+        parser.error("--no-workstation can't go with --workstation or --desktop (Desktop includes Workstation)")
+    return args
 
 
 def commands_environment():
@@ -455,7 +461,9 @@ class Installer:
 
     def pull_command(self):
         command = [str(self.repository / "deploy" / "pull-images.sh")]
-        if self.args.workstation:
+        # Workstation by default (REL-U-018): a new installation's agent has its data libraries and a browser from the
+        # first task; --no-workstation keeps Minimal only.
+        if not self.args.no_workstation:
             command.append("--workstation")
         if self.args.desktop:
             command.append("--desktop")
@@ -629,9 +637,9 @@ class Installer:
 
     def name_other_workstation(self):
         """The gateway takes a tqa-runtime:workstation already on the host as this installation's Workstation (the
-        guide's "Which image an environment runs"). Without --workstation, that image is another build's: say which, and
-        where to check it. Read after the pull, so --workstation (or --desktop) has already moved the tag."""
-        if self.args.workstation or self.args.desktop:
+        guide's "Which image an environment runs"). With --no-workstation, that image is another build's: say which, and
+        where to check it. Read after the pull; otherwise the pull has already moved the tag to this release's image."""
+        if not self.args.no_workstation:
             return
         try:
             found = self.system.run(["docker", "image", "inspect", "--format", "{{.Id}}", "tqa-runtime:workstation"],

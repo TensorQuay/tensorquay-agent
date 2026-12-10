@@ -388,7 +388,7 @@ class Yes(Case):
         # Nothing was asked: the scripted IO has no answers and would have failed.
         self.assertEqual((code, out.prompts), (0, []), out.text)
         names = [" ".join(command) for command in system.commands]
-        order = ["deploy/pull-images.sh --fake-model", "chown -R 1000:1000",
+        order = ["deploy/pull-images.sh --workstation --fake-model", "chown -R 1000:1000",
                  "up -d --no-build --wait",
                  "docker run -d --restart unless-stopped --name tqa-fake-model --network tqa_control"]
         positions = [next(i for i, name in enumerate(names) if part in name) for part in order]
@@ -617,9 +617,9 @@ class FilesAsTheGuideMakesThem(Case):
 
     def test_another_builds_workstation_on_the_host_is_named(self):
         # The gateway takes a tqa-runtime:workstation already on the host as this installation's Workstation (the
-        # guide's "Which image an environment runs"): without --workstation the installer says which image that is.
+        # guide's "Which image an environment runs"): with --no-workstation the installer says which image that is.
         other = "sha256:" + "d246e473fd79" + "0" * 52
-        code, out, system = self.run_installer(self.yes(), system=FakeSystem(workstation=other))
+        code, out, system = self.run_installer(self.yes("--no-workstation"), system=FakeSystem(workstation=other))
         self.assertEqual(code, 0, out.text)
         self.assertIn("This computer already has a Workstation image from another build (sha256:d246e473fd79)",
                       out.text)
@@ -632,11 +632,34 @@ class FilesAsTheGuideMakesThem(Case):
         self.assertNotIn("another build", out.text)
 
     def test_no_line_when_the_pull_brings_this_releases_workstation(self):
-        # With --workstation the pull tags this release's own image, so there's nothing to say.
-        code, out, _ = self.run_installer(self.yes("--workstation"), system=FakeSystem(
-            workstation="sha256:" + "e" * 64))
-        self.assertEqual(code, 0, out.text)
-        self.assertNotIn("another build", out.text)
+        # Without --no-workstation the pull tags this release's own image, so there's nothing to say.
+        for more in ((), ("--workstation",), ("--desktop",)):
+            with self.subTest(more):
+                shutil.rmtree(self.install_dir, ignore_errors=True)  # each run is a new installation
+                code, out, _ = self.run_installer(self.yes(*more), system=FakeSystem(
+                    workstation="sha256:" + "e" * 64))
+                self.assertEqual(code, 0, out.text)
+                self.assertNotIn("another build", out.text)
+
+    def test_workstation_is_pulled_unless_minimal_only_is_asked(self):
+        # INST-U-004: a new installation's agent has Workstation's data libraries and browser from its first task;
+        # --no-workstation keeps Minimal only, and --workstation (the earlier way) still works.
+        for more, flags in (((), ["--workstation"]), (("--workstation",), ["--workstation"]),
+                            (("--desktop",), ["--workstation", "--desktop"]), (("--no-workstation",), [])):
+            with self.subTest(more):
+                shutil.rmtree(self.install_dir, ignore_errors=True)  # each run is a new installation
+                code, out, system = self.run_installer(self.yes(*more))
+                self.assertEqual(code, 0, out.text)
+                pull = next(args for args in system.commands if args and args[0].endswith("pull-images.sh"))
+                self.assertEqual(pull[1:], [*flags, "--fake-model"])
+
+    def test_minimal_only_with_workstation_or_desktop_is_refused(self):
+        for more in (("--no-workstation", "--workstation"), ("--no-workstation", "--desktop")):
+            with self.subTest(more), self.assertRaises(SystemExit) as stopped, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                install.parse(self.yes(*more))
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn("--no-workstation can't go with --workstation or --desktop", err.getvalue())
 
     def test_a_failed_detection_names_the_step_and_writes_nothing(self):
         code, out, system = self.run_installer(self.yes(), system=FakeSystem(rootless=True, group_fails=True))

@@ -13,6 +13,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   text just above the message box, with the number of new items as a badge on it; its tooltip and its name for screen
   readers still say "Jump to latest" (with the count). The text keeps its full height, and nothing moves when the button
   shows or goes.
+- **A new installation gets Workstation by default (INST-U-004).** `deploy/install.sh` pulled only the Minimal
+  environment (a shell and Python) unless it was given `--workstation`, and it never asked, so a new installation's
+  agent had no data libraries, spreadsheets or browser. It now pulls Workstation too, which a task then runs in by
+  default; `--no-workstation` keeps Minimal only, about 3.3 GB less. `--workstation` still works.
 
 ### Fixed
 
