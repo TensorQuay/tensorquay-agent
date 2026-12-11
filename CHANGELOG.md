@@ -3,7 +3,16 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
 ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.4.0 (12 December 2026)
+
+Send now: a message you send while the agent works can go at once, stopping the run as Stop does, so the agent takes
+it as its next instruction. MicroVMs beside Docker in one command (`deploy/microvms.sh`, or `deploy/install.sh
+--microvms` for a new installation), and a microVM task's disk is now about as fast as the host's: the VM host image
+builds Firecracker from its source. A Desktop task's browser now stays as the agent left it when a run ends, and the
+Screen's Expand opens beside the chat. Also: a file or a photo can be sent with nothing typed, an upload to a microVM
+task never waits for a free slot, a Stop frees its slot at once, a local model's check says it can take a few minutes,
+and the PDF reader and the serialization and JSON libraries are updated. No database migration and no runtime protocol
+change.
 
 ### Added
 
@@ -97,6 +106,29 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   we treat it as reachable. RUSTSEC-2026-0649 concerns `RawValue`, which no code of ours uses. RUSTSEC-2026-0659 changes
   an error message only. No other crate changes. The update keeps the dependency audit (G-05) clean.
 
+### Upgrade notes
+
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.3.4's images.
+- **With microVMs, take this release's VM host image too.** It carries the new Firecracker, so every environment's
+  root filesystem is built again for it. On an installation made by `deploy/install.sh`, run `deploy/microvms.sh` from
+  this release's checkout after the restart: it pulls the VM host image and updates the `[firecracker]` section it
+  wrote (a section written or edited by hand is never replaced; there, pull with `--microvms` and set `vmm_image` to
+  the new image's ID, as [deploy/firecracker/README.md](deploy/firecracker/README.md) shows). When microVMs are where
+  new workspaces run, the gateway rebuilds the root filesystems at its start; otherwise Settings › Environments shows
+  them outdated and builds them when you ask. A microVM task starts once its environment's is ready. Going back to
+  18.3.4 means its VM host image again, and the root filesystems built again for it. Building the images from source
+  (`deploy/build-images.sh`) now compiles Firecracker, which takes a few minutes more.
+- **Nothing to change in a Docker-only installation that works.**
+
+### Known issues
+
+- **A command the agent runs stops after 30 seconds,** and the agent isn't told the limit: installing packages, a
+  build or a long script can end with "timeout" and nothing of what it printed. This is as in every release since
+  17.0. The next release lets a command run 2 minutes, or up to 10 when the agent asks, says so to the agent, and keeps
+  what a stopped command printed.
+
 ## 18.3.4 (4 December 2026)
 
 Fixes only: a model's check opened right after install shows its result, and two library updates, one of them for
@@ -131,11 +163,6 @@ a new advisory in the spreadsheet preview reader. No database migration and no p
   where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
   shows. No database migration: going back is pulling 18.3.3's images.
 - **Nothing to change in an installation that works.**
-- **MicroVMs: run `deploy/microvms.sh` with this release's version after the pull.** `gateway.toml` names the VM host
-  image by its ID, and that command pins the new one: its own Firecracker build, the faster disk. Until then, microVMs
-  keep starting with the old image at the old speed: the gateway sends an older image the configuration it can run.
-  Each microVM uses the new image from its next start. Building the images from source (`deploy/build-images.sh`) now
-  compiles Firecracker, which takes a few minutes more.
 
 ## 18.3.3 (2 December 2026)
 
