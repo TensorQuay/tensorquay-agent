@@ -8,9 +8,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 Send now: a message you send while the agent works can go at once, stopping the run as Stop does, so the agent takes
 it as its next instruction. MicroVMs beside Docker in one command (`deploy/microvms.sh`, or `deploy/install.sh
 --microvms` for a new installation), and a microVM task's disk is now about as fast as the host's: the VM host image
-builds Firecracker from its source. Also: an upload to a microVM task never waits for a free slot, a Stop frees its slot
-at once, a local model's check says it can take a few minutes, and the PDF reader and JSON library are updated. No
-database migration and no runtime protocol change.
+builds Firecracker from its source. A Desktop task's browser now stays as the agent left it when a run ends, and the
+Screen's Expand opens beside the chat. Also: a file or a photo can be sent with nothing typed, an upload to a microVM
+task never waits for a free slot, a Stop frees its slot at once, a local model's check says it can take a few minutes,
+and the PDF reader and the serialization and JSON libraries are updated. No database migration and no runtime protocol
+change.
 
 ### Added
 
@@ -116,7 +118,8 @@ database migration and no runtime protocol change.
   the new image's ID, as [deploy/firecracker/README.md](deploy/firecracker/README.md) shows). When microVMs are where
   new workspaces run, the gateway rebuilds the root filesystems at its start; otherwise Settings › Environments shows
   them outdated and builds them when you ask. A microVM task starts once its environment's is ready. Going back to
-  18.3.4 means its VM host image again, and the root filesystems built again for it.
+  18.3.4 means its VM host image again, and the root filesystems built again for it. Building the images from source
+  (`deploy/build-images.sh`) now compiles Firecracker, which takes a few minutes more.
 - **Nothing to change in a Docker-only installation that works.**
 
 ### Known issues
@@ -160,11 +163,6 @@ a new advisory in the spreadsheet preview reader. No database migration and no p
   where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
   shows. No database migration: going back is pulling 18.3.3's images.
 - **Nothing to change in an installation that works.**
-- **MicroVMs: run `deploy/microvms.sh` with this release's version after the pull.** `gateway.toml` names the VM host
-  image by its ID, and that command pins the new one: its own Firecracker build, the faster disk. Until then, microVMs
-  keep starting with the old image at the old speed: the gateway sends an older image the configuration it can run.
-  Each microVM uses the new image from its next start. Building the images from source (`deploy/build-images.sh`) now
-  compiles Firecracker, which takes a few minutes more.
 
 ## 18.3.3 (2 December 2026)
 
