@@ -53,8 +53,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **On a phone, a task's page follows the agent's answer again (WEB-U-567, WEB-E2E-157).** In Safari on an iPhone, the
   page stopped following as soon as a message was sent and showed "Jump to latest" with a growing count, though nobody
-  had scrolled: the browser moved the view to the top as the sent message took its place, and the page took that for
-  you scrolling up. Now only your own scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from
+  had scrolled: the browser moved the view to the top as the sent message took its place (and, on a busy phone, up a
+  little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from
   following; a move the browser makes by itself while the page updates is undone at once. A WebKit phone check now
   runs with every change.
 - **A file or a photo can be sent with nothing typed (WEB-U-566).** With a file attached and an empty message box,

@@ -311,8 +311,10 @@ describe("WEB-U-485 Jump to latest is the reader's scrolling, following isn't", 
 // agent worked, though nobody had scrolled. WebKit put the view at the transcript's top during the commit in which a
 // sent message replaced its pending copy, and the commit's own check took that for the reader (WEB-U-378). A move a
 // commit or a resize finds is the reader's only with their input on the transcript (a wheel, a touch, a key or a
-// pointer, within a second); otherwise the view goes back to the bottom. A scroll event still pauses without input
-// (the browser's find, a screen reader).
+// pointer, within a second); otherwise the view goes back to the bottom. Under load, WebKit also lifted the view 72 px
+// as a placeholder gave way to its tool card, and that scroll event came before the resize observer: a scroll event
+// with no input that comes with a content change goes back to the bottom too. A scroll event on content the page has
+// already followed still pauses without input (the browser's find, a screen reader).
 describe("WEB-U-567 a move the browser makes during an update never pauses following", () => {
   it("goes back to the bottom when a commit finds the view moved up by the browser", () => {
     const { region, update } = setup();
@@ -384,7 +386,36 @@ describe("WEB-U-567 a move the browser makes during an update never pauses follo
     expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
   });
 
-  it("still pauses for a scroll event with no input on the transcript (the browser's find, a screen reader)", () => {
+  it("goes back to the bottom when a scroll event finds the view moved up as the content changed", () => {
+    const { region, update, resize } = setup();
+    update(10);
+    expect(region.scrollTop).toBe(100);
+    // A placeholder gives way to its card: the browser lifts the view, then the content is taller than when placed.
+    region.scrollTop = 28;
+    resize(373);
+    fireEvent.scroll(region);
+    expect(region.scrollTop).toBe(173);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+    update(11, 400);
+    expect(region.scrollTop).toBe(200);
+  });
+
+  it("pauses for the reader's own scroll that comes as the content changes", () => {
+    const { region, update, resize } = setup();
+    update(10);
+    fireEvent.wheel(region);
+    region.scrollTop = 28;
+    resize(373);
+    fireEvent.scroll(region);
+    expect(region.scrollTop).toBe(28);
+    update(11, 400);
+    expect(region.scrollTop).toBe(28);
+    expect(
+      screen.getByRole("button", { name: /Jump to latest/ }),
+    ).toBeVisible();
+  });
+
+  it("still pauses for a scroll event with no input on content already followed (the browser's find, a screen reader)", () => {
     const { region, update } = setup();
     update(10);
     region.scrollTop = 0;

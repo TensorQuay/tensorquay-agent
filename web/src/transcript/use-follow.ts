@@ -32,8 +32,8 @@ function readerAbove(element: HTMLElement, placed: number) {
  * on the transcript (or Jump to latest). A browser moves the view by itself during an update too, and that never pauses
  * following: on an iPhone, WebKit put the transcript at its top as a sent message replaced its pending copy, and the
  * page stopped following with "Jump to latest · 445 new" (the owner's phone, 11 Dec 2026; WEB-U-567). A scroll event
- * still pauses following without input on the transcript: the browser's find, a screen reader or a link moves the view
- * for the reader then.
+ * still pauses following without input on the transcript, unless the content has changed since the page placed the
+ * view (see `onScroll`): the browser's find, a screen reader or a link moves the view for the reader then.
  */
 function movedByReader(element: HTMLElement) {
   return readerScrolling(element);
@@ -56,6 +56,8 @@ export function useFollow(sequence: number) {
   // Where the page last put the view. Its own scroll event comes a frame later, and the content may have grown by
   // then (WEB-U-219): only a reader moving above this pauses following.
   const placed = useRef(0);
+  // The content's height when the page placed the view: a move that comes with a change since is the browser's.
+  const placedHeight = useRef(0);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   // The latest sequence, for the resize observer, which is set up once.
   const latest = useRef(sequence);
@@ -80,6 +82,7 @@ export function useFollow(sequence: number) {
       element.scrollHeight - element.clientHeight,
     );
     placed.current = element.scrollTop;
+    placedHeight.current = element.scrollHeight;
   }
   useLayoutEffect(() => {
     if (following.current) follow();
@@ -121,6 +124,13 @@ export function useFollow(sequence: number) {
     setPausedAt(null);
     bottom(by === "reader");
   }
+  /**
+   * A view moved up pauses following, unless it moved with the content and without the reader. A browser moves the view
+   * by itself when content changes under it: under load, WebKit lifted an iPhone's view 72 px as a placeholder gave way
+   * to its tool card, and its scroll event comes before the resize observer in that frame (WEB-U-567). The view goes
+   * back to the bottom then. A move on content the page has already followed is the reader's, input or not (the
+   * browser's find, a screen reader, a link).
+   */
   function onScroll() {
     const element = ref.current;
     if (!element) return;
@@ -131,8 +141,15 @@ export function useFollow(sequence: number) {
       following.current &&
       element.scrollTop < placed.current - bottomThresholdPixels
     ) {
-      following.current = false;
-      setPausedAt(sequence);
+      if (
+        !movedByReader(element) &&
+        element.scrollHeight !== placedHeight.current
+      )
+        bottom();
+      else {
+        following.current = false;
+        setPausedAt(sequence);
+      }
     } else if (following.current) bottom();
   }
   return {
