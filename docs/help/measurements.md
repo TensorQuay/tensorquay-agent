@@ -82,6 +82,11 @@ connections don't build up (SOAK-001 to SOAK-005).
   18.3.0 was released on the soak's first 12.5 hours; we stopped it at 15 h 36 min to free the host for 18.3.1's
   builds. 1,859 runs completed and 14 failed, every one of them inside the three planned database outages, where the
   gateway refuses work it can't record. The gateway's memory stayed between 39 and 47 MB, its average flat.
+- **11 to 12 December 2026, release 18.4.0's final build: 24 hours, passed.** Docker containers and microVMs side by
+  side, with 239 Desktop tasks and 144 agent teams beside the usual load, through 1,328 injected faults of 10 kinds.
+  2,875 runs completed and 19 failed, every one of them inside the four planned database outages. Over the last 12
+  hours, one gateway lifetime, its memory grew 1.1 % (at most 44 MB), its open files didn't grow and its database
+  connections stayed within the pool's limits; every team and Desktop task left nothing behind once deleted.
 
 ## Local models without a GPU
 
