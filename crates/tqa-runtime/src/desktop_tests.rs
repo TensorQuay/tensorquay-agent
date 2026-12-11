@@ -314,22 +314,15 @@ async fn rt_i_053_the_reopened_browser_has_the_focus_before_the_reset_ends() -> 
 #[tokio::test]
 async fn rt_i_053_a_browser_that_never_takes_the_focus_is_waited_for_no_longer_than_the_bound()
 -> TestResult {
-    // Another process's window keeps the focus: the wait ends at its bound, and the reset goes on.
+    // Another process's window keeps the focus: the wait ends at its bound, and the reset goes on. The bound is a
+    // second, a hundred looks' worth: with 200 ms a loaded runner once fitted only two looks in (CI, 10 Dec 2026).
     let display = Focus::moving(&[None, Some(1)]);
     let x = XDo::new(display.clone());
     let started = std::time::Instant::now();
-    assert!(
-        !focused(
-            &x,
-            4_000,
-            Duration::from_millis(200),
-            Duration::from_millis(10)
-        )
-        .await
-    );
+    assert!(!focused(&x, 4_000, Duration::from_secs(1), Duration::from_millis(10)).await);
     let waited = started.elapsed();
     assert!(
-        waited >= Duration::from_millis(200) && waited < Duration::from_secs(5),
+        waited >= Duration::from_secs(1) && waited < Duration::from_secs(5),
         "{waited:?}"
     );
     assert!(display.asked.load(std::sync::atomic::Ordering::SeqCst) > 2);

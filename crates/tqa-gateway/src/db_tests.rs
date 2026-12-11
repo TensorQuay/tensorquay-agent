@@ -140,7 +140,7 @@ async fn gw_i_316_a_held_row_is_named_within_the_lock_bound(pool: PgPool) -> Tes
         .fetch_one(&mut other)
         .await?;
     sqlx::query("BEGIN").execute(&mut other).await?;
-    sqlx::query("UPDATE held SET n = 4242 WHERE id = 2")
+    sqlx::query("UPDATE held SET n = 987654321 WHERE id = 2")
         .execute(&mut other)
         .await?;
 
@@ -207,7 +207,8 @@ async fn gw_i_316_a_held_row_is_named_within_the_lock_bound(pool: PgPool) -> Tes
         Some("another client (statement not shown)"),
         "another client's statement may hold literals"
     );
-    assert!(!describe(&holders).contains("4242"));
+    // A literal no process id or duration repeats by chance ("4242" once did, in CI on 10 Dec 2026).
+    assert!(!describe(&holders).contains("987654321"));
     assert_eq!(
         GatewayError::from(error).code(),
         "store_unavailable",

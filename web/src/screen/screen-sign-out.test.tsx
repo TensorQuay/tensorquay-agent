@@ -145,9 +145,9 @@ describe("WEB-U-244 WEB-U-259 Clear the desktop browser's sign-ins", () => {
     );
   });
 
-  // A UX review before 17.0: each run ends signed out, so with no sign-in left the action says so instead of clearing
+  // A UX review before 17.0, reworded for 18.4.0: with nothing in the browser to clear the action says so instead of clearing
   // what is already clear; offered whenever the page can't tell (the prop's default).
-  it("says the browser is already signed out when no sign-in can remain", async () => {
+  it("says there is nothing to clear when no sign-in can remain", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");
     const shown = render(
       <ScreenPanel
@@ -167,7 +167,7 @@ describe("WEB-U-244 WEB-U-259 Clear the desktop browser's sign-ins", () => {
     });
     expect(item).toHaveAttribute("aria-disabled", "true");
     expect(item).toHaveAccessibleDescription(
-      /The browser is already signed out: each run ends that way\./,
+      /Nothing to clear: the browser hasn't been used since it started or was last cleared\./,
     );
     fireEvent.keyDown(item, { key: "Escape" });
     shown.rerender(<ScreenPanel conversationId="task-1" working={false} />);

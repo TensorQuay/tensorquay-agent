@@ -28,6 +28,22 @@ database migration and no runtime protocol change.
 
 ### Changed
 
+- **The Screen's Expand opens beside the chat, as a file does (WEB-U-565).** On a Desktop task, Expand on the Screen
+  tab opened a dialog over the page, while Expand on a file opens it wide beside the chat. Now both work the same way:
+  the screen opens beside the chat, **Full width** gives it the whole task area and **Show chat** brings the chat back,
+  and the ✕ or Escape goes back to the panel. The status line, Take over, Hand back and the ⋯ menu are there as before,
+  and the picture is sized so they stay in view. In a narrow window the panel already takes the column, so Expand is
+  not offered there.
+- **A Desktop task's browser stays as the agent left it when a run ends (RT-I-070, GW-I-412, WEB-U-476, TOOL-U-163).**
+  Until now every run's end closed the desktop's browser, cleared its sign-ins and reopened it blank, so a task whose
+  result was the page itself (music playing, a form filled in for you to check) ended on an empty browser. Now the
+  browser, its pages and its sign-ins stay when a run ends or is stopped, and you can look at the result or take over
+  from there. Sign-ins end when the desktop stops (after sitting idle, when its place is needed for a waiting Desktop
+  task, at the installation's time limit, or when the task is deleted) or when someone chooses **Clear the browser's
+  sign-ins**, which is now offered whenever a run or a Take over has used the browser since the last clear. "Keep the
+  sign-in for this task" keeps the desktop itself running between your messages. A new environment, a fork, another
+  task on the workspace and a person you share it with still start signed out. The agent is told that the browser
+  stays open. Between runs of one task, the agent can therefore use a site signed into earlier on that desktop.
 - **The PDF reader uses oxidize-pdf 5.7.0** (it was 5.6.0). A page whose content the file gives as `null`, which some
   writers produce for a blank page, now reads as an empty page (PDF-U-001); 5.6.0 refused it. The update also bounds the
   library's decoding of fax-compressed (CCITT) and JBIG2 image streams. The reader takes only text from the library, and
@@ -36,6 +52,11 @@ database migration and no runtime protocol change.
 
 ### Fixed
 
+- **A file or a photo can be sent with nothing typed (WEB-U-566).** With a file attached and an empty message box,
+  Send stayed unavailable until you typed something. Now Send (or Enter) works as soon as the upload has finished, on a
+  task and on New task, and while the agent works the file can wait as "Send after this". A message still needs
+  words for the agent, so the message says "See what I've attached." for you, in your language. Answering a team
+  lead's question still takes words.
 - **A microVM task's disk is about as fast as the host's (PERF-012, SBX-F-003, SBX-F-039, SBX-F-041).** Inside a
   microVM, every write was handled one request at a time and copied twice on the host before it reached the disk.
   Small random writes were throttled long before the disk was busy. The VM fell short of our bar of 70 % of the host's
@@ -72,6 +93,10 @@ database migration and no runtime protocol change.
 
 ### Security
 
+- **The serialization library is serde 1.0.230** (it was 1.0.229). Its author withdrew 1.0.229 on 8 December, when
+  1.0.230 came out. No advisory names 1.0.229 and no reason was published; 1.0.230's notes list two changes, neither
+  to how data is read or written: the code it generates drops one attribute, and its declared minimum Rust version
+  now matches its derive crate's. The update keeps the dependency audit (G-05) clean, which refuses a withdrawn crate.
 - **JSON is read with serde_json 1.0.157** (it was 1.0.151). Three advisories dated 6 December came out after 18.3.4.
   The one that matters here is RUSTSEC-2026-0650: a crafted JSON text could get past serde_json's nesting limit and
   overflow the stack, which stops the whole process. The gateway and the agent runtime read JSON from requests, models

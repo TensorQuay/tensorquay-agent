@@ -61,6 +61,15 @@ struct Supervisor {
     heartbeat: Option<Instant>,
     bootstrap_idle: bool,
     pending_message: Option<(UserTurn, Vec<tqa_types::HostKeyGrant>)>,
+    /// The task stopped keeping its desktop sign-in while a run went on (ADR-0039 section 6, amended 10 Dec 2026): that
+    /// run's end empties the browser, the one run's end that does. Held here, not on the session, so a registration
+    /// mid-run doesn't drop it.
+    release_at_run_end: bool,
+    /// No run has ended since this runtime started: the first end (the session's bootstrap) empties the browser, so a
+    /// runtime restart in the same sandbox starts signed out (ADR-0039 section 6, "Take over always finds the runtime's
+    /// browser"), unless the task keeps its sign-in. A session that starts by resuming an interrupted run empties it
+    /// before that run goes on instead, so the run's end keeps what the run left.
+    session_start_reset: bool,
     #[cfg(feature = "testing")]
     testing: crate::testing::TestingHooks,
 }
@@ -154,6 +163,8 @@ impl Supervisor {
             heartbeat: None,
             bootstrap_idle: false,
             pending_message: None,
+            release_at_run_end: false,
+            session_start_reset: true,
             #[cfg(feature = "testing")]
             testing: deps.testing,
         })

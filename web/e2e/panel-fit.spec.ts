@@ -174,12 +174,18 @@ test("WEB-E2E-128 the Screen menu at 390 stays aligned to its ⋯", async ({
   const panel = page.getByRole("region", { name: "Screen" });
   await expect(panel.getByRole("status").first()).toHaveText("Watching.");
   const { box, more } = await openMenu(page);
-  expect(Math.abs(box.right - (more.x + more.width))).toBeLessThanOrEqual(1);
+  // Under its ⋯ and across from it, inside the window. Its right edge met the ⋯'s while Expand stood before the ⋯;
+  // a phone's panel offers no Expand since 18.4.0 (WEB-U-565), so the ⋯ is nearer the left and the menu, wider than
+  // the room to the ⋯'s left, starts at the panel's edge.
+  expect(box.left).toBeLessThanOrEqual(more.x + more.width);
+  expect(box.right).toBeGreaterThanOrEqual(more.x);
+  expect(box.left).toBeGreaterThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(390);
   await capture(page, "screen-menu-live-390");
 });
 
-// The Screen's Expand: its dialog sits in the panel's markup, not its box; its ⋯ menu opens under the ⋯, in the window.
-test("WEB-E2E-128 the Screen menu in the expanded dialog opens under its ⋯", async ({
+// The Screen's Expand (the split, as a file's; WEB-U-565): its ⋯ menu opens under the ⋯, in the window.
+test("WEB-E2E-128 the Screen menu in the expanded screen opens under its ⋯", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -193,8 +199,9 @@ test("WEB-E2E-128 the Screen menu in the expanded dialog opens under its ⋯", a
     /^You have control\./,
   );
   await panel.getByRole("button", { name: "Expand" }).click();
-  const dialog = page.getByRole("dialog", { name: "Screen" });
-  const more = dialog.getByRole("button", {
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Full width" })).toBeVisible();
+  const more = panel.getByRole("button", {
     name: "More actions for the screen",
   });
   await more.click();

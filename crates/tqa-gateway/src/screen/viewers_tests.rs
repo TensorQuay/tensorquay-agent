@@ -211,7 +211,7 @@ fn gw_u_155_a_late_grant_says_so_and_a_closed_tab_is_never_granted()
 
 // TEST: GW-U-215
 #[test]
-fn gw_u_215_a_reset_that_kept_the_sign_in_grants_plain_and_keeps_the_desktop_from_giving_way()
+fn gw_u_215_a_reset_that_kept_the_browser_grants_plain_and_releases_the_desktop()
 -> Result<(), Box<dyn std::error::Error>> {
     let screens = Screens::<u8>::default();
     let id = task()?;
@@ -223,11 +223,12 @@ fn gw_u_215_a_reset_that_kept_the_sign_in_grants_plain_and_keeps_the_desktop_fro
     // A clean reset first: the profile is known empty, so the idle desktop may give way.
     screens.reset_done(&id, true, true);
     assert!(screens.may_retire(&id));
-    // A run ends with the task keeping its sign-in: the reset says kept. Control is granted plain (nothing is unclean:
-    // the profile is as the person chose), and the desktop no longer gives way, a sign-in being in it.
+    // A run ends and its reset says kept (every run's end since 18.4.0, ADR-0039 section 6, amended 10 Dec 2026).
+    // Control is granted plain (nothing is unclean), and the idle desktop is released: it gives way with what the
+    // agent left in it, unless its task keeps its sign-in, which the admission's own query leaves out (GW-I-308).
     screens.run_ended(&id);
     screens.kept_after_run(&id, true);
-    assert!(!screens.may_retire(&id));
+    assert!(screens.may_retire(&id));
     assert_eq!(
         screens.with(&id, |screen| screen.take_over(1, start)),
         Some(Ok(true))
@@ -238,7 +239,9 @@ fn gw_u_215_a_reset_that_kept_the_sign_in_grants_plain_and_keeps_the_desktop_fro
         screens.with(&id, |screen| screen.hand_back(1, start)),
         Some(Some(Duration::ZERO))
     );
-    // Sign out everywhere afterwards empties it: known empty again.
+    // Handed back: held for the next run, whose hand sign-in it may serve. Sign out everywhere afterwards empties it
+    // and releases it again.
+    assert!(!screens.may_retire(&id));
     screens.signed_out(&id, true, true);
     assert!(screens.may_retire(&id));
     Ok(())
@@ -585,11 +588,12 @@ async fn gw_u_196_the_due_mark_goes_with_the_sandbox_or_the_task()
 
 // TEST: GW-U-200
 /// Real-world use before 17.0 (17 Oct 2026): desktop tasks waited minutes for desktops whose tasks had finished. An
-/// idle desktop may give way to a waiting one only while its browser's profile is known empty: a clean run-end reset or
-/// sign-out came, and no Take over since (a hand sign-in serves the run after it, ADR-0039 section 6). Unknown is
-/// never empty: a task this gateway hasn't seen reset (after a restart too) or a new sandbox keeps its desktop.
+/// idle desktop may give way to a waiting one once it is released: a run's end (its browser kept, as every run's end
+/// does since 18.4.0, or emptied) or a sign-out came, and no Take over since (a hand sign-in serves the run after it,
+/// ADR-0039 section 6, amended 10 Dec 2026). Unknown is never released: a task this gateway hasn't seen end a run
+/// (after a restart too) or a new sandbox keeps its desktop.
 #[test]
-fn gw_u_200_a_desktop_gives_way_only_with_its_profile_known_empty()
+fn gw_u_200_a_desktop_gives_way_once_released_by_a_run_end()
 -> Result<(), Box<dyn std::error::Error>> {
     let screens = Screens::<u8>::default();
     let id = task()?;
@@ -617,7 +621,22 @@ fn gw_u_200_a_desktop_gives_way_only_with_its_profile_known_empty()
         "handed back, its sign-in kept for the next run"
     );
     screens.reset_done(&id, true, true);
-    assert!(screens.may_retire(&id), "the next run's end emptied it");
+    assert!(screens.may_retire(&id), "the next run's end released it");
+    // A Take over again, then a run's end that kept the browser (18.4.0): released as well.
+    let _ = screens
+        .with(&id, |screen| screen.open(1))
+        .ok_or("store")?
+        .map_err(|full| format!("{full:?}"))?;
+    assert_eq!(
+        screens.with(&id, |screen| screen.take_over(1, Instant::now())),
+        Some(Ok(true))
+    );
+    assert_eq!(screens.grant(&id, 1, true), Some(true));
+    screens.with(&id, |screen| screen.close(1, Instant::now()));
+    assert!(!screens.may_retire(&id), "handed back again");
+    screens.run_ended(&id);
+    screens.kept_after_run(&id, true);
+    assert!(screens.may_retire(&id), "a kept run's end released it");
     // A reset that couldn't empty the profile, then Sign out everywhere that did.
     screens.reset_done(&id, false, true);
     assert!(!screens.may_retire(&id));

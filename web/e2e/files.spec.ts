@@ -210,7 +210,8 @@ for (const [width, theme] of [
       .getByLabel("Choose files to attach")
       .setInputFiles([csv("sales.csv")]);
     await expect(page.getByText("sales.csv").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    // An uploaded file alone can be sent (WEB-U-566); this turn says what to do with it.
+    await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
     await message.fill("Summarise the sales files");
     await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
     await page.getByRole("button", { name: "Send" }).click();

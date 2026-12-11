@@ -255,10 +255,12 @@ pub(super) struct Screens<T> {
     /// was dropped idle and the next one started with nothing pending: `sec_059_a`'s lost sign-in, c16f). A task's mark
     /// goes with its reset, its sandbox (no reset comes from one that's gone) or the task.
     due: Mutex<std::collections::HashSet<ConversationId>>,
-    /// Tasks whose browser profile is known empty: a clean run-end reset or Sign out everywhere came, and no Take over
-    /// since (a hand sign-in serves the run after it). Only these may give way to a waiting desktop (ADR-0039 section
-    /// 10, amended 17 Oct 2026; GW-U-200). In memory only: after a restart none is known, which fails safe.
-    known_empty: Mutex<std::collections::HashSet<ConversationId>>,
+    /// Tasks whose idle desktop may give way to a waiting one: a run's end (its browser kept or emptied) or Sign out
+    /// everywhere came, and no Take over since (a hand sign-in serves the run after it). ADR-0039 section 10, amended
+    /// 17 Oct 2026 and 10 Dec 2026 (GW-U-200): since a run's end keeps the browser, a desktop gives way with what the
+    /// agent left in it, which ends with it; a task that keeps its sign-in never gives way (the admission's own query).
+    /// In memory only: after a restart none is released, which fails safe.
+    released: Mutex<std::collections::HashSet<ConversationId>>,
     /// Tasks whose last run-end reset said the browser didn't come back in time (GW-U-203, 16r's `sec_059_a`): a Take
     /// over is granted not ready, saying a sign-in now may not last, until a reset says the browser is ready. In memory
     /// only; a new sandbox starts its browser afresh.
@@ -271,7 +273,7 @@ impl<T> Default for Screens<T> {
             open: Mutex::new(HashMap::new()),
             unclean: Mutex::new(std::collections::HashSet::new()),
             due: Mutex::new(std::collections::HashSet::new()),
-            known_empty: Mutex::new(std::collections::HashSet::new()),
+            released: Mutex::new(std::collections::HashSet::new()),
             not_ready: Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -308,18 +310,19 @@ impl<T> Screens<T> {
         self.open.lock().ok()?.get_mut(conversation).map(change)
     }
 
-    /// Whether `conversation`'s idle desktop may give way to a waiting one: its profile is known empty (GW-U-200).
+    /// Whether `conversation`'s idle desktop may give way to a waiting one: released since its last Take over
+    /// (GW-U-200).
     pub(super) fn may_retire(&self, conversation: &ConversationId) -> bool {
         !self.taken_over(conversation)
             && self
-                .known_empty
+                .released
                 .lock()
                 .is_ok_and(|tasks| tasks.contains(conversation))
     }
 
-    fn set_known_empty(&self, conversation: &ConversationId, empty: bool) {
-        if let Ok(mut tasks) = self.known_empty.lock() {
-            if empty {
+    fn set_released(&self, conversation: &ConversationId, released: bool) {
+        if let Ok(mut tasks) = self.released.lock() {
+            if released {
                 tasks.insert(conversation.clone());
             } else {
                 tasks.remove(conversation);
@@ -345,7 +348,7 @@ impl<T> Screens<T> {
     /// a late grant stays late, and the task is marked so a later Take over is granted not ready too (GW-U-203).
     pub(super) fn reset_done(&self, conversation: &ConversationId, ok: bool, ready: bool) {
         self.mark(conversation, !ok);
-        self.set_known_empty(conversation, ok);
+        self.set_released(conversation, ok);
         self.set_due(conversation, false);
         Self::set(&self.not_ready, conversation, !ready);
         self.existing(conversation, |screen| {
@@ -356,10 +359,11 @@ impl<T> Screens<T> {
         });
     }
 
-    /// A run's end kept the browser's profile (the task keeps its sign-in): a waiting Take over is granted, nothing is
-    /// marked unclean, and the profile isn't known empty, so the idle desktop doesn't give way (GW-U-200).
+    /// A run's end kept the browser and its profile (every run's end since 18.4.0, ADR-0039 section 6, amended 10 Dec
+    /// 2026): a waiting Take over is granted, nothing is marked unclean, and the desktop is released, so idle it may give
+    /// way unless its task keeps its sign-in (GW-U-200).
     pub(super) fn kept_after_run(&self, conversation: &ConversationId, ready: bool) {
-        self.set_known_empty(conversation, false);
+        self.set_released(conversation, true);
         self.set_due(conversation, false);
         Self::set(&self.not_ready, conversation, !ready);
         self.existing(conversation, |screen| {
@@ -405,14 +409,14 @@ impl<T> Screens<T> {
         self.set_due(conversation, false);
         Self::set(&self.not_ready, conversation, false);
         // A new sandbox starts empty, but nothing has said so yet: known again at its first reset.
-        self.set_known_empty(conversation, false);
+        self.set_released(conversation, false);
     }
 
     /// `conversation`'s sandbox is gone: no reset will come from it. This also bounds the due marks, since a task whose
     /// environment has no desktop never sends one.
     pub(super) fn sandbox_gone(&self, conversation: &ConversationId) {
         self.set_due(conversation, false);
-        self.set_known_empty(conversation, false);
+        self.set_released(conversation, false);
         // Its browser goes with it; the next sandbox's first reset says how the new one is.
         Self::set(&self.not_ready, conversation, false);
     }
@@ -469,7 +473,7 @@ impl<T> Screens<T> {
                 .lock()
                 .is_ok_and(|tasks| tasks.contains(conversation));
         // A person has the screen: a sign-in may follow, and it serves the next run (GW-U-200).
-        self.set_known_empty(conversation, false);
+        self.set_released(conversation, false);
         self.with(conversation, |screen| {
             screen.grant_as(viewer, ready, unclean)
         })

@@ -19,6 +19,7 @@ import {
 
 import { ScreenChannel } from "./channel";
 import { closedState, retries, screenState } from "./screen-state";
+import { SplitHarness } from "./split-harness";
 import { useScreen } from "./use-screen";
 
 beforeEach(() => {
@@ -377,7 +378,7 @@ describe("WEB-U-242 the Screen panel", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.",
+        "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
       ),
     ).toBeVisible();
     expect(clients[0]?.viewOnly).toBe(false);
@@ -591,9 +592,15 @@ describe("WEB-U-242 the Screen panel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^Watching\.$/);
   });
 
-  it("expands the same live picture into a dialog and back, without a second connection", async () => {
+  // WEB-U-565: Expand opens the screen as a file opens (a split beside the chat, then the full width), the same panel
+  // made wider: never a dialog over the page, and never a second connection.
+  it("WEB-U-565 expands the same live picture as a split and back, without a dialog or a second connection", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");
-    render(<ScreenPanel conversationId="task-1" working={false} />);
+    render(
+      <SplitHarness>
+        <ScreenPanel conversationId="task-1" working={false} />
+      </SplitHarness>,
+    );
     await act(async () => {
       socket().open();
       await Promise.resolve();
@@ -602,22 +609,44 @@ describe("WEB-U-242 the Screen panel", () => {
     const picture = screen.getByRole("img", {
       name: "The agent's desktop, live",
     });
-    const expand = screen.getByRole("button", { name: "Expand" });
-    expand.focus();
-    fireEvent.click(expand);
-    const dialog = screen.getByRole("dialog", { name: "Screen" });
-    expect(within(dialog).getByRole("img")).toBe(picture);
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close dialog" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    // WEB-U-270: Expand stayed while the dialog was open, so the focus comes back to it.
-    expect(expand).toHaveFocus();
+    // The split's header, as a file's: its name takes the focus, then Full width and the way back.
+    expect(screen.getByRole("heading", { name: "Screen" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
+    expect(screen.getByRole("img")).toBe(picture);
+    const wide = screen.getByRole("button", { name: "Full width" });
+    fireEvent.click(wide);
+    const chat = screen.getByRole("button", { name: "Show chat" });
+    expect(chat).toHaveFocus();
+    expect(screen.getByText("The chat is hidden.")).toBeInTheDocument();
+    fireEvent.click(chat);
+    expect(screen.getByRole("button", { name: "Full width" })).toHaveFocus();
+    expect(screen.getByText("The chat is back.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the panel" }));
+    // WEB-U-270: back in the panel, the focus is on Expand again.
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
     expect(screen.getByRole("img", { name: "The agent's desktop, live" })).toBe(
       picture,
     );
     expect(FakeSocket.opened).toHaveLength(1);
     expect(clients).toHaveLength(1);
+  });
+
+  // Where the panel doesn't dock (a narrow window) it already takes the column: no Expand, as for a file.
+  it("WEB-U-565 offers no Expand where the panel doesn't dock", async () => {
+    const { ScreenPanel } = await import("./ScreenPanel");
+    render(<ScreenPanel conversationId="task-1" working={false} />);
+    await act(async () => {
+      socket().open();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => expect(clients).toHaveLength(1));
+    expect(
+      screen.getByRole("img", { name: "The agent's desktop, live" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
   });
 
   // A UX review before 17.0: another tab holds the screen; the line says what to do about it.
@@ -661,53 +690,51 @@ describe("WEB-U-242 the Screen panel", () => {
     );
   });
 
-  // A UX review before 17.0: Expand is the size a person signs in at, so the status and the controls go
-  // with the picture into the dialog; Expand itself stays in the panel, for the focus to come back to.
+  // A UX review before 17.0: Expand is the size a person signs in at, so the status and the controls are there
+  // with the picture, the same ones as in the panel.
   it("takes over, says so and hands back inside the expanded screen", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");
-    render(<ScreenPanel conversationId="task-1" working={false} />);
+    render(
+      <SplitHarness>
+        <ScreenPanel conversationId="task-1" working={false} />
+      </SplitHarness>,
+    );
     await act(async () => {
       socket().open();
       await Promise.resolve();
     });
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    const dialog = screen.getByRole("dialog", { name: "Screen" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
-      /^Watching\.$/,
-    );
+    expect(screen.getByRole("button", { name: "Full width" })).toBeVisible();
+    // One status line, expanded as in the panel.
     expect(screen.getAllByRole("status")).toHaveLength(1);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
+    expect(screen.getByRole("status")).toHaveTextContent(/^Watching\.$/);
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
     act(() =>
       socket().frame(
         JSON.stringify({ type: "control", holder: "you", reset_ok: false }),
       ),
     );
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
-      /^You have control\./,
-    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^You have control\./);
     expect(
-      within(dialog).getByText(
+      screen.getByText(
         "Earlier sign-ins may still be in this browser. Clear them before you sign in.",
       ),
     ).toBeVisible();
     expect(
-      within(dialog).getByText(
-        "A sign-in here lasts for the agent's next run only. Each run after that starts signed out.",
+      screen.getByText(
+        "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
       ),
     ).toBeVisible();
     expect(
-      within(dialog).getByRole("button", {
-        name: "More actions for the screen",
-      }),
+      screen.getByRole("button", { name: "More actions for the screen" }),
     ).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Hand back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hand back" }));
     act(() => socket().frame(control("none")));
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
+    expect(screen.getByRole("status")).toHaveTextContent(
       "You handed back the desktop. Send a message to let the agent carry on.",
     );
-    expect(
-      within(dialog).getByRole("button", { name: "Take over" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Full width" })).toBeVisible();
   });
 
   // WEB-U-544 (18.2.2): one Escape is the desktop's even in the page's first second. The time of the last Escape began
@@ -736,6 +763,8 @@ describe("WEB-U-242 the Screen panel", () => {
       clock.mockReturnValue(900);
       fireEvent.keyDown(desktop, { key: "Escape" });
       expect(clients[0]?.blur).toHaveBeenCalledOnce();
+      // Docked, the keyboard lands nowhere in the panel, as before: one more Escape never closes it (WEB-U-565).
+      expect(screen.getByRole("region", { name: "Screen" })).not.toHaveFocus();
       // Later, one alone is the desktop's again.
       clock.mockReturnValue(5_000);
       fireEvent.keyDown(desktop, { key: "Escape" });
@@ -745,46 +774,24 @@ describe("WEB-U-242 the Screen panel", () => {
     }
   });
 
-  // In the expanded screen, while this tab has control and the keyboard is in the screen, one Escape is the desktop's,
-  // whatever the screen client does with it; once the keyboard is back on the page (Escape twice), Escape closes the
-  // dialog. The close button always does.
-  it("keeps the expanded screen open for an Escape that belongs to the desktop", async () => {
-    const { ScreenPanel } = await import("./ScreenPanel");
-    render(<ScreenPanel conversationId="task-1" working={false} />);
-    await act(async () => {
-      socket().open();
-      await Promise.resolve();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    const dialog = screen.getByRole("dialog", { name: "Screen" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
-    act(() => socket().frame(control("you")));
-    // The screen client's own focusable surface, inside the picture, holds the keyboard.
-    const surface = document.createElement("canvas");
-    surface.tabIndex = 0;
-    within(dialog).getByRole("application").appendChild(surface);
-    surface.focus();
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
-    expect(screen.getByRole("dialog", { name: "Screen" })).toBeVisible();
-    // The keyboard back on the page: Escape closes it.
-    within(dialog).getByRole("button", { name: "Hand back" }).focus();
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  // The screen stops being live while expanded (the desktop stopped): the dialog closes, and the focus goes to the
-  // panel, not to the page's body.
+  // The screen stops being live while expanded (the desktop stopped): it goes back to the panel, and the focus goes
+  // to the panel, not to the page's body (Expand has gone with the picture).
   it("closes the expanded screen when it stops being live, with the focus on the panel", async () => {
     const { ScreenPanel } = await import("./ScreenPanel");
-    render(<ScreenPanel conversationId="task-1" working={false} />);
+    render(
+      <SplitHarness>
+        <ScreenPanel conversationId="task-1" working={false} />
+      </SplitHarness>,
+    );
     await act(async () => {
       socket().open();
       await Promise.resolve();
     });
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    expect(screen.getByRole("dialog", { name: "Screen" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Full width" })).toBeVisible();
     act(() => socket().shut(4409, "sandbox_not_running"));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full width" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Screen" })).toBeNull();
     expect(screen.getByRole("region", { name: "Screen" })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent(
       "The desktop isn't running. It starts when you send a message.",

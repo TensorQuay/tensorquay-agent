@@ -515,6 +515,7 @@ export function LiveConversation({
             value={actions.draft}
             onChange={actions.setDraft}
             attachments={attachments}
+            filesAlone={!team.outputs.asked}
             held={{
               held: held.held,
               dropped: held.dropped,
