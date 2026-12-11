@@ -271,52 +271,50 @@ It is one stored log per goal, deleted with the goal. It starts with its contrac
 Phase 10 did: E2E-SWARM-009 and E2E-SWARM-017 are its end-to-end rows, and the gateway and tool rows are numbered
 then.
 
-## 4a. Where each phase stands (4 Dec 2026)
+## 4a. Where each phase stands (11 Dec 2026)
 **Release 17.0** (3 Nov 2026) is the initial release and carries Phases 0 to 11. The releases since are 17.1 (7 Nov),
 17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0
 and 18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov), 18.3.0 and 18.3.1 (1 Dec), 18.3.2 and 18.3.3
-(2 Dec) and 18.3.4 (4 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
+(2 Dec), 18.3.4 (4 Dec) and 18.4.0 (11 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
 (§7). The builds before 17.0 were internal, the v1.0 candidate of October among them. A gate counts as reached only
 by its evaluation report in `docs/evals/` ([the list](evals/README.md)); the build names those pages use are
 explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 
 | Phase | Built | Gate |
 |---|---|---|
-| 0 Foundation | yes | reached (12 Nov 2026): technical criteria met on 12 Oct 2026, and the product owner approved the four documents (MS0) on 12 Nov 2026 |
-| 1 Walking skeleton | yes | reached (12 Oct 2026) |
-| 2 Robustness | yes | reached (12 Nov 2026): the one condition of 12 Oct, a soak that completes every end-of-run check, was met by cycle 17's 24-hour soak of 1 to 2 Nov 2026 |
-| 3 Safety | yes | reached (12 Oct 2026), Docker mode |
-| 4 Team | yes | reached (28 Sep 2026) |
-| 5 Local-model quality | yes | reached (11 Oct 2026) |
-| 6 Extensions | yes | reached (27 Sep 2026) |
-| 7 Channels | yes | reached (8 Oct 2026) |
-| 8 Firecracker | yes | reached (11 Oct 2026); PERF-012's microVM half waived by the product owner |
-| 9 Release hardening | yes | reached (11 Oct 2026), with the same waiver |
-| 10 Agent teams (v1.1) | yes, in 17.0; rounds in 18.1; experimental, off by default | reached (27 Nov 2026) on 18.2.1's evidence: a 24-hour soak with agent teams in its mix; one agent against a team, again on rounds, shows no gain for the cost, so teams stay experimental (`gate-10.md`) |
-| 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use (`gate-11.md`) |
+| 0 Foundation | yes | reached (12 Nov 2026): technical criteria met on 12 Oct 2026, and the product owner approved the four documents (MS0) on 12 Nov 2026 ([gate-0.md](evals/gate-0.md)) |
+| 1 Walking skeleton | yes | reached (12 Oct 2026) ([gate-1.md](evals/gate-1.md)) |
+| 2 Robustness | yes | reached (12 Nov 2026): the one condition of 12 Oct, a soak that completes every end-of-run check, was met by cycle 17's 24-hour soak of 1 to 2 Nov 2026 ([gate-2.md](evals/gate-2.md)) |
+| 3 Safety | yes | reached (12 Oct 2026), Docker mode ([gate-3.md](evals/gate-3.md)) |
+| 4 Team | yes | reached (28 Sep 2026) ([gate-4.md](evals/gate-4.md)) |
+| 5 Local-model quality | yes | reached (11 Oct 2026) ([gate-5.md](evals/gate-5.md)) |
+| 6 Extensions | yes | reached (27 Sep 2026) ([gate-6.md](evals/gate-6.md)) |
+| 7 Channels | yes | reached (8 Oct 2026) ([gate-7.md](evals/gate-7.md)) |
+| 8 Firecracker | yes | reached (11 Oct 2026); PERF-012's microVM half waived by the product owner, and met since 18.4.0 ([measurements](help/measurements.md#the-disk-inside-a-task)) ([gate-8.md](evals/gate-8.md)) |
+| 9 Release hardening | yes | reached (11 Oct 2026), with the same waiver, no longer needed since 18.4.0 ([gate-9.md](evals/gate-9.md)) |
+| 10 Agent teams (v1.1) | yes, in 17.0; rounds in 18.1; experimental, off by default | reached (27 Nov 2026) on 18.2.1's evidence: a 24-hour soak with agent teams in its mix; one agent against a team, again on rounds, shows no gain for the cost, so teams stay experimental ([gate-10.md](evals/gate-10.md)) |
+| 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use ([gate-11.md](evals/gate-11.md)) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (4 Dec 2026)
-**Done since 1 Dec 2026:** 18.3.1, a fix release (1 Dec: a Desktop task starts about 10 s sooner, an upgrade with
-microVMs chosen builds their root filesystems by itself, Where tasks run has two options); 18.3.2 and 18.3.3 (2 Dec:
-the installer on a root Docker daemon, and a newcomer's local model server on the same computer); 18.3.4 (4 Dec: a
-model's check opened right after install shows its result, and two library updates); the
-[measurements page](help/measurements.md); and the documentation site, live at https://agent.tensorquay.com since
-4 Dec. Each release was verified end to end on its final build (§7), and a 24-hour soak with microVMs beside Docker,
-agent teams and Desktops passed on 18.3.3's published images (3 to 4 Dec). The [CHANGELOG](../CHANGELOG.md) says what
-each changed.
+## 4b. What comes next (11 Dec 2026)
+**Done since 4 Dec 2026:** 18.4.0 (11 Dec): Send now on a message waiting for the agent; microVMs added by one
+command (`deploy/install.sh --microvms`, or `deploy/microvms.sh` on an installation), with the VM host image published
+by each release; a microVM task's disk about as fast as the host's, so PERF-012's microVM half, waived since
+11 Oct 2026, is met; an upload to a microVM task never waits for a free slot; a Stop frees its slot at once; GW-I-407's
+automated case; and oxidize-pdf 5.7.0. It was verified end to end on its final build (§7). Before it: 18.3.1 to 18.3.4
+(1 to 4 Dec), the [measurements page](help/measurements.md) and the documentation site, live at
+https://agent.tensorquay.com since 4 Dec. The [CHANGELOG](../CHANGELOG.md) says what each release changed.
 
 **Dropped (the product owner, 4 Dec 2026):** moving a workspace between Docker and microVMs. A workspace keeps the
 backend it was made with; the choice on Settings › Environments applies to new workspaces
 ([design note](design/workspace-move.md), kept for the record).
 
-In this order (agreed with the product owner, 1 Dec 2026, and 4 Dec for the first item):
-1. **Release 18.4.0:**
-   - **Send now** on a message waiting for the agent: the run stops and the waiting messages go out as its next
-     instruction (the product owner, 30 Nov 2026).
-   - **MicroVMs added by one command** (`deploy/install.sh --microvms`), and releases publish the VM host image.
-   - An automated case for 18.3.1's root filesystems built after an upgrade (GW-I-407, on a KVM host); oxidize-pdf
-     5.7.0 with the PDF reader's tests; the model check's time on a computer without a GPU.
+In this order (agreed with the product owner, 1 Dec 2026; the first item on 9 and 10 Dec):
+1. **Release 18.4.1, a fix release:**
+   - A command the agent runs may take 2 minutes, or up to 10 when the agent asks; the agent is told the limit, and a
+     stopped command keeps what it printed (the product owner, 9 Dec 2026).
+   - `fetch_url` reads a page whose server names Latin-1 or windows-1252 as its encoding (issue #95).
+   - An old `.xls` spreadsheet says why it isn't previewed and how to see it (issue #94).
 2. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
    ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
    network stays the one hard guardrail. Its [design note](design/company-rules.md) is written.
