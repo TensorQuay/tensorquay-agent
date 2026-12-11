@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { readerScrolled } from "../ui/OverlayScrollbar";
+import { readerScrolled, readerScrolling } from "../ui/OverlayScrollbar";
 
 const bottomThresholdPixels = 24;
 
@@ -17,13 +17,36 @@ function nothingBelow(element: HTMLElement) {
 /**
  * Whether the reader has moved the view up since the page put it there, before their scroll event (a frame later) has
  * come: a commit or a resize in between would undo their scroll (WEB-U-378). A view clamped by shorter content has
- * nothing below, so that is never taken for the reader.
+ * nothing below, so that is never taken for the reader; nor is a view found moved with no input of theirs (WEB-U-567).
  */
 function readerAbove(element: HTMLElement, placed: number) {
   return (
-    element.scrollTop < placed - bottomThresholdPixels && !nothingBelow(element)
+    movedByReader(element) &&
+    element.scrollTop < placed - bottomThresholdPixels &&
+    !nothingBelow(element)
   );
 }
+
+/**
+ * Whether a move a commit or a resize finds is the reader's own: within a second of their wheel, touch, key or pointer
+ * on the transcript (or Jump to latest). A browser moves the view by itself during an update too, and that never pauses
+ * following: on an iPhone, WebKit put the transcript at its top as a sent message replaced its pending copy, and the
+ * page stopped following with "Jump to latest · 445 new" (the owner's phone, 11 Dec 2026; WEB-U-567). A scroll event
+ * still pauses following without input on the transcript: the browser's find, a screen reader or a link moves the view
+ * for the reader then.
+ */
+function movedByReader(element: HTMLElement) {
+  return readerScrolling(element);
+}
+
+/** The reader's own input on the transcript (the overlay bar listens for it too). */
+const readerInput = [
+  "wheel",
+  "touchstart",
+  "touchmove",
+  "keydown",
+  "pointerdown",
+] as const;
 
 /** Follows committed message and composer layouts until the reader scrolls up; jumps are immediate. */
 export function useFollow(sequence: number) {
@@ -81,6 +104,16 @@ export function useFollow(sequence: number) {
     if (ref.current) observer.observe(ref.current);
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const intent = () => readerScrolled(element);
+    for (const kind of readerInput)
+      element.addEventListener(kind, intent, { passive: true });
+    return () => {
+      for (const kind of readerInput) element.removeEventListener(kind, intent);
+    };
   }, []);
   /** Follows again from the bottom: the reader's Jump to latest (`"reader"`), or the page's own, as a send is. */
   function resume(by: "reader" | "page" = "page") {

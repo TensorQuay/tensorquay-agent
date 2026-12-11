@@ -66,6 +66,13 @@ function setup() {
   };
 }
 
+/** The reader moves the view, by a wheel on the transcript as they would: only their own input pauses following. */
+function readerScroll(region: HTMLElement, top: number) {
+  fireEvent.wheel(region);
+  region.scrollTop = top;
+  fireEvent.scroll(region);
+}
+
 describe("WEB-U-015 transcript follow mode", () => {
   it("follows delayed content size changes, preserves a paused reader and releases observation", () => {
     let changed: (() => void) | undefined;
@@ -84,8 +91,7 @@ describe("WEB-U-015 transcript follow mode", () => {
     resize(1200);
     act(() => changed?.());
     expect(region.scrollTop).toBe(1000);
-    region.scrollTop = 100;
-    fireEvent.scroll(region);
+    readerScroll(region, 100);
     resize(1400);
     act(() => changed?.());
     expect(region.scrollTop).toBe(100);
@@ -110,8 +116,7 @@ describe("WEB-U-015 transcript follow mode", () => {
     const { region, resize, viewport } = setup();
     resize(1200);
     act(() => changed?.());
-    region.scrollTop = 100;
-    fireEvent.scroll(region);
+    readerScroll(region, 100);
     expect(
       screen.getByRole("button", { name: /Jump to latest/ }),
     ).toBeVisible();
@@ -138,8 +143,7 @@ describe("WEB-U-015 transcript follow mode", () => {
     update(100);
     update(100, 1400);
     expect(region.scrollTop).toBe(1200);
-    region.scrollTop = 100;
-    fireEvent.scroll(region);
+    readerScroll(region, 100);
     update(100, 1600);
     expect(region.scrollTop).toBe(100);
     expect(
@@ -161,8 +165,7 @@ describe("WEB-U-015 transcript follow mode", () => {
     (button) => {
       const { region, update } = setup();
       update(100);
-      region.scrollTop = 100;
-      fireEvent.scroll(region);
+      readerScroll(region, 100);
       update(107);
       expect(region.scrollTop).toBe(100);
       expect(
@@ -181,11 +184,9 @@ describe("WEB-U-015 transcript follow mode", () => {
   it("resumes when the reader returns to the bottom threshold", () => {
     const { region, update } = setup();
     update(100);
-    region.scrollTop = 0;
-    fireEvent.scroll(region);
+    readerScroll(region, 0);
     update(105);
-    region.scrollTop = region.scrollHeight - region.clientHeight - 1;
-    fireEvent.scroll(region);
+    readerScroll(region, region.scrollHeight - region.clientHeight - 1);
     update(106);
     expect(region.scrollTop).toBe(region.scrollHeight - region.clientHeight);
     expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
@@ -214,8 +215,7 @@ describe("WEB-U-219 follow survives growth before its own scroll event", () => {
   it("still pauses when the reader scrolls up above where the page put the view", () => {
     const { region, update } = setup();
     update(10);
-    region.scrollTop = 40;
-    fireEvent.scroll(region);
+    readerScroll(region, 40);
     expect(
       screen.getByRole("button", { name: /Jump to latest/ }),
     ).toBeVisible();
@@ -233,6 +233,7 @@ describe("WEB-U-378 a reader's scroll up survives a change before its scroll eve
     const { region, update } = setup();
     update(10);
     expect(region.scrollTop).toBe(100);
+    fireEvent.wheel(region);
     region.scrollTop = 0;
     update(11, 900);
     expect(region.scrollTop).toBe(0);
@@ -256,6 +257,7 @@ describe("WEB-U-378 a reader's scroll up survives a change before its scroll eve
     );
     const { region, update, resize } = setup();
     update(10);
+    fireEvent.wheel(region);
     region.scrollTop = 0;
     resize(900);
     act(() => changed?.());
@@ -283,21 +285,114 @@ describe("WEB-U-378 a reader's scroll up survives a change before its scroll eve
 // tells the bar; the page following new output, and a send moving the view to the reply, never do.
 describe("WEB-U-485 Jump to latest is the reader's scrolling, following isn't", () => {
   it("tells the bar for Jump to latest only", () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     const { region, update } = setup();
     update(50);
     expect(region.scrollTop).toBe(500);
     expect(readerScrolling(region)).toBe(false);
-    region.scrollTop = 0;
-    fireEvent.scroll(region);
+    readerScroll(region, 0);
+    // A second and more later, so the reader's own wheel is over.
+    now += 1001;
     update(60);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(region.scrollTop).toBe(600);
     expect(readerScrolling(region)).toBe(false);
-    region.scrollTop = 0;
-    fireEvent.scroll(region);
+    readerScroll(region, 0);
+    now += 1001;
     update(70);
     fireEvent.click(screen.getByRole("button", { name: /Jump to latest/ }));
     expect(region.scrollTop).toBe(700);
     expect(readerScrolling(region)).toBe(true);
+  });
+});
+
+// WEB-U-567 (the owner's phone, 11 Dec 2026): on an iPhone the transcript showed "Jump to latest · 445 new" while the
+// agent worked, though nobody had scrolled. WebKit put the view at the transcript's top during the commit in which a
+// sent message replaced its pending copy, and the commit's own check took that for the reader (WEB-U-378). A move a
+// commit or a resize finds is the reader's only with their input on the transcript (a wheel, a touch, a key or a
+// pointer, within a second); otherwise the view goes back to the bottom. A scroll event still pauses without input
+// (the browser's find, a screen reader).
+describe("WEB-U-567 a move the browser makes during an update never pauses following", () => {
+  it("goes back to the bottom when a commit finds the view moved up by the browser", () => {
+    const { region, update } = setup();
+    update(10);
+    expect(region.scrollTop).toBe(100);
+    region.scrollTop = 0;
+    update(11, 900);
+    expect(region.scrollTop).toBe(700);
+    fireEvent.scroll(region);
+    expect(region.scrollTop).toBe(700);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it("goes back to the bottom when a resize finds the view moved up by the browser", () => {
+    let changed: (() => void) | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          changed = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { region, update, resize } = setup();
+    update(10);
+    region.scrollTop = 0;
+    resize(900);
+    act(() => changed?.());
+    expect(region.scrollTop).toBe(700);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it.each([
+    "wheel",
+    "touchStart",
+    "touchMove",
+    "keyDown",
+    "pointerDown",
+  ] as const)(
+    "keeps the reader's place for their %s when a commit lands before their scroll event",
+    (input) => {
+      const { region, update } = setup();
+      update(10);
+      fireEvent[input](region);
+      region.scrollTop = 0;
+      update(12, 900);
+      expect(region.scrollTop).toBe(0);
+      // Paused at that commit: the next one counts as new.
+      update(13, 1000);
+      expect(region.scrollTop).toBe(0);
+      expect(
+        screen.getByRole("button", { name: "Jump to latest (1 new)" }),
+      ).toBeVisible();
+    },
+  );
+
+  it("takes a move a commit finds more than a second after the reader's input for the browser's", () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const { region, update } = setup();
+    update(10);
+    fireEvent.touchStart(region);
+    now += 1001;
+    region.scrollTop = 0;
+    update(11, 900);
+    expect(region.scrollTop).toBe(700);
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+  });
+
+  it("still pauses for a scroll event with no input on the transcript (the browser's find, a screen reader)", () => {
+    const { region, update } = setup();
+    update(10);
+    region.scrollTop = 0;
+    fireEvent.scroll(region);
+    update(11, 900);
+    expect(region.scrollTop).toBe(0);
+    expect(
+      screen.getByRole("button", { name: /Jump to latest/ }),
+    ).toBeVisible();
   });
 });

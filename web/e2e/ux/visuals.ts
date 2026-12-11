@@ -63,6 +63,8 @@ export async function liveVisual(page: Page, theme: string) {
   await page
     .getByRole("region", { name: "Transcript", exact: true })
     .evaluate((element) => {
+      // The reader's own scroll: only their input pauses following (WEB-U-567).
+      element.dispatchEvent(new WheelEvent("wheel"));
       element.scrollTop = element.scrollHeight;
     });
   await phase(page, "following");
@@ -72,6 +74,8 @@ export async function finishedVisuals(page: Page, theme: string) {
   await page
     .getByRole("region", { name: "Transcript", exact: true })
     .evaluate((element) => {
+      // The reader's own scroll: only their input pauses following (WEB-U-567).
+      element.dispatchEvent(new WheelEvent("wheel"));
       element.scrollTop = 0;
     });
   await visual(

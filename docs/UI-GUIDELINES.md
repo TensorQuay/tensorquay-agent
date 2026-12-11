@@ -374,7 +374,9 @@ drawings except the brand mark.
   starts, and its caret ends there.
 - The transcript follows new content while the reader is at the bottom; scrolling up pauses it and shows a
   "Jump to latest" button, with the count of new items only when there are any ("Jump to latest · 3 new", never
-  "(0 new)"); sending a message resumes following (ARCHITECTURE §11). The button is a round ↓ (`IconAction`, round)
+  "(0 new)"); sending a message resumes following (ARCHITECTURE §11). Only the reader's own scrolling pauses it: a
+  move the browser makes by itself while the page updates (WebKit on a phone, as a sent message replaces its pending
+  copy) is undone, never taken for the reader (WEB-U-567). The button is a round ↓ (`IconAction`, round)
   floating over the transcript's last lines, centred, 12 px above the composer, raised (`--surface-raised`, the Send
   outline's 35 % ink edge, the shared elevation) so it reads on the page and on a message bubble alike; its name and
   tooltip are the words above, and the count shows as a small `--ink` badge on its upper right (99+ past 99). It takes
