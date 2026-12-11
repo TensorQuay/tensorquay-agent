@@ -21,6 +21,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Changed
 
+- **Jump to latest floats over the text as a round ↓ button (WEB-U-015, WEB-E2E-132).** Scrolled up in a task, the
+  page showed a "Jump to latest" button on a row of its own above the message box: a band about 80 px tall that hid the
+  last lines of the text and made the transcript shorter each time it appeared. It is now a small round ↓ floating over
+  the text just above the message box, with the number of new items as a badge on it; its tooltip and its name for
+  screen readers still say "Jump to latest" (with the count). The text keeps its full height, and nothing moves when
+  the button shows or goes.
 - **The Screen's Expand opens beside the chat, as a file does (WEB-U-565).** On a Desktop task, Expand on the Screen
   tab opened a dialog over the page, while Expand on a file opens it wide beside the chat. Now both work the same way:
   the screen opens beside the chat, **Full width** gives it the whole task area and **Show chat** brings the chat back,

@@ -163,10 +163,50 @@
 .conversation-page > .composer {
   margin-top: var(--space-3);
 }
+/* Jump to latest (owner, 11 Dec 2026): a round ↓ floating over the transcript's last lines, 12 px above the composer.
+   Its row takes no room (no height, and the column's gap before it given back), so the transcript keeps its whole height
+   and nothing moves when it shows or goes; the button lies over the transcript, raised by the shared elevation. */
 .follow-controls {
-  display: flex;
-  justify-content: center;
+  position: relative;
+  z-index: 2;
   flex-shrink: 0;
+  height: 0;
+  margin-top: calc(-1 * var(--space-1));
+}
+.follow-jump {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+}
+/* Raised, with the Send outline's 35 % ink edge, so the disc stands out on the page and on a message's --surface bubble
+   alike (a --surface disc vanished on one, 11 Dec 2026). */
+.follow-jump .button.icon-button {
+  background-color: var(--surface-raised);
+  border-color: color-mix(
+    in srgb,
+    var(--ink) var(--inactive-share),
+    transparent
+  );
+  box-shadow: var(--elevation);
+}
+/* The count of new items, on the disc's upper right; the button's name says it (WEB-U-015). */
+.follow-count {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  right: calc(-1 * var(--space-1));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-4);
+  height: var(--space-4);
+  padding: 0 var(--space-1);
+  border-radius: var(--pill-radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+  pointer-events: none;
 }
 .user-message {
   align-self: flex-end;

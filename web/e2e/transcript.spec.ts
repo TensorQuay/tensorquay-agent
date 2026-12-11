@@ -211,6 +211,7 @@ test("WEB-U-015 pauses during streaming and keeps the shell fixed at every deskt
   await expect(
     page.getByRole("button", { name: /Jump to latest · [1-9][\d\u202f]* new/ }),
   ).toBeVisible();
+  await evidence(page, "follow-paused-new-count");
   await expect(page.getByLabel("Run status")).toHaveText("Done", {
     timeout: 20_000,
   });
