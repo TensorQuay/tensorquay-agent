@@ -5,8 +5,23 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Changed
+
+- **Jump to latest floats over the text as a round ↓ button (WEB-U-015, WEB-E2E-132).** Scrolled up in a task, the page
+  showed a "Jump to latest" button on a row of its own above the message box: a band about 80 px tall that hid the last
+  lines of the text and made the transcript shorter each time it appeared. It is now a small round ↓ floating over the
+  text just above the message box, with the number of new items as a badge on it; its tooltip and its name for screen
+  readers still say "Jump to latest" (with the count). The text keeps its full height, and nothing moves when the button
+  shows or goes.
+
 ### Fixed
 
+- **On a phone, a task's page follows the agent's answer again (WEB-U-567, WEB-E2E-157).** In Safari on an iPhone, the
+  page stopped following as soon as a message was sent and showed "Jump to latest" with a growing count, though nobody
+  had scrolled: the browser moved the view to the top as the sent message took its place (and, on a busy phone, up a
+  little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
+  scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
+  by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
 - **`fetch_url` reads a page in the charset its server names (TOOL-U-164, issue #95).** A page served as
   `charset=iso-8859-1` or `windows-1252`, still common on older sites, was refused as "not UTF-8 text" although the
   server said how to read it. It now decodes as a browser shows it, by the labels the WHATWG Encoding Standard reads as

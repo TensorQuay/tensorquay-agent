@@ -30,6 +30,9 @@ export async function liveVisual(page: Page, theme: string) {
     const region = element.closest(".transcript-scroll");
     if (!region)
       throw new Error("Activity must belong to the transcript scroll region");
+    // The reader's own scroll (WEB-U-567): without input, a scroll that lands as the stream grows is the browser's,
+    // and following takes the view back down.
+    region.dispatchEvent(new WheelEvent("wheel"));
     region.scrollTop +=
       element.getBoundingClientRect().top -
       region.getBoundingClientRect().top -
@@ -63,6 +66,8 @@ export async function liveVisual(page: Page, theme: string) {
   await page
     .getByRole("region", { name: "Transcript", exact: true })
     .evaluate((element) => {
+      // The reader's own scroll: only their input pauses following (WEB-U-567).
+      element.dispatchEvent(new WheelEvent("wheel"));
       element.scrollTop = element.scrollHeight;
     });
   await phase(page, "following");
@@ -72,6 +77,8 @@ export async function finishedVisuals(page: Page, theme: string) {
   await page
     .getByRole("region", { name: "Transcript", exact: true })
     .evaluate((element) => {
+      // The reader's own scroll: only their input pauses following (WEB-U-567).
+      element.dispatchEvent(new WheelEvent("wheel"));
       element.scrollTop = 0;
     });
   await visual(

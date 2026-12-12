@@ -3,3 +3,8 @@
   display: inline-block;
   width: 7ch;
 }
+/* The transcript's overlay scrollbar shows for a second after the reader scrolls (WEB-U-485), and the flow scrolls as
+   the reader right before each picture: whether it is still shown would be a matter of timing. Its own e2e covers it. */
+.overlay-scrollbar {
+  visibility: hidden;
+}
