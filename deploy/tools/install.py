@@ -480,8 +480,12 @@ class Installer:
             command.append("--fake-model")
         return command
 
-    def step(self, name, args, timeout):
+    def step(self, name, args, timeout, *, pull=False):
+        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018)."""
         try:
+            if pull:
+                return shell.run_pull(self.system, self.io, args, env=commands_environment(), capture=True,
+                                      timeout=timeout)
             return self.system.run(args, env=commands_environment(), capture=True, timeout=timeout)
         except subprocess.CalledProcessError as error:
             report = text_io.StringIO()
@@ -665,14 +669,14 @@ class Installer:
 
     def start(self, images):
         if not images["TQA_RUNTIME_IMAGE"].startswith("sha256:"):
-            self.step("Pulling the runtime image", ["docker", "pull", images["TQA_RUNTIME_IMAGE"]], 3600)
+            self.step("Pulling the runtime image", ["docker", "pull", images["TQA_RUNTIME_IMAGE"]], 3600, pull=True)
         self.step("Giving the container account its files", [
             "docker", "run", "--rm", "--network", "none", "--user", "0:0", "--mount",
             "type=bind,source={},target=/install".format(self.install_dir), TOYBOX,
             "chown", "-R", "1000:1000", "/install/storage", "/install/install.key", "/install/secrets.toml"], 300)
         gateway = images["TQA_GATEWAY_IMAGE"]
         if not (gateway.startswith("sha256:") or gateway.endswith(":local")):
-            self.step("Pulling the gateway and web images", self.compose("pull", "gateway", "web"), 3600)
+            self.step("Pulling the gateway and web images", self.compose("pull", "gateway", "web"), 3600, pull=True)
         self.io.say("Starting…")
         self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900)
         if self.fake:

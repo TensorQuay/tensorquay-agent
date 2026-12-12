@@ -90,8 +90,12 @@ class MicroVMs:
         self.gateway_toml = self.install_dir / "gateway.toml"
         self.env = {}
 
-    def step(self, name, args, timeout):
+    def step(self, name, args, timeout, *, pull=False):
+        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018)."""
         try:
+            if pull:
+                return shell.run_pull(self.system, self.io, args, env=install.commands_environment(), capture=True,
+                                      timeout=timeout)
             return self.system.run(args, env=install.commands_environment(), capture=True, timeout=timeout)
         except subprocess.CalledProcessError as error:
             report = text_io.StringIO()
@@ -148,7 +152,7 @@ class MicroVMs:
         registry = os.environ.get("TQA_IMAGE_REGISTRY", "ghcr.io/tensorquay")
         repository = "{}/tensorquay-agent-vmm".format(registry)
         self.step("Pulling the VM host image", ["docker", "pull", "--quiet", "{}:{}".format(repository, version)],
-                  3600)
+                  3600, pull=True)
         digests = self.step("Reading the VM host image's digest", [
             "docker", "image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}",
             "{}:{}".format(repository, version)], 60).split()

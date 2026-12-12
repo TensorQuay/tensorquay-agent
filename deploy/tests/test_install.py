@@ -79,7 +79,10 @@ class FakeSystem:
 
     def __init__(self, *, rootless=False, probe=None, bootstrap=201, up_fails=None, ready_after=1,
                  busy_ports=(), detail=None, group_fails=False, workstation=None, uid=1000, accounts=None,
-                 setup_required=True, test_model=None, unreachable=0, platform="linux", lan="192.0.2.10"):
+                 setup_required=True, test_model=None, unreachable=0, platform="linux", lan="192.0.2.10",
+                 pull_errors=()):
+        # Each `docker compose pull` fails with the next of these, as the daemon says it, until none is left.
+        self.pull_errors = list(pull_errors)
         # This computer's own uid, and its accounts by uid (uid 1000's name, when another person has it).
         self.own_uid = uid
         self.accounts = accounts or {}
@@ -138,6 +141,8 @@ class FakeSystem:
                     raise shell.CommandFailed(args, 1, "couldn't find {}".format(path))
             if "up" in args and self.up_fails is not None:
                 raise shell.CommandFailed(args, 1, self.up_fails(env))
+            if "pull" in args and self.pull_errors:
+                raise shell.CommandFailed(args, 1, "Error response from daemon: " + self.pull_errors.pop(0) + "\n")
             return ""
         if args == ["docker", "image", "inspect", "--format", "{{.Id}}", "tqa-runtime:workstation"]:
             if self.workstation is None:

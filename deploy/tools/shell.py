@@ -1,7 +1,8 @@
 """What the installer (install.py) and the integration harness (deploy/tests/compose.py) print about a command that
 failed: its name and its last stderr lines, with the installation's secrets removed. One copy, imported by both.
 Also the installer's two refusals, Refused and StepFailed: here, so install.py run as __main__ and imported again by
-microvms.py raises and catches the same classes."""
+microvms.py raises and catches the same classes; and run_pull, the one retry an image pull gets."""
+import re
 import shlex
 import subprocess
 import sys
@@ -9,6 +10,16 @@ import sys
 STDERR_TAIL_LINES = 40
 # The generated database password and bootstrap token, and the harness's stack password.
 SECRET_NAMES = ("TQA_POSTGRES_PASSWORD", "TQA_BOOTSTRAP_TOKEN", "TQA_STACK_PASSWORD")
+# A registry that didn't answer in time, dropped the connection or was briefly unavailable (502, 503, 504), in the
+# container engine's words (18.4.0's release check met one: "net/http: timeout awaiting response headers", and the
+# registry answered at once a minute later). A pull that fails so is tried once more after PULL_RETRY_SECONDS
+# (REL-U-018); any other failure (no such release, no access) is final at once. deploy/pull-images.sh matches the same
+# words.
+TRANSIENT_PULL = re.compile(r"timeout awaiting response headers|TLS handshake timeout|Client\.Timeout exceeded|"
+                            r"i/o timeout|context deadline exceeded|request canceled while waiting for connection|"
+                            r"connection reset by peer|unexpected EOF|"
+                            r"502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout")
+PULL_RETRY_SECONDS = 10
 
 
 class Refused(Exception):
@@ -53,3 +64,16 @@ def command_failure(args, env, error, file=None, extra=()):
         detail = detail.decode("utf-8", errors="replace")
     if detail:
         print("\n".join(redact(detail, env, extra).splitlines()[-STDERR_TAIL_LINES:]), file=file)
+
+
+def run_pull(system, io, args, **options):
+    """`system.run(args, **options)` for an image pull, run once more after PULL_RETRY_SECONDS when the registry timed
+    out or dropped the connection (TRANSIENT_PULL), saying so; any other failure, or a second one, raises as it came."""
+    try:
+        return system.run(args, **options)
+    except subprocess.CalledProcessError as error:
+        if not TRANSIENT_PULL.search(error.stderr or ""):
+            raise
+    io.say("The image registry didn't answer in time; trying once more in {} s…".format(PULL_RETRY_SECONDS))
+    system.sleep(PULL_RETRY_SECONDS)
+    return system.run(args, **options)
