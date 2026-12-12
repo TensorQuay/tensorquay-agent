@@ -5,6 +5,41 @@ fn args(given: &[&str]) -> Vec<String> {
 }
 
 // TEST: RT-I-076
+/// Several arguments each reach the watcher's shell whole, as the agent typed them (WEB-E2E-160's kept stack, 13 Dec
+/// 2026: `tqa-watch sh -c "while :; do …; done"` ran `sh -c while :; do …` and ended at once on a syntax error).
+/// Plain words stay as they are; one argument is the shell's own text, as before.
+#[test]
+fn rt_i_076_tqa_watch_keeps_each_argument_whole() -> Result<(), Box<dyn std::error::Error>> {
+    let command = |given: &[&str]| match parse_args(&args(given)) {
+        Ok(Action::Ask(Request::Start { command })) => Ok(command),
+        other => Err(format!("{other:?}")),
+    };
+    assert_eq!(
+        command(&["python3", "watch_chat.py", "--every", "5"])?,
+        "python3 watch_chat.py --every 5"
+    );
+    assert_eq!(
+        command(&["tail -f log | grep new"])?,
+        "tail -f log | grep new"
+    );
+    let run = command(&["printf", "[%s]", "a b", "it's", "$HOME", "x;y", ""])?;
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&run)
+        .output()?;
+    assert_eq!(
+        String::from_utf8(output.stdout)?,
+        "[a b][it's][$HOME][x;y][]",
+        "{run}"
+    );
+    assert_eq!(
+        command(&["sh", "-c", "while :; do echo hi; done"])?,
+        "sh -c 'while :; do echo hi; done'"
+    );
+    Ok(())
+}
+
+// TEST: RT-I-076
 /// `tqa-watch`'s arguments: a command (quoted or not) starts a watcher; `--list`, `--stop <id>`, nothing or `--help`
 /// for the usage; anything else is refused.
 #[test]
