@@ -11,6 +11,10 @@
 //!   again; `[tasks] task_messages_per_hour` bounds a task's sends in any hour (`429 task_messages_limit` with
 //!   Retry-After, never marked retryable), 0 turns them off; an agent team's helper may neither list nor send
 //!   (`403 team_helper`).
+//! - GW-I-422: files go with a task message as a person's attachments: read from the sender's workspace, placed in
+//!   the target's `uploads/` with a person's upload rules (a taken name gets the next free one, nothing is overwritten)
+//!   before its turn, which lists them. A missing, too large or escaping path, or more than 32 files, refuses the
+//!   whole send with the file named, before anything is placed or sent.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -546,5 +550,156 @@ async fn gw_i_421_a_team_helper_neither_lists_nor_sends(pool: PgPool) -> TestRes
         );
         Ok(())
     }))
+    .await
+}
+
+/// Files at most 2 KiB each: a small install's upload limit.
+const SMALL_UPLOADS: &str = "[files]\nupload_bytes=2048\nuploads_bytes=8192\n";
+
+/// A task's workspace directory, made if it isn't there yet.
+async fn workspace_dir(
+    f: &Fixture,
+    task: &ConversationId,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let id: uuid::Uuid =
+        sqlx::query_scalar("SELECT workspace_id FROM conversations WHERE id = $1::uuid")
+            .bind(task.as_str())
+            .fetch_one(&f.pool)
+            .await?;
+    let path = f
+        .config_storage_root()
+        .join("workspaces")
+        .join(id.to_string());
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+fn put(root: &std::path::Path, path: &str, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let path = root.join(path);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, bytes)?;
+    Ok(())
+}
+
+/// The names in a workspace's `uploads/`, sorted.
+fn uploads(root: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("uploads"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
+
+// TEST: GW-I-422
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_422_files_go_with_a_task_message_as_a_person_s_attachments(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(pool, None, SMALL_UPLOADS, async |f| {
+        let (owner, _) = f.admin().await?;
+        let chat = f.gateway.create_for_user(owner.id, "Shop chat", "local").await?;
+        let sales = f.gateway.create_for_user(owner.id, "Sales quotes", "local").await?;
+        let _sender = f.runtime(&chat).await?;
+        let mut target = f.runtime(&sales).await?;
+        let (from, to) = (workspace_dir(f, &chat.id).await?, workspace_dir(f, &sales.id).await?);
+        put(&from, "photos/chair.jpg", b"a photo of an oak chair")?;
+        put(&from, "notes.txt", b"3 chairs, oak, by Friday")?;
+        put(&to, "uploads/chair.jpg", b"the target's own chair.jpg")?;
+        let token = token(f, &chat.id)?;
+        let path = format!("/runtime/tasks/{}/messages", sales.id);
+        let body = json!({"text": "A quote, please.", "attachments": ["photos/chair.jpg", "notes.txt"]});
+        let (status, answer) =
+            as_task(f, (Method::POST, &path), &token, (Some(body), Some("k-1"))).await?;
+        assert_eq!(status, 200, "{answer}");
+        let ClientFrame::UserMessage { attachments, origin, .. } = target.action().await? else {
+            return Err("expected the message as the target's turn".into());
+        };
+        assert!(matches!(origin.as_deref(), Some(TurnOrigin::Task { .. })), "{origin:?}");
+        // Placed with a person's rules: the taken name got another, nothing was overwritten.
+        assert_eq!(attachments.len(), 2, "{attachments:?}");
+        assert_eq!(attachments[1], "uploads/notes.txt");
+        assert!(attachments[0].starts_with("uploads/chair") && attachments[0] != "uploads/chair.jpg", "{attachments:?}");
+        assert_eq!(std::fs::read(to.join(&attachments[0]))?, b"a photo of an oak chair");
+        assert_eq!(std::fs::read(to.join("uploads/chair.jpg"))?, b"the target's own chair.jpg");
+        assert_eq!(std::fs::read(to.join("uploads/notes.txt"))?, b"3 chairs, oak, by Friday");
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-422
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_422_a_bad_file_refuses_the_whole_send_before_anything_goes(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        None,
+        SMALL_UPLOADS,
+        async |f| {
+            let (owner, _) = f.admin().await?;
+            let chat = f
+                .gateway
+                .create_for_user(owner.id, "Shop chat", "local")
+                .await?;
+            let sales = f
+                .gateway
+                .create_for_user(owner.id, "Sales quotes", "local")
+                .await?;
+            let _sender = f.runtime(&chat).await?;
+            let mut target = f.runtime(&sales).await?;
+            let (from, to) = (
+                workspace_dir(f, &chat.id).await?,
+                workspace_dir(f, &sales.id).await?,
+            );
+            put(&from, "good.txt", b"fine")?;
+            put(&from, "big.bin", &[7_u8; 4096])?;
+            let token = token(f, &chat.id)?;
+            let path = format!("/runtime/tasks/{}/messages", sales.id);
+            let send = |attachments: Value, key: &'static str| {
+                let body = json!({"text": "Files.", "attachments": attachments});
+                as_task(f, (Method::POST, &path), &token, (Some(body), Some(key)))
+            };
+            let refused = |answer: &Value| {
+                (
+                    answer["error"]["code"].clone(),
+                    answer["error"]["details"]["path"].clone(),
+                )
+            };
+            let (status, answer) = send(json!(["good.txt", "missing.txt"]), "k-1").await?;
+            assert_eq!(
+                (status, refused(&answer)),
+                (404, (json!("not_found"), json!("missing.txt"))),
+                "{answer}"
+            );
+            let (status, answer) = send(json!(["good.txt", "big.bin"]), "k-2").await?;
+            assert_eq!(
+                (status, refused(&answer)),
+                (413, (json!("upload_too_large"), json!("big.bin"))),
+                "{answer}"
+            );
+            for (n, escaping) in ["../outside.txt", "/etc/hostname", "a//b"]
+                .into_iter()
+                .enumerate()
+            {
+                let key = ["k-3", "k-4", "k-5"][n];
+                let (status, answer) = send(json!([escaping]), key).await?;
+                assert_eq!(status, 400, "{escaping}: {answer}");
+            }
+            let many: Vec<String> = (0..33).map(|n| format!("f{n}.txt")).collect();
+            let (status, answer) = send(json!(many), "k-6").await?;
+            assert_eq!(status, 400, "{answer}");
+            // Nothing was placed and nothing was sent.
+            assert!(uploads(&to).is_empty(), "{:?}", uploads(&to));
+            assert!(target.try_action(QUIET).await?.is_none(), "nothing sent");
+            Ok(())
+        },
+    ))
     .await
 }
