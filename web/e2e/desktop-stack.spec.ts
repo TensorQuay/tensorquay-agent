@@ -731,3 +731,68 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
   expect(checked).toContain("own browser: stopped");
   expect(checked).toContain("desktop browser: running");
 });
+
+/** A workspace file's text, or null while it doesn't exist. */
+async function fileText(page: Page, id: string, path: string) {
+  const response = await page.request.get(
+    `/api/v1/conversations/${id}/files/content?path=${encodeURIComponent(path)}`,
+  );
+  if (!response.ok()) return null;
+  return ((await response.json()) as { text: string | null }).text?.trim() ?? null;
+}
+
+// WEB-E2E-160 (ADR-0042): a watcher wakes its own task. The Product Owner's Desktop task of 12 Dec 2026 couldn't stay
+// awake for a web chat: a watcher its agent started in the background was stopped when its command returned, and
+// nothing in the sandbox could wake the task. The scripted agent (DESK-W) starts one watcher as agents do today
+// (`nohup … &`), which the runtime stops by design, and one with `tqa-watch`, which must keep running and turn each new
+// chat file into a wake. A chat message is an upload `uploads/chat-<n>.txt`, as the stand-in for a page's new message.
+test("WEB-E2E-160 a watcher started with tqa-watch keeps running and wakes its task", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("The driver must supply the stack origin");
+  test.setTimeout(budget(1, 300_000));
+  const id = await task(page, baseURL, "DESK-W a watcher wakes its task");
+  await expect
+    .poll(() => counted(page, id, "run.completed"), { timeout: afterStart(180_000) })
+    .toBe(1);
+  const said = JSON.stringify(await journal(page, id));
+  expect(said, "the plain watcher ran while its command did").toMatch(/plain watcher beat: \d+/);
+  // The plain background watcher is gone once its command returned (by design: ADR-0039 section 10's reaper).
+  const plain = await fileText(page, id, "plain-beat");
+  await page.waitForTimeout(4_000);
+  expect(await fileText(page, id, "plain-beat"), "the plain watcher stopped").toBe(plain);
+  console.log(`MEASURE WEB-E2E-160 the plain watcher's last beat: ${plain}, 4 s later: unchanged`);
+
+  expect(said, "tqa-watch started the watcher").toContain("tqa-watch exit: 0");
+  // The watcher started with tqa-watch keeps beating after its command and the run ended.
+  const first = await fileText(page, id, "watch-beat");
+  expect(first, "the watcher wrote its beat").not.toBeNull();
+  await page.waitForTimeout(5_000);
+  expect(await fileText(page, id, "watch-beat"), "the watcher still runs").not.toBe(first);
+
+  // A new chat message wakes the task with the watcher's line, within 8 s (the watcher polls every 2 s).
+  const since = Date.now();
+  const uploaded = await page.request.post(
+    `/api/v1/conversations/${id}/uploads?name=chat-1.txt`,
+    {
+      headers: { Origin: baseURL, "content-type": "application/octet-stream" },
+      data: Buffer.from("Anna: is the shop open today?"),
+    },
+  );
+  expect(uploaded.status()).toBe(201);
+  await expect
+    .poll(() => counted(page, id, "message.user"), { timeout: scaled(30_000), intervals: [200] })
+    .toBe(2);
+  const woke = Date.now() - since;
+  console.log(`MEASURE WEB-E2E-160 the chat message woke the task ${woke} ms after it arrived`);
+  expect.soft(woke, "woken within 8 s").toBeLessThan(8_000);
+  const wake = (await journal(page, id))
+    .filter((item) => item.event?.type === "message.user")
+    .at(-1);
+  expect(JSON.stringify(wake)).toContain("New chat message: Anna: is the shop open today?");
+  await expect
+    .poll(() => counted(page, id, "run.completed"), { timeout: scaled(60_000) })
+    .toBe(2);
+  expect(JSON.stringify(await journal(page, id))).toContain("Answered the chat message.");
+});
