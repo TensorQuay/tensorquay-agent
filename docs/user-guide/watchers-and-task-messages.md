@@ -17,7 +17,8 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   the agent stopped it, you stopped it, or the task's sandbox ended.
 - While watchers run, the task's header says **Watching: …** with how many there are and their commands. **Stop watchers** stops them all.
 - A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
-  **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it.
+  **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it. A watcher's wakes that
+  wait together go to the agent as one turn, and those of a watcher that was stopped are dropped.
 - A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
   your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is

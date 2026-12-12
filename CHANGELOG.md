@@ -15,7 +15,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   wakes the task with that line as its next turn, at most once every 10 seconds. The agent reads what happened, acts
   and goes idle again; nothing is spent while nothing happens. Every agent's instructions say how to wait this way. The
   transcript shows each watcher's start and end, and each wake as the watcher's ("Watcher w1"), never the person's; the
-  task's header says "Watching: N", lists the commands and has Stop watchers. At most 3 run at once in a task. A
+  task's header says "Watching: N", lists the commands and has Stop watchers. Wakes that wait behind a run go
+  together as one turn, and a watcher the agent or you stopped wakes the task no more. At most 3 run at once in a task. A
   running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit, and
   `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
   release has no watchers and works as before.
