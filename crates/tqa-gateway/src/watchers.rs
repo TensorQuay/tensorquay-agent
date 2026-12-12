@@ -170,6 +170,35 @@ async fn work(
     }
 }
 
+/// Whether the task's sandbox runs a watcher: one whose start was journaled in this sandbox (give or take the clocks,
+/// as the idle check counts) and whose end wasn't. Such a sandbox keeps its slot (ADR-0042).
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn watching(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    let rows = sqlx::query!(
+        "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\" FROM events e \
+         JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
+         AND e.ts >= s.created_at - interval '30 seconds' \
+         AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
+        conversation
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut live = std::collections::BTreeSet::new();
+    for row in rows {
+        if row.kind == "watcher.started" {
+            live.insert(row.watcher);
+        } else {
+            live.remove(&row.watcher);
+        }
+    }
+    Ok(!live.is_empty())
+}
+
 /// Sends `turn` as the task's owner's, under a key of its own: it waits behind a run in progress as any message does.
 async fn deliver(
     state: &State,

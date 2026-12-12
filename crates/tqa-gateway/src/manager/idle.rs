@@ -101,10 +101,8 @@ impl Idle {
                 self.watching.insert(watcher.clone());
                 self.since = self.clock.now();
             }
-            Event::WatcherEnded { watcher, .. } => {
-                if self.watching.remove(watcher) {
-                    self.since = self.clock.now();
-                }
+            Event::WatcherEnded { watcher, .. } if self.watching.remove(watcher) => {
+                self.since = self.clock.now();
             }
             _ => {}
         }
