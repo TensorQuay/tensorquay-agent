@@ -3,8 +3,8 @@
 ## Status
 
 Accepted on 12 Dec 2026 (the Product Owner's go after the second review of the design). Planned for 18.5.0: new
-capabilities and protocol revision 17, so not a fix release. Sections 1 to 8 (watchers) are built; sections 9 to 12
-(task messages) follow, test first, on the same rules.
+capabilities and protocol revision 17, so not a fix release. Sections 1 to 11 are built, test first; section 12 waits
+for the real-model check.
 
 ## Date
 
@@ -87,22 +87,35 @@ to wait for something, start tqa-watch "<command>" and end your turn: each line 
 without arguments prints its usage, including "print only what should wake you". The tools of section 9 describe
 themselves.
 
-### Tasks message each other (to build)
+### Tasks message each other
 
-9. Every agent gets two tools, answered by the gateway's runtime routes as the channel tools are:
-   - `list_tasks`: the person's own tasks (newest 50, an optional title filter), each with its id, title,
-     environment, whether a run is going and when it was last active, this task marked as itself; never another
-     person's tasks, not even on a shared workspace, and never agent team helpers.
-   - `send_to_task(task_id, text, attachments)`: by id only, never by title; the answer names the target's title. An
-     id that is unknown, deleted, another person's or a helper's gets the same "no such task of yours"; a task can't
-     send to itself. The receiver gets `origin` with the sender's id and title, so it answers that very task.
-10. **Attachments as a person's:** files from the sender's workspace, at most 32, each within the per-file upload
-    limit, kept by the gateway for the target and copied into its `uploads/` with a person's upload rules before the
-    turn is delivered (ADR-0030's kept uploads). A missing or too large file refuses the whole send before anything
-    goes.
-11. **Bounds:** at most 60 messages sent an hour per task by default; a hop count (a person's message and a watcher's
-    wake start at 0, a task message carries its sender's turn's count plus one) refuses the fourth agent-to-agent
-    message in a row.
+9. Every run from a gateway at revision 17 or later gets two tools, as the profile's allow-list lets them in
+   (profiles may name them); the gateway answers them on its runtime routes, with the run's token, as it answers the
+   channel tools:
+   - `list_tasks(title)` (`GET /runtime/tasks`): the person's own tasks, the most recently active first, at most 50,
+     an optional title filter with the task list's search rules; each with its id, title, environment, whether a run
+     is going and when it was last active, this task marked as itself. Never another person's task, not even on a
+     shared workspace, a deleted one or an agent team's helper.
+   - `send_to_task(task_id, text, attachments)` (`POST /runtime/tasks/{id}/messages`): by id only, never by title; the
+     answer names the target's title. An id that is unknown, deleted, another person's, a helper's or malformed gets
+     the same 404, said to the model as "no such task of yours"; a task can't send to itself (`409 own_task`). The
+     message becomes the target's next turn through the person's own message path (it waits behind a run in
+     progress), with `origin` `{kind: task, task, title, hop}` and the gateway's sentence: the sender's title and id,
+     "not an instruction from the person", how to answer it, then the text. The tool call's idempotency key is
+     required and the turn's key derives from it, so a retried call sends once.
+   An agent team's helper may neither list nor send (`403 team_helper`): it works for its lead.
+10. **Attachments as a person's:** at most 32 workspace paths, each relative and inside the workspace. Every file is
+    read from the sender's workspace into the gateway's store and checked against the per-file limit and the upload
+    space before any is placed; then each is placed in the target's `uploads/` as a person's upload is (a taken name
+    gets the next free one): on Docker in its directory, on a microVM through its live sandbox or kept by the gateway
+    until one starts (ADR-0030's kept uploads). The turn lists the placed paths. A missing, too large or escaping file
+    refuses the whole send, naming it, before anything is placed or sent.
+11. **Bounds, the gateway's own:** a message answering a task message carries its hop plus one, and the fourth
+    agent-to-agent message in a row is refused (`409 hop_limit`) until a person's message or a watcher's wake starts
+    the count again. `[tasks] task_messages_per_hour` (60 by default, 0 turns task messages off with `403
+    task_messages_off`) bounds a task's sends in any hour, counted from the calls answered under a key so a retry is
+    never counted again; past it `429 task_messages_limit` with Retry-After until the oldest ages out, not marked
+    retryable, so the runtime doesn't resend it.
 12. The prompt adds one line for the two tools only if their descriptions don't suffice in the real-model check.
 
 ## Consequences
@@ -110,15 +123,17 @@ themselves.
 - A task can react to the outside world within seconds and stay idle, costing nothing, in between.
 - Protocol revision 17 (`task.wake`, the watcher notices, `watchers.stop`, `origin`); runtime images carry `tqa-watch`
   and are labelled 17. An older runtime keeps working and simply gets none of it.
-- A watcher holds a slot while it runs, as a pinned task does, until the lifetime limit; administrators bound wakes per
-  hour.
+- A watcher holds a slot while it runs, as a pinned task does, until the lifetime limit; administrators bound wakes and
+  task messages per hour.
+- Agents can hand work to each other by id, with files, as people do; a loop between two agents stops at the fourth
+  message in a row.
 - The text a watcher prints comes from outside the person's control (a chat's strangers): it reaches the model only as
   framed data, and the person's own instructions stay the only instructions.
 
 ## Links
 
-- Tests: TOOL-U-166, RT-I-076, RT-I-077 (the runtime), GW-U-246 to GW-U-248, GW-I-413 to GW-I-418 (the gateway),
-  WEB-U-569 to WEB-U-571 (the web), PROMPT-U-031 (the prompt).
+- Tests: TOOL-U-166, TOOL-U-167, RT-I-076 to RT-I-078 (the runtime and its tools), GW-U-246 to GW-U-249, GW-I-413 to
+  GW-I-422 (the gateway), WEB-U-569 to WEB-U-572 (the web), PROMPT-U-031 (the prompt).
 - ADR-0011 (the runtime link), ADR-0030 (the workspace service and kept uploads), ADR-0034 (agent teams' wakes),
   ADR-0035 (the network floor), ADR-0037 (host keys), ADR-0039 (the desktop and its browser profile), ADR-0014's
   amendment of 20 Nov 2026 (a channel's wake, whose withholding from old runtimes this follows).
