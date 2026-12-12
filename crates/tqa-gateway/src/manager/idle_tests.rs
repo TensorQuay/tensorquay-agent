@@ -97,3 +97,68 @@ async fn gw_i_066_a_run_that_ends_within_the_grace_retires_as_idle()
     assert_eq!(idle.lifetime(cap), Lifetime::Retire);
     Ok(())
 }
+
+fn at(ts: &str, event: Event) -> ServerFrame {
+    ServerFrame::Event {
+        seq: 1.into(),
+        run_id: None,
+        step: None,
+        ts: ts.into(),
+        event,
+    }
+}
+
+// TEST: GW-U-248
+/// A sandbox whose watcher runs isn't idle (ADR-0042): from its watcher's start to its end, then idle time counts from
+/// that end. A watcher journaled before this sandbox started was an earlier sandbox's and keeps nothing; a sandbox
+/// started again has none.
+#[tokio::test(start_paused = true)]
+async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
+-> Result<(), Box<dyn std::error::Error>> {
+    let window = Duration::from_mins(10);
+    let instant =
+        |ts: &str| time::OffsetDateTime::parse(ts, &time::format_description::well_known::Rfc3339);
+    let started = instant("2026-12-12T10:00:00Z")?;
+    let watcher = |name: &str| Event::WatcherStarted {
+        watcher: name.into(),
+        command: "watch".into(),
+    };
+    let ended = |name: &str| Event::WatcherEnded {
+        watcher: name.into(),
+        reason: tqa_types::WatcherEndReason::StoppedByAgent,
+        status: None,
+    };
+    let mut idle = fresh();
+    idle.instance(started);
+    idle.observe(&at("2026-12-12T10:01:00Z", watcher("w1")))?;
+    tokio::time::advance(window * 3).await;
+    assert!(!idle.expired(window), "its watcher runs");
+    idle.observe(&at("2026-12-12T10:40:00Z", ended("w1")))?;
+    tokio::time::advance(window - Duration::from_secs(1)).await;
+    assert!(
+        !idle.expired(window),
+        "idle time counts from the watcher's end"
+    );
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(idle.expired(window));
+
+    // An earlier sandbox's watcher, journaled before this one started, never ended: it keeps nothing.
+    let mut idle = fresh();
+    idle.instance(started);
+    idle.observe(&at("2026-12-12T09:00:00Z", watcher("w1")))?;
+    tokio::time::advance(window).await;
+    assert!(idle.expired(window));
+
+    // A sandbox started again has no watcher.
+    let mut idle = fresh();
+    idle.instance(started);
+    idle.observe(&at("2026-12-12T10:01:00Z", watcher("w2")))?;
+    idle.instance(instant("2026-12-12T11:00:00Z")?);
+    tokio::time::advance(window).await;
+    assert!(idle.expired(window), "a new instance");
+    idle.observe(&at("2026-12-12T11:01:00Z", watcher("w1")))?;
+    idle.started_now();
+    tokio::time::advance(window).await;
+    assert!(idle.expired(window), "a recreated sandbox");
+    Ok(())
+}

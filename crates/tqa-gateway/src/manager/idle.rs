@@ -92,6 +92,9 @@ impl Idle {
         Ok(())
     }
 
+    /// The sandbox's start by the wall clock (ADR-0042; nothing yet).
+    pub fn instance(&mut self, _created: time::OffsetDateTime) {}
+
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.
     pub fn started_now(&mut self) {
         self.started = self.clock.now();
