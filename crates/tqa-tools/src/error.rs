@@ -44,6 +44,10 @@ pub enum ToolError {
     /// The configured deadline elapsed.
     #[error("tool deadline elapsed")]
     Timeout,
+    /// A shell command ran to its time limit and was stopped (TOOL-U-006): the model reads the limit it reached, how to
+    /// ask for more and what the command printed before; logs read `Display`, the same as [`Self::Timeout`]'s.
+    #[error("tool deadline elapsed")]
+    CommandTimeout(StoppedOutput),
     /// The caller cancelled the operation.
     #[error("tool cancelled")]
     Cancelled,
@@ -85,14 +89,37 @@ pub enum ToolError {
     Unsupported(String),
 }
 
+/// What a stopped command printed, after the notice that leads it. The model reads it whole, within the shell's own
+/// output cap; its `Debug` gives only its size, so no log holds a command's output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoppedOutput(String);
+impl StoppedOutput {
+    pub(crate) const fn new(text: String) -> Self {
+        Self(text)
+    }
+    /// The notice, then what the command printed.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+impl std::fmt::Debug for StoppedOutput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "StoppedOutput({} bytes)", self.0.len())
+    }
+}
+
 impl ToolError {
-    /// Returns the actionable tool failure for the model, at most 500 characters.
+    /// Returns the actionable tool failure for the model, at most 500 characters; a stopped command's output is the
+    /// shell's, bounded by its own output cap.
     /// Callers put content-free constraint details in errors, never file contents.
     /// The agent loop renders failures with this method; logs use `Display`.
     #[must_use]
     pub fn model_message(&self) -> String {
         const MAX_ERROR_CHARS: usize = 500;
         let reason = match self {
+            // The code leads, as for every failure; what the command printed follows whole.
+            Self::CommandTimeout(stopped) => return format!("{}: {}", self.code(), stopped.text()),
             Self::Denied(reason)
             | Self::PathInvalid(reason)
             | Self::Io(reason)
@@ -183,7 +210,7 @@ impl ToolError {
             Self::NotFound => "not_found",
             Self::WorkspaceFull => "workspace_full",
             Self::Io(_) => "io",
-            Self::Timeout => "timeout",
+            Self::Timeout | Self::CommandTimeout(_) => "timeout",
             Self::Cancelled => "cancelled",
             Self::OutputTooLarge { .. } => "output_too_large",
             Self::Unsupported(_) => "unsupported",

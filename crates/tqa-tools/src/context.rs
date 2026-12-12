@@ -16,8 +16,10 @@ const MAX_SEARCH_THREADS: u16 = 64;
 /// Explicit resource ceilings; callers choose these before dispatch.
 #[derive(Clone, Copy, Debug)]
 pub struct ToolLimits {
-    /// Maximum shell run duration, including pipe collection.
+    /// Longest a shell command may run when its call asks (`timeout_ms`), including pipe collection.
     pub shell_timeout: Duration,
+    /// A shell command's time limit when its call sets none; a lower [`Self::shell_timeout`] wins.
+    pub shell_default_timeout: Duration,
     /// Maximum shell response bytes, including markers.
     pub shell_output_bytes: usize,
     /// Maximum source and replacement bytes for an edit.
@@ -52,9 +54,12 @@ pub struct ToolLimits {
 }
 impl ToolLimits {
     /// Recommended limits: 200 read lines, 8 KiB pages, 200000 files, 512 MiB
-    /// scanned bytes, 5 seconds per content search and 2 seconds per glob; shell and edit caps are separate.
+    /// scanned bytes, 5 seconds per content search and 2 seconds per glob; shell and edit caps are separate. A shell
+    /// command runs for 2 minutes unless its call asks for up to 10 (TOOL-U-006; the owner's decision of 9 Dec 2026:
+    /// installs and builds ran past the earlier 30 s and the model saw only "timeout").
     pub const RECOMMENDED: Self = Self {
-        shell_timeout: Duration::from_secs(30),
+        shell_timeout: Duration::from_mins(10),
+        shell_default_timeout: Duration::from_mins(2),
         shell_output_bytes: 1024 * 1024,
         file_read_bytes: 1024 * 1024,
         read_page_lines: 200,
@@ -83,6 +88,7 @@ impl ToolLimits {
             ));
         }
         if self.shell_timeout.is_zero()
+            || self.shell_default_timeout.is_zero()
             || self.file_timeout.is_zero()
             || self.search_max_elapsed.is_zero()
             || self.glob_max_elapsed.is_zero()

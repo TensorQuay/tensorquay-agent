@@ -18,3 +18,8 @@ overrides:
   # live preview's server only. GHSA-mxfr-rg9v-vp3c, GHSA-pgmr-8h6h-x8vv (high, 4 Dec 2026): before 0.8.3, which
   # clears all seven (out since 1 Dec, from the same publisher as 0.8.2).
   "websocket-driver@<0.8.3": "0.8.3"
+  # GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 (moderate, 2 Dec 2026): css-what before 8.1.0 (a
+  # deeply nested selector overflows the stack; raw delimiters re-emitted), through css-select 4 and 5 in svgo and
+  # cheerio (^6.0.1, ^6.1.0): the build parses only the site's own selectors. 8.1.0 is ESM only; Node from 22.12
+  # loads it with require().
+  "css-what@<8.1.0": "8.1.0"

@@ -15,7 +15,7 @@ EARLY_SECONDS = 3
 LATE_SECONDS = 30
 # A deleted task's sandbox is removed by the delete itself, well inside the idle window.
 DELETE_SECONDS = 15
-# The stopped run's call: still running when the stop arrives, and under the shell tool's 30 s timeout.
+# The stopped run's call: still running when the stop arrives, and under 30 s, the shell tool's limit up to 18.4.0.
 STOPPED_CALL_SECONDS = 25
 MARKER = "written before the sandbox slept"
 

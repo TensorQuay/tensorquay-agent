@@ -57,6 +57,7 @@ impl AcceptanceShell {
         // The shell's own output budget stays: up to it, the output arrives whole and its last 4 KiB are exact (a
         // smaller budget would keep a head and lose the middle of the end); past it, the shell marks the cut.
         bounded.limits.shell_timeout = self.timeout;
+        bounded.limits.shell_default_timeout = self.timeout;
         let args = json!({"command": command, "cwd": null, "timeout_ms": null});
         let report = |exit_code, timed_out, output: &str| CheckReport {
             command: command.to_owned(),
@@ -66,7 +67,7 @@ impl AcceptanceShell {
         };
         match self.shell.call(args, &bounded).await {
             Ok(output) => Ok(report(output.exit_code, false, &output.text)),
-            Err(ToolError::Timeout) => Ok(report(None, true, "")),
+            Err(ToolError::Timeout | ToolError::CommandTimeout(_)) => Ok(report(None, true, "")),
             Err(ToolError::Cancelled) => Err(ToolError::Cancelled),
             Err(error) => Ok(report(None, false, &error.model_message())),
         }
