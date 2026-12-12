@@ -227,12 +227,14 @@ impl SandboxManager {
     }
 
     /// A channel's wake about to go to a runtime below revision 16, which couldn't parse it (ADR-0014's amendment of 20
-    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026). An upgrade needs nothing from people: a sandbox older than the wake (it
+    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026), or a turn no person typed (a watcher's, ADR-0042) about to go to one
+    /// below 17, which would refuse its `origin`. An upgrade needs nothing from people: a sandbox older than the turn (it
     /// predates the environment's current image) is replaced, as an administrator's stop does (the task resumes on its
-    /// files, at its environment's current image), and the wake waits queued for the new one. A sandbox that started
-    /// after the wake already runs the current image, so replacing it can't help: the wake is withdrawn and the channel
-    /// told once that the member can't be woken. This runs only between runs (messages wait for a run's end), so a run in
-    /// progress is never cut short; and it rests on stored times, so a gateway restart neither repeats nor loses it.
+    /// files, at its environment's current image), and the turn waits queued for the new one. A sandbox that started
+    /// after the turn already runs the current image, so replacing it can't help: the turn is withdrawn, and for a
+    /// channel's wake the channel told once that the member can't be woken. This runs only between runs (messages wait
+    /// for a run's end), so a run in progress is never cut short; and it rests on stored times, so a gateway restart
+    /// neither repeats nor loses it.
     async fn withhold_wake(
         &self,
         id: &ConversationId,
@@ -243,16 +245,25 @@ impl SandboxManager {
         let Some((_, revision)) = self.services.links.sandbox(id) else {
             return Ok(Hand::Over);
         };
-        if revision >= tqa_types::CHANNEL_WAKE_REVISION {
+        if revision >= tqa_types::WATCHERS_REVISION {
             return Ok(Hand::Over);
         }
         let Some(Ok(ClientFrame::UserMessage {
-            channel_wake: Some(wake),
+            channel_wake,
+            origin,
             ..
         })) = frame.map(ClientFrame::parse)
         else {
             return Ok(Hand::Over);
         };
+        let needs = match (&channel_wake, &origin) {
+            (_, Some(_)) => tqa_types::WATCHERS_REVISION,
+            (Some(_), None) => tqa_types::CHANNEL_WAKE_REVISION,
+            (None, None) => return Ok(Hand::Over),
+        };
+        if revision >= needs {
+            return Ok(Hand::Over);
+        }
         let older = self
             .bounded(async {
                 Ok(sqlx::query_scalar!(
@@ -270,10 +281,39 @@ impl SandboxManager {
             .await?;
         if older {
             tracing::info!(conversation_id = %id, revision,
-                "a channel wake waits while the task's sandbox is replaced: its runtime is too old to read it");
+                "a turn waits while the task's sandbox is replaced: its runtime is too old to read it");
             self.retire_for_switch(id, super::Teardown::RuntimeUpdate)?;
             return Ok(Hand::Replacing);
         }
+        if let Some(wake) = channel_wake {
+            return self.withdraw_wake(id, (key, user), &wake, revision).await;
+        }
+        // A watcher's turn: its watcher ran in a sandbox that is gone, so nobody waits to be told.
+        self.bounded(async {
+            sqlx::query!(
+                "DELETE FROM idempotency WHERE key = $1 AND user_id = $2 AND execution_status = 'queued'",
+                key,
+                user
+            )
+            .execute(&self.services.pool)
+            .await?;
+            Ok(())
+        })
+        .await?;
+        tracing::info!(conversation_id = %id, revision,
+            "a watcher's turn was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
+        Ok(Hand::Withdrawn)
+    }
+
+    /// Withdraws a channel's wake its member's runtime can't read, and tells the channel once.
+    async fn withdraw_wake(
+        &self,
+        id: &ConversationId,
+        (key, user): (&str, uuid::Uuid),
+        wake: &tqa_types::ChannelWake,
+        revision: u16,
+    ) -> Result<Hand, GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
         let channel = uuid::Uuid::parse_str(wake.channel.as_str())
             .map_err(|_| GatewayError::StoreUnavailable)?;
         let said = self
