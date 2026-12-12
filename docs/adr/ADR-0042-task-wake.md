@@ -38,7 +38,12 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    process group of its own that the command reaper spares, with the shell's environment: `PATH`, `LANG`, `TERM`,
    `HOME` under the workspace's `.tqa/home`, the desktop's variables on a Desktop, the CA bundle and the egress proxy's
    variables. A watcher never gets a run's host keys, which are bound to the run (ADR-0037). `tqa-watch --list` shows
-   each watcher's id, age and command; `tqa-watch --stop <id>` stops one. At most 3 run at once.
+   each watcher's id, age and command; `tqa-watch --stop <id>` stops one. At most 3 run at once. One argument is the
+   shell's own text; several are a program and its arguments, each kept whole, so `tqa-watch sh -c "while …; done"`
+   runs as typed (RT-I-076, amended 13 Dec 2026 after the real-stack run joined them unquoted).
+   A watcher's `watcher.started` and `watcher.ended` notices are journaled only between runs: a run's frames are
+   contiguous, so a notice made while a run goes on waits for its end (RT-I-079; on the real stack a notice taken
+   mid-run stopped the runtime). Its wakes go at once; the gateway queues the turn behind the run.
 2. **Each line a watcher prints to stdout wakes its task.** The runtime sends `task.wake` on its own link: the lines
    (at most one wake every 10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
    most 1 KiB, and how many were left out). A watcher's stderr goes to `.tqa/watch/<id>.log` in the workspace, which

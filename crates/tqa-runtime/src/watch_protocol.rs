@@ -103,7 +103,8 @@ pub fn request(name: &str, request: &Request) -> Result<Reply, ClientError> {
 /// `tqa-watch`'s usage, also its `--help`.
 pub const USAGE: &str = "\
 Usage: tqa-watch \"<command>\"  start a watcher: the runtime keeps it running after this call ends, and each line
-                              it prints wakes this task with that line (at most one wake every 10 s)
+                              it prints wakes this task with that line (at most one wake every 10 s). One argument
+                              is shell text; several are a program and its arguments, each kept whole
        tqa-watch --list       list the running watchers
        tqa-watch --stop <id>  stop one
 Print only what should wake you; a watcher's errors go to its log. At most 3 run at once, until the sandbox ends.";
@@ -128,9 +129,29 @@ pub fn parse_args(args: &[String]) -> Result<Action, String> {
         [only] if only == "--list" => Ok(Action::Ask(Request::List {})),
         [flag, id] if flag == "--stop" => Ok(Action::Ask(Request::Stop { id: id.clone() })),
         [first, ..] if first.starts_with('-') => Err(format!("{first} isn't understood here")),
-        command => Ok(Action::Ask(Request::Start {
-            command: command.join(" "),
+        [only] => Ok(Action::Ask(Request::Start {
+            command: only.clone(),
         })),
+        command => Ok(Action::Ask(Request::Start {
+            command: command
+                .iter()
+                .map(|arg| quoted(arg))
+                .collect::<Vec<_>>()
+                .join(" "),
+        })),
+    }
+}
+
+/// `arg` as one word of `sh`'s text: a plain word as it is, anything else in single quotes (RT-I-076).
+fn quoted(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', r"'\''"))
     }
 }
 
