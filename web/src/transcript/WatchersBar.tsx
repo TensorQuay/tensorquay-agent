@@ -5,6 +5,8 @@ import { useT } from "../i18n/I18nProvider";
 import type { Watcher } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
 
+import "./watchers-catalogue";
+
 type Stop = "idle" | "stopping" | "failed";
 
 /**

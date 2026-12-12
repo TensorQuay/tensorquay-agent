@@ -29,6 +29,8 @@ export const AREAS = [
   { name: "changes", registration: "src/files/changes-catalogue.ts" },
   // An agent team's parts (ADR-0034 S6), loaded only while teams are on and the task is in a team (WEB-U-014).
   { name: "teams", registration: "src/teams/catalogue.ts" },
+  // The watchers' bar (ADR-0042), loaded only while the task has a running watcher (WEB-U-014).
+  { name: "watchers", registration: "src/transcript/watchers-catalogue.ts" },
   // The Screen panel, its replay and its sign-out dialog, which the files panel imports lazily (WEB-U-014).
   { name: "screen", registration: "src/screen/catalogue.ts" },
   // The turns' renderers (the presenter, the activity group and lines, the summaries), which the transcript view

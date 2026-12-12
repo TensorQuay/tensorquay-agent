@@ -3,6 +3,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -67,7 +69,16 @@ import { gatewayTurn, useHeldMessages } from "./use-held";
 import { useKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
-import { WatchersBar } from "./WatchersBar";
+
+// The watchers' bar (ADR-0042): only a task with a running watcher loads it and its copy, off the first load of every
+// other task page (WEB-U-014). Where its code can't load (a tab older than an upgrade, a dropped connection), the bar
+// stays away and the transcript stays; the next load shows it.
+const WatchersBar = lazy(() =>
+  import("./WatchersBar").then(
+    ({ WatchersBar }) => ({ default: WatchersBar }),
+    () => ({ default: () => null }),
+  ),
+);
 
 /** Wires one conversation's store and actions while keeping status announcements separate from text. */
 export function LiveConversation({
@@ -391,7 +402,11 @@ export function LiveConversation({
         />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
-        <WatchersBar conversationId={conversation.id} watchers={watchers} />
+        {watchers.length > 0 && (
+          <Suspense fallback={null}>
+            <WatchersBar conversationId={conversation.id} watchers={watchers} />
+          </Suspense>
+        )}
         {!actions.prompt?.failure && (
           <ErrorMessage
             error={
