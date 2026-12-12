@@ -6,6 +6,11 @@
 //!   title and hop (1 after a person's turn), its text framed by the gateway as another agent's message, never the
 //!   person's instruction; the answer names the target. An unknown, deleted, another person's, a helper's or a malformed
 //!   id is the same 404; a task can't send to itself; a retried call (the same key) answers the same and sends once.
+//! - GW-I-421: the gateway bounds task messages itself: a message answering a task message carries its hop plus one,
+//!   and the fourth agent-to-agent message in a row is refused `hop_limit` until a person's message starts the count
+//!   again; `[tasks] task_messages_per_hour` bounds a task's sends in any hour (`429 task_messages_limit` with
+//!   Retry-After, never marked retryable), 0 turns them off; an agent team's helper may neither list nor send
+//!   (`403 team_helper`).
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -15,7 +20,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::time::Duration;
 use support::{Fixture, TestResult};
-use tqa_types::{ClientFrame, ConversationId, TurnOrigin};
+use tqa_types::{ClientFrame, ConversationId, Event, ServerFrame, TurnOrigin};
 
 /// Long enough for the gateway to have delivered a turn it was going to deliver.
 const QUIET: Duration = Duration::from_secs(1);
@@ -308,6 +313,236 @@ async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender
         assert_eq!(
             (status, refused["error"]["code"].clone()),
             (409, json!("own_task"))
+        );
+        Ok(())
+    }))
+    .await
+}
+
+/// The task's journal gains the turn its run answers: a person's message (`None`) or a task message at `hop`.
+async fn turn(
+    f: &Fixture,
+    (id, seq): (&ConversationId, u64),
+    origin: Option<TurnOrigin>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let frame = ServerFrame::Event {
+        seq: seq.into(),
+        run_id: Some(format!("r-{seq}").parse()?),
+        step: None,
+        ts: "2026-12-13T00:00:00Z".into(),
+        event: Event::MessageUser {
+            text: "Over to you.".into(),
+            attachments: Vec::new(),
+            lead_brief: None,
+            team_wake: None,
+            channel_wake: None,
+            origin: origin.map(Box::new),
+        },
+    };
+    f.gateway.events().append(id, frame).await?;
+    Ok(())
+}
+
+/// The hop the target's next turn carries.
+async fn delivered_hop(
+    target: &mut support::runtime::Runtime,
+) -> Result<u16, Box<dyn std::error::Error>> {
+    match target.action().await? {
+        ClientFrame::UserMessage { origin, .. } => match origin.as_deref() {
+            Some(TurnOrigin::Task { hop, .. }) => Ok(*hop),
+            other => Err(format!("expected a task message, got {other:?}").into()),
+        },
+        other => Err(format!("expected a turn, got {other:?}").into()),
+    }
+}
+
+// TEST: GW-I-421
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_421_hops_and_the_hourly_bound_are_the_gateway_s(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        None,
+        "[tasks]\ntask_messages_per_hour = 3\n",
+        async |f| {
+            let (owner, _) = f.admin().await?;
+            let chat = f
+                .gateway
+                .create_for_user(owner.id, "Shop chat", "local")
+                .await?;
+            let sales = f
+                .gateway
+                .create_for_user(owner.id, "Sales quotes", "local")
+                .await?;
+            let _sender = f.runtime(&chat).await?;
+            let mut target = f.runtime(&sales).await?;
+            let token = token(f, &chat.id)?;
+            let path = format!("/runtime/tasks/{}/messages", sales.id);
+            let body = json!({"text": "Your turn.", "attachments": []});
+            let from = |hop| TurnOrigin::Task {
+                task: sales.id.clone(),
+                title: "Sales quotes".into(),
+                hop,
+            };
+            // Answering a task message at hop 2: this one is hop 3, the last allowed.
+            turn(f, (&chat.id, 1), Some(from(2))).await?;
+            let (status, answer) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-1")),
+            )
+            .await?;
+            assert_eq!(status, 200, "{answer}");
+            assert_eq!(delivered_hop(&mut target).await?, 3);
+            // Answering hop 3: the fourth in a row is refused, and nothing is sent.
+            turn(f, (&chat.id, 2), Some(from(3))).await?;
+            let (status, refused) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-2")),
+            )
+            .await?;
+            assert_eq!(
+                (status, refused["error"]["code"].clone()),
+                (409, json!("hop_limit")),
+                "{refused}"
+            );
+            assert!(
+                target.try_action(QUIET).await?.is_none(),
+                "nothing sent past the hop bound"
+            );
+            // A person's message starts the count again.
+            turn(f, (&chat.id, 3), None).await?;
+            let (status, answer) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-3")),
+            )
+            .await?;
+            assert_eq!(status, 200, "{answer}");
+            assert_eq!(delivered_hop(&mut target).await?, 1);
+            // A retry of a taken call is answered, never counted again; the third new one in the hour is taken.
+            let (status, _) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-3")),
+            )
+            .await?;
+            assert_eq!(status, 200);
+            let (status, answer) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-4")),
+            )
+            .await?;
+            assert_eq!(status, 200, "{answer}");
+            assert_eq!(delivered_hop(&mut target).await?, 1);
+            // The fourth in the hour is refused, with when to try again, and isn't marked retryable.
+            let response = f
+                .client
+                .post(f.url(&path))
+                .bearer_auth(&token)
+                .header("Idempotency-Key", "k-5")
+                .json(&body)
+                .send()
+                .await?;
+            assert_eq!(response.status().as_u16(), 429);
+            let retry_after: u64 = response
+                .headers()
+                .get("retry-after")
+                .ok_or("no Retry-After")?
+                .to_str()?
+                .parse()?;
+            assert!((1..=3600).contains(&retry_after), "{retry_after}");
+            let refused: Value = response.json().await?;
+            assert_eq!(refused["error"]["code"], "task_messages_limit", "{refused}");
+            assert_eq!(refused["error"]["retryable"], false, "{refused}");
+            assert!(
+                target.try_action(QUIET).await?.is_none(),
+                "nothing sent past the hourly bound"
+            );
+            Ok(())
+        },
+    ))
+    .await
+}
+
+// TEST: GW-I-421
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_421_zero_turns_task_messages_off(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        None,
+        "[tasks]\ntask_messages_per_hour = 0\n",
+        async |f| {
+            let (owner, _) = f.admin().await?;
+            let chat = f
+                .gateway
+                .create_for_user(owner.id, "Shop chat", "local")
+                .await?;
+            let sales = f
+                .gateway
+                .create_for_user(owner.id, "Sales quotes", "local")
+                .await?;
+            let _sender = f.runtime(&chat).await?;
+            let token = token(f, &chat.id)?;
+            let path = format!("/runtime/tasks/{}/messages", sales.id);
+            let body = json!({"text": "Your turn.", "attachments": []});
+            let (status, refused) =
+                as_task(f, (Method::POST, &path), &token, (Some(body), Some("k-1"))).await?;
+            assert_eq!(
+                (status, refused["error"]["code"].clone()),
+                (403, json!("task_messages_off")),
+                "{refused}"
+            );
+            Ok(())
+        },
+    ))
+    .await
+}
+
+// TEST: GW-I-421
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_421_a_team_helper_neither_lists_nor_sends(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, _) = f.admin().await?;
+        let lead = f
+            .gateway
+            .create_for_user(owner.id, "Research lead", "local")
+            .await?;
+        let helper = f
+            .gateway
+            .create_for_user(owner.id, "Researcher", "local")
+            .await?;
+        let sales = f
+            .gateway
+            .create_for_user(owner.id, "Sales quotes", "local")
+            .await?;
+        as_helper(f, owner.id, (&lead.id, &helper.id)).await?;
+        let _helper = f.runtime(&helper).await?;
+        let token = token(f, &helper.id)?;
+        let (status, refused) =
+            as_task(f, (Method::GET, "/runtime/tasks"), &token, (None, None)).await?;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (403, json!("team_helper")),
+            "{refused}"
+        );
+        let body = json!({"text": "Hello", "attachments": []});
+        let path = format!("/runtime/tasks/{}/messages", sales.id);
+        let (status, refused) =
+            as_task(f, (Method::POST, &path), &token, (Some(body), Some("k-1"))).await?;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (403, json!("team_helper")),
+            "{refused}"
         );
         Ok(())
     }))
