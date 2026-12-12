@@ -39,6 +39,7 @@ const GROUP_LABELS: Readonly<
   web: "profiles.toolGroupWeb",
   skills: "profiles.toolGroupSkills",
   channels: "profiles.toolGroupChannels",
+  tasks: "profiles.toolGroupTasks",
 };
 const TOOL_LABELS: Readonly<Record<ProfileTool, [MessageKey, MessageKey]>> = {
   read_file: ["profiles.toolReadFile", "profiles.toolReadFileHint"],
@@ -56,6 +57,8 @@ const TOOL_LABELS: Readonly<Record<ProfileTool, [MessageKey, MessageKey]>> = {
   channel_read: ["profiles.toolChannelRead", "profiles.toolChannelReadHint"],
   channel_wait: ["profiles.toolChannelWait", "profiles.toolChannelWaitHint"],
   task_claim: ["profiles.toolTaskClaim", "profiles.toolTaskClaimHint"],
+  list_tasks: ["profiles.toolListTasks", "profiles.toolListTasksHint"],
+  send_to_task: ["profiles.toolSendToTask", "profiles.toolSendToTaskHint"],
 };
 
 /**
