@@ -632,7 +632,7 @@ async function counted(page: Page, id: string, type: string) {
     .length;
 }
 
-// WEB-E2E-159 (RT-I-071, TOOL-U-165): the Product Owner's WhatsApp task of 12 Dec 2026. To keep a sign-in, its agent
+// WEB-E2E-159 (RT-I-071, TOOL-U-165): a Desktop task of the Product Owner's, 12 Dec 2026. To keep a sign-in, its agent
 // stopped the desktop's browser and started its own on the desktop's profile; every launch of the desktop's browser
 // was then handed to the agent's and waited out its 15 s bound, so each message showed "Sending…" 15 s, and Send now
 // took 30 s (the stopped run's end, then the next run's start). The task keeps its sign-in, as the owner's did, so a

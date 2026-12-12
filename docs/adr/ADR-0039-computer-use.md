@@ -362,7 +362,7 @@ thing.
   pid and name. A driver a run still holds is `profile_in_use` too (Sign out everywhere is offered only between runs).
 - **Every start of the runtime's browser finds the profile free** (amended 12 Dec 2026, RT-I-071). The same lock works
   the other way round: with the runtime's browser gone, a browser someone else started on the profile takes the
-  runtime's start over, and the runtime's browser never comes. The Product Owner's WhatsApp task met it: to keep a
+  runtime's start over, and the runtime's browser never comes. A Desktop task of the Product Owner's met it (12 Dec 2026): to keep a
   sign-in, its agent stopped the desktop's browser and started Chromium of its own on the profile, and from then on each
   run's start and end waited out the launch's 15 s bound, so every message showed "Sending…" for 15 s and Send now took
   30 s. So before every start of its browser (a run's start, a run's end that keeps the profile, and the starts after a

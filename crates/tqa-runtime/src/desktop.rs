@@ -107,7 +107,7 @@ async fn opened(
 
 /// Starts the session's browser, `binary` on `profile`, once no other process holds the profile: one the runtime didn't
 /// start is stopped first, as Sign out everywhere stops one ([`release`], `wait` its grace). With the runtime's own
-/// browser gone, a browser the agent started on the profile (the Product Owner's WhatsApp task, 12 Dec 2026: the agent
+/// browser gone, a browser the agent started on the profile (a Desktop task of the Product Owner's, 12 Dec 2026: the agent
 /// stopped the desktop's browser and started its own there, to keep a sign-in) took every launch over, and each run's
 /// start and end waited out the launch's bound for nothing (RT-I-071). The desktop's browser is the runtime's (ADR-0039
 /// section 6: Take over always finds it). Only the slot's lock holder calls it, with the slot empty, so the runtime's

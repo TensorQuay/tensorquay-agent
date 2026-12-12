@@ -816,7 +816,7 @@ fn stand_in(root: &std::path::Path, held: u32) -> Result<(std::path::PathBuf, st
 
 // TEST: RT-I-071
 /// A browser the runtime didn't start, holding the profile, is stopped before the runtime starts its own, and the
-/// profile is left as it is (a kept sign-in stays): the Product Owner's WhatsApp task (12 Dec 2026), where the agent
+/// profile is left as it is (a kept sign-in stays): a Desktop task of the Product Owner's (12 Dec 2026), where the agent
 /// had stopped the desktop's browser and started its own on the profile, and every launch was handed to it.
 #[tokio::test]
 async fn rt_i_071_a_browser_holding_the_profile_is_stopped_before_the_launch() -> TestResult {
