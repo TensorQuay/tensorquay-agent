@@ -3,8 +3,8 @@
 //! the run's next event found a gap, and the runtime stopped ("runtime history is not contiguous"), its sandbox and
 //! the watcher with it. Here the run's shell call sleeps while a watcher is started through `tqa-watch`'s socket: the
 //! run must go on to its next step and complete, its frames contiguous, the notice journaled too, and the watcher still
-//! running. A notice journaled just before a run starts belongs to the history that run is given, so a run started on
-//! the watcher's own wake goes through as well. Real processes, a fake gateway.
+//! running. Real processes, a fake gateway. (A notice journaled just before a run starts is drained into the history
+//! that run is given; that race isn't made to happen here.)
 #[path = "support/fixture.rs"]
 mod support;
 use std::time::Duration;
@@ -77,7 +77,7 @@ async fn rt_i_079_a_watcher_started_during_a_run_leaves_the_run_whole() -> TestR
     let started = ask(
         &name,
         Request::Start {
-            command: "while :; do date +%s > beat; sleep 0.2; done".into(),
+            command: "n=0; while :; do n=$((n + 1)); echo $n > beat; sleep 0.1; done".into(),
         },
     )
     .await?;

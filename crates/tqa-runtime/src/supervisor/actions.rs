@@ -52,7 +52,7 @@ impl Supervisor {
                 if self.bootstrap_idle && self.pending_message.is_none() {
                     self.pending_message = Some((turn, host_keys));
                 } else if !self.bootstrap_idle && self.runs.is_empty() {
-                    self.start(Some(turn), host_keys)?;
+                    self.start(Some(turn), host_keys).await?;
                 } else {
                     self.error(ErrorCode::Busy, "a run is already active", true);
                 }
@@ -397,7 +397,7 @@ impl Supervisor {
         if !self.bootstrap_idle {
             self.emptied_before_a_resumed_run().await;
         }
-        self.start(None, host_keys)?;
+        self.start(None, host_keys).await?;
         tracing::info!("runtime session registered");
         Ok(())
     }

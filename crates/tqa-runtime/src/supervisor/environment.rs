@@ -11,6 +11,8 @@ impl Supervisor {
         next: &Environment,
         shutdown: &CancellationToken,
     ) -> Result<(), RuntimeError> {
+        // Its frame must be the next one taken: no watcher notice comes between (RT-I-079).
+        let _held = self.hold_journal().await?;
         let legacy = Environment::default();
         let (template, capabilities, version) = self
             .history

@@ -3,11 +3,12 @@ use crate::RuntimeDeps;
 use crate::journal::Journal;
 use crate::link::Control;
 use crate::watchers::{MAX_WATCHERS, StoppedBy, WAKE_GAP, WatcherEvent, WatcherSettings, Watchers};
+use std::collections::VecDeque;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 use tqa_core::{EventContext, EventSink};
 use tqa_types::{Event, ServerFrame, WatcherEndReason, WatcherExit};
@@ -27,6 +28,10 @@ pub(super) struct Watching {
     forwarder: Option<tokio::task::JoinHandle<()>>,
     /// The session is a Desktop's: its watchers get the display too.
     pub desktop: Arc<AtomicBool>,
+    /// Held by a run from the history it is given to its end, and by the forwarder while it journals a notice: a run's
+    /// frames are contiguous (the core refuses any other sequence), so a notice never takes one of its sequences, and a
+    /// run started after a notice is given it (RT-I-079).
+    gate: Arc<Mutex<()>>,
 }
 
 /// The forwarder's channel and outlets.
@@ -34,6 +39,7 @@ struct Forwarding {
     events: mpsc::Receiver<(String, WatcherEvent)>,
     journal: Arc<Journal>,
     controls: mpsc::Sender<Control>,
+    gate: Arc<Mutex<()>>,
 }
 
 /// The socket name this runtime listens on: `tqa-watch`, or a test's own; a runtime built for tests listens only when
@@ -63,6 +69,7 @@ pub(super) fn open(
 ) -> Watching {
     let (sender, events) = mpsc::channel(EVENT_QUEUE);
     let desktop = Arc::new(AtomicBool::new(false));
+    let gate = Arc::new(Mutex::new(()));
     let workspace = deps.config.workspace.clone();
     let proxy = deps.config.proxy.clone();
     let bundle = deps.config.state_dir.join("host-ca-bundle.pem");
@@ -110,9 +117,11 @@ pub(super) fn open(
             events,
             journal,
             controls,
+            gate: gate.clone(),
         }),
         forwarder: None,
         desktop,
+        gate,
     }
 }
 
@@ -122,19 +131,15 @@ impl Watching {
     /// for the supervisor to take the frames before it, so the loop never waits for one). Never before: the
     /// registration's own environment frame must be the next one it reads.
     pub(super) fn forward(&mut self) {
-        if let Some(Forwarding {
-            events,
-            journal,
-            controls,
-        }) = self.waiting.take()
-        {
-            self.forwarder = Some(tokio::spawn(forward(
-                events,
-                journal,
-                controls,
-                self.closing.clone(),
-            )));
+        if let Some(forwarding) = self.waiting.take() {
+            self.forwarder = Some(tokio::spawn(forward(forwarding, self.closing.clone())));
         }
+    }
+
+    /// The gate a run holds from the history it is given to its end, and anything else that journals apart from the
+    /// forwarder and must find its own frame next.
+    pub(super) fn gate(&self) -> Arc<Mutex<()>> {
+        self.gate.clone()
     }
 
     /// The person's Stop watchers: each stops in its own time, its end coming back as an event.
@@ -154,39 +159,67 @@ impl Watching {
     }
 }
 
-/// Journals each watcher's start and end and sends its wakes, until `closing`; then what is left, and ends.
-async fn forward(
-    mut events: mpsc::Receiver<(String, WatcherEvent)>,
-    journal: Arc<Journal>,
-    controls: mpsc::Sender<Control>,
-    closing: CancellationToken,
-) {
+/// Sends each watcher's wakes at once and journals its start and end, in their order, whenever no run holds the gate
+/// (a run's frames are contiguous: RT-I-079), until `closing`; then what is left, and ends. A wake never waits for a
+/// notice: the gateway queues the turn it starts behind the run anyway.
+async fn forward(forwarding: Forwarding, closing: CancellationToken) {
+    let Forwarding {
+        mut events,
+        journal,
+        controls,
+        gate,
+    } = forwarding;
+    let mut notices: VecDeque<Event> = VecDeque::new();
     loop {
-        let next = tokio::select! {
+        tokio::select! {
             biased;
-            next = events.recv() => next,
-            () = closing.cancelled() => events.try_recv().ok(),
-        };
-        let Some((id, event)) = next else { return };
-        for frame in frames(id, event) {
-            send(frame, &journal, &controls).await;
+            held = gate.clone().lock_owned(), if !notices.is_empty() => {
+                while let Some(event) = notices.pop_front() {
+                    journal_notice(event, &journal).await;
+                }
+                drop(held);
+            }
+            next = events.recv() => match next {
+                Some((id, event)) => take(frames(id, event), &mut notices, &controls),
+                None => break,
+            },
+            () = closing.cancelled() => {
+                while let Ok((id, event)) = events.try_recv() {
+                    take(frames(id, event), &mut notices, &controls);
+                }
+                break;
+            }
+        }
+    }
+    // The end: every run has ended by now (the supervisor joins them first), so the gate is free; bounded all the same.
+    let held = tokio::time::timeout(CLOSING_WAIT, gate.lock_owned()).await;
+    while let Some(event) = notices.pop_front() {
+        journal_notice(event, &journal).await;
+    }
+    drop(held);
+}
+
+/// How long the forwarder's last notices wait for the gate when the sandbox ends.
+const CLOSING_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A wake to the gateway now; a notice to wait for the gate.
+fn take(frames: Vec<Frame>, notices: &mut VecDeque<Event>, controls: &mpsc::Sender<Control>) {
+    for frame in frames {
+        match frame {
+            Frame::Journaled(event) => notices.push_back(event),
+            Frame::Wake(frame) => {
+                if controls.try_send(Control { frame, sent: None }).is_err() {
+                    tracing::warn!("watchers: a wake couldn't be queued for the gateway");
+                }
+            }
         }
     }
 }
 
-/// A notice to the journal, a wake to the gateway.
-async fn send(frame: Frame, journal: &Journal, controls: &mpsc::Sender<Control>) {
-    match frame {
-        Frame::Journaled(event) => {
-            if journal.emit(event, EventContext::default()).await.is_err() {
-                tracing::warn!("watchers: a watcher's notice wasn't journaled");
-            }
-        }
-        Frame::Wake(frame) => {
-            if controls.try_send(Control { frame, sent: None }).is_err() {
-                tracing::warn!("watchers: a wake couldn't be queued for the gateway");
-            }
-        }
+/// A watcher's notice into the journal.
+async fn journal_notice(event: Event, journal: &Journal) {
+    if journal.emit(event, EventContext::default()).await.is_err() {
+        tracing::warn!("watchers: a watcher's notice wasn't journaled");
     }
 }
 
