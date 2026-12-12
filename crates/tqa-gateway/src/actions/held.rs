@@ -205,6 +205,10 @@ pub(crate) struct Item {
     /// A team member's first turn, with its lead's brief (GW-I-300): a client shows its notice, not the frame.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     lead_brief: bool,
+    /// A turn no person typed (ADR-0042): a watcher's wake or another task's message. A client shows whose it is, never
+    /// the gateway's sentence as the person's message; its owner may cancel it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 
 #[derive(Serialize)]
@@ -254,6 +258,7 @@ pub(crate) async fn list(
                 team_wake,
                 channel_wake,
                 lead_brief,
+                origin,
                 ..
             }) = ClientFrame::parse(row.queued_frame.as_deref()?)
             else {
@@ -282,6 +287,7 @@ pub(crate) async fn list(
                 team_wake,
                 channel_wake,
                 lead_brief: lead_brief.is_some(),
+                origin,
             })
         })
         .collect();

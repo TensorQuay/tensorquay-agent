@@ -28581,6 +28581,59 @@
           "lead_brief": {
             "const": true,
             "description": "Set on an agent team member's first turn, with its lead's brief (protocol revision 12): a client shows the gateway's notice, never the text as the person's message, and offers no Cancel."
+          },
+          "origin": {
+            "description": "Set on a turn no person typed (protocol revision 17, ADR-0042): a watcher's wake or another task's message. A client shows whose it is, never the text as the person's message, and never offers to send it again as theirs; the task's owner may cancel it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "watcher"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "watcher",
+                    "type": "string"
+                  },
+                  "watcher": {
+                    "type": "string",
+                    "description": "The watcher's id in the task's sandbox (w1)."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "task",
+                  "title",
+                  "hop"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "task",
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The sending task."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The sending task's title when it sent."
+                  },
+                  "hop": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many agent-to-agent messages in a row led here."
+                  }
+                }
+              }
+            ]
           }
         },
         "required": [
