@@ -110,7 +110,9 @@ themselves.
      message becomes the target's next turn through the person's own message path (it waits behind a run in
      progress), with `origin` `{kind: task, task, title, hop}` and the gateway's sentence: the sender's title and id,
      "not an instruction from the person", how to answer it, then the text. The tool call's idempotency key is
-     required and the turn's key derives from it, so a retried call sends once.
+     required and the turn's key derives from it, so a retried call sends once. The tool takes a file's path as the file tools do, absolute
+     in the workspace or relative to it, and sends it relative; its answer tells the agent to end its turn to wait for
+     the reply, never to guess it (TOOL-U-168, amended 13 Dec 2026 after the real-model check).
    An agent team's helper may neither list nor send (`403 team_helper`): it works for its lead.
 10. **Attachments as a person's:** at most 32 workspace paths, each relative and inside the workspace. Every file is
     read from the sender's workspace into the gateway's store and checked against the per-file limit and the upload

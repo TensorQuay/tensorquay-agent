@@ -206,9 +206,14 @@ impl SendToTask {
                 "at most 32 files go with one message",
             ));
         }
+        let attachments = args
+            .attachments
+            .iter()
+            .map(|path| relative(cx, path))
+            .collect::<Result<Vec<_>, _>>()?;
         let message = TaskMessage {
             text: args.text,
-            attachments: args.attachments,
+            attachments,
         };
         let sent = cancellable(
             cx,
@@ -216,10 +221,31 @@ impl SendToTask {
         )
         .await?;
         Ok(ToolOutput::text(format!(
-            "Sent to task {:?} ({}). Its answer, if it sends one, comes as a message from that task.",
+            "Sent to task {:?} ({}). Its answer, if it sends one, comes later as a message from that task: end your \
+             turn to wait for it, and don't guess what it will say.",
             sent.task.title, sent.task.id
         )))
     }
+}
+
+/// A file's path as the other file tools take it, absolute in the workspace or relative to it, as the workspace-relative
+/// path the gateway reads (TOOL-U-168); one outside the workspace is refused, naming it.
+fn relative(cx: &ToolContext, path: &str) -> Result<String, ToolError> {
+    let outside = || {
+        ToolError::invalid(
+            "attachments",
+            &format!("{path}: give a file inside the workspace, such as uploads/photo.png"),
+        )
+    };
+    let resolved = cx.workspace.resolve(path).map_err(|_| outside())?;
+    let inside = resolved
+        .strip_prefix(cx.workspace.path())
+        .map_err(|_| outside())?;
+    let relative = inside.to_str().ok_or_else(outside)?;
+    if relative.is_empty() {
+        return Err(outside());
+    }
+    Ok(relative.to_owned())
 }
 
 #[async_trait]
