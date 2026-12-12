@@ -1,6 +1,7 @@
 //! PROMPT-U-031 (prompt version 17, ADR-0042): every task's prompt says how to wait for something outside it: start a
 //! watcher with `tqa-watch "<command>"` and end the turn, each line it prints waking the task. It replaces the advice
-//! to avoid long-lived background processes, and the Workstation's prompt stays under 400 words.
+//! to avoid long-lived background processes, and the prompts the budget bounds (a Minimal task's, an offline
+//! Workstation's) stay under 400 words.
 use tqa_prompt::{PROMPT_VERSION, WorkspaceFacts, system_prompt};
 use tqa_types::{Capability, Environment, NetworkEntry, NetworkSnapshot};
 
@@ -32,18 +33,13 @@ fn prompt_u_031_every_prompt_says_how_to_wait_with_a_watcher()
     };
     let none = NetworkSnapshot::default();
     let minimal = Environment::default();
-    for (environment, network, commands) in [
-        (&minimal, &none, &[][..]),
-        (
-            &workstation,
-            &none,
-            &["python3", "python", "node", "npm", "go", "git"][..],
-        ),
-        (
-            &workstation,
-            &open_web,
-            &["python3", "python", "node", "npm", "go", "git"][..],
-        ),
+    let shell_only: &[&str] = &[];
+    let tools: &[&str] = &["python3", "python", "node", "npm", "go", "git"];
+    for (environment, network, commands, bounded) in [
+        (&minimal, &none, shell_only, true),
+        (&workstation, &none, tools, true),
+        // The open web's search and web-app lines take it past 400 words, as they did before version 17.
+        (&workstation, &open_web, tools, false),
     ] {
         let prompt = system_prompt(&WorkspaceFacts {
             root_display: "/workspace",
@@ -58,11 +54,8 @@ fn prompt_u_031_every_prompt_says_how_to_wait_with_a_watcher()
             !prompt.contains("Avoid long-lived background processes"),
             "{prompt}"
         );
-        assert!(
-            prompt.split_whitespace().count() < 400,
-            "{} words",
-            prompt.split_whitespace().count()
-        );
+        let words = prompt.split_whitespace().count();
+        assert!(!bounded || words < 400, "{words} words");
     }
     Ok(())
 }

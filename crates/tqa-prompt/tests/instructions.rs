@@ -112,10 +112,11 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     // unchanged, so its goldens hold: a default environment, then (version 12) a Workstation with every capability, the
     // Python-libraries line of version 8 (PROMPT-U-017) and the documents line of version 12 (PROMPT-U-020); version
     // 10's golden has the open web. Version 13's search line needs a browser and the open web, which none of these has
-    // together, so they hold too; its own golden is in PROMPT-U-021.
-    assert_eq!(PROMPT_VERSION, 16);
+    // together, so they hold too; its own golden is in PROMPT-U-021. Version 17 changed two sentences of the base for
+    // every environment (PROMPT-U-031), so each golden was carried over with those two sentences alone changed.
+    assert_eq!(PROMPT_VERSION, 17);
     assert!(prompt.split_whitespace().count() < 400);
-    assert_eq!(prompt, include_str!("fixtures/system-v9.txt"));
+    assert_eq!(prompt, include_str!("fixtures/system-v17.txt"));
     let open_web = tqa_types::NetworkSnapshot {
         allowed: vec![tqa_types::NetworkEntry {
             host: "*".into(),
@@ -128,7 +129,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
             network: &open_web,
             ..facts
         }),
-        include_str!("fixtures/system-v10-open-web.txt")
+        include_str!("fixtures/system-v17-open-web.txt")
     );
     let data = tqa_types::Environment::new(
         "workstation".into(),
@@ -150,7 +151,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     assert!(workstation.split_whitespace().count() < 400);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v16-workstation.txt")
+        include_str!("fixtures/system-v17-workstation.txt")
     );
     for required in [
         "/workspace",
@@ -159,7 +160,8 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
         "read_file",
         "tests",
         "non-interactive",
-        "background",
+        "Background processes stop when a command returns",
+        "tqa-watch",
         "Network: this task has no internet access",
         "files_with_matches",
         "start_line",
@@ -472,7 +474,7 @@ fn prompt_u_021_the_workstation_on_the_open_web() -> Result<(), Box<dyn std::err
     assert!(workstation.split_whitespace().count() < 485);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v16-workstation-open-web.txt")
+        include_str!("fixtures/system-v17-workstation-open-web.txt")
     );
     Ok(())
 }
