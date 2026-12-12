@@ -7,8 +7,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-079, GW-I-413 to GW-I-418, GW-U-246 to
-  GW-U-248, TOOL-U-166, PROMPT-U-031, WEB-U-569 to WEB-U-571, WEB-E2E-160).** An agent could wait only inside one run,
+- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-079, GW-I-413 to GW-I-418, GW-I-423,
+  GW-U-246 to GW-U-248, GW-U-250, GW-U-251, TOOL-U-166, PROMPT-U-031, WEB-U-569 to WEB-U-571, WEB-E2E-160).** An agent could wait only inside one run,
   and anything it started in the background was stopped when its command returned, so a task couldn't react to
   something new, such as a message in a web chat it looks after, unless someone typed. Now the agent can start a
   watcher with `tqa-watch "<command>"`: the command keeps running after the agent's turn ends, and each line it prints
@@ -20,7 +20,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit, and
   `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
   release has no watchers and works as before.
-- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-U-249, TOOL-U-167, TK-U-055,
+- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-U-249, TOOL-U-167, TOOL-U-168, TK-U-055,
   WEB-U-572, WEB-E2E-161).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
   `send_to_task` sends one of them a message by its id, with workspace files attached as a person's uploads. The
   message becomes that task's next turn, waiting behind a run in progress; it names the task that sent it and says it is
