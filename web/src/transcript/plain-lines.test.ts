@@ -72,6 +72,13 @@ describe("WEB-U-016 steps in plain words", () => {
     ["channel_read", { channel: "c-1" }, "Read the channel"],
     ["channel_wait", { channel: "c-1" }, "Waited for the channel"],
     ["task_claim", { channel: "c-1", task_seq: 4 }, "Took on to-do #4"],
+    // WEB-U-572 (ADR-0042): the task tools, never "Used send_to_task".
+    ["list_tasks", { title: null }, "Looked at your tasks"],
+    [
+      "send_to_task",
+      { task_id: "t-1", text: "A quote?", attachments: null },
+      "Messaged another of your tasks",
+    ],
   ])("A2: %s reads as a plain line", (name, args, line) => {
     expect(toolSummary(tool(name, args))).toBe(line);
   });

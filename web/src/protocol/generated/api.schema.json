@@ -1901,7 +1901,9 @@
               "channel_post",
               "channel_read",
               "channel_wait",
-              "task_claim"
+              "task_claim",
+              "list_tasks",
+              "send_to_task"
             ]
           }
         },
@@ -3175,6 +3177,54 @@
         },
         "lead_brief": {
           "const": true
+        },
+        "origin": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "watcher"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "watcher",
+                  "type": "string"
+                },
+                "watcher": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "task",
+                "title",
+                "hop"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "task",
+                  "type": "string"
+                },
+                "task": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "hop": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
         }
       },
       "required": [
@@ -4447,6 +4497,118 @@
         "size": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "Watchers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watchers"
+      ],
+      "properties": {
+        "watchers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Watcher"
+          }
+        }
+      }
+    },
+    "Watcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "command",
+        "started_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "RuntimeTaskList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tasks"
+      ],
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/definitions/RuntimeTask"
+          }
+        }
+      }
+    },
+    "RuntimeTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "environment",
+        "running",
+        "last_active_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "last_active_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "this_task": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "RuntimeTaskMessageSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "title"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
         }
       }
     }

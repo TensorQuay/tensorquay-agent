@@ -61,6 +61,11 @@ impl<'a> Keyed<'a> {
     ///
     /// # Errors
     /// A key used on another route conflicts; a key reused with another body is refused.
+    /// The key the answer is stored under (for a task's call, derived from its own and the task's id).
+    pub(crate) fn key(&self) -> &str {
+        &self.key
+    }
+
     pub(crate) async fn begin(
         &self,
         state: &State,

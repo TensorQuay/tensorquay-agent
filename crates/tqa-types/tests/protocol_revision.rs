@@ -6,7 +6,7 @@ use tqa_types::{
 };
 
 #[test]
-fn proto_u_008_the_floor_stays_10_under_revision_16() {
+fn proto_u_008_the_floor_stays_10_under_revision_17() {
     // ADR-0035 raised the floor to 9 (a revision-8 runtime can't read a session.config without the policy). Revision
     // 10 adds the reply_cut error code, which a revision-9 runtime can't read in a history it resumes, so the gateway
     // refuses it as too old (decided on 29 Sep 2026); an upgrade rebuilds every environment anyway. Revision
@@ -17,9 +17,12 @@ fn proto_u_008_the_floor_stays_10_under_revision_16() {
     // 2026). Revision 14 brings the Desktop; a conversation whose environment declares it is refused at the link
     // below 14, and the floor stays 10 (ADR-0039). Revision 15 keeps a desktop sign-in for a task only for a runtime
     // announcing it (decided on 15 Nov 2026); the floor stays 10. Revision 16 marks the gateway's wake of a channel
-    // member; a member below 16 isn't woken, and the floor stays 10 (ADR-0014's amendment of 20 Nov 2026).
+    // member; a member below 16 isn't woken, and the floor stays 10 (ADR-0014's amendment of 20 Nov 2026). Revision 17
+    // brings watchers and task messages; a runtime below it gets neither a turn's origin nor watchers.stop (its text
+    // still says where the turn came from), and the floor stays 10 (ADR-0042).
     assert_eq!(MIN_RUNTIME_REVISION, 10);
-    assert_eq!(PROTOCOL_REVISION, 16);
+    assert_eq!(PROTOCOL_REVISION, 17);
+    assert_eq!(tqa_types::WATCHERS_REVISION, 17);
     assert_eq!(tqa_types::CHANNEL_WAKE_REVISION, 16);
     assert_eq!(tqa_types::KEEP_SIGN_IN_REVISION, 15);
     assert_eq!(tqa_types::DESKTOP_REVISION, 14);
@@ -78,7 +81,7 @@ fn proto_u_008_the_revision_table_matches_the_exported_schema() {
         }
     }
     let named: Vec<_> = PROTOCOL_REVISIONS.iter().map(|r| r.schema).collect();
-    assert_eq!(named, expected_schema_names());
+    assert_eq!(named, EXPECTED_SCHEMA_NAMES.to_vec());
     assert!(!declares(&schema, "RouteSnapshot", "no_such_field"));
     assert!(!declares(&schema, "NoSuchDefinition", "push"));
     assert!(!declares(&schema, "ErrorCode", "no_such_code"));
@@ -160,85 +163,109 @@ fn proto_u_008_a_runtime_below_the_floor_is_too_old() {
 }
 
 /// What each revision's row names, in order: a raise needs a row here too.
-fn expected_schema_names() -> Vec<&'static [(&'static str, &'static str)]> {
-    vec![
-        &[][..],
-        &[("WorkspaceSnapshot", "push")],
-        &[("RouteSnapshot", "max_request_bytes")],
-        &[("ClientFrame", "fallback_routes")],
-        &[("Event", "item")],
-        &[("ReasoningSnapshot", "budget_tokens")],
-        &[
-            ("ClientFrame", "mcp"),
-            ("RouteSnapshot", "cache_hint"),
-            ("ClientFrame", "workspace.request"),
-            ("ClientFrame", "workspace.cancel"),
-        ],
-        &[
-            ("ClientFrame", "profile"),
-            ("Environment", "version"),
-            ("Event", "version"),
-        ],
-        &[
-            ("ClientFrame", "decision_engine"),
-            ("Event", "decision"),
-            ("Event", "decision.fallback"),
-            ("ErrorCode", "decision_stop"),
-            ("ErrorCode", "decision_engine_unavailable"),
-            ("ErrorCode", "decision_engine_budget_spent"),
-            ("ErrorCode", "approvals_removed"),
-            ("ClientFrame", "gateway_revision"),
-            ("ClientFrame", "network"),
-        ],
-        &[
-            ("ErrorCode", "reply_cut"),
-            ("GitPushFailure", "key_use_unrecorded"),
-            ("RouteSnapshot", "first_response_secs"),
-        ],
-        &[
-            ("ClientFrame", "host_keys"),
-            ("ClientFrame", "host_ca"),
-            ("ClientFrame", "run_host_keys"),
-            ("ErrorCode", "host_keys_unsupported"),
-            ("ServerFrame", "host_key.used"),
-            ("ServerFrame", "host_key.refused"),
-        ],
-        &[("ClientFrame", "lead_brief"), ("Event", "lead_brief")],
-        &[
-            ("ClientFrame", "team_wake"),
-            ("Event", "team_wake"),
-            ("TeamWake", "after"),
-        ],
-        &[
-            ("ClientFrame", "screen.sign_out"),
-            ("ServerFrame", "screen.sign_out.done"),
-            ("ServerFrame", "screen.reset"),
-            ("ServerFrame", "screen.notice"),
-            ("ServerFrame", "screen.upload"),
-            ("ClientFrame", "screen.stored"),
-            ("QueueReason", "desktop_sessions"),
-            ("Event", "target"),
-            ("ScreenTarget", "role"),
-            ("ScreenTarget", "name"),
-            ("Event", "evidence"),
-            ("ScreenEvidence", "before"),
-            ("ScreenEvidence", "after"),
-            ("Event", "screen.capture"),
-            ("RouteSnapshot", "pixel_grounding"),
-            ("ClientFrame", "computer_limits"),
-        ],
-        &[
-            ("ClientFrame", "keep_sign_in"),
-            ("ClientFrame", "screen.keep_sign_in"),
-            ("ServerFrame", "kept"),
-            ("ScreenNoticeKind", "screen.sign_in_kept"),
-            ("ScreenNoticeKind", "screen.sign_in_released"),
-        ],
-        &[
-            ("ClientFrame", "channel_wake"),
-            ("Event", "channel_wake"),
-            ("ChannelWake", "channel"),
-            ("ChannelWake", "after"),
-        ],
-    ]
-}
+const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
+    &[],
+    &[("WorkspaceSnapshot", "push")],
+    &[("RouteSnapshot", "max_request_bytes")],
+    &[("ClientFrame", "fallback_routes")],
+    &[("Event", "item")],
+    &[("ReasoningSnapshot", "budget_tokens")],
+    &[
+        ("ClientFrame", "mcp"),
+        ("RouteSnapshot", "cache_hint"),
+        ("ClientFrame", "workspace.request"),
+        ("ClientFrame", "workspace.cancel"),
+    ],
+    &[
+        ("ClientFrame", "profile"),
+        ("Environment", "version"),
+        ("Event", "version"),
+    ],
+    &[
+        ("ClientFrame", "decision_engine"),
+        ("Event", "decision"),
+        ("Event", "decision.fallback"),
+        ("ErrorCode", "decision_stop"),
+        ("ErrorCode", "decision_engine_unavailable"),
+        ("ErrorCode", "decision_engine_budget_spent"),
+        ("ErrorCode", "approvals_removed"),
+        ("ClientFrame", "gateway_revision"),
+        ("ClientFrame", "network"),
+    ],
+    &[
+        ("ErrorCode", "reply_cut"),
+        ("GitPushFailure", "key_use_unrecorded"),
+        ("RouteSnapshot", "first_response_secs"),
+    ],
+    &[
+        ("ClientFrame", "host_keys"),
+        ("ClientFrame", "host_ca"),
+        ("ClientFrame", "run_host_keys"),
+        ("ErrorCode", "host_keys_unsupported"),
+        ("ServerFrame", "host_key.used"),
+        ("ServerFrame", "host_key.refused"),
+    ],
+    &[("ClientFrame", "lead_brief"), ("Event", "lead_brief")],
+    &[
+        ("ClientFrame", "team_wake"),
+        ("Event", "team_wake"),
+        ("TeamWake", "after"),
+    ],
+    &[
+        ("ClientFrame", "screen.sign_out"),
+        ("ServerFrame", "screen.sign_out.done"),
+        ("ServerFrame", "screen.reset"),
+        ("ServerFrame", "screen.notice"),
+        ("ServerFrame", "screen.upload"),
+        ("ClientFrame", "screen.stored"),
+        ("QueueReason", "desktop_sessions"),
+        ("Event", "target"),
+        ("ScreenTarget", "role"),
+        ("ScreenTarget", "name"),
+        ("Event", "evidence"),
+        ("ScreenEvidence", "before"),
+        ("ScreenEvidence", "after"),
+        ("Event", "screen.capture"),
+        ("RouteSnapshot", "pixel_grounding"),
+        ("ClientFrame", "computer_limits"),
+    ],
+    &[
+        ("ClientFrame", "keep_sign_in"),
+        ("ClientFrame", "screen.keep_sign_in"),
+        ("ServerFrame", "kept"),
+        ("ScreenNoticeKind", "screen.sign_in_kept"),
+        ("ScreenNoticeKind", "screen.sign_in_released"),
+    ],
+    &[
+        ("ClientFrame", "channel_wake"),
+        ("Event", "channel_wake"),
+        ("ChannelWake", "channel"),
+        ("ChannelWake", "after"),
+    ],
+    &[
+        ("ServerFrame", "task.wake"),
+        ("ServerFrame", "watcher"),
+        ("ServerFrame", "lines"),
+        ("ServerFrame", "left_out"),
+        ("ServerFrame", "exit"),
+        ("WatcherExit", "status"),
+        ("WatcherExit", "last"),
+        ("Event", "watcher.started"),
+        ("Event", "watcher.ended"),
+        ("Event", "watcher"),
+        ("Event", "command"),
+        ("Event", "reason"),
+        ("Event", "status"),
+        ("WatcherEndReason", "exited"),
+        ("WatcherEndReason", "stopped_by_agent"),
+        ("WatcherEndReason", "stopped_by_person"),
+        ("WatcherEndReason", "sandbox_ended"),
+        ("ClientFrame", "origin"),
+        ("Event", "origin"),
+        ("TurnOrigin", "watcher"),
+        ("TurnOrigin", "task"),
+        ("TurnOrigin", "title"),
+        ("TurnOrigin", "hop"),
+        ("ClientFrame", "watchers.stop"),
+    ],
+];

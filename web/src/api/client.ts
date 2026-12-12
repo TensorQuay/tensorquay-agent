@@ -147,6 +147,24 @@ export class ApiClient {
       () => undefined,
     );
   }
+  /** The watchers running in the task's sandbox, oldest first (ADR-0042). */
+  watchers(id: string, signal?: AbortSignal) {
+    return this.transport.request(
+      "watchers",
+      (value) => parseApi(value, "Watchers"),
+      { parameters: { id }, signal },
+    );
+  }
+  /** Stop watchers (ADR-0042): accepted with no body (202); each watcher's end arrives as its notice. */
+  stopWatchers(id: string) {
+    return new Action<void>(
+      this.transport,
+      "stopWatchers",
+      { id },
+      JSON.stringify({}),
+      () => undefined,
+    );
+  }
   switchEnvironment(id: string, body: ChangeEnvironment) {
     return new Action(
       this.transport,

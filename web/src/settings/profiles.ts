@@ -40,10 +40,22 @@ export const TOOLS: readonly ProfileTool[] = [
   "channel_read",
   "channel_wait",
   "task_claim",
+  // The task tools (ADR-0042): a task lists the person's other tasks and messages one by id.
+  "list_tasks",
+  "send_to_task",
 ];
 /** The groups the Tools section lists them in (WEB-U-105's order); every tool is in one. */
 export const TOOL_GROUPS: readonly (readonly [
-  "files" | "finding" | "commands" | "notes" | "web" | "skills" | "channels",
+  (
+    | "files"
+    | "finding"
+    | "commands"
+    | "notes"
+    | "web"
+    | "skills"
+    | "channels"
+    | "tasks"
+  ),
   readonly ProfileTool[],
 ])[] = [
   ["files", ["read_file", "write_file", "edit_file"]],
@@ -53,6 +65,7 @@ export const TOOL_GROUPS: readonly (readonly [
   ["web", ["fetch_url"]],
   ["skills", ["skill"]],
   ["channels", ["channel_post", "channel_read", "channel_wait", "task_claim"]],
+  ["tasks", ["list_tasks", "send_to_task"]],
 ];
 /** Bounds from `ProfileWrite` and ADR-0012. */
 export const NAME = /^[a-z][a-z0-9_-]{0,63}$/;

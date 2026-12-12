@@ -22,7 +22,7 @@ mod strict_line_breaks;
 mod time;
 
 pub use decision_engine::{EngineAnswer, EngineRequest, FakeEngineServer};
-pub use gateway::{FakeGateway, FakeGatewayOptions, GatewayRequest};
+pub use gateway::{FakeGateway, FakeGatewayOptions, GatewayRequest, TaskSend};
 pub use jitter::FixedJitter;
 pub use model_server::{FakeModelOptions, FakeModelServer, RecordedRequest};
 pub use provider::{FakeProvider, ProviderChunk, ProviderReply};

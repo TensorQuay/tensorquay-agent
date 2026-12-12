@@ -182,6 +182,21 @@ pub enum ServerFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<crate::ScreenNoticeReason>,
     },
+    /// Runtime to gateway only (revision 17, ADR-0042): what a watcher printed, or its exit, a wake of its own task. Never
+    /// forwarded to clients or journaled; the gateway makes the task's message of it, within its own bounds.
+    #[serde(rename = "task.wake")]
+    TaskWake {
+        /// The watcher's id in its sandbox (`w1`).
+        watcher: String,
+        /// The lines it printed since its last wake, each at most 1 KiB, together at most 20 and 4 KiB.
+        lines: Vec<String>,
+        /// How many more lines it printed over those bounds, never sent.
+        #[serde(default)]
+        left_out: u32,
+        /// Its exit, on its last wake.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<crate::WatcherExit>,
+    },
     /// Runtime to gateway only (revision 14, ADR-0039 section 9): one chunk of a screenshot for the gateway's store.
     /// Never forwarded to clients or journaled; the gateway answers the last chunk with `screen.stored`.
     #[serde(rename = "screen.upload")]
@@ -339,6 +354,7 @@ impl ServerFrame {
                 "screen.sign_out.done",
                 "screen.reset",
                 "screen.upload",
+                "task.wake",
                 "host_key.used",
                 "host_key.refused",
             ],

@@ -94,6 +94,16 @@ const NOT_STARTED = new Set([
   "runtime_start_failed",
   "decision_engine_unavailable",
 ]);
+/** Whose a turn no person typed is (ADR-0042), as the transcript names it. */
+function originLabel(
+  origin: NonNullable<QueuedMessage["origin"]>,
+  t: ReturnType<typeof useT>,
+): string {
+  return origin.kind === "watcher"
+    ? t("prompt.watcher", { watcher: origin.watcher })
+    : t("prompt.fromTask", { title: origin.title });
+}
+
 function droppedKey(
   reason: string | undefined,
 ):
@@ -243,26 +253,33 @@ export function Composer({
             {held.held.map((message) => (
               <li key={message.id} className="type-small composer-queued">
                 <span>
-                  {held.line && !held.untilHandBack
-                    ? held.line(
-                        message.text,
-                        message.author.id === held.me
-                          ? null
-                          : message.author.email,
-                      )
-                    : message.author.id === held.me
-                      ? t(
-                          held.untilHandBack
-                            ? "composer.queuedSendHandBack"
-                            : "composer.queuedSend",
-                          { text: message.text },
+                  {message.origin
+                    ? t("composer.queuedOrigin", {
+                        from: originLabel(message.origin, t),
+                      })
+                    : held.line && !held.untilHandBack
+                      ? held.line(
+                          message.text,
+                          message.author.id === held.me
+                            ? null
+                            : message.author.email,
                         )
-                      : t(
-                          held.untilHandBack
-                            ? "composer.queuedSendByHandBack"
-                            : "composer.queuedSendBy",
-                          { author: message.author.email, text: message.text },
-                        )}
+                      : message.author.id === held.me
+                        ? t(
+                            held.untilHandBack
+                              ? "composer.queuedSendHandBack"
+                              : "composer.queuedSend",
+                            { text: message.text },
+                          )
+                        : t(
+                            held.untilHandBack
+                              ? "composer.queuedSendByHandBack"
+                              : "composer.queuedSendBy",
+                            {
+                              author: message.author.email,
+                              text: message.text,
+                            },
+                          )}
                 </span>
                 {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
                 {held.onSendNow &&
@@ -292,15 +309,22 @@ export function Composer({
             {held.dropped.map((message) => (
               <li key={message.id} className="type-small composer-queued">
                 <span>
-                  {t(droppedKey(message.reason), { text: message.text })}
+                  {message.origin
+                    ? t("composer.droppedOrigin", {
+                        from: originLabel(message.origin, t),
+                      })
+                    : t(droppedKey(message.reason), { text: message.text })}
                 </span>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  onClick={() => held.onSendAgain(message)}
-                >
-                  {t("composer.sendAgain")}
-                </Button>
+                {/* A turn no person typed is never sent again as the person's message. */}
+                {!message.origin && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => held.onSendAgain(message)}
+                  >
+                    {t("composer.sendAgain")}
+                  </Button>
+                )}
                 {held.canCancel(message) && (
                   <Button
                     variant="ghost"

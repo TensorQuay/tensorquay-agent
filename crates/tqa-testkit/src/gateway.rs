@@ -54,6 +54,18 @@ pub struct GatewayRequest {
     /// The protocol revision header, when present and at most 16 bytes of text.
     pub protocol_revision: Option<String>,
 }
+/// One `POST /runtime/tasks/{id}/messages` the fake took (ADR-0042).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskSend {
+    /// The target's id, as the path named it.
+    pub task: String,
+    /// The `Idempotency-Key`, when sent.
+    pub key: Option<String>,
+    /// The request body.
+    pub body: serde_json::Value,
+    /// Whether its bearer matched the configured test credential.
+    pub authenticated: bool,
+}
 /// What the fake's `GET /runtime/teams/role` does.
 #[derive(Clone)]
 enum RoleRoute {
@@ -84,6 +96,10 @@ struct Data {
     /// The conversation's channel memberships, or `None` for a gateway without the channel routes (404).
     channels: Option<Vec<serde_json::Value>>,
     team_role: RoleRoute,
+    /// The person's tasks `GET /runtime/tasks` lists, or `None` for a gateway without the task routes (404).
+    tasks: Option<Vec<serde_json::Value>>,
+    /// The task messages taken, in order.
+    task_sends: Vec<TaskSend>,
     /// The answers `POST /relay/d/{engine}/v1/{point}` gives in order; with none left it answers 503.
     decisions: VecDeque<tqa_types::decision_v1::Response>,
     /// While the store is stalled, the runtime's frames read meanwhile, unrecorded and in order (`set_store_stalled`).
@@ -157,6 +173,8 @@ impl FakeGateway {
                 persist: true,
                 channels: None,
                 team_role: RoleRoute::Absent,
+                tasks: None,
+                task_sends: Vec::new(),
                 decisions: VecDeque::new(),
                 stalled: None,
             }),
@@ -174,17 +192,7 @@ impl FakeGateway {
             connections: TaskTracker::new(),
             path: Mutex::new(CancellationToken::new()),
         });
-        let app = Router::new()
-            .route("/runtime/link", get(socket::upgrade))
-            .route("/runtime/history", get(http::history))
-            .route("/runtime/channels", get(http::channels))
-            .route("/runtime/teams/role", get(http::team_role))
-            .route("/relay/r/{route}/chat/completions", post(http::relay))
-            .route("/relay/r/{route}/responses", post(http::relay))
-            .route("/relay/r/{route}/messages", post(http::relay))
-            .route("/relay/d/{engine}/v1/{point}", post(http::decision))
-            .layer(from_fn_with_state(shared.clone(), path::guard))
-            .with_state(shared.clone());
+        let app = routes(&shared);
         let cancel = shared.cancel.clone();
         let task = tokio::spawn(async move {
             axum::serve(listener, app)
@@ -216,6 +224,25 @@ impl FakeGateway {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .channels = channels;
+    }
+    /// The person's tasks `GET /runtime/tasks` lists (ADR-0042), each a `TaskSummary` object; `None` answers 404, as
+    /// a gateway without the task routes does. A message goes only to a listed task's id; any other is 404.
+    pub fn set_tasks(&self, tasks: Option<Vec<serde_json::Value>>) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks = tasks;
+    }
+    /// The task messages the fake took, in order.
+    #[must_use]
+    pub fn task_sends(&self) -> Vec<TaskSend> {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .task_sends
+            .clone()
     }
     /// The agent-team role `GET /runtime/teams/role` answers (ADR-0034 slice 3); `None` answers 404, as a gateway
     /// without the team routes does.
@@ -553,4 +580,21 @@ fn seq(frame: &ServerFrame) -> Option<tqa_types::Seq> {
         ServerFrame::Error { seq, .. } => *seq,
         _ => None,
     }
+}
+
+/// The fake's routes, each answered from `shared`.
+fn routes(shared: &Arc<Shared>) -> Router {
+    Router::new()
+        .route("/runtime/link", get(socket::upgrade))
+        .route("/runtime/history", get(http::history))
+        .route("/runtime/channels", get(http::channels))
+        .route("/runtime/teams/role", get(http::team_role))
+        .route("/runtime/tasks", get(http::tasks))
+        .route("/runtime/tasks/{id}/messages", post(http::task_send))
+        .route("/relay/r/{route}/chat/completions", post(http::relay))
+        .route("/relay/r/{route}/responses", post(http::relay))
+        .route("/relay/r/{route}/messages", post(http::relay))
+        .route("/relay/d/{engine}/v1/{point}", post(http::decision))
+        .layer(from_fn_with_state(shared.clone(), path::guard))
+        .with_state(shared.clone())
 }

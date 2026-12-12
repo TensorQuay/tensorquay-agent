@@ -30,6 +30,7 @@ pub(super) fn message_event(turn: UserTurn) -> Result<Event, CoreError> {
         lead_brief: turn.lead_brief.map(|brief| *brief),
         team_wake: turn.team_wake,
         channel_wake: turn.channel_wake,
+        origin: turn.origin,
     })
 }
 
@@ -72,6 +73,7 @@ mod tests {
             lead_brief,
             team_wake: None,
             channel_wake: None,
+            origin: None,
         }
     }
 
@@ -119,6 +121,7 @@ mod tests {
             lead_brief: None,
             team_wake: Some(wake),
             channel_wake: None,
+            origin: None,
         })?;
         assert_eq!(
             event,
@@ -128,6 +131,7 @@ mod tests {
                 lead_brief: None,
                 team_wake: Some(wake),
                 channel_wake: None,
+                origin: None,
             },
             "the marker beside the text, the text untouched for the model"
         );

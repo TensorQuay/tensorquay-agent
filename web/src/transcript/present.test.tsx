@@ -32,6 +32,8 @@ const treatments: Record<Event["type"], Treatment> = {
   "workspace.clone": "Status",
   "sandbox.state": "Status",
   "environment.changed": "Status",
+  "watcher.started": "Status",
+  "watcher.ended": "Status",
   "permission.expired": "Status",
   "permission.resolved": "Status",
   "provider.retry": "Activity",

@@ -79,6 +79,7 @@ async fn core_u_045_context_loaded_follows_run_resumed() -> TestResult {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "question".into(),
             attachments: vec![],
         },
@@ -104,6 +105,7 @@ async fn core_u_045_context_loaded_follows_the_start_of_a_journalled_message() -
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "question".into(),
         attachments: vec![],
     }])?;

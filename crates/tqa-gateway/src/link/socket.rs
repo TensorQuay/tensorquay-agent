@@ -147,6 +147,10 @@ async fn inbound(
                 super::session::notice(state, conversation, sandbox, true)
             }
             super::Received::Accepted => Ok(()),
+            super::Received::Wake(wake) => {
+                crate::watchers::woke(state, conversation, *wake);
+                Ok(())
+            }
             super::Received::Busy(frame) => {
                 if state.manager.busy_refused(conversation) {
                     Ok(())

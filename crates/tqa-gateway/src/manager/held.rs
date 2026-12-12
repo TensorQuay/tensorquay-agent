@@ -88,6 +88,7 @@ fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
             lead_brief,
             team_wake,
             channel_wake,
+            origin,
             ..
         } => Ok(held::Part {
             text,
@@ -95,6 +96,7 @@ fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
             lead_brief,
             team_wake,
             channel_wake,
+            origin,
         }),
         _ => Err(GatewayError::StoreUnavailable),
     }
@@ -106,6 +108,21 @@ struct Claimed {
     user: uuid::Uuid,
     ordinal: i64,
     held: bool,
+}
+
+/// Whether `part` is a wake of a watcher whose stop by the agent or the person was journaled after it was queued at
+/// `queued` (GW-I-423): `stops` holds each such watcher's latest stop, by when the gateway stored it.
+fn stopped_watcher(
+    part: &held::Part,
+    queued: time::OffsetDateTime,
+    stops: &[(String, time::OffsetDateTime)],
+) -> bool {
+    match part.origin.as_deref() {
+        Some(tqa_types::TurnOrigin::Watcher { watcher }) => stops
+            .iter()
+            .any(|(stopped, at)| stopped == watcher && *at > queued),
+        _ => false,
+    }
 }
 
 /// The latest run lifecycle event: its sequence, its kind, when the gateway stored it and its run.
@@ -225,12 +242,14 @@ impl SandboxManager {
     }
 
     /// A channel's wake about to go to a runtime below revision 16, which couldn't parse it (ADR-0014's amendment of 20
-    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026). An upgrade needs nothing from people: a sandbox older than the wake (it
+    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026), or a turn no person typed (a watcher's, ADR-0042) about to go to one
+    /// below 17, which would refuse its `origin`. An upgrade needs nothing from people: a sandbox older than the turn (it
     /// predates the environment's current image) is replaced, as an administrator's stop does (the task resumes on its
-    /// files, at its environment's current image), and the wake waits queued for the new one. A sandbox that started
-    /// after the wake already runs the current image, so replacing it can't help: the wake is withdrawn and the channel
-    /// told once that the member can't be woken. This runs only between runs (messages wait for a run's end), so a run in
-    /// progress is never cut short; and it rests on stored times, so a gateway restart neither repeats nor loses it.
+    /// files, at its environment's current image), and the turn waits queued for the new one. A sandbox that started
+    /// after the turn already runs the current image, so replacing it can't help: the turn is withdrawn, and for a
+    /// channel's wake the channel told once that the member can't be woken. This runs only between runs (messages wait
+    /// for a run's end), so a run in progress is never cut short; and it rests on stored times, so a gateway restart
+    /// neither repeats nor loses it.
     async fn withhold_wake(
         &self,
         id: &ConversationId,
@@ -241,16 +260,25 @@ impl SandboxManager {
         let Some((_, revision)) = self.services.links.sandbox(id) else {
             return Ok(Hand::Over);
         };
-        if revision >= tqa_types::CHANNEL_WAKE_REVISION {
+        if revision >= tqa_types::WATCHERS_REVISION {
             return Ok(Hand::Over);
         }
         let Some(Ok(ClientFrame::UserMessage {
-            channel_wake: Some(wake),
+            channel_wake,
+            origin,
             ..
         })) = frame.map(ClientFrame::parse)
         else {
             return Ok(Hand::Over);
         };
+        let needs = match (&channel_wake, &origin) {
+            (_, Some(_)) => tqa_types::WATCHERS_REVISION,
+            (Some(_), None) => tqa_types::CHANNEL_WAKE_REVISION,
+            (None, None) => return Ok(Hand::Over),
+        };
+        if revision >= needs {
+            return Ok(Hand::Over);
+        }
         let older = self
             .bounded(async {
                 Ok(sqlx::query_scalar!(
@@ -268,10 +296,39 @@ impl SandboxManager {
             .await?;
         if older {
             tracing::info!(conversation_id = %id, revision,
-                "a channel wake waits while the task's sandbox is replaced: its runtime is too old to read it");
+                "a turn waits while the task's sandbox is replaced: its runtime is too old to read it");
             self.retire_for_switch(id, super::Teardown::RuntimeUpdate)?;
             return Ok(Hand::Replacing);
         }
+        if let Some(wake) = channel_wake {
+            return self.withdraw_wake(id, (key, user), &wake, revision).await;
+        }
+        // A watcher's turn: its watcher ran in a sandbox that is gone, so nobody waits to be told.
+        self.bounded(async {
+            sqlx::query!(
+                "DELETE FROM idempotency WHERE key = $1 AND user_id = $2 AND execution_status = 'queued'",
+                key,
+                user
+            )
+            .execute(&self.services.pool)
+            .await?;
+            Ok(())
+        })
+        .await?;
+        tracing::info!(conversation_id = %id, revision,
+            "a watcher's turn was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
+        Ok(Hand::Withdrawn)
+    }
+
+    /// Withdraws a channel's wake its member's runtime can't read, and tells the channel once.
+    async fn withdraw_wake(
+        &self,
+        id: &ConversationId,
+        (key, user): (&str, uuid::Uuid),
+        wake: &tqa_types::ChannelWake,
+        revision: u16,
+    ) -> Result<Hand, GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
         let channel = uuid::Uuid::parse_str(wake.channel.as_str())
             .map_err(|_| GatewayError::StoreUnavailable)?;
         let said = self
@@ -504,26 +561,40 @@ impl SandboxManager {
         }
     }
 
-    /// Claims the waiting messages that fit one turn (locking them against a concurrent cancel) and builds the turn.
+    /// Claims the waiting messages that fit one turn (locking them against a concurrent cancel) and builds the turn. A
+    /// watcher's wakes still waiting when its stop by the agent or the person was journaled are withdrawn first, as a
+    /// cancel would (GW-I-423): its output is no longer wanted. A later watcher under the same id wakes the task again.
     async fn claim_turn(
         &self,
         id: &ConversationId,
     ) -> Result<Option<(Vec<Claimed>, ClientFrame)>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
-        self.bounded(async {
+        let (claimed, withdrawn) = self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
-            let rows = sqlx::query!("SELECT key,user_id,ordinal AS \"ordinal!\",held,queued_frame FROM idempotency WHERE conversation_id=$1 AND route=$2 AND execution_status='queued' ORDER BY ordinal FOR UPDATE", conversation, messages)
+            let rows = sqlx::query!("SELECT key,user_id,ordinal AS \"ordinal!\",held,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 AND route=$2 AND execution_status='queued' ORDER BY ordinal FOR UPDATE", conversation, messages)
                 .fetch_all(&mut *transaction).await?;
-            let parts = rows
-                .iter()
-                .map(|row| part(row.queued_frame.as_deref()))
-                .collect::<Result<Vec<_>, _>>()?;
+            let stops = sqlx::query!("SELECT frame->'event'->>'watcher' AS \"watcher!\",max(created_at) AS \"at!\" FROM events WHERE conversation_id=$1 AND frame->'event'->>'type'='watcher.ended' AND frame->'event'->>'reason' IN ('stopped_by_agent','stopped_by_person') GROUP BY 1", conversation)
+                .fetch_all(&mut *transaction).await?;
+            let stops: Vec<(String, time::OffsetDateTime)> = stops.into_iter().map(|stop| (stop.watcher, stop.at)).collect();
+            let parts = rows.iter().map(|row| part(row.queued_frame.as_deref())).collect::<Result<Vec<_>, _>>()?;
+            let (gone, stay): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .zip(parts)
+                .partition(|(row, part)| stopped_watcher(part, row.created_at, &stops));
+            let withdrawn: (Vec<String>, Vec<uuid::Uuid>) = gone.into_iter().map(|(row, _)| (row.key, row.user_id)).unzip();
+            let (kept, parts): (Vec<_>, Vec<_>) = stay.into_iter().unzip();
+            if !withdrawn.0.is_empty() {
+                sqlx::query!("UPDATE idempotency SET execution_status='cancelled',execution_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &withdrawn.0, &withdrawn.1)
+                    .execute(&mut *transaction).await?;
+            }
+            let withdrew = !withdrawn.0.is_empty();
             if parts.is_empty() {
-                return Ok(None);
+                transaction.commit().await?;
+                return Ok((None, withdrew));
             }
             let (taken, frame) = held::join(&parts);
-            let claimed: Vec<Claimed> = rows
+            let claimed: Vec<Claimed> = kept
                 .into_iter()
                 .take(taken)
                 .map(|row| Claimed { key: row.key, user: row.user_id, ordinal: row.ordinal, held: row.held })
@@ -534,9 +605,13 @@ impl SandboxManager {
             sqlx::query!("UPDATE idempotency SET execution_status='sending',team_copy_channel=NULL,team_copy_seq=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &keys, &users)
                 .execute(&mut *transaction).await?;
             transaction.commit().await?;
-            Ok(Some((claimed, frame)))
+            Ok((Some((claimed, frame)), withdrew))
         })
-        .await
+        .await?;
+        if withdrawn {
+            self.notify_queue(id, None).await;
+        }
+        Ok(claimed)
     }
 
     /// Messages that wait are held ones, whenever they arrived (a message right after another, before its run is

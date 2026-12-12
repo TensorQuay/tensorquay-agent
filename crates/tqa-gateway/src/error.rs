@@ -196,6 +196,10 @@ pub enum GatewayError {
     /// A channel has had its day's messages (ADR-0014): a retry delay in seconds until the oldest of them ages out.
     #[error("the channel has reached its daily message limit")]
     ChannelRate(u64),
+    /// A task has sent its task messages for the hour (ADR-0042): a retry delay in seconds until the oldest of them
+    /// ages out. Never retried as it is: the delay is long.
+    #[error("the task has sent its task messages for this hour")]
+    TaskMessageRate(u64),
     /// The upstream model transport failed without exposing its URL or credentials.
     #[error("upstream model service is unavailable")]
     UpstreamUnavailable,
@@ -385,6 +389,7 @@ impl GatewayError {
             Self::Busy => "busy",
             Self::RateLimited(_) => "rate_limited",
             Self::ChannelRate(_) => "channel_rate",
+            Self::TaskMessageRate(_) => "task_messages_limit",
             Self::UpstreamUnavailable => "upstream_unavailable",
             Self::UpstreamInvalid => "upstream_invalid",
             Self::EngineInvalid => "decision_engine_invalid",
@@ -477,7 +482,7 @@ impl GatewayError {
             | Self::SetByProfile { .. }
             | Self::PreviewDamaged
             | Self::PreviewProtected => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) => {
+            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) | Self::TaskMessageRate(_) => {
                 StatusCode::TOO_MANY_REQUESTS
             }
             Self::UpstreamUnavailable | Self::UpstreamInvalid | Self::EngineInvalid => {
@@ -504,7 +509,9 @@ impl GatewayError {
             Self::Protocol(code) => *code,
             Self::UnsupportedProtocol(_) | Self::RuntimeTooOld(_) => ErrorCode::UnsupportedProtocol,
             Self::Cancelled => ErrorCode::Restarting,
-            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) => ErrorCode::Busy,
+            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) | Self::TaskMessageRate(_) => {
+                ErrorCode::Busy
+            }
             Self::UpstreamUnavailable
             | Self::UpstreamInvalid
             | Self::EngineInvalid
@@ -635,7 +642,10 @@ impl IntoResponse for GatewayError {
         let mut response =
             (self.status(), Json(serde_json::json!({"error": error}))).into_response();
         response.extensions_mut().insert(Refusal(self.code()));
-        if let Self::RateLimited(seconds) | Self::ChannelRate(seconds) = self {
+        if let Self::RateLimited(seconds)
+        | Self::ChannelRate(seconds)
+        | Self::TaskMessageRate(seconds) = self
+        {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
                 axum::http::HeaderValue::from(seconds),

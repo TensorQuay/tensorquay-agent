@@ -335,7 +335,7 @@ fn proto_u_048_a_channel_wake_is_the_channel_and_the_place_alone() -> TestResult
     let schema = tqa_types::protocol_schema();
     let wake = &schema["definitions"]["ChannelWake"];
     assert_eq!(wake["required"], json!(["channel", "after"]), "{wake}");
-    assert_eq!(tqa_types::PROTOCOL_REVISION, 16);
+    assert_eq!(tqa_types::CHANNEL_WAKE_REVISION, 16);
     Ok(())
 }
 

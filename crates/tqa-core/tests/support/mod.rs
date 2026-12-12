@@ -209,6 +209,7 @@ pub fn turn() -> UserTurn {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "inspect files".into(),
         attachments: vec!["uploads/attachment".into()],
     }
@@ -444,6 +445,7 @@ pub fn initial() -> Result<Vec<Event>, Box<dyn Error>> {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "question".into(),
             attachments: vec![],
         },

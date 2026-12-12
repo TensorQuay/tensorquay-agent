@@ -120,3 +120,17 @@ Two bounds are fixed: no wake follows a fourth agent reply in a row (a person's 
 channel wakes agents for other agents' posts at most 30 times an hour. When either holds a wake back, the channel says
 so once.
 
+### Watchers and task messages (18.5)
+<!-- Tests: GW-I-414, GW-I-421. -->
+From 18.5 a task's watchers wake it with what they print, and a task can message the person's other tasks
+([Watchers and task messages](../user-guide/watchers-and-task-messages.md)). Both are on by default.
+
+| Setting | What it bounds | Default |
+|---|---|---|
+| `watcher_wakes_per_hour` under `[tasks]` in `gateway.toml` | How many times in any hour a task's watchers may wake it; past it the task is told once and later wakes are dropped until the hour has passed. 0 turns watcher wakes off. Needs a restart | 60 |
+| `task_messages_per_hour` under `[tasks]` in `gateway.toml` | How many messages a task may send the person's other tasks in any hour; past it a send is refused until the oldest is an hour old. 0 turns task messages off. Needs a restart | 60 |
+
+Three bounds are fixed: at most 3 watchers run at once in a task; a watcher wakes its task at most once every 10
+seconds; and no task message follows a third agent-to-agent message in a row (a person's message or a watcher's wake
+starts the count again). A running watcher keeps its sandbox from being retired as idle, but never past the sandbox's
+lifetime limit.

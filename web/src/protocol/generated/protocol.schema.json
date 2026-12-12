@@ -587,6 +587,56 @@
         },
         {
           "properties": {
+            "command": {
+              "type": "string"
+            },
+            "type": {
+              "const": "watcher.started",
+              "type": "string"
+            },
+            "watcher": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/WatcherEndReason"
+                }
+              ]
+            },
+            "status": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "watcher.ended",
+              "type": "string"
+            },
+            "watcher": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "capabilities": {
               "items": {
                 "oneOf": [
@@ -671,6 +721,16 @@
               "anyOf": [
                 {
                   "$ref": "#/definitions/LeadBrief"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "origin": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TurnOrigin"
                 },
                 {
                   "type": "null"
@@ -3008,6 +3068,45 @@
         },
         {
           "properties": {
+            "exit": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/WatcherExit"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "left_out": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lines": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "task.wake",
+              "type": "string"
+            },
+            "watcher": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "lines"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "chunk": {
               "format": "uint32",
               "minimum": 0,
@@ -3397,6 +3496,59 @@
         }
       ]
     },
+    "TurnOrigin": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "watcher",
+              "type": "string"
+            },
+            "watcher": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "watcher"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "hop": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "task",
+              "type": "string"
+            },
+            "task": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ConversationId"
+                }
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "title",
+            "hop"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "UploadedFile": {
       "additionalProperties": false,
       "properties": {
@@ -3419,6 +3571,45 @@
         "path",
         "name",
         "size"
+      ],
+      "type": "object"
+    },
+    "WatcherEndReason": {
+      "oneOf": [
+        {
+          "const": "exited",
+          "type": "string"
+        },
+        {
+          "const": "stopped_by_agent",
+          "type": "string"
+        },
+        {
+          "const": "stopped_by_person",
+          "type": "string"
+        },
+        {
+          "const": "sandbox_ended",
+          "type": "string"
+        }
+      ]
+    },
+    "WatcherExit": {
+      "additionalProperties": false,
+      "properties": {
+        "last": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "last"
       ],
       "type": "object"
     },

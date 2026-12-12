@@ -56,6 +56,9 @@ export function eventTreatment(type: Event["type"]): Treatment {
     case "workspace.clone":
     case "sandbox.state":
     case "environment.changed":
+    // A watcher's start and end (ADR-0042): the task's notices.
+    case "watcher.started":
+    case "watcher.ended":
     case "permission.expired":
     case "permission.resolved":
     case "budget.warning":

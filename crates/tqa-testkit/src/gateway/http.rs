@@ -1,5 +1,5 @@
 //! Authenticated history paging and a bounded streaming hop to the existing model fake.
-use super::{GatewayRequest, MAX_FRAMES, Shared, seq};
+use super::{GatewayRequest, MAX_FRAMES, Shared, TaskSend, seq};
 use axum::{
     Json,
     body::{Body, to_bytes},
@@ -114,6 +114,73 @@ pub(super) async fn channels(State(shared): State<Arc<Shared>>, headers: HeaderM
             .into_response(),
     }
 }
+fn no_route() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"error":{"code":"not_found","message":"no such route"}})),
+    )
+        .into_response()
+}
+
+/// `GET /runtime/tasks` (ADR-0042): the tasks the test set, or 404 without the routes.
+pub(super) async fn tasks(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers, "/runtime/tasks") {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let tasks = shared
+        .data
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tasks
+        .clone();
+    tasks.map_or_else(no_route, |tasks| {
+        Json(serde_json::json!({ "tasks": tasks })).into_response()
+    })
+}
+
+/// `POST /runtime/tasks/{id}/messages` (ADR-0042): recorded, and answered with the listed task's id and title; an id
+/// the list doesn't have is 404, as the gateway answers it.
+pub(super) async fn task_send(
+    State(shared): State<Arc<Shared>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let path = format!("/runtime/tasks/{id}/messages");
+    let authenticated = authorize(&shared, &headers, &path);
+    let Ok(bytes) = to_bytes(body, 1024 * 1024).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let mut data = shared.data.lock().unwrap_or_else(PoisonError::into_inner);
+    data.task_sends.push(TaskSend {
+        task: id.clone(),
+        key,
+        body,
+        authenticated,
+    });
+    if !authenticated {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(tasks) = data.tasks.as_ref() else {
+        return no_route();
+    };
+    match tasks.iter().find(|task| task["id"] == id.as_str()) {
+        Some(task) => {
+            Json(serde_json::json!({"task": {"id": id, "title": task["title"]}})).into_response()
+        }
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error":{"code":"not_found","message":"record not found"}})),
+        )
+            .into_response(),
+    }
+}
+
 pub(super) async fn relay(State(shared): State<Arc<Shared>>, request: Request<Body>) -> Response {
     if !authorize(&shared, request.headers(), request.uri().path()) {
         return StatusCode::UNAUTHORIZED.into_response();

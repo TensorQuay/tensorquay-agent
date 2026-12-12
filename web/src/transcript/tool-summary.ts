@@ -255,7 +255,9 @@ const plain =
       | "tool.tookHelperFiles"
       | "tool.checkedLead"
       | "tool.checkedReports"
-      | "tool.wrappedUpTeam",
+      | "tool.wrappedUpTeam"
+      | "tool.listTasks"
+      | "tool.sendToTask",
   ): Summary =>
   (_tool, t) =>
     t(key);
@@ -356,6 +358,8 @@ const summaries: Readonly<Record<string, Summary>> = {
   channel_read: plain("tool.channelRead"),
   channel_wait: plain("tool.channelWait"),
   task_claim: taskClaim,
+  list_tasks: plain("tool.listTasks"),
+  send_to_task: plain("tool.sendToTask"),
   start_member: startMember,
   assign,
   ask_all: plain("tool.askedAllHelpers"),

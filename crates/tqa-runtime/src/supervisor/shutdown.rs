@@ -53,6 +53,8 @@ impl Supervisor {
         {
             self.report_io().await;
         }
+        // No watcher outlives its sandbox; each one's end is journaled while the link can still send it (ADR-0042).
+        self.watching.end().await;
         self.link_shutdown.cancel();
         #[cfg(feature = "testing")]
         self.testing

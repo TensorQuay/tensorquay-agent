@@ -13,6 +13,7 @@ administrator allows. This guide describes the web app as it is today. Labels in
 | [Sharing](sharing.md) | Share a workspace with other people, and who can see what |
 | [Channels](channels.md) | Work with other people and your tasks' agents in a shared log: post, propose, vote and take on to-dos |
 | [The desktop](desktop.md) | Give a task a screen, watch the agent work on it, take over to sign in, replay its steps, and what is kept |
+| [Watchers and task messages](watchers-and-task-messages.md) | Let a task wait for something and wake itself, see and stop its watchers, and let your tasks message each other with files |
 | [Helpers](helpers.md) | Ask a task to lead helpers for work that splits, follow them, step in, and stop them (when your administrator has turned helpers on) |
 
 The sidebar starts with **New task**, **Workspaces** and **Channels**, then lists your tasks by when you last used

@@ -102,6 +102,25 @@ describe("WEB-U-167 a message waiting for a slot", () => {
     expect(result.current.held.map((value) => value.id)).toEqual(["2"]);
   });
 
+  // WEB-U-571: a watcher's turn waiting for a slot is no bubble of the person's; held, it stays in the list as its own.
+  it("keeps a turn no person typed out of the person's waiting bubbles", async () => {
+    const watcher = { kind: "watcher" as const, watcher: "w1" };
+    vi.spyOn(api, "queuedMessages").mockResolvedValue({
+      items: [
+        { ...message("1", "waiting_for_slot"), origin: watcher },
+        message("2", "waiting_for_slot"),
+        { ...message("3", "held"), origin: watcher },
+      ],
+    });
+    const { result } = renderHook(() => useHeldMessages(id, 0, true, true), {
+      wrapper: provider(),
+    });
+    await waitFor(() =>
+      expect(result.current.waiting.map((value) => value.id)).toEqual(["2"]),
+    );
+    expect(result.current.held.map((value) => value.id)).toEqual(["3"]);
+  });
+
   // A task that queues again (a message to a sandbox that had gone) sends no message.queue: the list is read then.
   it("reads the list again when the task starts waiting", async () => {
     const list = vi

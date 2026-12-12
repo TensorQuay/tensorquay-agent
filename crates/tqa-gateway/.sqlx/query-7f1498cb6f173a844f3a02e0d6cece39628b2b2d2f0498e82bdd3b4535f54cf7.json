@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.last_action_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
+  "query": "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sandbox_instances",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "pinned",
         "type_info": "Bool",
         "origin": {
@@ -26,13 +37,13 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "keep_sign_in!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "idle_seconds",
         "type_info": "Int4",
         "origin": {
@@ -43,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "max_lifetime_seconds",
         "type_info": "Int4",
         "origin": {
@@ -62,10 +73,11 @@
     "nullable": [
       false,
       false,
+      false,
       null,
       true,
       true
     ]
   },
-  "hash": "5b725f84423649cebeff48c7a761e6c9e04926ca211396d25489092b8adbb2d5"
+  "hash": "7f1498cb6f173a844f3a02e0d6cece39628b2b2d2f0498e82bdd3b4535f54cf7"
 }

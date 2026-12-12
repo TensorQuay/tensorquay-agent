@@ -35,6 +35,7 @@ pub(crate) async fn message(
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: body.text,
             attachments: body.attachments,
             host_keys: Vec::new(),

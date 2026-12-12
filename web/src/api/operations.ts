@@ -26,6 +26,11 @@ export const operations = {
     path: "/api/v1/conversations/{id}/screen/sign-out",
   },
   keyUses: { method: "GET", path: "/api/v1/conversations/{id}/key-uses" },
+  watchers: { method: "GET", path: "/api/v1/conversations/{id}/watchers" },
+  stopWatchers: {
+    method: "POST",
+    path: "/api/v1/conversations/{id}/watchers/stop",
+  },
   updateConversation: { method: "PATCH", path: "/api/v1/conversations/{id}" },
   switchEnvironment: {
     method: "PUT",

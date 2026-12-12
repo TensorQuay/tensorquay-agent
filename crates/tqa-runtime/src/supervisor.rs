@@ -2,6 +2,7 @@
 mod actions;
 mod environment;
 mod shutdown;
+mod watching;
 
 /// The name of the supervisor's bounded wait for how the link ended, once its channels have closed (RT-I-038).
 pub const LINK_END_WAIT: &str = "supervisor.link_end";
@@ -46,6 +47,8 @@ struct Supervisor {
     controls: mpsc::Sender<Control>,
     /// The gateway's workspace requests (ADR-0030).
     workspace: crate::workspace_service::Service,
+    /// The task's watchers (ADR-0042).
+    watching: watching::Watching,
     link: JoinSet<Result<(), RuntimeError>>,
     runs: JoinSet<Result<RunOutcome, RuntimeError>>,
     link_shutdown: CancellationToken,
@@ -93,12 +96,13 @@ impl Supervisor {
     async fn open(deps: RuntimeDeps) -> Result<Self, RuntimeError> {
         let mcp = mcp_supervisor(&deps);
         let journal = Journal::open(journal_options(&deps)).await?;
+        let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
+        let watching = watching::open(&deps, journal.journal.clone(), controls.clone());
         let time = Time {
             clock: deps.clock,
             sleeper: deps.sleeper,
         };
         let (actions, receive) = mpsc::channel(deps.limits.queue_capacity);
-        let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
         let link_shutdown = CancellationToken::new();
         // The link's state and probes, for the runner's GatewayLink (CORE-U-062).
         let (link_state, probe_receive, gateway_link) =
@@ -127,6 +131,7 @@ impl Supervisor {
             time.clone(),
         ));
         Ok(Self {
+            watching,
             workspace: crate::workspace_service::Service::new(
                 deps.config.workspace.clone(),
                 controls.clone(),
@@ -189,7 +194,7 @@ impl Supervisor {
                     result.ok_or(RuntimeError::Worker)?.map_err(|_|RuntimeError::Worker)??;
                     self.bootstrap_idle=false;self.active=None;self.heartbeat=None;
                     self.signed_out_after_run().await;
-                    if let Some((message, host_keys)) = self.pending_message.take() { self.start(Some(message), host_keys)?; }
+                    if let Some((message, host_keys)) = self.pending_message.take() { self.start(Some(message), host_keys).await?; }
                 }
                 ()=self.services.time.sleeper.sleep(interval),if self.active.is_some()=>self.heartbeat(),
                 action=self.actions.recv()=>{
@@ -219,11 +224,28 @@ impl Supervisor {
             .map_err(|_| RuntimeError::Worker)??;
         Ok(RuntimeExit::Shutdown)
     }
-    fn start(
+    /// The journal's gate (RT-I-079), held from the history a run is given to its end: taken while still taking the
+    /// frames journaled meanwhile (a journal write waits for them to be taken), then every frame journaled before now
+    /// is drained into the history, so the run's first frame follows its last.
+    async fn hold_journal(&mut self) -> Result<tokio::sync::OwnedMutexGuard<()>, RuntimeError> {
+        let gate = self.watching.gate();
+        let held = loop {
+            tokio::select! {biased;
+                held=gate.clone().lock_owned()=>break held,
+                frame=self.frames.recv()=>self.record(frame.ok_or(RuntimeError::Worker)?)?,
+            }
+        };
+        while let Ok(frame) = self.frames.try_recv() {
+            self.record(frame)?;
+        }
+        Ok(held)
+    }
+    async fn start(
         &mut self,
         message: Option<UserTurn>,
         host_keys: Vec<tqa_types::HostKeyGrant>,
     ) -> Result<(), RuntimeError> {
+        let held = self.hold_journal().await?;
         let session = self.session.clone().ok_or(RuntimeError::Worker)?;
         let services = self.services.clone();
         self.cancel = CancellationToken::new();
@@ -235,7 +257,10 @@ impl Supervisor {
             cancel: self.cancel.clone(),
             shutdown: self.run_shutdown.clone(),
         };
-        self.runs.spawn(async move { services.invoke(input).await });
+        self.runs.spawn(async move {
+            let _held = held;
+            services.invoke(input).await
+        });
         Ok(())
     }
     fn record(&mut self, frame: ServerFrame) -> Result<(), RuntimeError> {

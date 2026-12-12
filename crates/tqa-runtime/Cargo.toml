@@ -20,6 +20,10 @@ required-features = ["testing"]
 name = "tqa-runtime"
 path = "src/bin/tqa-runtime.rs"
 
+[[bin]]
+name = "tqa-watch"
+path = "src/bin/tqa-watch.rs"
+
 [dependencies]
 tqa-types = { version = "0.1.0", path = "../tqa-types" }
 tqa-llm = { version = "0.1.0", path = "../tqa-llm" }
@@ -31,7 +35,7 @@ async-trait = "~0.1"
 base64 = "~0.22"
 sha2 = "~0.11"
 futures = "~0.3"
-tokio = { version = "~1.53", features = ["rt-multi-thread", "macros", "net", "process", "signal", "sync", "time"] }
+tokio = { version = "~1.53", features = ["rt-multi-thread", "macros", "net", "process", "signal", "sync", "time", "io-util", "fs"] }
 tokio-util = { version = "~0.7", features = ["rt", "codec"] }
 serde = { version = "~1.0", features = ["derive"] }
 serde_json = "~1.0"

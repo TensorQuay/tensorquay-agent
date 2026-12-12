@@ -1,0 +1,63 @@
+import { useState } from "react";
+
+import { api } from "../api/client";
+import { useT } from "../i18n/I18nProvider";
+import type { Watcher } from "../protocol/generated/api";
+import { Button } from "../ui/Button";
+
+type Stop = "idle" | "stopping" | "failed";
+
+/**
+ * The task's watchers (ADR-0042): what they watch, and Stop watchers. Absent while none runs. The status line holds
+ * the count and the commands only; the button follows it outside, so it is met as a button, never read as the status.
+ */
+export function WatchersBar({
+  conversationId,
+  watchers,
+}: {
+  conversationId: string;
+  watchers: readonly Watcher[];
+}) {
+  const t = useT();
+  const running = watchers.map((watcher) => watcher.id).join(",");
+  // A stop belongs to the list it was asked for: another list (one started or ended) means it has done its part, or a
+  // new watcher can be stopped again.
+  const [asked, setAsked] = useState<{ list: string; stop: Stop } | null>(null);
+  const stop = asked?.list === running ? asked.stop : "idle";
+  const setStop = (next: Stop) => setAsked({ list: running, stop: next });
+  if (watchers.length === 0) return null;
+  const commands = watchers.map((watcher) => watcher.command).join(", ");
+  return (
+    <div className="watchers-bar">
+      <div role="status" aria-live="polite">
+        <p className="type-small muted watchers-line" title={commands}>
+          {t("watchers.watching", { count: watchers.length })}
+          {" · "}
+          <code className="type-code">{commands}</code>
+        </p>
+        {stop === "stopping" && (
+          <p className="type-small muted">{t("watchers.stopping")}</p>
+        )}
+      </div>
+      {stop === "failed" && (
+        <p className="type-small" role="alert">
+          {t("watchers.stopFailed")}
+        </p>
+      )}
+      {stop !== "stopping" && (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setStop("stopping");
+            api
+              .stopWatchers(conversationId)
+              .execute()
+              .catch(() => setStop("failed"));
+          }}
+        >
+          {t("watchers.stop")}
+        </Button>
+      )}
+    </div>
+  );
+}

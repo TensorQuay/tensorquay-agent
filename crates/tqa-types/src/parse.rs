@@ -16,6 +16,8 @@ const EVENT_TYPES: &[&str] = &[
     "permission.resolved",
     "permission.expired",
     "environment.changed",
+    "watcher.started",
+    "watcher.ended",
     "message.user",
     "step.completed",
     "compaction",

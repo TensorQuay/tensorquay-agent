@@ -13,6 +13,7 @@ fn history(text: &str, attachments: Vec<String>) -> Vec<ServerFrame> {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: text.into(),
             attachments,
         },

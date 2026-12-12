@@ -31,6 +31,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `screen.sign_out` | link, gateway → runtime | Sign the desktop's browser out everywhere (ADR-0039) |
 | `screen.keep_sign_in` | link, gateway → runtime | The task's "keep the sign-in" switch changed: `on` (revision 15, ADR-0039 section 6); `session.config` carries `keep_sign_in` when on |
 | `screen.stored` | link, gateway → runtime | Whether the gateway kept an uploaded screenshot |
+| `watchers.stop` | link, gateway → runtime | The person's Stop watchers: end every watcher of the task (revision 17, ADR-0042) |
 
 ## Server frames (`ServerFrame`)
 | Type | Binding | What it carries |
@@ -42,6 +43,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `workspace.reply` | link, runtime → gateway | One part of a workspace request's answer; never stored |
 | `screen.upload` | link, runtime → gateway | A chunk of a screenshot for the gateway's store |
 | `screen.sign_out.done` | link, runtime → gateway | The answer to `screen.sign_out`, once the browser has started again: `ok`, `reason`, and `ready` (the browser back and focused; absent: true) |
+| `task.wake` | link, runtime → gateway | A watcher printed lines or exited: its id, the lines, how many were left out, and its `WatcherExit` if it ended; the gateway makes it the task's next turn; never stored (revision 17, ADR-0042) |
 | `screen.reset` | link, runtime → gateway | A desktop run's end reset is over: `ok` (the profile emptied) and `ready` (the browser back and focused; absent: true); `kept` (absent: false) when the task keeps its sign-in and the profile stayed (revision 15) |
 | `message.queue` | client | The messages waiting behind the task's run changed |
 | `task.titled` | client | The model named the task |
@@ -85,6 +87,8 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `run.cancelled` | The run stopped after a cancel |
 | `run.failed` | The run stopped with a classified failure |
 | `run.resumed` | A journaled run resumed at a complete step |
+| `watcher.started` | A watcher started, with its id and command; journaled between runs (revision 17, ADR-0042) |
+| `watcher.ended` | A watcher ended, with its `WatcherEndReason`: it exited (with its status), the agent or the person stopped it, or the sandbox ended |
 | `permission.resolved` | retired: an approval's answer (ADR-0035) |
 | `permission.expired` | retired: an approval that expired |
 | `run.parked` | retired: a run parked for an approval |
@@ -139,6 +143,8 @@ The schema's remaining definitions, by area; their fields and bounds are in the 
 - **Host keys:** `HostKeyGrant`, `HostKeyScheme`, `HostKeyOutcome`.
 - **Agent teams:** `Brief`, `LeadBrief`, `TeamWake`, `WorkspaceMode`.
 - **Channels** (ADR-0014's amendment of 20 Nov 2026, revision 16): `ChannelWake`, `ChannelId`.
+- **Watchers and task messages** (ADR-0042, revision 17): `TurnOrigin` (a turn's source on `user.message` and
+  `message.user`: a watcher, or another of the person's tasks with its hop), `WatcherEndReason`, `WatcherExit`.
 - **Computer use:** `CapturePhase`, `ScreenEvidence`, `ScreenNoticeKind`, `ScreenNoticeReason`, `ScreenPerson`,
   `ScreenRole`, `ScreenTarget`, `ScreenEnded`, `SignOutFailure`, `StoreRefusal`.
 - **Retired Git push** (ADR-0037 §7): `GitPushAuthorization`, `GitPushFailure`, `GitPushOperationId`,

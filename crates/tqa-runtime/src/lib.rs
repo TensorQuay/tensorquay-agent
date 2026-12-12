@@ -23,9 +23,13 @@ mod screen_store;
 mod session;
 mod shell;
 mod supervisor;
+mod tasks;
 mod teams;
 mod time;
 mod wall_clock;
+pub mod watch_protocol;
+mod watch_socket;
+mod watchers;
 mod workspace;
 mod workspace_service;
 

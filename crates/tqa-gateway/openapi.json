@@ -15577,6 +15577,258 @@
         ]
       }
     },
+    "/runtime/tasks": {
+      "get": {
+        "operationId": "runtimeListTasks",
+        "summary": "A run's person's tasks",
+        "description": "The calling task's person's own tasks, the most recently active first, at most 50, each with its id, title, environment, whether a run is going and when it was last active; the caller is marked this_task (ADR-0042). Never another person's task, a deleted one or an agent team's helper. A runtime token only. An agent team's helper is 403 team_helper.",
+        "security": [
+          {
+            "runtimeBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeTaskList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "Only tasks whose title contains this text, case ignored, matched literally."
+          }
+        ]
+      }
+    },
+    "/runtime/tasks/{id}/messages": {
+      "post": {
+        "operationId": "runtimeSendTaskMessage",
+        "summary": "Message another of the person's tasks from a run",
+        "description": "The message becomes the target's next turn as its person's would (it waits behind a run in progress), marked with the sender's id, title and hop and framed as another agent's message, never the person's instruction (ADR-0042). By id only: an id that is unknown, deleted, another person's or an agent team helper's is the same 404; the sender itself is 409 own_task. The Idempotency-Key is required; a retry answers as the first call did and sends nothing more. Its attachments (workspace paths of the sender's files, at most 32) are read from the sender's workspace and placed in the target's uploads/ as a person's attachments before its turn; a missing, too large or escaping file refuses the whole send, naming it in details.path, before anything is placed. The gateway bounds it itself: a message answering a task message carries its hop plus one, and the fourth agent-to-agent message in a row is 409 hop_limit until a person's message starts the count again; past [tasks] task_messages_per_hour (60 by default) in the last hour it is 429 task_messages_limit with Retry-After, and 0 is 403 task_messages_off. An agent team's helper is 403 team_helper. A runtime token only.",
+        "security": [
+          {
+            "runtimeBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeTaskMessageSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bootstrap closed, idempotency route conflict or deleted conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency key reused with another body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached; channel_rate past the channel's daily message limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeTaskMessage"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A retry with the same key returns the first answer; the same key with another body is 422 idempotency_key_reused."
+          }
+        ]
+      }
+    },
     "/api/v1/channels/{id}/tasks": {
       "get": {
         "operationId": "channelTaskBoard",
@@ -19972,6 +20224,173 @@
           },
           "409": {
             "description": "no_desktop: the task's environment has no desktop; run_active: a run is active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/watchers": {
+      "get": {
+        "operationId": "listWatchers",
+        "summary": "List the task's running watchers",
+        "description": "A task's watchers (ADR-0042) are commands its agent started with tqa-watch in its sandbox: each line one prints wakes the task. Lists those running in the task's sandbox now, oldest first, from the task's journal: a watcher whose start was journaled in this sandbox and whose end wasn't. None while no sandbox runs.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The task."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The running watchers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watchers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/watchers/stop": {
+      "post": {
+        "operationId": "stopWatchers",
+        "summary": "Stop the task's watchers",
+        "description": "Stop watchers (ADR-0042): the task's runtime stops every watcher it runs, and each one's end arrives on the task's stream as its watcher.ended notice with reason person. Answers 202 with no body, also when no watcher runs; a runtime too old to run watchers is sent nothing.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The task."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A retried write with the same key answers the same."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; each watcher's end follows as its notice"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
             "content": {
               "application/json": {
                 "schema": {
@@ -26214,7 +26633,9 @@
                 "channel_post",
                 "channel_read",
                 "channel_wait",
-                "task_claim"
+                "task_claim",
+                "list_tasks",
+                "send_to_task"
               ]
             },
             "description": "Built-in tools allowed; absent means every built-in tool, [] none."
@@ -26398,7 +26819,9 @@
                 "channel_post",
                 "channel_read",
                 "channel_wait",
-                "task_claim"
+                "task_claim",
+                "list_tasks",
+                "send_to_task"
               ]
             },
             "description": "Built-in tools allowed; absent means every built-in tool, [] none."
@@ -28414,6 +28837,59 @@
           "lead_brief": {
             "const": true,
             "description": "Set on an agent team member's first turn, with its lead's brief (protocol revision 12): a client shows the gateway's notice, never the text as the person's message, and offers no Cancel."
+          },
+          "origin": {
+            "description": "Set on a turn no person typed (protocol revision 17, ADR-0042): a watcher's wake or another task's message. A client shows whose it is, never the text as the person's message, and never offers to send it again as theirs; the task's owner may cancel it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "watcher"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "watcher",
+                    "type": "string"
+                  },
+                  "watcher": {
+                    "type": "string",
+                    "description": "The watcher's id in the task's sandbox (w1)."
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "task",
+                  "title",
+                  "hop"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "task",
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The sending task."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The sending task's title when it sent."
+                  },
+                  "hop": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many agent-to-agent messages in a row led here."
+                  }
+                }
+              }
+            ]
           }
         },
         "required": [
@@ -30592,6 +31068,153 @@
           }
         },
         "description": "A file uploaded to a channel and kept for the uploader's next post (ADR-0014's amendment of 20 Nov 2026, A9)."
+      },
+      "Watchers": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "watchers"
+        ],
+        "properties": {
+          "watchers": {
+            "type": "array",
+            "description": "The running watchers, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Watcher"
+            }
+          }
+        }
+      },
+      "Watcher": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "command",
+          "started_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The watcher's id in its sandbox, as tqa-watch --stop takes it (w1)."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command it runs."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its start was journaled."
+          }
+        }
+      },
+      "RuntimeTaskList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tasks"
+        ],
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RuntimeTask"
+            },
+            "description": "The person's tasks, the most recently active first."
+          }
+        }
+      },
+      "RuntimeTask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "environment",
+          "running",
+          "last_active_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The task's id: the only address a task message takes."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, as the person sees it; titles change and repeat."
+          },
+          "environment": {
+            "type": "string",
+            "description": "Its environment template."
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether a run is going."
+          },
+          "last_active_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last active."
+          },
+          "this_task": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present on the task asking."
+          }
+        }
+      },
+      "RuntimeTaskMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "What to tell the other task."
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "Workspace paths of the sender's files to go with it, as a person's attachments."
+          }
+        }
+      },
+      "RuntimeTaskMessageSent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task"
+        ],
+        "properties": {
+          "task": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "The task it went to, with its title now."
+          }
+        }
       }
     }
   }

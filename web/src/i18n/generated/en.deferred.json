@@ -52,6 +52,8 @@
     "step.channelRead": "Reading the channel…",
     "step.channelWait": "Waiting for the channel…",
     "step.taskClaim": "Taking on a to-do…",
+    "step.listTasks": "Looking at your tasks…",
+    "step.sendToTask": "Messaging another of your tasks…",
     "step.startHelper": "Starting a helper: {name}…",
     "step.giveWork": "Giving {name} more work…",
     "step.askAllHelpers": "Asking every helper…",
