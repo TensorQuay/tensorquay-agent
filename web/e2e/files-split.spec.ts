@@ -174,3 +174,116 @@ for (const colorScheme of ["light", "dark"] as const)
     await panel.getByRole("button", { name: "Back to the chat" }).click();
     await expect(panel).toBeHidden();
   });
+
+// WEB-E2E-158 (the product owner, 12 Dec 2026): in the panel, docked, split and full width, a PDF and a web page reach
+// the panel's bottom whatever the window's height. A 70vh or 60vh cap stopped them about a fifth short of a full-height
+// panel, a white band under them. A short table keeps its own height.
+/** How far a preview's box ends above the panel's body (its padding aside): 0 when it reaches the bottom. */
+async function short(page: Page, selector: string) {
+  return page.evaluate((selector) => {
+    const body = document.querySelector<HTMLElement>(
+      "aside.files-panel .files-body",
+    )!;
+    const box = document.querySelector<HTMLElement>(
+      `aside.files-panel ${selector}`,
+    )!;
+    const padding = parseFloat(getComputedStyle(body).paddingBottom);
+    return (
+      body.getBoundingClientRect().bottom -
+      padding -
+      box.getBoundingClientRect().bottom
+    );
+  }, selector);
+}
+
+for (const height of [720, 1080] as const) {
+  test(`WEB-E2E-158 a long PDF reaches the panel's bottom (1440x${height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signIn(page);
+    await page.goto(await createConversation(page));
+    const panel = await openFile(page, /^long\.pdf/);
+    await expect(panel.getByRole("group", { name: "Page 3" })).toBeAttached();
+    expect(Math.abs(await short(page, ".file-pdf"))).toBeLessThanOrEqual(1);
+    await panel.getByRole("button", { name: "Expand" }).click();
+    await expect(panel).toHaveAttribute("data-split", "split");
+    await page.waitForTimeout(600);
+    expect(Math.abs(await short(page, ".file-pdf"))).toBeLessThanOrEqual(1);
+    await capture(page, `fill-pdf-split-${height}`);
+    await panel.getByRole("button", { name: "Full width" }).click();
+    await expect(panel).toHaveAttribute("data-split", "full");
+    await page.waitForTimeout(600);
+    expect(Math.abs(await short(page, ".file-pdf"))).toBeLessThanOrEqual(1);
+    // The pages still scroll inside, to the last one.
+    const pages = panel.getByRole("region", { name: "Pages of long.pdf" });
+    await pages.evaluate((element) =>
+      element.scrollTo(0, element.scrollHeight),
+    );
+    await expect(panel.getByRole("group", { name: "Page 3" })).toBeInViewport();
+    await capture(page, `fill-pdf-full-${height}`);
+  });
+
+  test(`WEB-E2E-158 a page reaches the panel's bottom and a short table keeps its height (1440x${height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signIn(page);
+    await page.goto(await createConversation(page));
+    const panel = await openFile(page, /^report\.html/);
+    await expect(panel.locator("iframe")).toBeVisible();
+    expect(Math.abs(await short(page, ".file-page"))).toBeLessThanOrEqual(1);
+    await panel.getByRole("button", { name: "Expand" }).click();
+    await expect(panel).toHaveAttribute("data-split", "split");
+    expect(Math.abs(await short(page, ".file-page"))).toBeLessThanOrEqual(1);
+    await capture(page, `fill-page-split-${height}`);
+    await panel.getByRole("button", { name: "Close the file" }).click();
+    await expect(panel).not.toHaveAttribute("data-split");
+    // Closing the split leaves the file docked (WEB-E2E-134); its path leads back to the folder.
+    expect(Math.abs(await short(page, ".file-page"))).toBeLessThanOrEqual(1);
+    await panel.getByRole("button", { name: "reports", exact: true }).click();
+    await panel.getByRole("button", { name: /^sales\.xlsx/ }).click();
+    await expect(
+      panel.getByRole("region", { name: /^Sheet Totals/ }),
+    ).toBeVisible();
+    expect(await short(page, ".file-table")).toBeGreaterThan(100);
+  });
+}
+
+test("WEB-E2E-158 a wide CSV at full width keeps the panel and its header on screen (1440x900)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  const panel = await openFile(page, /^wide\.csv/);
+  await panel.getByRole("button", { name: "Expand" }).click();
+  await panel.getByRole("button", { name: "Full width" }).click();
+  await expect(panel).toHaveAttribute("data-split", "full");
+  const full = await boxes(page);
+  expect(full.panel!.right).toBeLessThanOrEqual(full.layout!.right + 1);
+  await expect(
+    panel.getByRole("button", { name: "Show chat" }),
+  ).toBeInViewport();
+  await expect(
+    panel.getByRole("button", { name: "Close the file" }),
+  ).toBeInViewport();
+  // The table scrolls sideways inside its own box; the page doesn't.
+  const table = panel.locator(".file-table");
+  expect(
+    await table.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await capture(page, "full-wide-csv");
+  await panel.getByRole("button", { name: "Show chat" }).click();
+  await expect(panel).toHaveAttribute("data-split", "split");
+});

@@ -45,6 +45,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
   scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
   by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
+- **A PDF, a web page or a table opened in the Files panel fills it to the bottom (WEB-E2E-158).** Beside the chat,
+  at full width or docked, a PDF's pages stopped at 70 % of the window's height and a web page or a table at 60 %,
+  heights kept from when a preview opened in a dialog, so a white band stayed under them in a full-height panel. Now
+  they reach the panel's bottom and scroll inside it, at any window size; one shorter than the room keeps its own
+  height.
+- **A wide CSV at full width keeps the file's buttons on screen (WEB-E2E-158).** A CSV with long cells, such as a
+  scraped product list, made the full-width panel as wide as its table, so the file's size, Download, Show chat and
+  Close sat far off to the right, past a scroll the whole page needed. The panel now keeps to the window, and the
+  table scrolls sideways inside it.
 - **Choosing microVMs asks with a plain Save, not a red one (WEB-U-023, WEB-U-555).** Settings › Environments › Where
   tasks run confirmed the choice with the red button kept for destructive actions, though nothing is removed: existing
   workspaces keep running where they are. It now asks with the usual button.

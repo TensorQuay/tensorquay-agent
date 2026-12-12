@@ -42,6 +42,8 @@ function seed() {
   put("reports/symbol.pdf", SYMBOL_PDF);
   put("reports/long.pdf", LONG_PDF);
   put("reports/broken.pdf", "%PDF-1.7\nthis is not a PDF body\n%%EOF\n");
+  // Long unbroken cells, as a scraped listing has them: full width must still keep its header on screen (WEB-E2E-158).
+  put("reports/wide.csv", WIDE_CSV);
   // Its bytes are only a stand-in: the fake front answers the sheet itself (SALES below); the gateway parses real files.
   put("reports/sales.xlsx", Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 0]));
   return files;
@@ -146,6 +148,15 @@ function longPdf() {
   ]);
 }
 const LONG_PDF = longPdf();
+
+/** A CSV whose cells are far wider than any window: 30 rows of a 600-character title. */
+const WIDE_CSV =
+  "rank,code,title\n" +
+  Array.from(
+    { length: 30 },
+    (_, index) => `${index + 1},B0${index}X,${"Backpack ".repeat(66)}`,
+  ).join("\n") +
+  "\n";
 
 /**
  * The brief, padded with comment lines to 677,478 bytes, so the Files panel writes its size as "661.6 kB", the live
