@@ -26,6 +26,7 @@ mod supervisor;
 mod teams;
 mod time;
 mod wall_clock;
+mod watchers;
 mod workspace;
 mod workspace_service;
 
