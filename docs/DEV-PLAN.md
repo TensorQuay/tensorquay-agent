@@ -271,11 +271,11 @@ It is one stored log per goal, deleted with the goal. It starts with its contrac
 Phase 10 did: E2E-SWARM-009 and E2E-SWARM-017 are its end-to-end rows, and the gateway and tool rows are numbered
 then.
 
-## 4a. Where each phase stands (11 Dec 2026)
+## 4a. Where each phase stands (12 Dec 2026)
 **Release 17.0** (3 Nov 2026) is the initial release and carries Phases 0 to 11. The releases since are 17.1 (7 Nov),
 17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0
 and 18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov), 18.3.0 and 18.3.1 (1 Dec), 18.3.2 and 18.3.3
-(2 Dec), 18.3.4 (4 Dec) and 18.4.0 (11 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
+(2 Dec), 18.3.4 (4 Dec), 18.4.0 (12 Dec) and 18.4.1 (12 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
 (§7). The builds before 17.0 were internal, the v1.0 candidate of October among them. A gate counts as reached only
 by its evaluation report in `docs/evals/` ([the list](evals/README.md)); the build names those pages use are
 explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
@@ -296,36 +296,33 @@ explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 | 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use ([gate-11.md](evals/gate-11.md)) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (11 Dec 2026)
-**Done since 4 Dec 2026:** 18.4.0 (11 Dec): Send now on a message waiting for the agent; microVMs added by one
-command (`deploy/install.sh --microvms`, or `deploy/microvms.sh` on an installation), with the VM host image published
-by each release; a microVM task's disk about as fast as the host's, so PERF-012's microVM half, waived since
-11 Oct 2026, is met; an upload to a microVM task never waits for a free slot; a Stop frees its slot at once; GW-I-407's
-automated case; and oxidize-pdf 5.7.0. It was verified end to end on its final build (§7). Before it: 18.3.1 to 18.3.4
-(1 to 4 Dec), the [measurements page](help/measurements.md) and the documentation site, live at
+## 4b. What comes next (12 Dec 2026)
+**Done since 4 Dec 2026:** 18.4.1 (12 Dec): a command the agent runs can take 2 minutes, or up to 10 when it asks, and
+keeps what it printed if it is stopped; Workstation by default on a new installation; an install that stops says why;
+previews fill the Files panel; and smaller fixes. 18.4.0 (12 Dec): Send now on a message waiting for the agent; microVMs
+added by one command (`deploy/install.sh --microvms`, or `deploy/microvms.sh` on an installation), with the VM host
+image published by each release; a microVM task's disk about as fast as the host's, so PERF-012's microVM half, waived
+since 11 Oct 2026, is met; an upload to a microVM task never waits for a free slot; a Stop frees its slot at once;
+GW-I-407's automated case; and oxidize-pdf 5.7.0. It was verified end to end on its final build (§7). Before it: 18.3.1
+to 18.3.4 (1 to 4 Dec), the [measurements page](help/measurements.md) and the documentation site, live at
 https://agent.tensorquay.com since 4 Dec. The [CHANGELOG](../CHANGELOG.md) says what each release changed.
 
 **Dropped (the product owner, 4 Dec 2026):** moving a workspace between Docker and microVMs. A workspace keeps the
 backend it was made with; the choice on Settings › Environments applies to new workspaces
 ([design note](design/workspace-move.md), kept for the record).
 
-In this order (agreed with the product owner, 1 Dec 2026; the first item on 9 and 10 Dec):
-1. **Release 18.4.1, a fix release:**
-   - A command the agent runs may take 2 minutes, or up to 10 when the agent asks; the agent is told the limit, and a
-     stopped command keeps what it printed (the product owner, 9 Dec 2026).
-   - `fetch_url` reads a page whose server names Latin-1 or windows-1252 as its encoding (issue #95).
-   - An old `.xls` spreadsheet says why it isn't previewed and how to see it (issue #94).
-2. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
+In this order (agreed with the product owner, 1 Dec 2026):
+1. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
    ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
    network stays the one hard guardrail. Its [design note](design/company-rules.md) is written.
-3. **Long-term memory, its second part:** earlier tasks searched as history, a person's own tasks only (ADR-0041,
+2. **Long-term memory, its second part:** earlier tasks searched as history, a person's own tasks only (ADR-0041,
    section 5 and A8).
-4. **Hooks** (PRD §6.1): scripts or HTTP calls before and after a tool call and at a session's start and end.
-5. **Agent benchmarks** on the local model (the product owner's request of 21 Nov 2026); hosted models only within a
+3. **Hooks** (PRD §6.1): scripts or HTTP calls before and after a tool call and at a session's start and end.
+4. **Agent benchmarks** on the local model (the product owner's request of 21 Nov 2026); hosted models only within a
    budget the product owner sets.
-6. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
-7. **Fix releases** as findings come in (§7).
-8. **Later, when people ask for them:**
+5. **What applications built on the agent need,** as general gateway capabilities, with a design note first.
+6. **Fix releases** as findings come in (§7).
+7. **Later, when people ask for them:**
     - Previews on an origin of their own, an optional installation setting (a wildcard domain or a port range), so any
       build and any router works unchanged.
     - A dev server's live preview relayed out of the sandbox over its link. The sandbox never listens for
