@@ -33,6 +33,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent ran it again or gave up (18.4.0's known issue). Now a command runs 2 minutes, or up to 10 when the agent asks
   for longer, and the agent is told both limits. A command stopped at its limit comes back with what it printed and how
   to ask for more time. Stop and Send now still end a running command at once.
+- **A tilde meaning "about" no longer strikes text out (WEB-U-568).** Models often write "~30%" or "~$5K" for an
+  approximate number. The page took two such tildes in one answer for strikethrough, as GitHub does with single
+  tildes, and drew a line through everything between them, so "sales jump ~30% from Jan-Mar (~$5.0K/mo)" showed
+  half crossed out. Now only a double tilde (`~~like this~~`) strikes text out.
 - **An image registry that doesn't answer in time no longer stops an install (REL-U-018).** Pulling the images
   (`deploy/pull-images.sh`, and so the installer) and adding microVMs (`deploy/microvms.sh`) stopped at the first
   timeout from the registry: in our own check of the published 18.4.0, one such timeout stopped adding microVMs, and the

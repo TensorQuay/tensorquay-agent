@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useT } from "../i18n/I18nProvider";
@@ -7,6 +7,12 @@ import type { Translate } from "../i18n/translate";
 
 import { CodeBlock } from "./CodeBlock";
 import "../i18n/deferred-catalogue";
+
+// Only "~~" strikes text out: a model writes a single "~" for "about" ("~30%", "~$5K"), and GitHub's single-tilde
+// strikethrough struck out everything between two of them (WEB-U-568).
+const remarkPlugins: Options["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+];
 
 const elements = [
   "p",
@@ -171,7 +177,7 @@ export function AssistantMarkdown({
   const renderers = useMemo(() => components(t), [t]);
   return (
     <Markdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={caret ? [caretAfterLastWord] : noPlugins}
       allowedElements={elements}
       unwrapDisallowed
