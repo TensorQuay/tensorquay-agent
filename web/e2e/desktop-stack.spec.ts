@@ -947,6 +947,12 @@ test("WEB-E2E-161 a chat task asks another task with a photo and gets its answer
   await expect(
     page.getByText("From task DESK-S Sales quotes", { exact: true }),
   ).toBeVisible({ timeout: scaled(30_000) });
+  // The first run's steps, folded under "Worked for" once it ended, say what the agent did.
+  const worked = page.getByRole("button", { name: /^Worked for/ }).first();
+  await expect(worked).toBeVisible();
+  if ((await worked.getAttribute("aria-expanded")) === "false")
+    await worked.click();
+  await expect(worked).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByText(/Messaged another of your tasks/).first(),
   ).toBeVisible();
