@@ -6,6 +6,8 @@ pub mod boxes;
 mod client;
 mod keys;
 #[cfg(test)]
+mod launch_tests;
+#[cfg(test)]
 mod tests;
 
 use std::{

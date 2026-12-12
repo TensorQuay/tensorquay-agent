@@ -869,3 +869,59 @@ async fn rt_i_071_a_profile_named_with_a_trailing_slash_is_held() -> TestResult 
     held.kill().await?;
     Ok(())
 }
+
+// TEST: RT-I-071
+/// A browser that rewrote its command line holds the profile: Chromium joins its arguments into one string with spaces
+/// (its process title), so `/proc` shows a single argument. The 18.4.1 candidate's real sandbox (12 Dec 2026): the
+/// agent's own browser read `nul=1`, was never found, and the desktop's browser never started. A shell whose script
+/// only mentions the profile, among separate arguments, holds nothing.
+#[tokio::test]
+async fn rt_i_071_a_browser_that_rewrote_its_command_line_is_held() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let profile = signed_in(root.path())?;
+    let title = format!(
+        "/usr/lib/chromium/chromium --user-data-dir={} --remote-debugging-port=9222 about:blank",
+        profile.display()
+    );
+    // `cat` with no argument but its rewritten name, reading a pipe this test holds open: one argument, as Chromium's.
+    let mut rewritten = tokio::process::Command::new("cat")
+        .arg0(&title)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let pid = rewritten.id().ok_or("the holder has no pid")?;
+    let mut mentions = tokio::process::Command::new("sh")
+        .args([
+            "-c",
+            &format!("echo --user-data-dir={}; sleep 30; :", profile.display()),
+        ])
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut shown = false;
+    for _ in 0..100 {
+        let line = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if line == format!("{title}\0").as_bytes() {
+            shown = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        shown,
+        "/proc shows the holder's one argument, as Chromium's"
+    );
+    let found: Vec<i32> = holders(&profile)
+        .into_iter()
+        .map(|(pid, _)| pid.as_raw_nonzero().get())
+        .collect();
+    assert_eq!(
+        found,
+        vec![i32::try_from(pid)?],
+        "only the rewritten browser holds it"
+    );
+    rewritten.kill().await?;
+    mentions.kill().await?;
+    Ok(())
+}

@@ -439,6 +439,24 @@ pub(crate) async fn release(
     }
 }
 
+/// A command line's arguments as `/proc/<pid>/cmdline` holds them. Chromium rewrites its own into one string joined by
+/// spaces (its process title), so a line of a single argument is split at its spaces too (RT-I-071: the 18.4.1
+/// candidate's real sandbox, 12 Dec 2026, where the agent's own browser was never found). Separate arguments are taken
+/// as they are, so a shell whose script only mentions a profile names none.
+fn arguments(line: &[u8]) -> Vec<&[u8]> {
+    let separate: Vec<&[u8]> = line
+        .split(|byte| *byte == 0)
+        .filter(|argument| !argument.is_empty())
+        .collect();
+    match separate.as_slice() {
+        [title] => title
+            .split(|byte| *byte == b' ')
+            .filter(|argument| !argument.is_empty())
+            .collect(),
+        _ => separate,
+    }
+}
+
 /// Every process but this one whose command line names `profile` as its `--user-data-dir`, with its name. The value is
 /// read as a path, so `<profile>/` names it too (RT-I-071): Chromium takes it as the same profile.
 fn holders(profile: &Path) -> Vec<(Pid, String)> {
@@ -451,7 +469,7 @@ fn holders(profile: &Path) -> Vec<(Pid, String)> {
         .filter_map(|entry| {
             let number: u32 = entry.file_name().to_str()?.parse().ok()?;
             let line = std::fs::read(entry.path().join("cmdline")).ok()?;
-            let names = line.split(|byte| *byte == 0).any(|argument| {
+            let names = arguments(&line).into_iter().any(|argument| {
                 argument
                     .strip_prefix(b"--user-data-dir=")
                     .is_some_and(|value| Path::new(std::ffi::OsStr::from_bytes(value)) == profile)

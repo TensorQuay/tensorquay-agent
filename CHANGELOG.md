@@ -29,6 +29,28 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   (the fourth is refused until a person's message or a watcher's wake), and `[tasks] task_messages_per_hour` (60 by
   default, 0 turns them off) bounds a task's sends. A profile may list the two tools like any other.
 
+### Fixed
+
+- **A Desktop task's messages no longer wait 15 seconds after its agent starts a browser of its own (RT-I-071,
+  TOOL-U-165, WEB-E2E-159).** An agent asked to keep a sign-in stopped the desktop's browser and started its own
+  Chromium on the same profile. From then on, each time the desktop's browser was started again (at every message, and
+  at every run's end) Chromium handed the start to the agent's browser, and the product waited its full 15 seconds for
+  a browser that never came: each message showed "Sending…" for 15 seconds, and Send now took 30 seconds, so it looked
+  as if it had only stopped the task. Now any other browser on the desktop's profile is stopped before the desktop's own
+  starts, as Sign out everywhere already did, and a start that is handed over fails at once. A sign-in kept with "Keep
+  the sign-in for this task" stays. In our test the next message now reaches the agent in about 0.2 seconds, and a
+  message sent now in under half a second.
+
+## 18.4.1 (12 December 2026)
+
+A fix release. A command the agent runs can now take 2 minutes, or up to 10 when the agent asks, and keeps what it
+printed if it is stopped (18.4.0's known issue). A new installation gets Workstation by default, a failed install says
+why the gateway stopped, and an image download that times out is tried once more. Jump to latest floats over the text
+as a round ↓ button, and on a phone a task's page follows the agent's answer again. Previews fill the Files panel. Also:
+choosing microVMs asks with a plain Save, `fetch_url` reads a page in the charset its server names, an old .xls
+spreadsheet says why it isn't previewed, a tilde meaning "about" no longer strikes text out, and a decision engine
+disabled while a task starts is reported once. No database migration and no runtime protocol change.
+
 ### Changed
 
 - **Jump to latest floats over the text as a round ↓ button (WEB-U-015, WEB-E2E-132).** Scrolled up in a task, the page
@@ -46,14 +68,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
-- **A Desktop task's messages no longer wait 15 seconds after its agent starts a browser of its own (RT-I-071,
-  TOOL-U-165, WEB-E2E-159).** An agent asked to keep a sign-in stopped the desktop's browser and started its own
-  Chromium on the same profile. From then on, each time the desktop's browser was started again (at every message, and
-  at every run's end) Chromium handed the start to the agent's browser, and the product waited its full 15 seconds for
-  a browser that never came: each message showed "Sending…" for 15 seconds, and Send now took 30 seconds, so it looked
-  as if it had only stopped the task. Now any other browser on the desktop's profile is stopped before the desktop's own
-  starts, as Sign out everywhere already did, and a start that is handed over fails at once. A sign-in kept with "Keep
-  the sign-in for this task" stays.
 - **A failed install says why the gateway stopped (INST-U-005).** When the stack didn't start, `deploy/install.sh` and
   `deploy/microvms.sh` said only that the gateway's container exited (1); the reason was in its log. They now print the
   gateway's own words for the cause, for example a sandbox network pool that overlaps another network. For that one they
@@ -108,6 +122,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   decision_engine_unavailable". On a busy computer that one could even come first. The same raw words were the only
   notice for a message still waiting for a slot when its engine went. Now the message is failed with the first
   notice, so nothing repeats it, and a waiting message's notice uses the same plain words.
+
+### Upgrade notes
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.4.0's images.
+- **With microVMs, nothing more is needed.** The VM host image's sources are unchanged since 18.4.0, so its image can
+  stay. When microVMs are where new workspaces run, the gateway builds the environments' root filesystems again for the
+  new images at its start; otherwise Settings › Environments shows them outdated and builds them when you ask. Running
+  `deploy/microvms.sh` from this release's checkout also works: it takes this release's VM host image, the same
+  Firecracker.
+- **A command's new limits need no setting.** A command runs 2 minutes unless the agent asks for more, up to 10.
 
 ## 18.4.0 (12 December 2026)
 
