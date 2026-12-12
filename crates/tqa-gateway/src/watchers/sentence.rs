@@ -44,7 +44,10 @@ pub(crate) fn printed(watcher: &str, lines: &[String], left_out: u32) -> String 
 /// A watcher's exit.
 pub(crate) fn exited(watcher: &str, exit: &WatcherExit) -> String {
     let status = cut(&exit.status, LINE_BYTES);
-    let mut said = format!("Your watcher {watcher} ended: {status}.");
+    let mut said = format!(
+        "Your watcher {watcher} ended: {status}{}.",
+        meaning(&exit.status)
+    );
     let (last, _) = bounded(&exit.last, 0);
     if !last.is_empty() {
         let _ = write!(
@@ -53,6 +56,15 @@ pub(crate) fn exited(watcher: &str, exit: &WatcherExit) -> String {
         );
     }
     said
+}
+
+/// What the shell's own exit statuses mean (GW-U-251): 127, a command not found; 126, one that couldn't be run.
+fn meaning(status: &str) -> &'static str {
+    match status.strip_prefix("exit status: ") {
+        Some("127") => " (a command it runs wasn't found: is it installed here?)",
+        Some("126") => " (a command it runs couldn't be run: is it executable?)",
+        _ => "",
+    }
 }
 
 /// The bound reached.
