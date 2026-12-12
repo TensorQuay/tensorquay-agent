@@ -6,6 +6,7 @@
 //!   was reached and the rest are dropped until the hour has passed; 0 turns wakes off.
 //! - GW-I-415: a sandbox whose watcher runs keeps its slot: no eviction for queued work until the watcher ends.
 //! - GW-I-416: a watcher's turn never reaches a runtime below 17: an older sandbox is replaced, else the turn withdrawn.
+//! - GW-I-417: the person lists a task's running watchers and stops them; a runtime below 17 is sent nothing.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -215,7 +216,7 @@ async fn gw_i_414_zero_turns_wakes_off(pool: PgPool) -> TestResult {
 }
 
 /// `event` journaled now, by the runtime's clock.
-fn now(seq: u64, event: Event) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+fn now_at(seq: u64, event: Event) -> Result<ServerFrame, Box<dyn std::error::Error>> {
     Ok(ServerFrame::Event {
         seq: seq.into(),
         run_id: None,
@@ -237,7 +238,7 @@ async fn gw_i_415_a_sandbox_whose_watcher_runs_keeps_its_slot(pool: PgPool) -> T
         let watching = f.conversation(user.id).await?;
         let mut runtime = f.runtime(&watching).await?;
         runtime
-            .send(&now(
+            .send(&now_at(
                 1,
                 Event::WatcherStarted {
                     watcher: "w1".into(),
@@ -267,7 +268,7 @@ async fn gw_i_415_a_sandbox_whose_watcher_runs_keeps_its_slot(pool: PgPool) -> T
         assert!(f.backend.created(&next.id).is_none(), "the next task waits");
         // The watcher ends: the idle sandbox makes room.
         runtime
-            .send(&now(
+            .send(&now_at(
                 2,
                 Event::WatcherEnded {
                     watcher: "w1".into(),
@@ -411,6 +412,118 @@ async fn gw_i_416_a_watcher_s_turn_never_reaches_a_runtime_below_17(pool: PgPool
             })
         );
         assert!(text.contains("second"), "{text}");
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-417
+/// The person sees and stops a task's watchers (ADR-0042): `GET .../watchers` lists those running in the task's sandbox,
+/// from the journal (an ended one, or one an earlier sandbox started, isn't listed); `POST .../watchers/stop` answers
+/// 202 and sends `watchers.stop` to a runtime that reads it, and nothing to one below 17; another person's task is 403.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_417_the_person_sees_and_stops_a_task_s_watchers(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let path = format!("/api/v1/conversations/{}/watchers", created.id);
+        let (status, listed) =
+            support::call(f, reqwest::Method::GET, &path, &cookie, (None, None)).await?;
+        assert_eq!(
+            (status, listed),
+            (200, serde_json::json!({"watchers": []})),
+            "no sandbox, no watcher"
+        );
+        let mut runtime = f.runtime(&created).await?;
+        let started = |seq: u64, watcher: &str, command: &str, ts: &str| ServerFrame::Event {
+            seq: seq.into(),
+            run_id: None,
+            step: None,
+            ts: ts.into(),
+            event: Event::WatcherStarted {
+                watcher: watcher.into(),
+                command: command.into(),
+            },
+        };
+        let now = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?;
+        // An earlier sandbox's watcher, journaled long before this one started, never ended.
+        runtime
+            .send(&started(1, "w9", "old", "2026-01-01T00:00:00Z"))
+            .await?;
+        runtime
+            .send(&started(2, "w1", "python3 watch_chat.py", &now))
+            .await?;
+        runtime
+            .send(&started(3, "w2", "tail -f app.log", &now))
+            .await?;
+        runtime
+            .send(&now_at(
+                4,
+                Event::WatcherEnded {
+                    watcher: "w2".into(),
+                    reason: tqa_types::WatcherEndReason::StoppedByAgent,
+                    status: None,
+                },
+            )?)
+            .await?;
+        f.until_sequence(&created.id, 4).await?;
+        let (status, listed) =
+            support::call(f, reqwest::Method::GET, &path, &cookie, (None, None)).await?;
+        assert_eq!(status, 200, "{listed}");
+        let watchers = listed["watchers"].as_array().ok_or("a list")?;
+        assert_eq!(watchers.len(), 1, "{listed}");
+        assert_eq!(watchers[0]["id"], "w1");
+        assert_eq!(watchers[0]["command"], "python3 watch_chat.py");
+        assert!(watchers[0]["started_at"].is_string(), "{listed}");
+
+        let stop = format!("{path}/stop");
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::POST,
+            &stop,
+            &cookie,
+            (Some(serde_json::json!({})), Some("stop-1")),
+        )
+        .await?;
+        assert_eq!(status, 202);
+        assert!(matches!(
+            runtime.action().await?,
+            ClientFrame::WatchersStop {}
+        ));
+
+        // Another person's task.
+        let (_, stranger) = f.member("stranger@example.com").await?;
+        let (status, _) =
+            support::call(f, reqwest::Method::GET, &path, &stranger, (None, None)).await?;
+        assert_eq!(status, 403);
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::POST,
+            &stop,
+            &stranger,
+            (Some(serde_json::json!({})), Some("stop-2")),
+        )
+        .await?;
+        assert_eq!(status, 403);
+
+        // A runtime below 17 is sent nothing.
+        let older = f.conversation(owner.id).await?;
+        let mut old = f.runtime_at(&older.id, 16).await?;
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::POST,
+            &format!("/api/v1/conversations/{}/watchers/stop", older.id),
+            &cookie,
+            (Some(serde_json::json!({})), Some("stop-3")),
+        )
+        .await?;
+        assert_eq!(status, 202);
+        assert!(
+            old.try_action(QUIET).await?.is_none(),
+            "a runtime below 17 was sent watchers.stop"
+        );
         Ok(())
     }))
     .await
