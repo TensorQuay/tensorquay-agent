@@ -3,6 +3,7 @@
 //! The display stack itself is the image's (its init starts Xvfb, the window manager, the session bus and VNC); the
 //! runtime only starts the browser, because it owns the browser's lifecycle (section 6).
 use std::{
+    os::unix::ffi::OsStrExt as _,
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -104,8 +105,26 @@ async fn opened(
     (driver, handle)
 }
 
-/// Starts the session's browser, `binary` on `profile` (RT-I-071).
-async fn launch_on_freed(binary: &Path, profile: &Path, _wait: Duration) -> Result<Browser, DriverError> {
+/// Starts the session's browser, `binary` on `profile`, once no other process holds the profile: one the runtime didn't
+/// start is stopped first, as Sign out everywhere stops one ([`release`], `wait` its grace). With the runtime's own
+/// browser gone, a browser the agent started on the profile (the Product Owner's WhatsApp task, 12 Dec 2026: the agent
+/// stopped the desktop's browser and started its own there, to keep a sign-in) took every launch over, and each run's
+/// start and end waited out the launch's bound for nothing (RT-I-071). The desktop's browser is the runtime's (ADR-0039
+/// section 6: Take over always finds it). Only the slot's lock holder calls it, with the slot empty, so the runtime's
+/// own browser is already gone.
+async fn launch_on_freed(binary: &Path, profile: &Path, wait: Duration) -> Result<Browser, DriverError> {
+    let strays = holders(profile);
+    if !strays.is_empty() {
+        let names: Vec<&str> = strays.iter().map(|(_, name)| name.as_str()).collect();
+        tracing::warn!(
+            processes = strays.len(),
+            ?names,
+            "desktop: processes the runtime didn't start hold the browser's profile; they are stopped first"
+        );
+        if let Err(failure) = release(profile, wait, &send).await {
+            tracing::warn!(?failure, "desktop: the browser's profile is still held");
+        }
+    }
     Browser::launch(binary, profile).await
 }
 
@@ -416,9 +435,9 @@ pub(crate) async fn release(
     }
 }
 
-/// Every process but this one whose command line names `profile` as its `--user-data-dir`, with its name.
+/// Every process but this one whose command line names `profile` as its `--user-data-dir`, with its name. The value is
+/// read as a path, so `<profile>/` names it too (RT-I-071): Chromium takes it as the same profile.
 fn holders(profile: &Path) -> Vec<(Pid, String)> {
-    let wanted = format!("--user-data-dir={}", profile.display());
     let own = std::process::id();
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return Vec::new();
@@ -428,9 +447,11 @@ fn holders(profile: &Path) -> Vec<(Pid, String)> {
         .filter_map(|entry| {
             let number: u32 = entry.file_name().to_str()?.parse().ok()?;
             let line = std::fs::read(entry.path().join("cmdline")).ok()?;
-            let names = line
-                .split(|byte| *byte == 0)
-                .any(|argument| argument == wanted.as_bytes());
+            let names = line.split(|byte| *byte == 0).any(|argument| {
+                argument
+                    .strip_prefix(b"--user-data-dir=")
+                    .is_some_and(|value| Path::new(std::ffi::OsStr::from_bytes(value)) == profile)
+            });
             if !names || number == own {
                 return None;
             }
