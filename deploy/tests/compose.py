@@ -341,9 +341,11 @@ def ownership(directory, env, owner=None):
 
 
 def request(client, origin, path, body=None):
+    """`origin` is the stack's public origin, as prepare() wrote it for the port it was given: the address called and
+    the Origin sent."""
     encoded = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(origin + path, data=encoded, headers={
-        "Content-Type": "application/json", "Origin": "http://localhost:8080"})
+        "Content-Type": "application/json", "Origin": origin})
     with client.open(req, timeout=10) as response:
         data = response.read(65537)
         assert len(data) <= 65536, "HTTP fixture body exceeded its bound"

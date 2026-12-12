@@ -783,3 +783,13 @@ class HostPort(unittest.TestCase):
         with compose.socket.socket() as probe:
             probe.bind(("127.0.0.1", port))  # still free once the pick's own socket is closed
 
+    def test_requests_send_the_public_origin_they_call(self):
+        """prepare() writes public_origin for the port it is given; an Origin of localhost:8080 was refused (403)."""
+        client = MagicMock()
+        client.open.return_value.__enter__.return_value.read.return_value = b"{}"
+        client.open.return_value.__enter__.return_value.status = 200
+        compose.request(client, "http://127.0.0.1:41234", "/readyz")
+        sent = client.open.call_args.args[0]
+        self.assertEqual(sent.full_url, "http://127.0.0.1:41234/readyz")
+        self.assertEqual(sent.get_header("Origin"), "http://127.0.0.1:41234")
+
