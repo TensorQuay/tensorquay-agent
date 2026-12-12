@@ -251,3 +251,39 @@ for (const height of [720, 1080] as const) {
     expect(await short(page, ".file-table")).toBeGreaterThan(100);
   });
 }
+
+test("WEB-E2E-158 a wide CSV at full width keeps the panel and its header on screen (1440x900)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  const panel = await openFile(page, /^wide\.csv/);
+  await panel.getByRole("button", { name: "Expand" }).click();
+  await panel.getByRole("button", { name: "Full width" }).click();
+  await expect(panel).toHaveAttribute("data-split", "full");
+  const full = await boxes(page);
+  expect(full.panel!.right).toBeLessThanOrEqual(full.layout!.right + 1);
+  await expect(
+    panel.getByRole("button", { name: "Show chat" }),
+  ).toBeInViewport();
+  await expect(
+    panel.getByRole("button", { name: "Close the file" }),
+  ).toBeInViewport();
+  // The table scrolls sideways inside its own box; the page doesn't.
+  const table = panel.locator(".file-table");
+  expect(
+    await table.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await capture(page, "full-wide-csv");
+  await panel.getByRole("button", { name: "Show chat" }).click();
+  await expect(panel).toHaveAttribute("data-split", "split");
+});

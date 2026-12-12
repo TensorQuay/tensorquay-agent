@@ -62,6 +62,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   heights kept from when a preview opened in a dialog, so a white band stayed under them in a full-height panel. Now
   they reach the panel's bottom and scroll inside it, at any window size; one shorter than the room keeps its own
   height.
+- **A wide CSV at full width keeps the file's buttons on screen (WEB-E2E-158).** A CSV with long cells, such as a
+  scraped product list, made the full-width panel as wide as its table, so the file's size, Download, Show chat and
+  Close sat far off to the right, past a scroll the whole page needed. The panel now keeps to the window, and the
+  table scrolls sideways inside it.
 
 ## 18.4.0 (12 December 2026)
 
