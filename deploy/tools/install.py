@@ -37,6 +37,9 @@ TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70a
 DEFAULT_PORT = 8080
 DEFAULT_CONTEXT = 32768
 READY_SECONDS = 180
+# The release's images in one step: with Workstation (the default, INST-U-004) about 3.3 GB more, so a slow line gets
+# four hours, not one.
+PULL_SECONDS = 4 * 3600
 PROBE_SECONDS = 60
 FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
@@ -208,8 +211,11 @@ def parse(argv):
     add("--fake-model", action="store_true", help="the scripted test model, pulled with the release, instead of a model server")
     add("--admin-email", help="the first administrator's email")
     add("--admin-password-file", help="a file holding the first administrator's password (never the password itself)")
-    add("--workstation", action="store_true", help="also pull the Workstation environment")
-    add("--desktop", action="store_true", help="also pull the Desktop environment")
+    add("--workstation", action="store_true",
+        help="pull the Workstation environment (the default; kept so earlier commands still work)")
+    add("--no-workstation", action="store_true",
+        help="Minimal only: skip the Workstation environment (about 3.3 GB), for a small disk")
+    add("--desktop", action="store_true", help="also pull the Desktop environment (it includes Workstation)")
     add("--microvms", action="store_true",
         help="also add microVMs beside Docker (amd64 with KVM): the release's VM host image and a guest kernel built "
              "here, as deploy/microvms.sh does; exit 5 when the installation is ready but microVMs couldn't be added")
@@ -221,7 +227,10 @@ def parse(argv):
     add("--keys-readable-by-uid-1000", action="store_true",
         help="go on when rootful Docker hands the installation's keys to this computer's uid 1000, another account")
     add("--upgrade", action="store_true", help=argparse.SUPPRESS)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.no_workstation and (args.workstation or args.desktop):
+        parser.error("--no-workstation can't go with --workstation or --desktop (Desktop includes Workstation)")
+    return args
 
 
 def commands_environment():
@@ -453,9 +462,16 @@ class Installer:
             TOYBOX, "stat", "-c", "%g", "/var/run/docker.sock"], 300).strip()
         return found
 
+    def pulls_workstation(self):
+        """Workstation by default (INST-U-004): a new installation's agent has its data libraries and a browser from the
+        first task; --no-workstation keeps Minimal only. A second installation (--name) pulls it only when asked
+        (--workstation or --desktop): its tag, tqa-runtime:workstation, is the host's, and the installations already
+        here would take the moved tag as their Workstation at their next start."""
+        return self.args.workstation or self.args.desktop or not (self.args.no_workstation or self.args.name)
+
     def pull_command(self):
         command = [str(self.repository / "deploy" / "pull-images.sh")]
-        if self.args.workstation:
+        if self.pulls_workstation():
             command.append("--workstation")
         if self.args.desktop:
             command.append("--desktop")
@@ -536,7 +552,7 @@ class Installer:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
         self.io.say("Pulling the release's images (a few minutes)…")
-        exports = self.step("Pulling the images", self.pull_command(), 3600)
+        exports = self.step("Pulling the images", self.pull_command(), PULL_SECONDS)
         images = dict(re.findall(r"^export (TQA_(?:RUNTIME|GATEWAY|WEB)_IMAGE)='([^']+)'$", exports, re.M))
         if len(images) != 3:
             raise StepFailed("Pulling the images failed: deploy/pull-images.sh printed no image lines.")
@@ -629,14 +645,19 @@ class Installer:
 
     def name_other_workstation(self):
         """The gateway takes a tqa-runtime:workstation already on the host as this installation's Workstation (the
-        guide's "Which image an environment runs"). Without --workstation, that image is another build's: say which, and
-        where to check it. Read after the pull, so --workstation (or --desktop) has already moved the tag."""
-        if self.args.workstation or self.args.desktop:
+        guide's "Which image an environment runs"). When this installation pulls none, that image is another build's:
+        say which, and where to check it; for a second installation with none on the host, say how to add it. Read
+        after the pull; when it pulled Workstation, the tag is already this release's image."""
+        if self.pulls_workstation():
             return
         try:
             found = self.system.run(["docker", "image", "inspect", "--format", "{{.Id}}", "tqa-runtime:workstation"],
                                     env=commands_environment(), capture=True, timeout=60).strip()
         except subprocess.CalledProcessError:
+            if self.args.name and not self.args.no_workstation:
+                self.io.say("A second installation pulls the Workstation environment only with --workstation: its "
+                            "image tag is shared by this computer's installations. This one has Minimal only (the "
+                            "install guide's \"Two or more installations on one host\").")
             return
         self.io.say("This computer already has a Workstation image from another build ({}); this installation will "
                     "offer it as its Workstation environment. Before the first task, check it in Settings › "

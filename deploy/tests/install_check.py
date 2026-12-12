@@ -7,8 +7,8 @@ deploy/pull-images.sh. So the check gives it a release of the images under test:
 - a clone of this checkout's commit with one release tag of its own (the clone has no remote, so the tag goes
   nowhere).
 
-Then it runs the installer with --yes and --fake-model under its own name, pool, port and folder, and checks the
-person's view:
+Then it runs the installer with --yes, --fake-model and --no-workstation (its registry holds no Workstation) under its
+own name, pool, port and folder, and checks the person's view:
 - a port in use is refused, with nothing written;
 - the install ends "Ready.";
 - the administrator signs in;
@@ -229,9 +229,11 @@ class Check:
         self.password_file.write_text(self.password + "\n")
         self.password_file.chmod(0o600)
         env = dict(self.env, TQA_IMAGE_REGISTRY=registry)
-        args = ["deploy/install.sh", "--yes", "--fake-model", "--admin-email", EMAIL, "--admin-password-file",
-                str(self.password_file), "--install-dir", str(self.install_dir), "--name", self.name,
-                "--network-pool", pool, "--port", str(port)]
+        # --no-workstation: the check's registry holds the three images under test, not Workstation (INST-U-004
+        # pulls it by default; its own tests cover that, and the release checks install with it).
+        args = ["deploy/install.sh", "--yes", "--fake-model", "--no-workstation", "--admin-email", EMAIL,
+                "--admin-password-file", str(self.password_file), "--install-dir", str(self.install_dir), "--name",
+                self.name, "--network-pool", pool, "--port", str(port)]
         done = subprocess.run(args, cwd=self.clone, env=env, capture_output=True, text=True, timeout=timeout)
         printed = done.stdout + done.stderr
         self.printed.append(printed)

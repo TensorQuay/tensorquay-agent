@@ -37,14 +37,14 @@ deploy/install.sh
 ```
 
 It asks where people will open TensorQuay Agent, which model server to use (or none, for the test model), and who the
-first administrator is. It then pulls the release's images, writes the installation's files, starts it and creates that
-administrator; most of its ten minutes or so is the pull. It never changes an existing installation.
-`deploy/install.sh --help` lists its options. To run tasks in microVMs as well as Docker containers (an x86-64 Linux
-host with KVM), add `--microvms`; on an installation you already have, `deploy/microvms.sh` adds them. Either checks the
-computer before changing anything and, when it needs its one root step, prints that step and stops. Either builds the
-microVMs' Linux kernel (GPL-2.0) on your computer from kernel.org's source; we never ship it
-([licences](../deploy/firecracker/README.md#8-licences)). New workspaces stay
-in Docker containers until an administrator chooses microVMs
+first administrator is. It then pulls the release's images, the Workstation environment included (`--no-workstation`
+keeps Minimal only), writes the installation's files, starts it and creates that administrator; most of its ten minutes
+or so is the pull. It never changes an existing installation. `deploy/install.sh --help` lists its options. To run tasks
+in microVMs as well as Docker containers (an x86-64 Linux host with KVM), add `--microvms`; on an installation you
+already have, `deploy/microvms.sh` adds them. Either checks the computer before changing anything and, when it needs its
+one root step, prints that step and stops. Either builds the microVMs' Linux kernel (GPL-2.0) on your computer from
+kernel.org's source; we never ship it ([licences](../deploy/firecracker/README.md#8-licences)). New workspaces stay in
+Docker containers until an administrator chooses microVMs
 ([Where tasks run](admin-guide/settings-environments.md#where-tasks-run)). On an earlier release, or to do each step
 yourself, follow the [install guide](../deploy/README.md#install) by hand.
 

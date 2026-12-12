@@ -59,9 +59,10 @@ is. For a model server on this computer, such as Ollama, don't answer `localhost
 own container, where `localhost` is the container. The installer refuses it and says what to give instead:
 `http://host.docker.internal:11434/v1` with Docker Desktop on a Mac; on Linux this computer's network address, such as
 `http://192.0.2.10:11434/v1`, with the server listening on it (Ollama listens on `127.0.0.1` only unless it is started
-with `OLLAMA_HOST=0.0.0.0:11434`). It then pulls the release's images, writes what steps 1 and 2 below make by hand,
-starts the stack, waits until it is ready and creates that administrator. Most of its ten minutes or so is the pull. It
-never changes an existing installation: to upgrade one, see [Upgrading to a new release](#upgrading-to-a-new-release).
+with `OLLAMA_HOST=0.0.0.0:11434`). It then pulls the release's images, the Workstation environment included
+(`--no-workstation` keeps Minimal only, about 3.3 GB less), writes what steps 1 and 2 below make by hand, starts the
+stack, waits until it is ready and creates that administrator. Most of its ten minutes or so is the pull. It never
+changes an existing installation: to upgrade one, see [Upgrading to a new release](#upgrading-to-a-new-release).
 `deploy/install.sh --help` lists its options: `--yes` with the answers as flags for a scripted install (the
 administrator's password only ever from a file), and `--name`, `--network-pool` and `--port` for a second installation
 on the host. On an x86-64 Linux host with KVM, `--microvms` also adds microVMs beside Docker once the installation is
@@ -361,9 +362,11 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    `compose.env` holds the database password and the bootstrap token: keep its copy as private as the original.
 2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
    `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
-   (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. Without them, the Workstation,
-   the Desktop and the test model keep the earlier release's images, which stop working once a release changes the
-   runtime protocol.
+   (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
+   `deploy/install.sh` made from 18.4.1 on has Workstation without the option (unless it was made with
+   `--no-workstation`, or as a second installation without `--workstation`): give `--workstation`. Without them, the
+   Workstation, the Desktop and the test model keep the earlier release's images, which stop working once a release
+   changes the runtime protocol.
 3. **Point the installation at them:** in `$TQA_INSTALL_DIR/compose.env`, replace the `TQA_GATEWAY_IMAGE` and
    `TQA_WEB_IMAGE` lines with the new values; in `$TQA_INSTALL_DIR/gateway.toml`, set `image` under `[runtime]` to the
    new `TQA_RUNTIME_IMAGE`. Check the file with the new gateway, as the admin guide's
@@ -428,7 +431,10 @@ append one that nothing else uses, then check it against the host's routes as in
 printf '[sandbox.network_pool]\ncidr = "10.214.0.0/16"\nprefix = 29\n' >> "$TQA_INSTALL_DIR/gateway.toml"
 ```
 
-Images are the host's, not an installation's. `deploy/build-images.sh`, from whichever checkout, moves
+Images are the host's, not an installation's. So `deploy/install.sh` with `--name` (a second installation) pulls the
+Workstation environment only when given `--workstation` or `--desktop`, where a first installation gets it by default:
+pulling it moves `tqa-runtime:workstation`, which the installations already here take as their Workstation at their
+next start. `deploy/build-images.sh`, from whichever checkout, moves
 `tqa-gateway:local`, `tqa-web:local`, `tqa-runtime:base` and the environment tags (`tqa-runtime:minimal`,
 `tqa-runtime:workstation`) to its own build. An installation whose `compose.env` names a `:local` tag runs the newest
 build at its next `up`, and every gateway on the host moves its built-in environments to what the environment tags
