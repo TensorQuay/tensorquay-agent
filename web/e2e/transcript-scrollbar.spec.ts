@@ -76,6 +76,19 @@ for (const [width, height] of [
       expect([shown?.x, shown?.width]).toEqual([column?.x, column?.width]);
       const jump = page.getByRole("button", { name: /Jump to latest/ });
       await expect(jump).toBeVisible();
+      // Jump to latest floats over the transcript's last lines (owner, 11 Dec 2026): the transcript keeps its whole
+      // height as it shows, and the round button lies inside it, centred, 12 px above its foot.
+      expect(shown?.height).toBe(column?.height);
+      const disc = await jump.boundingBox();
+      if (!shown || !disc)
+        throw new Error("No transcript or no Jump to latest");
+      expect(disc.y).toBeGreaterThan(shown.y);
+      expect(
+        Math.abs(shown.y + shown.height - (disc.y + disc.height) - 12),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(shown.x + shown.width / 2 - (disc.x + disc.width / 2)),
+      ).toBeLessThanOrEqual(1);
       const places = async () => ({
         composer: await page
           .getByLabel("Message", { exact: true })

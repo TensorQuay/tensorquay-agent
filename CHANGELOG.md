@@ -5,6 +5,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Changed
+
+- **Jump to latest floats over the text as a round ↓ button (WEB-U-015, WEB-E2E-132).** Scrolled up in a task, the page
+  showed a "Jump to latest" button on a row of its own above the message box: a band about 80 px tall that hid the last
+  lines of the text and made the transcript shorter each time it appeared. It is now a small round ↓ floating over the
+  text just above the message box, with the number of new items as a badge on it; its tooltip and its name for screen
+  readers still say "Jump to latest" (with the count). The text keeps its full height, and nothing moves when the button
+  shows or goes.
+
 ### Fixed
 
 - **A command the agent runs can take up to 10 minutes, and keeps what it printed if it is stopped (TOOL-U-006).** Every
@@ -13,6 +22,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent ran it again or gave up (18.4.0's known issue). Now a command runs 2 minutes, or up to 10 when the agent asks
   for longer, and the agent is told both limits. A command stopped at its limit comes back with what it printed and how
   to ask for more time. Stop and Send now still end a running command at once.
+- **On a phone, a task's page follows the agent's answer again (WEB-U-567, WEB-E2E-157).** In Safari on an iPhone, the
+  page stopped following as soon as a message was sent and showed "Jump to latest" with a growing count, though nobody
+  had scrolled: the browser moved the view to the top as the sent message took its place (and, on a busy phone, up a
+  little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
+  scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
+  by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
 
 ## 18.4.0 (12 December 2026)
 

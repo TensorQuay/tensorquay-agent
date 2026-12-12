@@ -71,6 +71,8 @@ for (const width of [1024, 1440])
           );
         }
         await page.locator(".transcript-scroll").evaluate((element) => {
+          // The reader's own scroll: only their input pauses following (WEB-U-567).
+          element.dispatchEvent(new WheelEvent("wheel"));
           element.scrollTop = 0;
         });
         const first = await box(page, ".transcript-items > *");

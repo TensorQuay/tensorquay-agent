@@ -44,7 +44,8 @@ jobs:
         # ESLint over the whole interface needs more than Node's default heap.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: corepack pnpm exec playwright install --with-deps chromium
+      # WebKit too, for the phone check (WEB-E2E-157).
+      - run: corepack pnpm exec playwright install --with-deps chromium webkit
       # The interface names these Linux faces for Thai, Tamil, Chinese, Japanese and Korean (fonts.spec.ts checks them).
       - name: Install the fonts the interface lists for Linux
         run: sudo apt-get install --yes --no-install-recommends fonts-noto-core fonts-noto-cjk

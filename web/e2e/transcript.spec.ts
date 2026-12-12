@@ -170,6 +170,8 @@ test("WEB-U-014/WEB-U-015 follows a long Markdown stream and copies code on HTTP
   ).toBeInViewport();
   const region = page.getByRole("region", { name: "Transcript", exact: true });
   await region.evaluate((element) => {
+    // The reader's own scroll: only their input pauses following (WEB-U-567).
+    element.dispatchEvent(new WheelEvent("wheel"));
     element.scrollTop = 0;
   });
   await expect(
@@ -206,11 +208,14 @@ test("WEB-U-015 pauses during streaming and keeps the shell fixed at every deskt
     page.getByRole("heading", { name: "Section 2", exact: true }),
   ).toBeAttached();
   await region.evaluate((element) => {
+    // The reader's own scroll: only their input pauses following (WEB-U-567).
+    element.dispatchEvent(new WheelEvent("wheel"));
     element.scrollTop = 0;
   });
   await expect(
     page.getByRole("button", { name: /Jump to latest · [1-9][\d\u202f]* new/ }),
   ).toBeVisible();
+  await evidence(page, "follow-paused-new-count");
   await expect(page.getByLabel("Run status")).toHaveText("Done", {
     timeout: 20_000,
   });
@@ -224,6 +229,8 @@ test("WEB-U-015 pauses during streaming and keeps the shell fixed at every deskt
     const sidebar = await page.locator(".app-sidebar").boundingBox();
     for (const position of [0, 1]) {
       await region.evaluate((element, position) => {
+        // The reader's own scroll: only their input pauses following (WEB-U-567).
+        element.dispatchEvent(new WheelEvent("wheel"));
         element.scrollTop = position * element.scrollHeight;
       }, position);
       expect(await page.locator(".conversation-bar").boundingBox()).toEqual(
@@ -243,6 +250,8 @@ test("WEB-U-015 pauses during streaming and keeps the shell fixed at every deskt
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });
         await region.evaluate((element) => {
+          // The reader's own scroll: only their input pauses following (WEB-U-567).
+          element.dispatchEvent(new WheelEvent("wheel"));
           element.scrollTop = element.scrollHeight / 2;
         });
         await expect(
@@ -445,6 +454,8 @@ test("WEB-U-015 a paused view that grows to fit everything follows again", async
     "the opened turn overflows the short window",
   ).toBeGreaterThan(24);
   await region.evaluate((element) => {
+    // The reader's own scroll: only their input pauses following (WEB-U-567).
+    element.dispatchEvent(new WheelEvent("wheel"));
     element.scrollTop = 0;
   });
   const jump = page.getByRole("button", { name: /Jump to latest/ });
