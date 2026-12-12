@@ -616,7 +616,9 @@ test("WEB-E2E-082 a fresh Desktop's first minute adds no blocked-network notice"
 });
 
 /** A task's journal, as the gateway serves it: each item's event type, run and what a tool's result said. */
-type Journal = { event?: { type: string; run_id?: string; content?: unknown } }[];
+type Journal = {
+  event?: { type: string; run_id?: string; content?: unknown };
+}[];
 
 async function journal(page: Page, id: string): Promise<Journal> {
   const response = await page.request.get(
@@ -673,7 +675,9 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
     return Date.now() - since;
   };
   const measured = (what: string, ms: number) => {
-    test.info().annotations.push({ type: "measure", description: `${what}: ${ms} ms` });
+    test
+      .info()
+      .annotations.push({ type: "measure", description: `${what}: ${ms} ms` });
     console.log(`MEASURE WEB-E2E-159 ${what}: ${ms} ms after it was sent`);
     // Before the fix: at least 15 s (the launch's bound), 30 s after Send now. A run's start with the desktop's own
     // browser up takes about a second.
@@ -682,7 +686,9 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
 
   await send("DESK-I an agent's own browser.");
   await expect
-    .poll(() => counted(page, id, "run.completed"), { timeout: afterStart(180_000) })
+    .poll(() => counted(page, id, "run.completed"), {
+      timeout: afterStart(180_000),
+    })
     .toBe(1);
   expect(
     JSON.stringify(await journal(page, id)),
@@ -721,7 +727,9 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
 
   // The agent's own browser is gone and the desktop's own is back, so Take over and the screen find it.
   await expect
-    .poll(() => counted(page, id, "run.completed"), { timeout: scaled(120_000) })
+    .poll(() => counted(page, id, "run.completed"), {
+      timeout: scaled(120_000),
+    })
     .toBe(2);
   const checked = JSON.stringify(
     (await journal(page, id))
@@ -738,7 +746,9 @@ async function fileText(page: Page, id: string, path: string) {
     `/api/v1/conversations/${id}/files/content?path=${encodeURIComponent(path)}`,
   );
   if (!response.ok()) return null;
-  return ((await response.json()) as { text: string | null }).text?.trim() ?? null;
+  return (
+    ((await response.json()) as { text: string | null }).text?.trim() ?? null
+  );
 }
 
 // WEB-E2E-160 (ADR-0042): a watcher wakes its own task. The Product Owner's Desktop task of 12 Dec 2026 couldn't stay
@@ -754,22 +764,34 @@ test("WEB-E2E-160 a watcher started with tqa-watch keeps running and wakes its t
   test.setTimeout(budget(1, 300_000));
   const id = await task(page, baseURL, "DESK-W a watcher wakes its task");
   await expect
-    .poll(() => counted(page, id, "run.completed"), { timeout: afterStart(180_000) })
+    .poll(() => counted(page, id, "run.completed"), {
+      timeout: afterStart(180_000),
+    })
     .toBe(1);
   const said = JSON.stringify(await journal(page, id));
-  expect(said, "the plain watcher ran while its command did").toMatch(/plain watcher beat: \d+/);
+  expect(said, "the plain watcher ran while its command did").toMatch(
+    /plain watcher beat: \d+/,
+  );
   // The plain background watcher is gone once its command returned (by design: ADR-0039 section 10's reaper).
   const plain = await fileText(page, id, "plain-beat");
   await page.waitForTimeout(4_000);
-  expect(await fileText(page, id, "plain-beat"), "the plain watcher stopped").toBe(plain);
-  console.log(`MEASURE WEB-E2E-160 the plain watcher's last beat: ${plain}, 4 s later: unchanged`);
+  expect(
+    await fileText(page, id, "plain-beat"),
+    "the plain watcher stopped",
+  ).toBe(plain);
+  console.log(
+    `MEASURE WEB-E2E-160 the plain watcher's last beat: ${plain}, 4 s later: unchanged`,
+  );
 
   expect(said, "tqa-watch started the watcher").toContain("tqa-watch exit: 0");
   // The watcher started with tqa-watch keeps beating after its command and the run ended.
   const first = await fileText(page, id, "watch-beat");
   expect(first, "the watcher wrote its beat").not.toBeNull();
   await page.waitForTimeout(5_000);
-  expect(await fileText(page, id, "watch-beat"), "the watcher still runs").not.toBe(first);
+  expect(
+    await fileText(page, id, "watch-beat"),
+    "the watcher still runs",
+  ).not.toBe(first);
 
   // A new chat message wakes the task with the watcher's line, within 8 s (the watcher polls every 2 s).
   const since = Date.now();
@@ -782,17 +804,26 @@ test("WEB-E2E-160 a watcher started with tqa-watch keeps running and wakes its t
   );
   expect(uploaded.status()).toBe(201);
   await expect
-    .poll(() => counted(page, id, "message.user"), { timeout: scaled(30_000), intervals: [200] })
+    .poll(() => counted(page, id, "message.user"), {
+      timeout: scaled(30_000),
+      intervals: [200],
+    })
     .toBe(2);
   const woke = Date.now() - since;
-  console.log(`MEASURE WEB-E2E-160 the chat message woke the task ${woke} ms after it arrived`);
+  console.log(
+    `MEASURE WEB-E2E-160 the chat message woke the task ${woke} ms after it arrived`,
+  );
   expect.soft(woke, "woken within 8 s").toBeLessThan(8_000);
   const wake = (await journal(page, id))
     .filter((item) => item.event?.type === "message.user")
     .at(-1);
-  expect(JSON.stringify(wake)).toContain("New chat message: Anna: is the shop open today?");
+  expect(JSON.stringify(wake)).toContain(
+    "New chat message: Anna: is the shop open today?",
+  );
   await expect
     .poll(() => counted(page, id, "run.completed"), { timeout: scaled(60_000) })
     .toBe(2);
-  expect(JSON.stringify(await journal(page, id))).toContain("Answered the chat message.");
+  expect(JSON.stringify(await journal(page, id))).toContain(
+    "Answered the chat message.",
+  );
 });

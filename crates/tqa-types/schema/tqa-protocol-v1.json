@@ -472,6 +472,17 @@
               ],
               "description": "On an agent team member's first turn, the lead's brief (revision 12, ADR-0034); absent, and not written,\non every other message."
             },
+            "origin": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TurnOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "On a turn no person typed (revision 17, ADR-0042): a watcher's wake or another task's message, whose text\nthe gateway framed as data; absent, and not written, on a person's message."
+            },
             "team_wake": {
               "anyOf": [
                 {
@@ -530,6 +541,20 @@
           "properties": {
             "type": {
               "const": "screen.sign_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The person's Stop watchers (revision 17, ADR-0042): the runtime stops every watcher of the task, each ending\n`stopped_by_person`. Rejected on client bindings.",
+          "properties": {
+            "type": {
+              "const": "watchers.stop",
               "type": "string"
             }
           },
@@ -1349,6 +1374,63 @@
           "type": "object"
         },
         {
+          "description": "A watcher started (revision 17, ADR-0042): the runtime runs `command` past its call, and each line it prints\nwakes the task. Journaled outside any run.",
+          "properties": {
+            "command": {
+              "description": "What it runs, as the agent gave it.",
+              "type": "string"
+            },
+            "type": {
+              "const": "watcher.started",
+              "type": "string"
+            },
+            "watcher": {
+              "description": "Its id in its sandbox (`w1`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A watcher ended (revision 17, ADR-0042), and why. Journaled outside any run.",
+          "properties": {
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/WatcherEndReason"
+                }
+              ],
+              "description": "Why it ended."
+            },
+            "status": {
+              "description": "How it exited, on `exited` only.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "watcher.ended",
+              "type": "string"
+            },
+            "watcher": {
+              "description": "Its id in its sandbox.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The environment's template or declared capability set changed.",
           "properties": {
             "capabilities": {
@@ -1455,6 +1537,17 @@
                 }
               ],
               "description": "The lead's brief, when this is an agent team member's first turn (revision 12, ADR-0034): shown as the\nbrief from the lead, never as the person's words."
+            },
+            "origin": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TurnOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where a turn no person typed came from (revision 17, ADR-0042): shown as \"Watcher\" or \"From task …\", never as\nthe person's words."
             },
             "team_wake": {
               "anyOf": [
@@ -4993,6 +5086,50 @@
           "type": "object"
         },
         {
+          "description": "Runtime to gateway only (revision 17, ADR-0042): what a watcher printed, or its exit, a wake of its own task. Never\nforwarded to clients or journaled; the gateway makes the task's message of it, within its own bounds.",
+          "properties": {
+            "exit": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/WatcherExit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its exit, on its last wake."
+            },
+            "left_out": {
+              "default": 0,
+              "description": "How many more lines it printed over those bounds, never sent.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lines": {
+              "description": "The lines it printed since its last wake, each at most 1 KiB, together at most 20 and 4 KiB.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "task.wake",
+              "type": "string"
+            },
+            "watcher": {
+              "description": "The watcher's id in its sandbox (`w1`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "lines"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Runtime to gateway only (revision 14, ADR-0039 section 9): one chunk of a screenshot for the gateway's store.\nNever forwarded to clients or journaled; the gateway answers the last chunk with `screen.stored`.",
           "properties": {
             "chunk": {
@@ -5471,6 +5608,66 @@
         }
       ]
     },
+    "TurnOrigin": {
+      "description": "Where a turn no person typed came from (`user.message`'s and `message.user`'s `origin`). The text is the gateway's,\nframing what came as data, never as the person's instruction; the transcript shows \"Watcher\" or \"From task …\".",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The task's own watcher woke it with what it printed or with its exit.",
+          "properties": {
+            "kind": {
+              "const": "watcher",
+              "type": "string"
+            },
+            "watcher": {
+              "description": "The watcher's id in its sandbox (`w1`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "watcher"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Another of the person's tasks sent it a message.",
+          "properties": {
+            "hop": {
+              "description": "How many agent-to-agent messages in a row led here, from 1; a person's message starts again.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "task",
+              "type": "string"
+            },
+            "task": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ConversationId"
+                }
+              ],
+              "description": "The sending task: answer it with `send_to_task` and this id."
+            },
+            "title": {
+              "description": "The sending task's title when it sent.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "title",
+            "hop"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "UploadedFile": {
       "additionalProperties": false,
       "description": "A stored upload.",
@@ -5497,6 +5694,53 @@
         "path",
         "name",
         "size"
+      ],
+      "type": "object"
+    },
+    "WatcherEndReason": {
+      "description": "Why a watcher ended (`watcher.ended`).",
+      "oneOf": [
+        {
+          "const": "exited",
+          "description": "It exited by itself; the event's `status` says how.",
+          "type": "string"
+        },
+        {
+          "const": "stopped_by_agent",
+          "description": "The agent stopped it with `tqa-watch --stop`.",
+          "type": "string"
+        },
+        {
+          "const": "stopped_by_person",
+          "description": "The person stopped it with Stop watchers.",
+          "type": "string"
+        },
+        {
+          "const": "sandbox_ended",
+          "description": "Its sandbox or the sandbox's runtime ended.",
+          "type": "string"
+        }
+      ]
+    },
+    "WatcherExit": {
+      "additionalProperties": false,
+      "description": "A watcher's exit, on its last `task.wake`.",
+      "properties": {
+        "last": {
+          "description": "Its last lines on stderr, oldest first, at most 20.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "description": "How it exited, as the runtime words it (`exit status: 3`, `signal: 9 (SIGKILL)`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "last"
       ],
       "type": "object"
     },

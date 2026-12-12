@@ -48,12 +48,18 @@ pub(crate) struct Part {
     pub team_wake: Option<tqa_types::TeamWake>,
     /// The gateway's wake of a channel member (revision 16): a turn of its own too.
     pub channel_wake: Option<Box<tqa_types::ChannelWake>>,
+    /// A watcher's wake or another task's message (revision 17, ADR-0042): a turn of its own, so the data it frames is
+    /// never joined with a person's words.
+    pub origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 
 impl Part {
-    /// Whether this part is a turn of its own: a brief or a wake.
+    /// Whether this part is a turn of its own: a brief, a wake or another task's message.
     const fn alone(&self) -> bool {
-        self.lead_brief.is_some() || self.team_wake.is_some() || self.channel_wake.is_some()
+        self.lead_brief.is_some()
+            || self.team_wake.is_some()
+            || self.channel_wake.is_some()
+            || self.origin.is_some()
     }
 }
 
@@ -68,6 +74,7 @@ pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
                 lead_brief: first.lead_brief.clone(),
                 team_wake: first.team_wake,
                 channel_wake: first.channel_wake.clone(),
+                origin: first.origin.clone(),
                 text: first.text.clone(),
                 attachments: first.attachments.clone(),
                 host_keys: Vec::new(),
@@ -108,6 +115,7 @@ pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text,
             attachments,
             host_keys: Vec::new(),

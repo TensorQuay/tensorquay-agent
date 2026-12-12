@@ -129,6 +129,7 @@ async fn core_u_084_a_stale_count_is_ignored() -> TestResult {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "one more request".into(),
             attachments: vec![],
         },
@@ -402,6 +403,7 @@ async fn largest_request(tenths: u64, padding: usize) -> Result<(u64, usize), Bo
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "audit the ledger parts".into(),
         attachments: vec![],
     };

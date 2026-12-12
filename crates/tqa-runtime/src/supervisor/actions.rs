@@ -35,6 +35,7 @@ impl Supervisor {
                 lead_brief,
                 team_wake,
                 channel_wake,
+                origin,
                 text,
                 attachments,
                 host_keys,
@@ -45,6 +46,7 @@ impl Supervisor {
                     lead_brief: lead_brief.map(Box::new),
                     team_wake,
                     channel_wake,
+                    origin,
                 };
                 // The run's host keys go only to that run's processes and prompt (ADR-0037 §3).
                 if self.bootstrap_idle && self.pending_message.is_none() {

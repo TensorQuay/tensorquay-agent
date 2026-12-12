@@ -47,6 +47,7 @@ mod tool_failure;
 mod tool_name;
 mod validation;
 mod version;
+mod watcher;
 mod workspace;
 mod workspace_link;
 
@@ -139,6 +140,7 @@ pub use tool_failure::ToolFailure;
 pub use tool_name::{split_mcp_tool_name, valid_builtin_tool_name, valid_tool_name};
 pub use validation::{InvalidAttachments, valid_provider_message, validate_attachments};
 pub use version::{UnsupportedProtocol, check_protocol};
+pub use watcher::{TurnOrigin, WatcherEndReason, WatcherExit};
 pub use workspace::{WorkspaceClone, WorkspaceCloneStatus};
 pub use workspace_link::{
     EntryKind, ListItem, ManifestEntry, StatItem, UploadedFile, WorkspaceErrorCode, WorkspaceOp,

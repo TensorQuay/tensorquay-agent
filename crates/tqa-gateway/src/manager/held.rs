@@ -88,6 +88,7 @@ fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
             lead_brief,
             team_wake,
             channel_wake,
+            origin,
             ..
         } => Ok(held::Part {
             text,
@@ -95,6 +96,7 @@ fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
             lead_brief,
             team_wake,
             channel_wake,
+            origin,
         }),
         _ => Err(GatewayError::StoreUnavailable),
     }

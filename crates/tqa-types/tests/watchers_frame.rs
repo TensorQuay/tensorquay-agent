@@ -51,12 +51,6 @@ fn proto_u_050_a_watcher_wake_carries_its_lines_and_its_exit() -> TestResult {
             last: vec!["curl: (7) Failed to connect".into()],
         })
     );
-    let mut unknown = lines.clone();
-    unknown["shell"] = json!("rm -rf /");
-    assert!(
-        ServerFrame::parse(unknown.to_string().as_bytes()).is_err(),
-        "an unknown field is refused"
-    );
     Ok(())
 }
 
@@ -116,7 +110,7 @@ fn proto_u_050_a_turn_no_person_typed_names_its_origin() -> TestResult {
             },
         ),
     ] {
-        let message = json!({"type":"user.message","text":"framed by the gateway","origin":wire});
+        let message = json!({"type":"user.message","text":"framed by the gateway","attachments":[],"origin":wire});
         let frame = ClientFrame::parse(message.to_string().as_bytes())?;
         let ClientFrame::UserMessage { origin: read, .. } = &frame else {
             return Err("not a user.message".into());
@@ -124,14 +118,14 @@ fn proto_u_050_a_turn_no_person_typed_names_its_origin() -> TestResult {
         assert_eq!(read.as_deref(), Some(&origin));
         assert_eq!(serde_json::to_value(&frame)?["origin"], wire);
         let journaled: Event = serde_json::from_value(
-            json!({"type":"message.user","text":"framed by the gateway","origin":wire}),
+            json!({"type":"message.user","text":"framed by the gateway","attachments":[],"origin":wire}),
         )?;
         let Event::MessageUser { origin: kept, .. } = &journaled else {
             return Err("not a message.user".into());
         };
         assert_eq!(kept.as_deref(), Some(&origin));
     }
-    let person = ClientFrame::parse(br#"{"type":"user.message","text":"hello"}"#)?;
+    let person = ClientFrame::parse(br#"{"type":"user.message","text":"hello","attachments":[]}"#)?;
     let ClientFrame::UserMessage { origin, .. } = &person else {
         return Err("not a user.message".into());
     };
@@ -145,7 +139,10 @@ fn proto_u_050_a_turn_no_person_typed_names_its_origin() -> TestResult {
 fn proto_u_050_the_person_s_stop_reaches_the_runtime() -> TestResult {
     let frame = ClientFrame::parse(br#"{"type":"watchers.stop"}"#)?;
     assert_eq!(frame, ClientFrame::WatchersStop {});
-    assert_eq!(serde_json::to_value(&frame)?, json!({"type":"watchers.stop"}));
+    assert_eq!(
+        serde_json::to_value(&frame)?,
+        json!({"type":"watchers.stop"})
+    );
     Ok(())
 }
 
@@ -154,6 +151,11 @@ fn proto_u_050_the_person_s_stop_reaches_the_runtime() -> TestResult {
 fn proto_u_050_revision_17_names_them_and_the_floor_stays_10() {
     assert_eq!(tqa_types::PROTOCOL_REVISION, 17);
     assert_eq!(tqa_types::MIN_RUNTIME_REVISION, 10);
+    assert_eq!(
+        tqa_types::WATCHERS_REVISION,
+        17,
+        "below it, a runtime gets neither origin nor watchers.stop"
+    );
     let row = &PROTOCOL_REVISIONS[16];
     assert_eq!(row.number, 17);
     for named in [

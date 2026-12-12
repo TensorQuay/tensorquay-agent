@@ -146,6 +146,7 @@ impl<'a> Harness<'a> {
                 lead_brief: None,
                 team_wake: None,
                 channel_wake: None,
+                origin: None,
                 text: "Implement the task, test it, fix it, and verify the result.".into(),
                 attachments: vec![],
                 host_keys: Vec::new(),

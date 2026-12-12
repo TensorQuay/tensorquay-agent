@@ -172,6 +172,10 @@ pub enum ClientFrame {
         /// 2026); absent, and not written, on every other message.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         channel_wake: Option<Box<crate::ChannelWake>>,
+        /// On a turn no person typed (revision 17, ADR-0042): a watcher's wake or another task's message, whose text
+        /// the gateway framed as data; absent, and not written, on a person's message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Box<crate::TurnOrigin>>,
     },
     /// Request cooperative cancellation of a run.
     #[serde(rename = "run.cancel")]
@@ -184,6 +188,10 @@ pub enum ClientFrame {
     /// active.
     #[serde(rename = "screen.sign_out")]
     ScreenSignOut {},
+    /// The person's Stop watchers (revision 17, ADR-0042): the runtime stops every watcher of the task, each ending
+    /// `stopped_by_person`. Rejected on client bindings.
+    #[serde(rename = "watchers.stop")]
+    WatchersStop {},
     /// The task's switch changed (revision 15, ADR-0039 section 6, amended for 18.0): `on` true, and the runtime keeps
     /// the desktop browser's profile at every run's end; `on` false, and it empties the profile at the next run's end,
     /// or at once when no run is going, answering with `screen.reset` as a run's end does. Rejected on client bindings.
@@ -225,6 +233,7 @@ impl ClientFrame {
                 "screen.sign_out",
                 "screen.keep_sign_in",
                 "screen.stored",
+                "watchers.stop",
                 "workspace.request",
                 "workspace.cancel",
             ],

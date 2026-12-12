@@ -16,6 +16,7 @@ fn frame(seq: u64) -> ServerFrame {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: format!("message {seq}"),
             attachments: vec![],
         },

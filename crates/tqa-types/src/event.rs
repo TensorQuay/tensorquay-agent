@@ -101,6 +101,26 @@ pub enum Event {
     /// Retired by ADR-0035 (an approval that expired): read from histories written before it, never sent.
     #[serde(rename = "permission.expired")]
     PermissionExpired {},
+    /// A watcher started (revision 17, ADR-0042): the runtime runs `command` past its call, and each line it prints
+    /// wakes the task. Journaled outside any run.
+    #[serde(rename = "watcher.started")]
+    WatcherStarted {
+        /// Its id in its sandbox (`w1`).
+        watcher: String,
+        /// What it runs, as the agent gave it.
+        command: String,
+    },
+    /// A watcher ended (revision 17, ADR-0042), and why. Journaled outside any run.
+    #[serde(rename = "watcher.ended")]
+    WatcherEnded {
+        /// Its id in its sandbox.
+        watcher: String,
+        /// Why it ended.
+        reason: crate::WatcherEndReason,
+        /// How it exited, on `exited` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+    },
     /// The environment's template or declared capability set changed.
     #[serde(rename = "environment.changed")]
     EnvironmentChanged {
@@ -144,6 +164,10 @@ pub enum Event {
         /// gateway's notice of waiting messages, never as the person's words.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         channel_wake: Option<Box<crate::ChannelWake>>,
+        /// Where a turn no person typed came from (revision 17, ADR-0042): shown as "Watcher" or "From task …", never as
+        /// the person's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Box<crate::TurnOrigin>>,
     },
     /// A run begins.
     #[serde(rename = "run.started")]

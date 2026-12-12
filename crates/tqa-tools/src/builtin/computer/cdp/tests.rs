@@ -980,7 +980,8 @@ async fn tool_u_043_a_relaunch_waits_past_the_dead_browsers_port_file() -> TestR
 /// browser already runs on the profile, which it hands the launch to. The launch waited out its 15 s bound for a port
 /// file that never came, at every run's start and end of the Product Owner's Desktop task (12 Dec 2026).
 #[tokio::test]
-async fn tool_u_165_a_browser_that_exits_before_its_port_file_fails_the_launch_at_once() -> TestResult {
+async fn tool_u_165_a_browser_that_exits_before_its_port_file_fails_the_launch_at_once()
+-> TestResult {
     let dir = tempfile::tempdir()?;
     let profile = dir.path().join("profile");
     std::fs::create_dir(&profile)?;

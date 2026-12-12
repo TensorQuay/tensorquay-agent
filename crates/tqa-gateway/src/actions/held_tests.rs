@@ -9,6 +9,7 @@ fn part(text: &str, attachments: &[&str]) -> Part {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "also check the tests\n\nand update the changelog".into(),
             attachments: vec!["uploads/a.png".into(), "uploads/b.log".into()],
             host_keys: Vec::new(),
@@ -43,6 +45,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "only this".into(),
             attachments: vec![],
             host_keys: Vec::new(),
@@ -89,6 +92,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
     let woken = Part {
         team_wake: Some(wake),
         channel_wake: None,
+        origin: None,
         ..part("New messages from your lead since message 4.", &[])
     };
     // The wake goes alone, marked, even with a person's message waiting behind it: joined, the person's words would
@@ -101,6 +105,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
             lead_brief: None,
             team_wake: Some(wake),
             channel_wake: None,
+            origin: None,
             text: "New messages from your lead since message 4.".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
@@ -114,6 +119,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
         ClientFrame::UserMessage {
             team_wake: None,
             channel_wake: None,
+            origin: None,
             ..
         }
     ));
@@ -145,6 +151,7 @@ fn gw_u_078_a_members_first_turn_is_a_turn_of_its_own_with_its_brief() {
             lead_brief: Some(brief),
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "the frame".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
@@ -159,6 +166,7 @@ fn gw_u_078_a_members_first_turn_is_a_turn_of_its_own_with_its_brief() {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             ..
         }
     ));

@@ -30,6 +30,7 @@ async fn turn(f: &Fixture, t: &Team, seq: u64, run: &str, person: bool) -> Resul
             lead_brief: None,
             team_wake: (!person).then_some(TeamWake { after: 1 }),
             channel_wake: None,
+            origin: None,
         },
     };
     f.gateway.events().append(&t.lead.0, message).await?;

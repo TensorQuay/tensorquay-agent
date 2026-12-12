@@ -798,7 +798,11 @@ pub fn launch_args(profile: &Path) -> Vec<String> {
 /// runs. A browser that exits first never writes it: Chromium hands its launch to a browser already running on the same
 /// profile and exits (TOOL-U-165). Waiting out the bound for it held every run of the Product Owner's Desktop task
 /// 15 s at its start and 15 s more at its end, once the agent had started a browser of its own there (12 Dec 2026).
-async fn endpoint(file: &Path, process: &mut Child, bound: Duration) -> Result<String, DriverError> {
+async fn endpoint(
+    file: &Path,
+    process: &mut Child,
+    bound: Duration,
+) -> Result<String, DriverError> {
     let started = std::time::Instant::now();
     loop {
         if let Ok(text) = tokio::fs::read_to_string(file).await
