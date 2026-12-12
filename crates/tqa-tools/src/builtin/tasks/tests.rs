@@ -298,3 +298,50 @@ async fn tool_u_167_a_refusal_is_said_in_words_with_its_code() -> TestResult {
     assert!(fake.seen().is_empty(), "{:?}", fake.seen());
     Ok(())
 }
+
+// TEST: TOOL-U-168
+/// `send_to_task` takes a file's path as the other file tools do, absolute in the workspace or relative to it, and
+/// sends it relative (ADR-0042, the real-model check of 13 Dec 2026: `/workspace/uploads/table.png` was refused with a
+/// bare "invalid request"); a path outside the workspace is refused naming it, before anything is sent. Its answer
+/// tells the agent to end its turn to wait for the reply, never to guess it (the same check: the chat task answered
+/// its customer at once with a price it made up).
+#[tokio::test]
+async fn tool_u_168_send_to_task_takes_workspace_paths_and_says_how_to_wait() -> TestResult {
+    let fake = Arc::new(Fake::default());
+    let (_directory, cx) = context()?;
+    let send = tool(&fake, "send_to_task")?;
+    let root = cx.workspace.path().to_owned();
+    std::fs::create_dir(root.join("uploads"))?;
+    let absolute = root.join("uploads/table.png").display().to_string();
+    let args = json!({"task_id": SALES, "text": "A quote?", "attachments": [absolute, "./uploads/a.txt", "uploads//b.txt"]});
+    let shown = text(
+        &send
+            .call_prepared(prepared(send.as_ref(), args)?, &cx)
+            .await?,
+    );
+    assert_eq!(
+        fake.seen(),
+        vec![format!(
+            "send {SALES} \"A quote?\" [\"uploads/table.png\", \"uploads/a.txt\", \"uploads/b.txt\"] key=r-1:call-7"
+        )]
+    );
+    for said in ["end your turn", "wait"] {
+        assert!(shown.contains(said), "{said:?} in {shown}");
+    }
+    for outside in ["/etc/passwd", "../outside.txt"] {
+        let args = json!({"task_id": SALES, "text": "A quote?", "attachments": ["uploads/a.txt", outside]});
+        let refused = send
+            .call_prepared(prepared(send.as_ref(), args)?, &cx)
+            .await;
+        let Err(ToolError::InvalidArgs { path, detail }) = refused else {
+            return Err(format!("{outside} was sent: {refused:?}").into());
+        };
+        assert_eq!(path, "attachments");
+        assert!(
+            detail.contains(outside) && detail.contains("inside the workspace"),
+            "{detail}"
+        );
+    }
+    assert_eq!(fake.seen().len(), 1, "nothing sent with a path outside");
+    Ok(())
+}
