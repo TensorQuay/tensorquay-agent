@@ -360,6 +360,17 @@ thing.
   2 seconds' grace, then SIGKILL. Then the profile is emptied and the blank runtime browser started again. Only a
   holder that survives SIGKILL leaves the profile as it is: the reset reports `profile_in_use` and logs that process's
   pid and name. A driver a run still holds is `profile_in_use` too (Sign out everywhere is offered only between runs).
+- **Every start of the runtime's browser finds the profile free** (amended 12 Dec 2026, RT-I-071). The same lock works
+  the other way round: with the runtime's browser gone, a browser someone else started on the profile takes the
+  runtime's start over, and the runtime's browser never comes. A Desktop task of the Product Owner's met it (12 Dec 2026): to keep a
+  sign-in, its agent stopped the desktop's browser and started Chromium of its own on the profile, and from then on each
+  run's start and end waited out the launch's 15 s bound, so every message showed "Sending…" for 15 s and Send now took
+  30 s. So before every start of its browser (a run's start, a run's end that keeps the profile, and the starts after a
+  reset) the runtime stops any other process holding the profile, as a reset does (SIGTERM, 2 seconds' grace, then
+  SIGKILL), leaving the profile as it is, so a kept sign-in stays. A start whose browser exits before opening its
+  debugging port fails at once (TOOL-U-165). The desktop's browser is the runtime's; an agent that wants the browser
+  works through the computer tool, or, from a script, the debugging port the runtime's browser writes to the profile's
+  `DevToolsActivePort`.
   - **Known edges:** a browser started by hand with its own `--user-data-dir`, or Chromium's binary run directly,
     keeps its own profile until the sandbox retires: a deliberate act, not a way the desktop offers. A runtime restart
     in the same sandbox resets at its session's start, so a sign-in made before it is emptied; the person signs in

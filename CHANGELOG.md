@@ -22,6 +22,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A Desktop task's messages no longer wait 15 seconds after its agent starts a browser of its own (RT-I-071,
+  TOOL-U-165, WEB-E2E-159).** An agent asked to keep a sign-in stopped the desktop's browser and started its own
+  Chromium on the same profile. From then on, each time the desktop's browser was started again (at every message, and
+  at every run's end) Chromium handed the start to the agent's browser, and the product waited its full 15 seconds for
+  a browser that never came: each message showed "Sending…" for 15 seconds, and Send now took 30 seconds, so it looked
+  as if it had only stopped the task. Now any other browser on the desktop's profile is stopped before the desktop's own
+  starts, as Sign out everywhere already did, and a start that is handed over fails at once. A sign-in kept with "Keep
+  the sign-in for this task" stays. In our test the next message now reaches the agent in about 0.2 seconds, and a
+  message sent now in under half a second.
 - **A failed install says why the gateway stopped (INST-U-005).** When the stack didn't start, `deploy/install.sh` and
   `deploy/microvms.sh` said only that the gateway's container exited (1); the reason was in its log. They now print the
   gateway's own words for the cause, for example a sandbox network pool that overlaps another network. For that one they
