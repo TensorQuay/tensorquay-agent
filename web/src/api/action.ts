@@ -22,7 +22,8 @@ export type ActionOperation =
   | "switchEnvironment"
   | "teamAnswer"
   | "teamStop"
-  | "screenSignOut";
+  | "screenSignOut"
+  | "stopWatchers";
 
 /** One user intent owns one immutable body and key, including automatic and explicit retries. */
 export class Action<T = ActionResult> {

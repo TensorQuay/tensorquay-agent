@@ -184,6 +184,8 @@ export type Transcript = {
   team: { id: string; version: number; lastSeq: number } | null;
   /** A desktop task's screen notices as they arrive live (ADR-0039 §6, PROTO-U-038); the stored ones are read. */
   screenNotices: ScreenNoticeView[];
+  /** How many watcher starts and ends this page has seen (ADR-0042): the running watchers are read again on each. */
+  watcherEvents: number;
   /** The latest failed action, by stable code; the view words it in the reader's language. */
   actionFailure: { generation: number; code: string } | null;
   /** When each blocked destination's line was last shown (live only, pruned after a minute). */

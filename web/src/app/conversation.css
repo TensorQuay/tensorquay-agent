@@ -1515,3 +1515,21 @@ textarea.composer-input {
     display: block;
   }
 }
+/* A task's running watchers (ADR-0042): one line under the controls, its commands cut to the width, with Stop
+   watchers beside it; on a narrow screen the button wraps under the line. */
+.watchers-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
+.watchers-bar > [role="status"] {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+.watchers-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

@@ -43,6 +43,7 @@ export function emptyTranscript(): Transcript {
     title: null,
     team: null,
     screenNotices: [],
+    watcherEvents: 0,
     actionFailure: null,
     egress: {},
     fellBack: [],
@@ -564,7 +565,7 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
       );
     case "watcher.started":
       return notice(
-        state,
+        { ...state, watcherEvents: state.watcherEvents + 1 },
         message("notice.watcherStarted", {
           watcher: event.watcher,
           command: event.command,
@@ -572,7 +573,7 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
       );
     case "watcher.ended":
       return notice(
-        state,
+        { ...state, watcherEvents: state.watcherEvents + 1 },
         watcherEnded(event.watcher, event.reason, event.status),
       );
     default:

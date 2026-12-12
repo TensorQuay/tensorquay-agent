@@ -28,8 +28,8 @@ function stopSpy(execute: () => Promise<void>) {
     >);
 }
 
-function Probe({ version }: { version: string }) {
-  const watchers = useWatchers(TASK, version);
+function Probe({ version, ever = true }: { version: string; ever?: boolean }) {
+  const watchers = useWatchers(TASK, version, ever);
   return <p>{watchers.map((watcher) => watcher.id).join(",")}</p>;
 }
 
@@ -82,7 +82,9 @@ describe("WEB-U-570 the watchers bar", () => {
 
   it("says when the stop didn't go, and offers it again", async () => {
     stopSpy(vi.fn().mockRejectedValue(new Error("offline")));
-    render(<WatchersBar conversationId={TASK} watchers={RUNNING.slice(0, 1)} />);
+    render(
+      <WatchersBar conversationId={TASK} watchers={RUNNING.slice(0, 1)} />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent(
       "Watching: 1 · python3 watch_chat.py",
     );
@@ -102,15 +104,23 @@ describe("WEB-U-570 the watchers bar", () => {
     const cache = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    // A task that never had a watcher asks nothing.
     const shown = render(
       <QueryClientProvider client={cache}>
-        <Probe version="0:ready" />
+        <Probe version="0:ready" ever={false} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {});
+    expect(read).not.toHaveBeenCalled();
+    shown.rerender(
+      <QueryClientProvider client={cache}>
+        <Probe version="1:ready" />
       </QueryClientProvider>,
     );
     expect(await screen.findByText("w1,w2")).toBeVisible();
     shown.rerender(
       <QueryClientProvider client={cache}>
-        <Probe version="1:ready" />
+        <Probe version="2:ready" />
       </QueryClientProvider>,
     );
     expect(await screen.findByText("w2")).toBeVisible();

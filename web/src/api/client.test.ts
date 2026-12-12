@@ -84,7 +84,8 @@ describe("GW-U-022 browser API contract", () => {
     // table (ADR-0035 point 3). 18.1 added the Sandboxes page's listing and its Stop now to the settings table. 18.2
     // added a channel post's file download there, and the composer's upload and its remove (ADR-0014's amendment of 20
     // Nov 2026, A9). Send now (WEB-U-563) added a run's send-now here.
-    expect(Object.keys(operations)).toHaveLength(51);
+    // A task's running watchers and Stop watchers (WEB-U-570) added two.
+    expect(Object.keys(operations)).toHaveLength(53);
     expect(Object.keys(settingsOperations)).toHaveLength(90);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),
@@ -551,6 +552,40 @@ describe("WEB-U-220/224/225/226 the agent team requests", () => {
       body: "{}",
     });
     expect(sent(fetch, 1).key).toBeTruthy();
+  });
+
+  // WEB-U-570: a task's running watchers are read off the contract's shape, and Stop watchers is a durable action.
+  it("reads a task's running watchers and stops them as a durable action", async () => {
+    const { client, fetch } = setup();
+    const running = {
+      watchers: [
+        {
+          id: "w1",
+          command: "python3 watch_chat.py",
+          started_at: "2026-12-12T10:00:00Z",
+        },
+      ],
+    };
+    fetch.mockResolvedValueOnce(Response.json(running));
+    expect(await client.watchers(conversationId)).toEqual(running);
+    expect(sent(fetch, 0)).toMatchObject({
+      url: `/api/v1/conversations/${conversationId}/watchers`,
+      method: "GET",
+    });
+    fetch.mockResolvedValueOnce(Response.json({ watchers: [{ id: "w1" }] }));
+    await expect(client.watchers(conversationId)).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    fetch.mockResolvedValueOnce(new Response(null, { status: 202 }));
+    await expect(
+      client.stopWatchers(conversationId).execute(),
+    ).resolves.toBeUndefined();
+    expect(sent(fetch, 2)).toMatchObject({
+      url: `/api/v1/conversations/${conversationId}/watchers/stop`,
+      method: "POST",
+      body: "{}",
+    });
+    expect(sent(fetch, 2).key).toBeTruthy();
   });
 
   it("deletes a lead task with its helpers only when asked to", async () => {
