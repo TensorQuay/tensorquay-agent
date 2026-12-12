@@ -13,8 +13,8 @@ use axum::{
 use serde::Deserialize;
 use serde_json::Value;
 use tqa_types::{
-    ClientFrame, ConversationId, MAX_LISTED_TASKS, MAX_USER_MESSAGE_BYTES, TaskList, TaskMessage,
-    TaskMessageSent, TaskRef, TaskSummary, TurnOrigin,
+    ClientFrame, ConversationId, MAX_LISTED_TASKS, MAX_TASK_HOPS, MAX_USER_MESSAGE_BYTES, TaskList,
+    TaskMessage, TaskMessageSent, TaskRef, TaskSummary, TurnOrigin,
 };
 use uuid::Uuid;
 
@@ -43,7 +43,7 @@ struct Task {
 /// at most [`MAX_LISTED_TASKS`]; never another person's, a deleted one or an agent team's helper.
 ///
 /// # Errors
-/// `401` without a live runtime token; `400` for an unknown query parameter or a title past 100 characters; a store
+/// `401` without a live runtime token; `403 team_helper` for a helper's call; `400` for an unknown query parameter or a title past 100 characters; a store
 /// failure.
 pub(crate) async fn list(
     AppState(state): AppState<Arc<State>>,
@@ -52,6 +52,7 @@ pub(crate) async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<TaskList>, GatewayError> {
     let caller = crate::teams::runtime::conversation(&state, &headers, peer).await?;
+    refuse_helper(&state, caller).await?;
     let title = crate::search::text(query.title.as_deref())?;
     let pattern = crate::search::literal(&title);
     let limit = i64::try_from(MAX_LISTED_TASKS).map_err(|_| GatewayError::Io)?;
@@ -103,8 +104,10 @@ pub(crate) async fn list(
 /// call answers as the first did and sends nothing more.
 ///
 /// # Errors
-/// `401`; `404` for an id that is unknown, deleted, another person's or a helper's, alike; `409 own_task` for the
-/// sender itself; `400` naming the field; `413`; a missing or reused `Idempotency-Key`; the target's message refusals;
+/// `401`; `403 team_helper` for a helper's call, `403 task_messages_off` when `[tasks] task_messages_per_hour` is 0;
+/// `404` for an id that is unknown, deleted, another person's or a helper's, alike; `409 own_task` for the sender
+/// itself; `409 hop_limit` past [`MAX_TASK_HOPS`] agent-to-agent messages in a row; `429 task_messages_limit` past the
+/// hourly bound; `400` naming the field; `413`; a missing or reused `Idempotency-Key`; the target's message refusals;
 /// a store failure.
 pub(crate) async fn send(
     AppState(state): AppState<Arc<State>>,
@@ -114,27 +117,12 @@ pub(crate) async fn send(
     bytes: Bytes,
 ) -> Result<Json<Value>, GatewayError> {
     let sender = crate::teams::runtime::conversation(&state, &headers, peer).await?;
-    if bytes.len() > MAX_REQUEST_BYTES {
-        return Err(GatewayError::BodyTooLarge);
+    refuse_helper(&state, sender).await?;
+    let per_hour = state.config.tasks.task_messages_per_hour;
+    if per_hour == 0 {
+        return Err(GatewayError::Denied("task_messages_off"));
     }
-    let request: TaskMessage = crate::teams::runtime::decode(&bytes)?;
-    if request.text.trim().is_empty() {
-        return Err(GatewayError::Invalid {
-            field: "text",
-            reason: crate::error::InvalidReason::ValueEmpty,
-        });
-    }
-    if request.text.len() > MAX_USER_MESSAGE_BYTES {
-        return Err(GatewayError::BodyTooLarge);
-    }
-    // Files go with a task message from the next slice (ADR-0042 section 10); until then they are refused, never
-    // dropped.
-    if !request.attachments.is_empty() {
-        return Err(GatewayError::Invalid {
-            field: "attachments",
-            reason: crate::error::InvalidReason::ParameterInvalid,
-        });
-    }
+    let request = message(&bytes)?;
     // Any id that isn't a task of the sender's person is the same 404, a malformed one too.
     let target = Uuid::parse_str(&target).map_err(|_| GatewayError::NotFound)?;
     let route = format!("POST /runtime/tasks/{target}/messages as {sender}");
@@ -145,14 +133,7 @@ pub(crate) async fn send(
     if let Some(body) = answered(&state, &keyed).await? {
         return Ok(Json(body));
     }
-    let to = task(&state, target)
-        .await?
-        .filter(|to| to.owner == me.owner)
-        .ok_or(GatewayError::NotFound)?;
-    if target == sender {
-        return Err(GatewayError::Conflict("own_task"));
-    }
-    let hop = hop(&state, sender).await?.saturating_add(1);
+    let (to, hop) = admit(&state, (sender, &me), target, per_hour).await?;
     let from = conversation_id(sender)?;
     let turn = ClientFrame::UserMessage {
         text: sentence::from_task(&me.title, &from, &request.text),
@@ -192,6 +173,61 @@ pub(crate) async fn send(
     .await
 }
 
+/// The request body, within its bounds.
+///
+/// # Errors
+/// `413` past the body's or the text's bound; `400` naming the field.
+fn message(bytes: &[u8]) -> Result<TaskMessage, GatewayError> {
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(GatewayError::BodyTooLarge);
+    }
+    let request: TaskMessage = crate::teams::runtime::decode(bytes)?;
+    if request.text.trim().is_empty() {
+        return Err(GatewayError::Invalid {
+            field: "text",
+            reason: crate::error::InvalidReason::ValueEmpty,
+        });
+    }
+    if request.text.len() > MAX_USER_MESSAGE_BYTES {
+        return Err(GatewayError::BodyTooLarge);
+    }
+    // Files go with a task message from the next slice (ADR-0042 section 10); until then they are refused, never
+    // dropped.
+    if !request.attachments.is_empty() {
+        return Err(GatewayError::Invalid {
+            field: "attachments",
+            reason: crate::error::InvalidReason::ParameterInvalid,
+        });
+    }
+    Ok(request)
+}
+
+/// Whether `sender` may send `target` a message now: the target task, and the hop the message carries.
+///
+/// # Errors
+/// `404` for a target that isn't a task of the sender's person; `409 own_task`; `409 hop_limit`; `429
+/// task_messages_limit`; a store failure.
+async fn admit(
+    state: &State,
+    (sender, me): (Uuid, &Task),
+    target: Uuid,
+    per_hour: u32,
+) -> Result<(Task, u16), GatewayError> {
+    let to = task(state, target)
+        .await?
+        .filter(|to| to.owner == me.owner)
+        .ok_or(GatewayError::NotFound)?;
+    if target == sender {
+        return Err(GatewayError::Conflict("own_task"));
+    }
+    let hop = hop(state, sender).await?.saturating_add(1);
+    if hop > MAX_TASK_HOPS {
+        return Err(GatewayError::Conflict("hop_limit"));
+    }
+    within_hour(state, (me.owner, sender), per_hour).await?;
+    Ok((to, hop))
+}
+
 /// The answer a call under the same key already had, if any.
 async fn answered(state: &State, keyed: &Keyed<'_>) -> Result<Option<Value>, GatewayError> {
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
@@ -201,6 +237,60 @@ async fn answered(state: &State, keyed: &Keyed<'_>) -> Result<Option<Value>, Gat
         Ok(answered.map(|(_, body)| body))
     })
     .await
+}
+
+/// `403 team_helper` for an agent team's helper: it works for its lead, who hands its work on.
+async fn refuse_helper(state: &State, conversation: Uuid) -> Result<(), GatewayError> {
+    let helper = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query_scalar!(
+            "SELECT EXISTS (SELECT 1 FROM agent_team_members WHERE conversation_id = $1) AS \"helper!\"",
+            conversation
+        )
+        .fetch_one(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await?;
+    if helper {
+        Err(GatewayError::Denied("team_helper"))
+    } else {
+        Ok(())
+    }
+}
+
+/// `429 task_messages_limit` once the sender has sent `per_hour` task messages in the last hour, with the seconds
+/// until the oldest of them ages out. The sends are the calls answered under a key, so a retry is never counted again.
+async fn within_hour(
+    state: &State,
+    (owner, sender): (Uuid, Uuid),
+    per_hour: u32,
+) -> Result<(), GatewayError> {
+    let route = format!("POST /runtime/tasks/%/messages as {sender}");
+    let row = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query!(
+            "SELECT count(*) AS \"sent!\", \
+             COALESCE(EXTRACT(EPOCH FROM min(created_at) + interval '1 hour' - CURRENT_TIMESTAMP), 0)::float8 \
+             AS \"wait!\" FROM idempotency WHERE user_id = $1 AND about_conversation = $2 AND route LIKE $3 \
+             AND created_at > CURRENT_TIMESTAMP - interval '1 hour'",
+            owner,
+            sender,
+            route
+        )
+        .fetch_one(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await?;
+    if row.sent < i64::from(per_hour) {
+        return Ok(());
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 1..=3600 first"
+    )]
+    let wait = row.wait.ceil().clamp(1.0, 3600.0) as u64;
+    Err(GatewayError::TaskMessageRate(wait))
 }
 
 /// A task that is there and no agent team's helper: its person and title.

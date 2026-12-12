@@ -652,6 +652,8 @@ fn removed(table: &toml::Table) -> Result<(), GatewayError> {
 pub(crate) struct Tasks {
     /// The most times a task's watchers may wake it in any hour (ADR-0042); 0 turns watcher wakes off.
     pub watcher_wakes_per_hour: u32,
+    /// The most messages a task may send other tasks in any hour (ADR-0042); 0 turns task messages off.
+    pub task_messages_per_hour: u32,
     /// Name a task in a few words after its first run completes, with one small call on its route (on by default).
     pub auto_title: bool,
 }
@@ -661,6 +663,7 @@ impl Default for Tasks {
         Self {
             auto_title: true,
             watcher_wakes_per_hour: 60,
+            task_messages_per_hour: 60,
         }
     }
 }
