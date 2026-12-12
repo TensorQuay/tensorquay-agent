@@ -15,7 +15,7 @@ use tqa_tools::builtin::computer::{
     a11y::{A11y, Unreachable, atspi_tree::AtspiTree},
     cdp::{Browser, profile_dir},
     desktop::{Desktop, OwnBrowser},
-    driver::ScreenDriver,
+    driver::{DriverError, ScreenDriver},
     framebuffer::{Framebuffer, SCREEN_FILE},
     x11::{Process, XDo},
 };
@@ -60,7 +60,7 @@ async fn opened(
     }
     let mut handle = None;
     let launched = if launch {
-        Some(Browser::launch(Path::new(CHROMIUM), &profile_dir()).await)
+        Some(launch_on_freed(Path::new(CHROMIUM), &profile_dir(), RELEASE_WAIT).await)
     } else {
         None
     };
@@ -102,6 +102,11 @@ async fn opened(
         *held = Some(driver.clone());
     }
     (driver, handle)
+}
+
+/// Starts the session's browser, `binary` on `profile` (RT-I-071).
+async fn launch_on_freed(binary: &Path, profile: &Path, _wait: Duration) -> Result<Browser, DriverError> {
+    Browser::launch(binary, profile).await
 }
 
 /// Starts the session's browser again, blank, on its emptied profile (ADR-0039 section 6, the lead's fix of 7 Oct

@@ -2,7 +2,8 @@
 //! profile emptied; a driver a run still holds, a process still naming the profile, and a profile that can't be
 //! removed each refuse with their reason.
 use super::{
-    READY_WAIT, Slot, exited, focused, forget_dead, front_again, release, reopened, sign_out,
+    READY_WAIT, Slot, exited, focused, forget_dead, front_again, holders, launch_on_freed, release, reopened,
+    sign_out,
 };
 use crate::SupervisedGroups;
 use async_trait::async_trait;
@@ -790,4 +791,78 @@ async fn rt_i_067_the_front_goes_back_only_to_the_same_window_of_the_same_proces
     let before = x.active().await.ok().flatten();
     assert!(front_again(&x, before.as_ref(), None).await);
     assert_eq!(unknown.raised(), ["44"]);
+}
+
+/// A stand-in browser that records whether `held` (a pid) still held the profile when it started, then exits as
+/// Chromium does when it hands its launch to a browser already on the profile.
+fn stand_in(root: &std::path::Path, held: u32) -> Result<(std::path::PathBuf, std::path::PathBuf), std::io::Error> {
+    let saw = root.join("saw");
+    let binary = root.join("browser");
+    // A stopped holder may stay a zombie until it is waited for; its command line is empty then, as `holders` reads.
+    std::fs::write(
+        &binary,
+        format!(
+            "#!/bin/sh\nif tr '\\000' ' ' < /proc/{held}/cmdline 2>/dev/null | grep -q user-data-dir; \
+             then echo held; else echo free; fi > '{}'\nexit 0\n",
+            saw.display()
+        ),
+    )?;
+    std::fs::set_permissions(
+        &binary,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+    )?;
+    Ok((binary, saw))
+}
+
+// TEST: RT-I-071
+/// A browser the runtime didn't start, holding the profile, is stopped before the runtime starts its own, and the
+/// profile is left as it is (a kept sign-in stays): the Product Owner's WhatsApp task (12 Dec 2026), where the agent
+/// had stopped the desktop's browser and started its own on the profile, and every launch was handed to it.
+#[tokio::test]
+async fn rt_i_071_a_browser_holding_the_profile_is_stopped_before_the_launch() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let profile = signed_in(root.path())?;
+    let mut held = holder(&profile, "sleep 30").await?;
+    let pid = held.id().ok_or("the holder has no pid")?;
+    let (binary, saw) = stand_in(root.path(), pid)?;
+    let started = std::time::Instant::now();
+    let launch = launch_on_freed(&binary, &profile, Duration::from_secs(2)).await;
+    assert!(
+        launch.is_err(),
+        "the stand-in exits before any port file, so the launch fails"
+    );
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_secs(6),
+        "the launch ended after {took:?}: the release's grace and an exit seen at once, not the launch's bound"
+    );
+    let status = tokio::time::timeout(Duration::from_secs(5), held.wait()).await??;
+    assert_eq!(status.signal(), Some(15), "stopped by SIGTERM");
+    assert_eq!(
+        std::fs::read_to_string(&saw)?.trim(),
+        "free",
+        "the browser started only once the profile was free"
+    );
+    assert!(
+        profile.join("Default").join("Cookies").exists(),
+        "the profile, and a sign-in kept in it, stay"
+    );
+    Ok(())
+}
+
+// TEST: RT-I-071
+/// A process naming the profile with a trailing slash holds it too: Chromium takes `<profile>/` as the same profile.
+#[tokio::test]
+async fn rt_i_071_a_profile_named_with_a_trailing_slash_is_held() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let profile = signed_in(root.path())?;
+    let mut held = holder(&profile.join(""), "sleep 30").await?;
+    let pid = held.id().ok_or("the holder has no pid")?;
+    let found: Vec<i32> = holders(&profile)
+        .into_iter()
+        .map(|(pid, _)| pid.as_raw_nonzero().get())
+        .collect();
+    assert_eq!(found, vec![i32::try_from(pid)?]);
+    held.kill().await?;
+    Ok(())
 }

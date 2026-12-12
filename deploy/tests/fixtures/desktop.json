@@ -20,6 +20,11 @@
     {"when": "DESK-E two desktop actions", "events": [{"type": "text", "text": "Stopped at the limit."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "DESK-G hold a desktop", "events": [{"type": "text", "text": "This reply was held until someone stopped it."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "once": true, "wait_ms": 600000},
     {"when": "DESK-G hold a desktop", "events": [{"type": "text", "text": "Done."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
-    {"when": "DESK-H a quiet first minute", "events": [{"type": "text", "text": "Ready."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}}
+    {"when": "DESK-H a quiet first minute", "events": [{"type": "text", "text": "Ready."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "DESK-I an agent's own browser", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "pkill -x chromium; sleep 3; cd /workspace && setsid /usr/lib/chromium/chromium --user-data-dir=/run/tqa-browser/profile --remote-debugging-port=9222 --no-first-run --no-default-browser-check --no-sandbox --disable-dev-shm-usage --window-position=0,0 --window-size=1280,800 about:blank </dev/null >/tmp/own-browser.log 2>&1 & sleep 8; echo \"own browser: $(curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9222/json/version)\""}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "DESK-I an agent's own browser", "events": [{"type": "text", "text": "Started a browser of my own on the desktop's profile."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "DESK-I an agent's own browser", "events": [{"type": "text", "text": "This reply was held until someone sent now."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "once": true, "wait_ms": 600000},
+    {"when": "DESK-I an agent's own browser", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "if pgrep -f 'remote-debugging-port=922[2]' >/dev/null; then echo 'own browser: running'; else echo 'own browser: stopped'; fi; if pgrep -f 'remote-debugging-port=[0]' >/dev/null; then echo 'desktop browser: running'; else echo 'desktop browser: not running'; fi"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "once": true},
+    {"when": "DESK-I an agent's own browser", "events": [{"type": "text", "text": "Checked the browsers."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}}
   ]
 }
