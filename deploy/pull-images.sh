@@ -55,13 +55,35 @@ if [ "$microvms" = 1 ]; then
   fi
 fi
 
+# A registry that didn't answer in time or dropped the connection, in the container engine's words: the pull is tried
+# once more after 10 s (REL-U-018; 18.4.0's release check met one such timeout, and the registry answered at once a
+# minute later). Any other failure (no such release, no access) is final at once. deploy/tools/shell.py's
+# TRANSIENT_PULL holds the same words, for the installer's and deploy/microvms.sh's own pulls.
+transient='timeout awaiting response headers|TLS handshake timeout|Client\.Timeout exceeded'
+transient+='|i/o timeout|connection reset by peer'
+
+# pull_image REF: docker pull, once more on a transient failure (said on stderr, which the installer shows if it fails).
+pull_image() {
+  local failed
+  if failed="$(docker pull --quiet "$1" 2>&1 > /dev/null)"; then
+    return 0
+  fi
+  if ! grep -qE "$transient" <<< "$failed"; then
+    printf '%s\n' "$failed" >&2
+    return 1
+  fi
+  printf '%s\n' "$failed" "pulling $1: the image registry didn't answer in time; trying once more in 10 s" >&2
+  sleep 10
+  docker pull --quiet "$1" > /dev/null
+}
+
 # pull NAME [LOCAL_TAG...]: pulls tensorquay-agent-NAME:VERSION, tags it locally, and sets `pinned` to its digest form.
 pinned=""
 pull() {
   local repository="$registry/tensorquay-agent-$1"
   shift
   echo "== $(date +%T) pulling $repository:$version"
-  docker pull --quiet "$repository:$version" > /dev/null
+  pull_image "$repository:$version"
   pinned="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repository:$version" \
     | grep -m 1 -F "$repository@sha256:" || true)"
   if [ -z "$pinned" ]; then

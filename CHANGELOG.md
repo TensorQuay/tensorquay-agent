@@ -22,6 +22,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
   scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
   by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
+- **An image registry that doesn't answer in time no longer stops an install (REL-U-018).** Pulling the images
+  (`deploy/pull-images.sh`, and so the installer) and adding microVMs (`deploy/microvms.sh`) stopped at the first
+  timeout from the registry: in our own check of the published 18.4.0, one such timeout stopped adding microVMs, and the
+  same pull passed a minute later. Now a pull that times out or loses its connection is tried once more after 10
+  seconds, saying so; any other refusal, such as a release that doesn't exist, still stops at once with Docker's words.
 
 ## 18.4.0 (12 December 2026)
 
