@@ -29,7 +29,7 @@ pub use read_file::ReadFile;
 pub use read_file::{PAGE_MARK, PDF_SUMMARY, PICTURE_SUMMARY};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-pub use shell::{CA_BUNDLE_VARIABLES, Shell};
+pub use shell::{CA_BUNDLE_VARIABLES, Shell, background::BackgroundEnvironment};
 pub use write_file::WriteFile;
 
 /// Every built-in tool a runtime may register, by name: the ones every run has, then `skill` (when a skill exists) and

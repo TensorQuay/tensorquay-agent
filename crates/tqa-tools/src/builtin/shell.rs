@@ -1,4 +1,5 @@
 //! Sandbox-local shell execution with an owned process group.
+pub(crate) mod background;
 mod capture;
 pub(crate) mod group;
 use super::{arguments, file_io, specification};
