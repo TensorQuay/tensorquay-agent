@@ -1,11 +1,11 @@
 //! Tasks message each other (ADR-0042 sections 9 to 11), the gateway's runtime routes.
 //! - GW-I-419: `GET /runtime/tasks` lists the calling task's person's own tasks, newest activity first, each with its
 //!   id, title, environment, whether a run is going and when it was last active, the caller marked as itself; never
-//!   another person's task or a deleted one; a title filter narrows it.
+//!   another person's task, a deleted one or an agent team's helper; a title filter narrows it.
 //! - GW-I-420: `POST /runtime/tasks/{id}/messages` makes the message the target's next turn, marked with the sender's id,
 //!   title and hop (1 after a person's turn), its text framed by the gateway as another agent's message, never the
-//!   person's instruction; the answer names the target. An unknown, deleted or another person's id is the same 404; a
-//!   task can't send to itself; a retried call (the same key) answers the same and sends once.
+//!   person's instruction; the answer names the target. An unknown, deleted, another person's, a helper's or a malformed
+//!   id is the same 404; a task can't send to itself; a retried call (the same key) answers the same and sends once.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -55,12 +55,47 @@ fn token(f: &Fixture, id: &ConversationId) -> Result<String, Box<dyn std::error:
         .to_owned())
 }
 
+/// Makes `helper` an agent team helper of `lead`'s team, with the rows the gateway stores for a started member.
+async fn as_helper(
+    f: &Fixture,
+    owner: uuid::Uuid,
+    (lead, helper): (&ConversationId, &ConversationId),
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (team, channel) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    sqlx::query("INSERT INTO channels (id, owner_id, name, rule, kind) VALUES ($1, $2, 'Agent team', 'human', 'agent_team')")
+        .bind(channel)
+        .bind(owner)
+        .execute(&f.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO agent_teams (id, channel_id, lead_conversation, owner_id, token_budget, deadline_at) \
+         VALUES ($1, $2, $3, $4, 2000000, CURRENT_TIMESTAMP + INTERVAL '2 hours')",
+    )
+    .bind(team)
+    .bind(channel)
+    .bind(uuid::Uuid::parse_str(lead.as_str())?)
+    .bind(owner)
+    .execute(&f.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO agent_team_members (conversation_id, team_id, name, role, workspace, state) \
+         VALUES ($1, $2, 'researcher', 'researcher', 'own_copy', 'working')",
+    )
+    .bind(uuid::Uuid::parse_str(helper.as_str())?)
+    .bind(team)
+    .execute(&f.pool)
+    .await?;
+    Ok(())
+}
+
 // TEST: GW-I-419
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_419_a_task_lists_its_person_s_own_tasks(pool: PgPool) -> TestResult {
     Box::pin(support::run(pool, async |f| {
         let (owner, cookie) = f.admin().await?;
+        // A deleted task stays (state `deleted`) until the purge removes it: held, so the routes meet it.
+        f.gateway.purge_hold(true);
         let (stranger, _) = f.member("stranger@example.com").await?;
         let sales = f
             .gateway
@@ -74,6 +109,11 @@ async fn gw_i_419_a_task_lists_its_person_s_own_tasks(pool: PgPool) -> TestResul
             .gateway
             .create_for_user(owner.id, "Old sales draft", "local")
             .await?;
+        let helper = f
+            .gateway
+            .create_for_user(owner.id, "Sales research helper", "local")
+            .await?;
+        as_helper(f, owner.id, (&sales.id, &helper.id)).await?;
         let theirs = f
             .gateway
             .create_for_user(stranger.id, "Their sales", "local")
@@ -103,6 +143,10 @@ async fn gw_i_419_a_task_lists_its_person_s_own_tasks(pool: PgPool) -> TestResul
         );
         assert!(!ids.contains(&gone.id.as_str()), "a deleted task: {listed}");
         assert!(
+            !ids.contains(&helper.id.as_str()),
+            "a team's helper: {listed}"
+        );
+        assert!(
             !ids.contains(&theirs.id.as_str()),
             "another person's task: {listed}"
         );
@@ -112,7 +156,7 @@ async fn gw_i_419_a_task_lists_its_person_s_own_tasks(pool: PgPool) -> TestResul
             .ok_or("itself")?;
         assert_eq!(own["this_task"], true);
         assert_eq!(own["title"], "Shop chat");
-        assert_eq!(own["environment"], "local");
+        assert_eq!(own["environment"], "minimal");
         assert!(
             own["running"].is_boolean() && own["last_active_at"].is_string(),
             "{own}"
@@ -151,6 +195,8 @@ async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender
 ) -> TestResult {
     Box::pin(support::run(pool, async |f| {
         let (owner, cookie) = f.admin().await?;
+        // A deleted task stays (state `deleted`) until the purge removes it: held, so the routes meet it.
+        f.gateway.purge_hold(true);
         let (stranger, _) = f.member("stranger@example.com").await?;
         let chat = f
             .gateway
@@ -168,6 +214,11 @@ async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender
             .gateway
             .create_for_user(owner.id, "Old draft", "local")
             .await?;
+        let helper = f
+            .gateway
+            .create_for_user(owner.id, "Research helper", "local")
+            .await?;
+        as_helper(f, owner.id, (&sales.id, &helper.id)).await?;
         let (status, _) = support::call(
             f,
             Method::DELETE,
@@ -227,9 +278,15 @@ async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender
         // Unknown, deleted and another person's ids are alike; a task can't send to itself.
         let unknown = uuid::Uuid::now_v7().to_string();
         let mut refusals = Vec::new();
-        for (n, id) in [unknown.as_str(), gone.id.as_str(), theirs.id.as_str()]
-            .into_iter()
-            .enumerate()
+        for (n, id) in [
+            unknown.as_str(),
+            gone.id.as_str(),
+            theirs.id.as_str(),
+            helper.id.as_str(),
+            "not-an-id",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let (status, refused) = as_task(
                 f,
@@ -240,7 +297,7 @@ async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender
             .await?;
             refusals.push((status, refused["error"]["code"].clone()));
         }
-        assert_eq!(refusals, vec![(404, json!("not_found")); 3]);
+        assert_eq!(refusals, vec![(404, json!("not_found")); 5]);
         let (status, refused) = as_task(
             f,
             (Method::POST, &send(chat.id.as_str())),

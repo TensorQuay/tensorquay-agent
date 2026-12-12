@@ -44,6 +44,7 @@ mod skills;
 mod startup;
 mod storage;
 mod stream;
+mod task_messages;
 #[cfg_attr(
     not(test),
     expect(

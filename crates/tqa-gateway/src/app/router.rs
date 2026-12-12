@@ -2,8 +2,8 @@ use super::{State as AppState, endpoints};
 use crate::{
     actions, auth, conversations, link,
     routes::{
-        ChannelRoute, Handler, HostKeyRoute, ProfileRoute, ROUTES, ScreenRoute, TeamRoute,
-        TemplateRoute, WatcherRoute,
+        ChannelRoute, Handler, HostKeyRoute, ProfileRoute, ROUTES, ScreenRoute, TaskRoute,
+        TeamRoute, TemplateRoute, WatcherRoute,
     },
     stream,
 };
@@ -79,6 +79,7 @@ fn grouped(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::AdminMcpServers => get(crate::admin::mcp_servers),
         Handler::Templates(route) => templates_router(route),
         Handler::Teams(route) => teams_router(route),
+        Handler::Tasks(route) => tasks_router(route),
         // Only grouped handlers are passed here.
         _ => MethodRouter::new(),
     }
@@ -171,6 +172,13 @@ fn watchers_router(route: WatcherRoute) -> MethodRouter<Arc<AppState>> {
     }
 }
 
+fn tasks_router(route: TaskRoute) -> MethodRouter<Arc<AppState>> {
+    match route {
+        TaskRoute::RuntimeList => get(crate::task_messages::list),
+        TaskRoute::RuntimeSend => post(crate::task_messages::send),
+    }
+}
+
 fn screen_router(route: ScreenRoute) -> MethodRouter<Arc<AppState>> {
     match route {
         ScreenRoute::Notices => get(crate::screen::list),
@@ -224,11 +232,7 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::List => get(conversations::list),
         Handler::Get => get(conversations::get),
         Handler::Patch => patch(conversations::patch),
-        Handler::Templates(_)
-        | Handler::Teams(_)
-        | Handler::Profiles(_)
-        | Handler::Channels(_)
-        | Handler::AdminMcpServers => grouped(handler),
+        handler if handler.is_grouped() => grouped(handler),
         Handler::Environment => put(conversations::environment),
         Handler::Delete => delete(conversations::delete),
         Handler::Events => get(stream::events),
@@ -355,9 +359,10 @@ async fn boundary(State(state): State<Arc<AppState>>, request: Request, next: Ne
     // The MCP proxy is called by runtimes with their token, like the relay (ADR-0031).
     let mcp = request.uri().path().starts_with("/mcp/");
     // So are the channel routes of runtimes (ADR-0014 point 6); their reads may wait up to 300 s.
-    // So are the agent-team routes (ADR-0034), with a runtime token too.
+    // So are the agent-team routes (ADR-0034) and the task-message routes (ADR-0042), with a runtime token too.
     let channels = request.uri().path().starts_with("/runtime/channels")
-        || request.uri().path().starts_with("/runtime/teams/");
+        || request.uri().path().starts_with("/runtime/teams/")
+        || request.uri().path().starts_with("/runtime/tasks");
     // A personal API token is never an ambient credential, so a bearer API request needs no Origin;
     // the extractor then authenticates it by the token alone, never by a cookie on the same request.
     let bearer = request.uri().path().starts_with("/api/v1/")

@@ -41,6 +41,7 @@ mod seq;
 mod server;
 mod session;
 mod strict_schema;
+mod task_message;
 mod team;
 mod time;
 mod tool_failure;
@@ -128,6 +129,10 @@ pub use seq::{SeqChecker, SeqError};
 pub use server::{SandboxBackend, SandboxRecovery, SandboxSummary, ServerFrame};
 pub use session::{CacheHint, ReasoningSnapshot, RouteSnapshot, WireProtocol, WorkspaceSnapshot};
 pub use strict_schema::strict_compatible;
+pub use task_message::{
+    MAX_LISTED_TASKS, MAX_TASK_ATTACHMENTS, MAX_TASK_HOPS, TaskList, TaskMessage, TaskMessageSent,
+    TaskRef, TaskSummary,
+};
 pub use team::{
     Brief, BroughtBackFiles, CheckReport, EndFile, EndReason, EndReport, EndTokens, FilesTaken,
     FromKind, HandedFile, LeadBrief, MAX_BRIEF_BYTES, MAX_BRIEF_PART_BYTES, MAX_CHECK_OUTPUT_BYTES,

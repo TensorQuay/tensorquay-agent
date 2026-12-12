@@ -4533,6 +4533,82 @@
           "format": "date-time"
         }
       }
+    },
+    "RuntimeTaskList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tasks"
+      ],
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/definitions/RuntimeTask"
+          }
+        }
+      }
+    },
+    "RuntimeTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "environment",
+        "running",
+        "last_active_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "last_active_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "this_task": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "RuntimeTaskMessageSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "title"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }

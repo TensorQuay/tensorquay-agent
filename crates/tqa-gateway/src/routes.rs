@@ -1,7 +1,7 @@
 mod handlers;
 
 pub(crate) use handlers::{
-    ChannelRoute, Handler, HostKeyRoute, ProfileRoute, Route, ScreenRoute, TeamRoute,
+    ChannelRoute, Handler, HostKeyRoute, ProfileRoute, Route, ScreenRoute, TaskRoute, TeamRoute,
     TemplateRoute, WatcherRoute,
 };
 
@@ -35,6 +35,16 @@ pub(crate) const ROUTES: &[Route] = &[
         method: "POST",
         path: "/runtime/channels/{id}/messages",
         handler: Handler::Channels(ChannelRoute::RuntimePost),
+    },
+    Route {
+        method: "GET",
+        path: "/runtime/tasks",
+        handler: Handler::Tasks(TaskRoute::RuntimeList),
+    },
+    Route {
+        method: "POST",
+        path: "/runtime/tasks/{id}/messages",
+        handler: Handler::Tasks(TaskRoute::RuntimeSend),
     },
     Route {
         method: "GET",

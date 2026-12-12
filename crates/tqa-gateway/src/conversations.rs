@@ -11,7 +11,7 @@ pub(crate) use patch::route_changed;
 mod service;
 #[cfg(test)]
 mod tests;
-pub(crate) use endpoints::{create, delete, environment, get, list, patch};
+pub(crate) use endpoints::{create, delete, environment, get, latest_statuses, list, patch};
 pub(crate) use service::{authorize, create_owned, gone};
 
 use crate::GatewayError;

@@ -15577,6 +15577,238 @@
         ]
       }
     },
+    "/runtime/tasks": {
+      "get": {
+        "operationId": "runtimeListTasks",
+        "summary": "A run's person's tasks",
+        "description": "The calling task's person's own tasks, the most recently active first, at most 50, each with its id, title, environment, whether a run is going and when it was last active; the caller is marked this_task (ADR-0042). Never another person's task, a deleted one or an agent team's helper. A runtime token only.",
+        "security": [
+          {
+            "runtimeBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeTaskList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "Only tasks whose title contains this text, case ignored, matched literally."
+          }
+        ]
+      }
+    },
+    "/runtime/tasks/{id}/messages": {
+      "post": {
+        "operationId": "runtimeSendTaskMessage",
+        "summary": "Message another of the person's tasks from a run",
+        "description": "The message becomes the target's next turn as its person's would (it waits behind a run in progress), marked with the sender's id, title and hop and framed as another agent's message, never the person's instruction (ADR-0042). By id only: an id that is unknown, deleted, another person's or an agent team helper's is the same 404; the sender itself is 409 own_task. The Idempotency-Key is required; a retry answers as the first call did and sends nothing more. A runtime token only.",
+        "security": [
+          {
+            "runtimeBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeTaskMessageSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bootstrap closed, idempotency route conflict or deleted conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency key reused with another body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached; channel_rate past the channel's daily message limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeTaskMessage"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A retry with the same key returns the first answer; the same key with another body is 422 idempotency_key_reused."
+          }
+        ]
+      }
+    },
     "/api/v1/channels/{id}/tasks": {
       "get": {
         "operationId": "channelTaskBoard",
@@ -30850,6 +31082,113 @@
             "type": "string",
             "format": "date-time",
             "description": "When its start was journaled."
+          }
+        }
+      },
+      "RuntimeTaskList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tasks"
+        ],
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RuntimeTask"
+            },
+            "description": "The person's tasks, the most recently active first."
+          }
+        }
+      },
+      "RuntimeTask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "environment",
+          "running",
+          "last_active_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The task's id: the only address a task message takes."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, as the person sees it; titles change and repeat."
+          },
+          "environment": {
+            "type": "string",
+            "description": "Its environment template."
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether a run is going."
+          },
+          "last_active_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last active."
+          },
+          "this_task": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present on the task asking."
+          }
+        }
+      },
+      "RuntimeTaskMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "What to tell the other task."
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "Workspace paths of the sender's files to go with it, as a person's attachments."
+          }
+        }
+      },
+      "RuntimeTaskMessageSent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task"
+        ],
+        "properties": {
+          "task": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "The task it went to, with its title now."
           }
         }
       }

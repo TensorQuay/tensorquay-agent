@@ -1,0 +1,249 @@
+//! Tasks message each other (ADR-0042 sections 9 to 11). A run lists its person's own tasks and sends one of them a
+//! message by id, which becomes that task's next turn as a person's message does, marked with the sender's id, title
+//! and hop and framed by the gateway as another agent's message, never the person's instruction. Never another
+//! person's task, a deleted one or an agent team's helper: each is "no such task of yours", alike.
+use std::{net::SocketAddr, sync::Arc};
+
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{ConnectInfo, Path, Query, State as AppState},
+    http::{HeaderMap, StatusCode},
+};
+use serde::Deserialize;
+use serde_json::Value;
+use tqa_types::{
+    ClientFrame, ConversationId, MAX_LISTED_TASKS, MAX_USER_MESSAGE_BYTES, TaskList, TaskMessage,
+    TaskMessageSent, TaskRef, TaskSummary, TurnOrigin,
+};
+use uuid::Uuid;
+
+use crate::{GatewayError, app::State, conversations::idempotent::Keyed};
+
+mod sentence;
+
+/// A task message's request body is bounded: the text and the paths of its attachments.
+const MAX_REQUEST_BYTES: usize = MAX_USER_MESSAGE_BYTES + 64 * 1024;
+
+/// `GET /runtime/tasks`'s query.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListQuery {
+    /// Only tasks whose title contains this, case ignored.
+    title: Option<String>,
+}
+
+/// A task as the sender sees it.
+struct Task {
+    owner: Uuid,
+    title: String,
+}
+
+/// `GET /runtime/tasks`: `200` [`TaskList`], the calling task's person's own tasks, the most recently active first,
+/// at most [`MAX_LISTED_TASKS`]; never another person's, a deleted one or an agent team's helper.
+///
+/// # Errors
+/// `401` without a live runtime token; `400` for an unknown query parameter or a title past 100 characters; a store
+/// failure.
+pub(crate) async fn list(
+    AppState(state): AppState<Arc<State>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<TaskList>, GatewayError> {
+    let caller = crate::teams::runtime::conversation(&state, &headers, peer).await?;
+    let title = crate::search::text(query.title.as_deref())?;
+    let pattern = crate::search::literal(&title);
+    let limit = i64::try_from(MAX_LISTED_TASKS).map_err(|_| GatewayError::Io)?;
+    let rows = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query!(
+            "SELECT c.id, c.title, c.template, c.last_activity_at FROM conversations c \
+             JOIN conversations me ON me.id = $1 \
+             WHERE c.owner_id = me.owner_id AND c.state <> 'deleted' \
+             AND NOT EXISTS (SELECT 1 FROM agent_team_members m WHERE m.conversation_id = c.id) \
+             AND ($2 = '' OR c.title ILIKE '%' || $2 || '%') \
+             ORDER BY c.last_activity_at DESC, c.id DESC LIMIT $3",
+            caller,
+            pattern,
+            limit
+        )
+        .fetch_all(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let statuses = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        crate::conversations::latest_statuses(&state.pool, &ids)
+            .await
+            .map_err(GatewayError::from)
+    })
+    .await?;
+    let tasks = rows
+        .into_iter()
+        .map(|row| {
+            Ok(TaskSummary {
+                id: conversation_id(row.id)?,
+                title: row.title,
+                environment: row.template,
+                running: statuses.get(&row.id) == Some(&crate::channels::store::RunStatus::Running),
+                last_active_at: row
+                    .last_activity_at
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .map_err(|_| GatewayError::Io)?,
+                this_task: row.id == caller,
+            })
+        })
+        .collect::<Result<Vec<_>, GatewayError>>()?;
+    Ok(Json(TaskList { tasks }))
+}
+
+/// `POST /runtime/tasks/{id}/messages` [`TaskMessage`]: `200` [`TaskMessageSent`]. The message becomes the target's
+/// next turn, as its person's would (it waits behind a run in progress). The `Idempotency-Key` is required: a retried
+/// call answers as the first did and sends nothing more.
+///
+/// # Errors
+/// `401`; `404` for an id that is unknown, deleted, another person's or a helper's, alike; `409 own_task` for the
+/// sender itself; `400` naming the field; `413`; a missing or reused `Idempotency-Key`; the target's message refusals;
+/// a store failure.
+pub(crate) async fn send(
+    AppState(state): AppState<Arc<State>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(target): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<Value>, GatewayError> {
+    let sender = crate::teams::runtime::conversation(&state, &headers, peer).await?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(GatewayError::BodyTooLarge);
+    }
+    let request: TaskMessage = crate::teams::runtime::decode(&bytes)?;
+    if request.text.trim().is_empty() {
+        return Err(GatewayError::Invalid {
+            field: "text",
+            reason: crate::error::InvalidReason::ValueEmpty,
+        });
+    }
+    if request.text.len() > MAX_USER_MESSAGE_BYTES {
+        return Err(GatewayError::BodyTooLarge);
+    }
+    // Files go with a task message from the next slice (ADR-0042 section 10); until then they are refused, never
+    // dropped.
+    if !request.attachments.is_empty() {
+        return Err(GatewayError::Invalid {
+            field: "attachments",
+            reason: crate::error::InvalidReason::ParameterInvalid,
+        });
+    }
+    // Any id that isn't a task of the sender's person is the same 404, a malformed one too.
+    let target = Uuid::parse_str(&target).map_err(|_| GatewayError::NotFound)?;
+    let route = format!("POST /runtime/tasks/{target}/messages as {sender}");
+    let me = task(&state, sender)
+        .await?
+        .ok_or(GatewayError::Unauthorized)?;
+    let keyed = Keyed::for_conversation(me.owner, sender, &headers, route, &request)?;
+    if let Some(body) = answered(&state, &keyed).await? {
+        return Ok(Json(body));
+    }
+    let to = task(&state, target)
+        .await?
+        .filter(|to| to.owner == me.owner)
+        .ok_or(GatewayError::NotFound)?;
+    if target == sender {
+        return Err(GatewayError::Conflict("own_task"));
+    }
+    let hop = hop(&state, sender).await?.saturating_add(1);
+    let from = conversation_id(sender)?;
+    let turn = ClientFrame::UserMessage {
+        text: sentence::from_task(&me.title, &from, &request.text),
+        attachments: Vec::new(),
+        host_keys: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: Some(Box::new(TurnOrigin::Task {
+            task: from,
+            title: me.title.clone(),
+            hop,
+        })),
+    };
+    let to_id = conversation_id(target)?;
+    let person = crate::teams::first_turn::person(&state, me.owner).await?;
+    // The turn's own key comes from the call's, so a call retried after its turn was stored stores it once.
+    let key = format!("task-message:{}", keyed.key());
+    crate::actions::send_turn(&state, &person, &to_id, (&key, turn), None).await?;
+    let body = serde_json::to_value(TaskMessageSent {
+        task: TaskRef {
+            id: to_id,
+            title: to.title,
+        },
+    })?;
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut transaction = state.pool.begin().await?;
+        if let Some((_, answered)) = keyed.begin(&state, &mut transaction).await? {
+            return Ok(Json(answered));
+        }
+        keyed
+            .record(&mut transaction, StatusCode::OK, &body)
+            .await?;
+        transaction.commit().await?;
+        Ok(Json(body))
+    })
+    .await
+}
+
+/// The answer a call under the same key already had, if any.
+async fn answered(state: &State, keyed: &Keyed<'_>) -> Result<Option<Value>, GatewayError> {
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut transaction = state.pool.begin().await?;
+        let answered = keyed.begin(state, &mut transaction).await?;
+        transaction.commit().await?;
+        Ok(answered.map(|(_, body)| body))
+    })
+    .await
+}
+
+/// A task that is there and no agent team's helper: its person and title.
+async fn task(state: &State, id: Uuid) -> Result<Option<Task>, GatewayError> {
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let row = sqlx::query!(
+            "SELECT c.owner_id, c.title FROM conversations c WHERE c.id = $1 AND c.state <> 'deleted' \
+             AND NOT EXISTS (SELECT 1 FROM agent_team_members m WHERE m.conversation_id = c.id)",
+            id
+        )
+        .fetch_optional(&state.pool)
+        .await?;
+        Ok(row.map(|row| Task {
+            owner: row.owner_id,
+            title: row.title,
+        }))
+    })
+    .await
+}
+
+/// The hop of the turn the sender's run is answering: a task message's own, else 0 (a person's message, a watcher's
+/// wake, any other turn).
+async fn hop(state: &State, sender: Uuid) -> Result<u16, GatewayError> {
+    let origin = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query_scalar!(
+            "SELECT e.frame->'event'->'origin' FROM events e WHERE e.conversation_id = $1 \
+             AND e.frame->'event'->>'type' = 'message.user' ORDER BY e.seq DESC LIMIT 1",
+            sender
+        )
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await?
+    .flatten();
+    Ok(
+        match origin.and_then(|origin| serde_json::from_value::<TurnOrigin>(origin).ok()) {
+            Some(TurnOrigin::Task { hop, .. }) => hop,
+            _ => 0,
+        },
+    )
+}
+
+fn conversation_id(id: Uuid) -> Result<ConversationId, GatewayError> {
+    id.to_string().parse().map_err(|_| GatewayError::Io)
+}
