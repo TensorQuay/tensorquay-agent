@@ -59,10 +59,10 @@ is. For a model server on this computer, such as Ollama, don't answer `localhost
 own container, where `localhost` is the container. The installer refuses it and says what to give instead:
 `http://host.docker.internal:11434/v1` with Docker Desktop on a Mac; on Linux this computer's network address, such as
 `http://192.0.2.10:11434/v1`, with the server listening on it (Ollama listens on `127.0.0.1` only unless it is started
-with `OLLAMA_HOST=0.0.0.0:11434`). It then pulls the release's images, the Workstation environment included (`--no-workstation` keeps
-Minimal only, about 3.3 GB less), writes what steps 1 and 2 below make by hand, starts the stack, waits until it is ready
-and creates that administrator. Most of its ten minutes or so is the pull. It
-never changes an existing installation: to upgrade one, see [Upgrading to a new release](#upgrading-to-a-new-release).
+with `OLLAMA_HOST=0.0.0.0:11434`). It then pulls the release's images, the Workstation environment included
+(`--no-workstation` keeps Minimal only, about 3.3 GB less), writes what steps 1 and 2 below make by hand, starts the
+stack, waits until it is ready and creates that administrator. Most of its ten minutes or so is the pull. It never
+changes an existing installation: to upgrade one, see [Upgrading to a new release](#upgrading-to-a-new-release).
 `deploy/install.sh --help` lists its options: `--yes` with the answers as flags for a scripted install (the
 administrator's password only ever from a file), and `--name`, `--network-pool` and `--port` for a second installation
 on the host. On an x86-64 Linux host with KVM, `--microvms` also adds microVMs beside Docker once the installation is

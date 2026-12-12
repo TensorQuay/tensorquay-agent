@@ -23,8 +23,8 @@ scripted test model that runs a task end to end), and who the first administrato
 images (amd64 and arm64), Workstation included, starts the stack and creates that administrator: about ten minutes, most
 of it the pull, which Workstation makes a few minutes longer. Then open the page, sign in and start a task. Workstation
 is the environment a task runs in by default: Python with its data libraries, Node, Go and a browser. For a small disk,
-`--no-workstation` keeps the smaller Minimal environment only (a shell and Python), about 3.3 GB less. The [install guide](deploy/README.md#install) does the same by hand, step by
-step.
+`--no-workstation` keeps the smaller Minimal environment only (a shell and Python), about 3.3 GB less. The
+[install guide](deploy/README.md#install) does the same by hand, step by step.
 
 **A model server on this computer, such as Ollama?** Don't give the installer `localhost`: the stack calls the server
 from its own container, where `localhost` is the container. With Docker Desktop on a Mac, give

@@ -461,7 +461,7 @@ class Installer:
 
     def pull_command(self):
         command = [str(self.repository / "deploy" / "pull-images.sh")]
-        # Workstation by default (REL-U-018): a new installation's agent has its data libraries and a browser from the
+        # Workstation by default (INST-U-004): a new installation's agent has its data libraries and a browser from the
         # first task; --no-workstation keeps Minimal only.
         if not self.args.no_workstation:
             command.append("--workstation")
