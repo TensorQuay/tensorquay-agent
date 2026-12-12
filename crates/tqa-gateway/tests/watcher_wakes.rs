@@ -8,13 +8,15 @@
 //! - GW-I-416: a watcher's turn never reaches a runtime below 17: an older sandbox is replaced, else the turn withdrawn.
 //! - GW-I-417: the person lists a task's running watchers and stops them; a runtime below 17 is sent nothing.
 //! - GW-I-418: a watcher's turn waiting behind a run is listed with its origin, and its owner may cancel it.
+//! - GW-I-423: a watcher's wakes waiting together go as one turn; those of a watcher stopped by the agent or the person
+//!   are withdrawn, while a later watcher under the same id still wakes the task.
 #[path = "support/fixture.rs"]
 mod support;
 
 use sqlx::PgPool;
 use std::time::Duration;
 use support::{Fixture, TestResult};
-use tqa_types::{ClientFrame, Event, ServerFrame, TurnOrigin, WatcherExit};
+use tqa_types::{ClientFrame, Event, ServerFrame, TurnOrigin, WatcherEndReason, WatcherExit};
 use uuid::Uuid;
 
 /// Long enough for the gateway to have delivered a turn it was going to deliver.
@@ -589,6 +591,179 @@ async fn gw_i_418_a_waiting_watcher_turn_is_listed_as_the_watcher_s(pool: PgPool
             runtime.try_action(QUIET).await?.is_none(),
             "a cancelled turn isn't delivered"
         );
+        Ok(())
+    }))
+    .await
+}
+
+/// The text and origin of the runtime's next turn.
+async fn next_turn(
+    runtime: &mut support::runtime::Runtime,
+) -> Result<(String, Option<TurnOrigin>), Box<dyn std::error::Error>> {
+    let ClientFrame::UserMessage { text, origin, .. } = runtime.action().await? else {
+        return Err("expected a user turn".into());
+    };
+    Ok((text, origin.map(|origin| *origin)))
+}
+
+fn from(watcher: &str) -> Option<TurnOrigin> {
+    Some(TurnOrigin::Watcher {
+        watcher: watcher.into(),
+    })
+}
+
+// TEST: GW-I-423
+/// A watcher's wakes that waited together behind a run go as one turn when it ends, marked as that watcher's; another
+/// watcher's wake goes as the turn after (ADR-0042, amended 13 Dec 2026: on the real-model check eight wakes of one
+/// watcher became eight runs).
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, _cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        runtime
+            .send(&lifecycle(
+                1,
+                Event::RunStarted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 1).await?;
+        runtime.send_live(&wake("w4", &["MARK-1"], 0, None)).await?;
+        runtime.send_live(&wake("w4", &["MARK-2"], 0, None)).await?;
+        runtime
+            .send_live(&wake("w3", &["/workspace/uploads/chat-2.txt"], 0, None))
+            .await?;
+        turns_reach(f, &created.id, 3).await?;
+        runtime
+            .send(&lifecycle(
+                2,
+                Event::RunCompleted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        let (text, origin) = next_turn(&mut runtime).await?;
+        assert_eq!(origin, from("w4"));
+        assert!(text.contains("MARK-1") && text.contains("MARK-2"), "{text}");
+        assert!(!text.contains("chat-2.txt"), "{text}");
+        runtime
+            .send(&lifecycle(
+                3,
+                Event::RunStarted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        runtime
+            .send(&lifecycle(
+                4,
+                Event::RunCompleted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        let (text, origin) = next_turn(&mut runtime).await?;
+        assert_eq!(origin, from("w3"));
+        assert!(text.contains("chat-2.txt"), "{text}");
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "two turns, not three"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-423
+/// The wakes of a watcher the agent stopped, still waiting when its end is journaled, are withdrawn: none becomes a
+/// turn and the queued list no longer shows them (the real-model check: eight runs on a watcher already stopped). A
+/// watcher started later under the same id still wakes the task.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        runtime
+            .send(&lifecycle(
+                1,
+                Event::RunStarted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 1).await?;
+        runtime
+            .send_live(&wake("w3", &["/workspace/uploads/chat-1.txt"], 0, None))
+            .await?;
+        runtime.send_live(&wake("w4", &["MARK-1"], 0, None)).await?;
+        runtime.send_live(&wake("w4", &["MARK-2"], 0, None)).await?;
+        turns_reach(f, &created.id, 3).await?;
+        // The run in which the agent stopped w4 ends; the runtime journals the stop right after it (RT-I-079).
+        runtime
+            .send(&lifecycle(
+                2,
+                Event::RunCompleted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        runtime
+            .send(&lifecycle(
+                3,
+                Event::WatcherEnded {
+                    watcher: "w4".into(),
+                    reason: WatcherEndReason::StoppedByAgent,
+                    status: None,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 3).await?;
+        let (text, origin) = next_turn(&mut runtime).await?;
+        assert_eq!(origin, from("w3"));
+        assert!(text.contains("chat-1.txt"), "{text}");
+        runtime
+            .send(&lifecycle(
+                4,
+                Event::RunStarted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        runtime
+            .send(&lifecycle(
+                5,
+                Event::RunCompleted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 5).await?;
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "a stopped watcher's wakes are withdrawn"
+        );
+        let path = format!("/api/v1/conversations/{}/messages/queued", created.id);
+        let (status, listed) =
+            support::call(f, reqwest::Method::GET, &path, &cookie, (None, None)).await?;
+        assert_eq!(status, 200, "{listed}");
+        assert_eq!(
+            listed["items"].as_array().map(Vec::len),
+            Some(0),
+            "{listed}"
+        );
+        // A later w4 (the agent started another) wakes the task as any watcher does.
+        runtime
+            .send_live(&wake("w4", &["MARK-new"], 0, None))
+            .await?;
+        let (text, origin) = next_turn(&mut runtime).await?;
+        assert_eq!(origin, from("w4"));
+        assert!(text.contains("MARK-new"), "{text}");
         Ok(())
     }))
     .await
