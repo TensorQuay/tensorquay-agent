@@ -110,6 +110,21 @@ struct Claimed {
     held: bool,
 }
 
+/// Whether `part` is a wake of a watcher whose stop by the agent or the person was journaled after it was queued at
+/// `queued` (GW-I-423): `stops` holds each such watcher's latest stop, by when the gateway stored it.
+fn stopped_watcher(
+    part: &held::Part,
+    queued: time::OffsetDateTime,
+    stops: &[(String, time::OffsetDateTime)],
+) -> bool {
+    match part.origin.as_deref() {
+        Some(tqa_types::TurnOrigin::Watcher { watcher }) => stops
+            .iter()
+            .any(|(stopped, at)| stopped == watcher && *at > queued),
+        _ => false,
+    }
+}
+
 /// The latest run lifecycle event: its sequence, its kind, when the gateway stored it and its run.
 struct Latest {
     seq: i64,
@@ -546,26 +561,40 @@ impl SandboxManager {
         }
     }
 
-    /// Claims the waiting messages that fit one turn (locking them against a concurrent cancel) and builds the turn.
+    /// Claims the waiting messages that fit one turn (locking them against a concurrent cancel) and builds the turn. A
+    /// watcher's wakes still waiting when its stop by the agent or the person was journaled are withdrawn first, as a
+    /// cancel would (GW-I-423): its output is no longer wanted. A later watcher under the same id wakes the task again.
     async fn claim_turn(
         &self,
         id: &ConversationId,
     ) -> Result<Option<(Vec<Claimed>, ClientFrame)>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
-        self.bounded(async {
+        let (claimed, withdrawn) = self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
-            let rows = sqlx::query!("SELECT key,user_id,ordinal AS \"ordinal!\",held,queued_frame FROM idempotency WHERE conversation_id=$1 AND route=$2 AND execution_status='queued' ORDER BY ordinal FOR UPDATE", conversation, messages)
+            let rows = sqlx::query!("SELECT key,user_id,ordinal AS \"ordinal!\",held,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 AND route=$2 AND execution_status='queued' ORDER BY ordinal FOR UPDATE", conversation, messages)
                 .fetch_all(&mut *transaction).await?;
-            let parts = rows
-                .iter()
-                .map(|row| part(row.queued_frame.as_deref()))
-                .collect::<Result<Vec<_>, _>>()?;
+            let stops = sqlx::query!("SELECT frame->'event'->>'watcher' AS \"watcher!\",max(created_at) AS \"at!\" FROM events WHERE conversation_id=$1 AND frame->'event'->>'type'='watcher.ended' AND frame->'event'->>'reason' IN ('stopped_by_agent','stopped_by_person') GROUP BY 1", conversation)
+                .fetch_all(&mut *transaction).await?;
+            let stops: Vec<(String, time::OffsetDateTime)> = stops.into_iter().map(|stop| (stop.watcher, stop.at)).collect();
+            let parts = rows.iter().map(|row| part(row.queued_frame.as_deref())).collect::<Result<Vec<_>, _>>()?;
+            let (gone, stay): (Vec<_>, Vec<_>) = rows
+                .into_iter()
+                .zip(parts)
+                .partition(|(row, part)| stopped_watcher(part, row.created_at, &stops));
+            let withdrawn: (Vec<String>, Vec<uuid::Uuid>) = gone.into_iter().map(|(row, _)| (row.key, row.user_id)).unzip();
+            let (kept, parts): (Vec<_>, Vec<_>) = stay.into_iter().unzip();
+            if !withdrawn.0.is_empty() {
+                sqlx::query!("UPDATE idempotency SET execution_status='cancelled',execution_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &withdrawn.0, &withdrawn.1)
+                    .execute(&mut *transaction).await?;
+            }
+            let withdrew = !withdrawn.0.is_empty();
             if parts.is_empty() {
-                return Ok(None);
+                transaction.commit().await?;
+                return Ok((None, withdrew));
             }
             let (taken, frame) = held::join(&parts);
-            let claimed: Vec<Claimed> = rows
+            let claimed: Vec<Claimed> = kept
                 .into_iter()
                 .take(taken)
                 .map(|row| Claimed { key: row.key, user: row.user_id, ordinal: row.ordinal, held: row.held })
@@ -576,9 +605,13 @@ impl SandboxManager {
             sqlx::query!("UPDATE idempotency SET execution_status='sending',team_copy_channel=NULL,team_copy_seq=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &keys, &users)
                 .execute(&mut *transaction).await?;
             transaction.commit().await?;
-            Ok(Some((claimed, frame)))
+            Ok((Some((claimed, frame)), withdrew))
         })
-        .await
+        .await?;
+        if withdrawn {
+            self.notify_queue(id, None).await;
+        }
+        Ok(claimed)
     }
 
     /// Messages that wait are held ones, whenever they arrived (a message right after another, before its run is

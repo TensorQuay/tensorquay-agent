@@ -606,10 +606,10 @@ async fn next_turn(
     Ok((text, origin.map(|origin| *origin)))
 }
 
-fn from(watcher: &str) -> Option<TurnOrigin> {
-    Some(TurnOrigin::Watcher {
+fn from(watcher: &str) -> TurnOrigin {
+    TurnOrigin::Watcher {
         watcher: watcher.into(),
-    })
+    }
 }
 
 // TEST: GW-I-423
@@ -647,7 +647,7 @@ async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> Test
             ))
             .await?;
         let (text, origin) = next_turn(&mut runtime).await?;
-        assert_eq!(origin, from("w4"));
+        assert_eq!(origin, Some(from("w4")));
         assert!(text.contains("MARK-1") && text.contains("MARK-2"), "{text}");
         assert!(!text.contains("chat-2.txt"), "{text}");
         runtime
@@ -667,7 +667,7 @@ async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> Test
             ))
             .await?;
         let (text, origin) = next_turn(&mut runtime).await?;
-        assert_eq!(origin, from("w3"));
+        assert_eq!(origin, Some(from("w3")));
         assert!(text.contains("chat-2.txt"), "{text}");
         assert!(
             runtime.try_action(QUIET).await?.is_none(),
@@ -725,7 +725,7 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
             .await?;
         f.until_sequence(&created.id, 3).await?;
         let (text, origin) = next_turn(&mut runtime).await?;
-        assert_eq!(origin, from("w3"));
+        assert_eq!(origin, Some(from("w3")));
         assert!(text.contains("chat-1.txt"), "{text}");
         runtime
             .send(&lifecycle(
@@ -752,17 +752,38 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
         let (status, listed) =
             support::call(f, reqwest::Method::GET, &path, &cookie, (None, None)).await?;
         assert_eq!(status, 200, "{listed}");
-        assert_eq!(
-            listed["items"].as_array().map(Vec::len),
-            Some(0),
+        // Only w3's turn, sent (this fake runtime never journals taking it), is listed; no wake of w4 is.
+        let items = listed["items"].as_array().ok_or("items")?;
+        assert!(
+            items.iter().all(|item| item["origin"]["watcher"] != "w4"),
             "{listed}"
         );
-        // A later w4 (the agent started another) wakes the task as any watcher does.
+        assert_eq!(items.len(), 1, "{listed}");
+        // A later w4 (the agent started another), waiting behind a run, wakes the task as any watcher does: only wakes
+        // queued before the stop was journaled are withdrawn.
+        runtime
+            .send(&lifecycle(
+                6,
+                Event::RunStarted {
+                    run_id: "run-3".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 6).await?;
         runtime
             .send_live(&wake("w4", &["MARK-new"], 0, None))
             .await?;
+        turns_reach(f, &created.id, 4).await?;
+        runtime
+            .send(&lifecycle(
+                7,
+                Event::RunCompleted {
+                    run_id: "run-3".parse()?,
+                },
+            ))
+            .await?;
         let (text, origin) = next_turn(&mut runtime).await?;
-        assert_eq!(origin, from("w4"));
+        assert_eq!(origin, Some(from("w4")));
         assert!(text.contains("MARK-new"), "{text}");
         Ok(())
     }))
