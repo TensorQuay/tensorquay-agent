@@ -933,7 +933,7 @@ test("WEB-E2E-161 a chat task asks another task with a photo and gets its answer
 
   // On the sales task's page: the turn says it is from the chat task and shows the photo; the chat task's page says
   // the agent messaged another task, and its answer is from the sales task.
-  await page.goto(`/conversations/${sales}`);
+  await page.goto(`/c/${encodeURIComponent(sales)}`);
   await expect(
     page.getByText("From task DESK-M the chat asks the sales task", {
       exact: true,
@@ -943,7 +943,7 @@ test("WEB-E2E-161 a chat task asks another task with a photo and gets its answer
     page.getByText("chair.jpg", { exact: true }).first(),
   ).toBeVisible();
   await capture(page, "web-e2e-161-sales");
-  await page.goto(`/conversations/${chat}`);
+  await page.goto(`/c/${encodeURIComponent(chat)}`);
   await expect(
     page.getByText("From task DESK-S Sales quotes", { exact: true }),
   ).toBeVisible({ timeout: scaled(30_000) });
