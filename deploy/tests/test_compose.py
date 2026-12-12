@@ -436,7 +436,7 @@ class CleanupTests(unittest.TestCase):
     """Every cleanup is attempted and the first failure remains authoritative."""
 
     @staticmethod
-    def prepared(_directory, env):
+    def prepared(_directory, env, **_options):
         env["COMPOSE_PROJECT_NAME"] = "synthetic-owned-project"
 
     def test_cleanup_errors_do_not_mask_the_contract_failure(self):
@@ -485,8 +485,8 @@ class CleanupTests(unittest.TestCase):
     def test_success_removes_temporary_files_after_stack_cleanup(self):
         directories = []
 
-        def prepare(directory, env):
-            self.prepared(directory, env)
+        def prepare(directory, env, **options):
+            self.prepared(directory, env, **options)
             directories.append(directory)
 
         with patch.dict(compose.os.environ, {"TQA_DOCKER_TESTS": "1"}, clear=True), \
@@ -768,3 +768,28 @@ class RequiredImageTests(unittest.TestCase):
                 compose.prepare(Path(temporary), {"TQA_WEB_IMAGE": "w"}, runtime="sha256:" + "1" * 64)
             self.assertEqual(list(Path(temporary).iterdir()), [], "nothing written")
         command.assert_not_called()
+
+
+class HostPort(unittest.TestCase):
+    """GW-I-017's stack publishes the gateway on a port picked on the host, never on Docker's sequence (10 Dec 2026)."""
+
+    def test_the_contract_publishes_a_port_the_host_had_free(self):
+        with patch.dict(compose.os.environ, {"TQA_DOCKER_TESTS": "1"}), patch.object(compose, "teardown_on_signals"), \
+                patch.object(compose, "preflight"), patch.object(compose, "prepare") as prepare, \
+                patch.object(compose, "verify"), patch.object(compose, "cleanup"):
+            compose.main()
+        port = prepare.call_args.kwargs["port"]
+        self.assertGreater(port, 0)
+        with compose.socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))  # still free once the pick's own socket is closed
+
+    def test_requests_send_the_public_origin_they_call(self):
+        """prepare() writes public_origin for the port it is given; an Origin of localhost:8080 was refused (403)."""
+        client = MagicMock()
+        client.open.return_value.__enter__.return_value.read.return_value = b"{}"
+        client.open.return_value.__enter__.return_value.status = 200
+        compose.request(client, "http://127.0.0.1:41234", "/readyz")
+        sent = client.open.call_args.args[0]
+        self.assertEqual(sent.full_url, "http://127.0.0.1:41234/readyz")
+        self.assertEqual(sent.get_header("Origin"), "http://127.0.0.1:41234")
+

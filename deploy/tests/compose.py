@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -340,9 +341,11 @@ def ownership(directory, env, owner=None):
 
 
 def request(client, origin, path, body=None):
+    """`origin` is the stack's public origin, as prepare() wrote it for the port it was given: the address called and
+    the Origin sent."""
     encoded = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(origin + path, data=encoded, headers={
-        "Content-Type": "application/json", "Origin": "http://localhost:8080"})
+        "Content-Type": "application/json", "Origin": origin})
     with client.open(req, timeout=10) as response:
         data = response.read(65537)
         assert len(data) <= 65536, "HTTP fixture body exceeded its bound"
@@ -568,6 +571,16 @@ def cleanup(directory, env, temporary, failure, *, compose=COMPOSE):
         raise failure
 
 
+def host_port(host="127.0.0.1"):
+    """A port free on this host now, for the gateway to publish. Not Docker's own pick: a rootless engine hands out
+    published ports in sequence from 32768 and can't see the host's listeners, so it gave one that another process held
+    (the 10 Dec 2026 integration: "listen tcp4 127.0.0.1:32779: bind: address already in use"). The demo, robustness
+    and soak stacks pick theirs the same way."""
+    with socket.socket() as probe:
+        probe.bind((host, 0))
+        return probe.getsockname()[1]
+
+
 def main():
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
         raise SystemExit("Docker tests require TQA_DOCKER_TESTS=1")
@@ -578,7 +591,7 @@ def main():
     directory = Path(temporary.name).resolve()
     failure = None
     try:
-        prepare(directory, env)
+        prepare(directory, env, port=host_port())
         verify(env)
     except BaseException as error:
         failure = error
