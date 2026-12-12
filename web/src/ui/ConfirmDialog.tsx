@@ -10,7 +10,8 @@ import { ErrorMessage } from "./ErrorMessage";
 
 /**
  * Asks once before a destructive action, naming the object (UI-GUIDELINES §5b). The dialog stays while the request
- * runs and shows its failure in place; `errorCopy` gives known failures their own sentence.
+ * runs and shows its failure in place; `errorCopy` gives known failures their own sentence. A change that destroys
+ * nothing asks with `tone="primary"`: danger's red is for errors and destructive actions (§4).
  */
 export function ConfirmDialog({
   title,
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   onClose,
   children,
   preview = false,
+  tone = "danger",
 }: {
   title: string;
   confirm: string;
@@ -38,6 +40,8 @@ export function ConfirmDialog({
   onClose: () => void;
   /** Drawn in place, never modal: the design reference's specimen (WEB-U-510), as Dialog's own preview. */
   preview?: boolean;
+  /** The confirm button's style: danger (the default) for a destructive action, primary for a change that isn't. */
+  tone?: "danger" | "primary";
   children: ReactNode;
 }) {
   const t = useT();
@@ -60,7 +64,7 @@ export function ConfirmDialog({
             <Button variant="secondary" disabled={pending} onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button variant="danger" loading={pending} onClick={onConfirm}>
+            <Button variant={tone} loading={pending} onClick={onConfirm}>
               {confirm}
             </Button>
           </>

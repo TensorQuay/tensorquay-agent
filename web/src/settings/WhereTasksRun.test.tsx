@@ -136,6 +136,12 @@ describe("WEB-U-555 where tasks run", () => {
         "Existing workspaces keep running where they are. Desktop tasks still use Docker workspaces.",
       ),
     ).toBeVisible();
+    // Nothing is destroyed, so the confirm button isn't danger's red (F3 of the 18.4.0 checks), and the body is one
+    // paragraph, not a paragraph inside the dialog's own.
+    expect(
+      within(dialog).getByRole("button", { name: "Save" }),
+    ).toHaveAttribute("data-variant", "primary");
+    expect(dialog.querySelector("p p")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(
       await screen.findByText(

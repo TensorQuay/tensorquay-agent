@@ -22,6 +22,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
   scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
   by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
+- **Choosing microVMs asks with a plain Save, not a red one (WEB-U-023, WEB-U-555).** Settings › Environments › Where
+  tasks run confirmed the choice with the red button kept for destructive actions, though nothing is removed: existing
+  workspaces keep running where they are. It now asks with the usual button.
 
 ## 18.4.0 (12 December 2026)
 

@@ -262,13 +262,14 @@ function Choice({
             where: t(LABELS[asking]),
           })}
           confirm={t("environments.where.save")}
+          tone="primary"
           pending={pending}
           error={error}
           errorCopy={(failure) => t(refusal(failure))}
           onConfirm={() => void save(asking)}
           onClose={() => setAsking(undefined)}
         >
-          <p>{t("environments.where.confirmBody")}</p>
+          {t("environments.where.confirmBody")}
         </ConfirmDialog>
       )}
     </div>
