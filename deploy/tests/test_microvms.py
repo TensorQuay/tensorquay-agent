@@ -26,6 +26,11 @@ UNREADY_LOG = ('gateway-1  | {"level":"WARN","fields":{"reason":"kernel","code":
                '"message":"microVMs beside Docker are not ready"}}\n')
 
 
+# The daemon's answer in 18.4.0's release check.
+TIMEOUT = ('failed to resolve reference "{0}:18.3.1": failed to do request: Head "https://ghcr.io/v2/tensorquay/'
+           'tensorquay-agent-vmm/manifests/18.3.1": net/http: timeout awaiting response headers'.format(VMM))
+
+
 class FakeIO:
     def __init__(self):
         self.said = []
@@ -38,10 +43,12 @@ class FakeSystem:
     """Answers deploy/microvms.sh's commands as an amd64 host with KVM granted would; records each."""
 
     def __init__(self, *, arch="amd64", host_check="kvm: ok\nexit=0", tag="v18.3.1", check_fails=False,
-                 log=READY_LOG, build_makes=("vmlinux", "manifest.json")):
+                 log=READY_LOG, build_makes=("vmlinux", "manifest.json"), pull_errors=()):
         self.arch, self.host_check, self.tag, self.check_fails = arch, host_check, tag, check_fails
         self.log, self.build_makes = log, build_makes
-        self.commands, self.copied_from_mode = [], None
+        # Each pull fails with the next of these, as the daemon says it, until none is left.
+        self.pull_errors = list(pull_errors)
+        self.commands, self.copied_from_mode, self.slept = [], None, []
 
     def run(self, args, *, env=None, capture=False, timeout=None):
         args = list(args)
@@ -54,6 +61,8 @@ class FakeSystem:
             return self.arch + "\n"
         if args[:2] == ["sh", "-c"] and "host-setup.sh --check" in args[2]:
             return self.host_check + "\n"
+        if args[:2] == ["docker", "pull"] and self.pull_errors:
+            raise shell.CommandFailed(args, 1, "Error response from daemon: " + self.pull_errors.pop(0) + "\n")
         if args[:2] == ["docker", "pull"] or args[:2] == ["docker", "tag"]:
             return ""
         if args[:2] == ["docker", "image"] and "RepoDigests" in args[4]:
@@ -88,7 +97,7 @@ class FakeSystem:
         return 200, None
 
     def sleep(self, seconds):
-        pass
+        self.slept.append(seconds)
 
     def uid(self):
         return 1001
@@ -199,6 +208,35 @@ class MicroVMsTests(unittest.TestCase):
         self.assertFalse([command for command in system.commands if command[:2] in (["docker", "pull"],
                                                                                    ["docker", "build"])])
         self.assertEqual(self.toml.read_text(), self.before)
+
+    # TEST: REL-U-018
+    def test_a_registry_timeout_is_tried_once_more_and_the_run_goes_on(self):
+        """18.4.0's release check: this pull timed out once, and the same command a minute later passed."""
+        system = FakeSystem(pull_errors=[TIMEOUT])
+        code, said = self.run_it(system)
+        self.assertEqual(code, 0, said)
+        pull = ["docker", "pull", "--quiet", VMM + ":18.3.1"]
+        self.assertEqual(system.commands.count(pull), 2)
+        self.assertEqual(system.slept[:1], [shell.PULL_RETRY_SECONDS])
+        self.assertIn("The image registry didn't answer in time; trying once more in 10 s…", said)
+        self.assertIn(VMM_ID, self.toml.read_text())
+
+    # TEST: REL-U-018
+    def test_a_second_timeout_or_another_refusal_stops_before_anything_changes(self):
+        pull = ["docker", "pull", "--quiet", VMM + ":18.3.1"]
+        for errors, tries in (([TIMEOUT, TIMEOUT], 2), (["manifest for {}:18.3.1 not found: manifest unknown"
+                                                          .format(VMM)], 1)):
+            with self.subTest(errors=errors):
+                system = FakeSystem(pull_errors=errors)
+                code, said = self.run_it(system)
+                self.assertEqual(code, 3)
+                self.assertEqual(system.commands.count(pull), tries)
+                self.assertEqual(len(system.slept), tries - 1)
+                report = "\n".join(said)
+                self.assertIn("Pulling the VM host image failed.", report)
+                self.assertIn(errors[-1], report)
+                self.assertFalse([command for command in system.commands if command[:2] == ["docker", "build"]])
+                self.assertEqual(self.toml.read_text(), self.before)
 
     # TEST: REL-U-017
     def test_a_section_the_gateway_refuses_is_taken_back_and_nothing_restarts(self):
