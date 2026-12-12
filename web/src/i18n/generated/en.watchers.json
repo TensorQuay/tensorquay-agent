@@ -1,0 +1,9 @@
+{
+  "language": "English",
+  "messages": {
+    "watchers.watching": "Watching: {count}",
+    "watchers.stop": "Stop watchers",
+    "watchers.stopping": "Stopping watchers…",
+    "watchers.stopFailed": "The watchers weren’t stopped. Try again."
+  }
+}
