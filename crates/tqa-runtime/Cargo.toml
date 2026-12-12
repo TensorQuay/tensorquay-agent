@@ -20,6 +20,10 @@ required-features = ["testing"]
 name = "tqa-runtime"
 path = "src/bin/tqa-runtime.rs"
 
+[[bin]]
+name = "tqa-watch"
+path = "src/bin/tqa-watch.rs"
+
 [dependencies]
 tqa-types = { version = "0.1.0", path = "../tqa-types" }
 tqa-llm = { version = "0.1.0", path = "../tqa-llm" }

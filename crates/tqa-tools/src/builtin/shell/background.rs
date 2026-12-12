@@ -19,19 +19,17 @@ impl BackgroundEnvironment {
     /// Gives `command` this environment and nothing else.
     pub fn apply(&self, command: &mut tokio::process::Command) {
         command.env_clear();
-        for name in ["PATH", "LANG", "TERM"] {
+        let desktop: &[&str] = if self.desktop {
+            &super::DESKTOP_VARIABLES
+        } else {
+            &[]
+        };
+        for name in ["PATH", "LANG", "TERM"].iter().chain(desktop) {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
         }
         command.env("HOME", &self.home);
-        if self.desktop {
-            for name in super::DESKTOP_VARIABLES {
-                if let Some(value) = std::env::var_os(name) {
-                    command.env(name, value);
-                }
-            }
-        }
         if let Some(bundle) = &self.ca_bundle {
             for name in super::CA_BUNDLE_VARIABLES {
                 command.env(name, bundle);

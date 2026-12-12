@@ -75,8 +75,29 @@ pub enum ClientError {
 ///
 /// # Errors
 /// [`ClientError::Unreachable`] when nothing listens, [`ClientError::Garbled`] for a broken answer.
-pub fn request(_name: &str, _request: &Request) -> Result<Reply, ClientError> {
-    Err(ClientError::Unreachable)
+pub fn request(name: &str, request: &Request) -> Result<Reply, ClientError> {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    use std::os::linux::net::SocketAddrExt as _;
+    let address = std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes())
+        .map_err(|_| ClientError::Unreachable)?;
+    let mut stream = std::os::unix::net::UnixStream::connect_addr(&address)
+        .map_err(|_| ClientError::Unreachable)?;
+    let bound = Some(std::time::Duration::from_secs(10));
+    stream
+        .set_read_timeout(bound)
+        .and_then(|()| stream.set_write_timeout(bound))
+        .map_err(|_| ClientError::Unreachable)?;
+    let mut line = serde_json::to_vec(request).map_err(|_| ClientError::Garbled)?;
+    line.push(b'\n');
+    stream
+        .write_all(&line)
+        .map_err(|_| ClientError::Unreachable)?;
+    let mut answer = String::new();
+    std::io::BufReader::new(stream)
+        .take(u64::try_from(MAX_REQUEST).unwrap_or(u64::MAX))
+        .read_line(&mut answer)
+        .map_err(|_| ClientError::Garbled)?;
+    serde_json::from_str(&answer).map_err(|_| ClientError::Garbled)
 }
 
 /// `tqa-watch`'s usage, also its `--help`.
@@ -100,14 +121,64 @@ pub enum Action {
 ///
 /// # Errors
 /// What is wrong with them.
-pub fn parse_args(_args: &[String]) -> Result<Action, String> {
-    Ok(Action::Usage)
+pub fn parse_args(args: &[String]) -> Result<Action, String> {
+    match args {
+        [] => Ok(Action::Usage),
+        [only] if only == "--help" || only == "-h" => Ok(Action::Usage),
+        [only] if only == "--list" => Ok(Action::Ask(Request::List {})),
+        [flag, id] if flag == "--stop" => Ok(Action::Ask(Request::Stop { id: id.clone() })),
+        [first, ..] if first.starts_with('-') => Err(format!("{first} isn't understood here")),
+        command => Ok(Action::Ask(Request::Start {
+            command: command.join(" "),
+        })),
+    }
 }
 
 /// The runtime's answer to `asked`, for a person or an agent to read.
 #[must_use]
-pub fn render(_asked: &Request, _reply: &Reply) -> String {
-    String::new()
+pub fn render(asked: &Request, reply: &Reply) -> String {
+    if !reply.ok {
+        let why = reply.error.as_deref().unwrap_or("the runtime refused");
+        return format!("tqa-watch: {why}");
+    }
+    match asked {
+        Request::Start { .. } => {
+            let id = reply.id.as_deref().unwrap_or("?");
+            let log = reply.log.as_deref().unwrap_or("its log");
+            format!(
+                "Watcher {id} started: each line it prints wakes this task with that line. Its errors go to {log}. \
+                 Stop it with: tqa-watch --stop {id}"
+            )
+        }
+        Request::Stop { id } => format!("Watcher {id} stopped."),
+        Request::List {} => {
+            let listed = reply.watchers.as_deref().unwrap_or_default();
+            if listed.is_empty() {
+                return "No watcher runs.".to_owned();
+            }
+            listed
+                .iter()
+                .map(|watcher| {
+                    format!(
+                        "{}  {}  {}",
+                        watcher.id,
+                        age(watcher.age_seconds),
+                        watcher.command
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    }
+}
+
+/// A watcher's age in its largest unit.
+fn age(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
 }
 
 #[cfg(test)]

@@ -156,7 +156,7 @@ impl Watchers {
             .write(true)
             .truncate(true)
             .append(false)
-            .open(self.settings.logs.join(format!("{id}.log")))
+            .open(self.log(&id))
             .await
             .map_err(spawn)?;
         // As the shell tool starts a command: the tool processes' OOM score, then the environment `prepare` gives.
@@ -254,6 +254,11 @@ impl Watchers {
         for done in waits {
             let _ = done.await;
         }
+    }
+
+    /// Where watcher `id`'s stderr is kept.
+    pub(crate) fn log(&self, id: &str) -> PathBuf {
+        self.settings.logs.join(format!("{id}.log"))
     }
 
     /// The running watchers, oldest first.
