@@ -674,6 +674,7 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
   };
   const measured = (what: string, ms: number) => {
     test.info().annotations.push({ type: "measure", description: `${what}: ${ms} ms` });
+    console.log(`MEASURE WEB-E2E-159 ${what}: ${ms} ms after it was sent`);
     // Before the fix: at least 15 s (the launch's bound), 30 s after Send now. A run's start with the desktop's own
     // browser up takes about a second.
     expect.soft(ms, `${what}: no wait for a browser`).toBeLessThan(10_000);
