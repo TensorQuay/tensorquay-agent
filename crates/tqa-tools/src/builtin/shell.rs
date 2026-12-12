@@ -167,16 +167,7 @@ impl Tool for Shell {
             }
         }
         if let Some(proxy) = &self.proxy {
-            for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
-                command.env(name, proxy.as_str());
-            }
-            // Loopback never goes through the proxy: a task reaches its own local servers (TOOL-U-060, real-world use
-            // before 17.0).
-            let bypass = format!("{},{LOOPBACK_BYPASS}", proxy.host());
-            command.env("NO_PROXY", &bypass);
-            command.env("no_proxy", &bypass);
-            // Node's fetch and https ignore the variables above unless told (Node 24's env proxy; SBX-C-019).
-            command.env("NODE_USE_ENV_PROXY", "1");
+            proxy_variables(&mut command, proxy);
         }
         cx.check()?;
         let mut group = ProcessGroup::spawn(&mut command)?;
@@ -207,6 +198,19 @@ fn names_screen_input(command: &str) -> bool {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'))
         .filter_map(|word| word.rsplit('/').next())
         .any(|word| SCREEN_INPUT_TOOLS.contains(&word))
+}
+/// The egress proxy's variables, a watcher's too (ADR-0042).
+fn proxy_variables(command: &mut Command, proxy: &crate::ProxyEndpoint) {
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+        command.env(name, proxy.as_str());
+    }
+    // Loopback never goes through the proxy: a task reaches its own local servers (TOOL-U-060, real-world use before
+    // 17.0).
+    let bypass = format!("{},{LOOPBACK_BYPASS}", proxy.host());
+    command.env("NO_PROXY", &bypass);
+    command.env("no_proxy", &bypass);
+    // Node's fetch and https ignore the variables above unless told (Node 24's env proxy; SBX-C-019).
+    command.env("NODE_USE_ENV_PROXY", "1");
 }
 async fn environment(command: &mut Command, cx: &ToolContext) -> Result<(), ToolError> {
     command.env_clear();

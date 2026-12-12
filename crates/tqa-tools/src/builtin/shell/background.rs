@@ -17,7 +17,30 @@ pub struct BackgroundEnvironment {
 
 impl BackgroundEnvironment {
     /// Gives `command` this environment and nothing else.
-    pub fn apply(&self, _command: &mut tokio::process::Command) {}
+    pub fn apply(&self, command: &mut tokio::process::Command) {
+        command.env_clear();
+        for name in ["PATH", "LANG", "TERM"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command.env("HOME", &self.home);
+        if self.desktop {
+            for name in super::DESKTOP_VARIABLES {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
+        }
+        if let Some(bundle) = &self.ca_bundle {
+            for name in super::CA_BUNDLE_VARIABLES {
+                command.env(name, bundle);
+            }
+        }
+        if let Some(proxy) = &self.proxy {
+            super::proxy_variables(command, proxy);
+        }
+    }
 }
 
 #[cfg(test)]
