@@ -5,6 +5,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.4.1 (12 December 2026)
+
+A fix release. A command the agent runs can now take 2 minutes, or up to 10 when the agent asks, and keeps what it
+printed if it is stopped (18.4.0's known issue). A new installation gets Workstation by default, a failed install says
+why the gateway stopped, and an image download that times out is tried once more. Jump to latest floats over the text
+as a round ↓ button, and on a phone a task's page follows the agent's answer again. Previews fill the Files panel. Also:
+choosing microVMs asks with a plain Save, `fetch_url` reads a page in the charset its server names, an old .xls
+spreadsheet says why it isn't previewed, a tilde meaning "about" no longer strikes text out, and a decision engine
+disabled while a task starts is reported once. No database migration and no runtime protocol change.
+
 ### Changed
 
 - **Jump to latest floats over the text as a round ↓ button (WEB-U-015, WEB-E2E-132).** Scrolled up in a task, the page
@@ -76,6 +86,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   decision_engine_unavailable". On a busy computer that one could even come first. The same raw words were the only
   notice for a message still waiting for a slot when its engine went. Now the message is failed with the first
   notice, so nothing repeats it, and a waiting message's notice uses the same plain words.
+
+### Upgrade notes
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.4.0's images.
+- **With microVMs, nothing more is needed.** The VM host image's sources are unchanged since 18.4.0, so its image can
+  stay. When microVMs are where new workspaces run, the gateway builds the environments' root filesystems again for the
+  new images at its start; otherwise Settings › Environments shows them outdated and builds them when you ask. Running
+  `deploy/microvms.sh` from this release's checkout also works: it takes this release's VM host image, the same
+  Firecracker.
+- **A command's new limits need no setting.** A command runs 2 minutes unless the agent asks for more, up to 10.
 
 ## 18.4.0 (12 December 2026)
 
