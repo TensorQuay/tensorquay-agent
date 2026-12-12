@@ -6,6 +6,8 @@ pub mod boxes;
 mod client;
 mod keys;
 #[cfg(test)]
+mod launch_tests;
+#[cfg(test)]
 mod tests;
 
 use std::{
@@ -97,7 +99,7 @@ impl Browser {
         }
         // The leader of a group of its own: the runtime records it so its reaper leaves the browser alone, and a
         // group of its own is what the reaper spares (ADR-0039 section 10).
-        let process = tokio::process::Command::new(binary)
+        let mut process = tokio::process::Command::new(binary)
             .args(args)
             .process_group(0)
             .kill_on_drop(true)
@@ -108,7 +110,7 @@ impl Browser {
             .map_err(|error| {
                 DriverError::Unavailable(format!("the browser didn't start ({})", error.kind()))
             })?;
-        let endpoint = endpoint(&port_file, START_BOUND).await?;
+        let endpoint = endpoint(&port_file, &mut process, START_BOUND).await?;
         let client = Client::connect(&endpoint).await?;
         Ok(Self {
             client,
@@ -794,14 +796,26 @@ pub fn launch_args(profile: &Path) -> Vec<String> {
     ]
 }
 
-/// The browser's debugging endpoint from its port file (`<port>\n<path>`), waiting for it to appear.
-async fn endpoint(file: &Path, bound: Duration) -> Result<String, DriverError> {
+/// The browser's debugging endpoint from its port file (`<port>\n<path>`), waiting for it to appear while `process`
+/// runs. A browser that exits first never writes it: Chromium hands its launch to a browser already running on the same
+/// profile and exits (TOOL-U-165). Waiting out the bound for it held every run of the Product Owner's Desktop task
+/// 15 s at its start and 15 s more at its end, once the agent had started a browser of its own there (12 Dec 2026).
+async fn endpoint(
+    file: &Path,
+    process: &mut Child,
+    bound: Duration,
+) -> Result<String, DriverError> {
     let started = std::time::Instant::now();
     loop {
         if let Ok(text) = tokio::fs::read_to_string(file).await
             && let Some(found) = parse_port_file(&text)
         {
             return Ok(found);
+        }
+        if let Ok(Some(status)) = process.try_wait() {
+            return Err(DriverError::Unavailable(format!(
+                "the browser exited before opening its debugging port ({status}): another browser may hold its profile"
+            )));
         }
         if started.elapsed() > bound {
             return Err(DriverError::Unavailable(

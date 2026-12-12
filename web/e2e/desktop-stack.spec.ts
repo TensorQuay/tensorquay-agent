@@ -614,3 +614,128 @@ test("WEB-E2E-082 a fresh Desktop's first minute adds no blocked-network notice"
   await expect(page.getByText("Ready.", { exact: true })).toBeVisible();
   await expect(blocked).toHaveCount(0);
 });
+
+/** A task's journal, as the gateway serves it: each item's event type, run and what a tool's result said. */
+type Journal = {
+  event?: { type: string; run_id?: string; content?: unknown };
+}[];
+
+async function journal(page: Page, id: string): Promise<Journal> {
+  const response = await page.request.get(
+    `/api/v1/conversations/${id}/events?limit=1000`,
+  );
+  expect(response.ok()).toBe(true);
+  return ((await response.json()) as { items: Journal }).items;
+}
+
+/** How many events of `type` the task's journal holds. */
+async function counted(page: Page, id: string, type: string) {
+  return (await journal(page, id)).filter((item) => item.event?.type === type)
+    .length;
+}
+
+// WEB-E2E-159 (RT-I-071, TOOL-U-165): a Desktop task of the Product Owner's, 12 Dec 2026. To keep a sign-in, its agent
+// stopped the desktop's browser and started its own on the desktop's profile; every launch of the desktop's browser
+// was then handed to the agent's and waited out its 15 s bound, so each message showed "Sending…" 15 s, and Send now
+// took 30 s (the stopped run's end, then the next run's start). The task keeps its sign-in, as the owner's did, so a
+// run's end checks the browser rather than emptying the profile. The settle after the first run lets that run's end
+// finish whichever way it goes: each delay measured after it is the next run's own.
+test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no message, nor Send now", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("The driver must supply the stack origin");
+  test.setTimeout(budget(1, 420_000));
+  const created = await page.request.post("/api/v1/conversations", {
+    headers: writing(baseURL),
+    data: { title: "DESK-I", model_route: "local", template: "desktop" },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  const kept = await page.request.patch(`/api/v1/conversations/${id}`, {
+    headers: writing(baseURL),
+    data: { keep_sign_in: true },
+  });
+  expect(kept.ok(), "Keep the sign-in for this task").toBe(true);
+  const send = async (text: string) => {
+    const sent = await page.request.post(
+      `/api/v1/conversations/${id}/messages`,
+      { headers: writing(baseURL), data: { text, attachments: [] } },
+    );
+    expect(sent.ok(), `send ${text}`).toBe(true);
+  };
+  /** Waits for the task's `n`th message to reach the agent; answers how long it took from `since`. */
+  const reached = async (n: number, since: number) => {
+    await expect
+      .poll(() => counted(page, id, "message.user"), {
+        timeout: scaled(120_000),
+        intervals: [200],
+      })
+      .toBe(n);
+    return Date.now() - since;
+  };
+  const measured = (what: string, ms: number) => {
+    test
+      .info()
+      .annotations.push({ type: "measure", description: `${what}: ${ms} ms` });
+    console.log(`MEASURE WEB-E2E-159 ${what}: ${ms} ms after it was sent`);
+    // Before the fix: at least 15 s (the launch's bound), 30 s after Send now. A run's start with the desktop's own
+    // browser up takes about a second.
+    expect.soft(ms, `${what}: no wait for a browser`).toBeLessThan(10_000);
+  };
+
+  await send("DESK-I an agent's own browser.");
+  await expect
+    .poll(() => counted(page, id, "run.completed"), {
+      timeout: afterStart(180_000),
+    })
+    .toBe(1);
+  expect(
+    JSON.stringify(await journal(page, id)),
+    "the agent's own browser answered on its port",
+  ).toContain("own browser: 200");
+  await page.waitForTimeout(25_000);
+
+  let since = Date.now();
+  await send("Hold on.");
+  measured("the next message", await reached(2, since));
+
+  // The held run: a message sent meanwhile waits, and Send now stops the run and sends it.
+  const runs = (await journal(page, id)).flatMap((item) =>
+    item.event?.type === "run.started" ? [item.event.run_id ?? ""] : [],
+  );
+  const held = runs.at(-1) ?? "";
+  expect(runs).toHaveLength(2);
+  await send("Check the browsers.");
+  await expect
+    .poll(async () => {
+      const queued = await page.request.get(
+        `/api/v1/conversations/${id}/messages/queued`,
+      );
+      expect(queued.ok()).toBe(true);
+      const { items } = (await queued.json()) as { items: { state: string }[] };
+      return items.map((item) => item.state);
+    })
+    .toContain("held");
+  since = Date.now();
+  const now = await page.request.post(
+    `/api/v1/conversations/${id}/runs/${held}/send-now`,
+    { headers: writing(baseURL), data: {} },
+  );
+  expect(now.ok(), "Send now").toBe(true);
+  measured("the message sent now", await reached(3, since));
+
+  // The agent's own browser is gone and the desktop's own is back, so Take over and the screen find it.
+  await expect
+    .poll(() => counted(page, id, "run.completed"), {
+      timeout: scaled(120_000),
+    })
+    .toBe(2);
+  const checked = JSON.stringify(
+    (await journal(page, id))
+      .filter((item) => item.event?.type === "tool.result")
+      .at(-1),
+  );
+  expect(checked).toContain("own browser: stopped");
+  expect(checked).toContain("desktop browser: running");
+});
