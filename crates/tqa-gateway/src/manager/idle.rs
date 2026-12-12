@@ -7,6 +7,10 @@ use tqa_types::{Event, RunId, Seq, ServerFrame};
 /// enough for a typical tool call and one model step, so little work is redone (fixed by design, not a setting).
 pub(super) const LIFETIME_GRACE: std::time::Duration = std::time::Duration::from_mins(2);
 
+/// How far a runtime's clock may be behind the gateway's database: a watcher journaled this long before its sandbox's
+/// recorded start still counts as that sandbox's.
+const CLOCK_SKEW: time::Duration = time::Duration::seconds(30);
+
 /// A sandbox against its max lifetime.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Lifetime {
@@ -30,6 +34,10 @@ pub(super) struct Idle {
     cap: Option<std::time::Duration>,
     /// This worker's replacements of a sandbox that stopped unexpectedly.
     pub losses: super::losses::Losses,
+    /// The sandbox's watchers that started and haven't ended (ADR-0042): while one runs, the sandbox isn't idle.
+    watching: std::collections::BTreeSet<String>,
+    /// The sandbox's start by the wall clock: a watcher journaled before it was an earlier sandbox's.
+    instance: Option<time::OffsetDateTime>,
     clock: std::sync::Arc<dyn super::IdleClock>,
 }
 
@@ -43,6 +51,8 @@ impl Idle {
             started: clock.now(),
             cap: None,
             losses: super::losses::Losses::default(),
+            watching: std::collections::BTreeSet::new(),
+            instance: None,
             clock,
         }
     }
@@ -68,7 +78,7 @@ impl Idle {
         if let Some(sequence) = crate::wire::sequence(frame) {
             self.sequence = sequence;
         }
-        let ServerFrame::Event { event, .. } = frame else {
+        let ServerFrame::Event { event, ts, .. } = frame else {
             return Ok(());
         };
         match event {
@@ -87,18 +97,42 @@ impl Idle {
                 }
                 self.since = self.clock.now();
             }
+            Event::WatcherStarted { watcher, .. } if self.of_this_sandbox(ts) => {
+                self.watching.insert(watcher.clone());
+                self.since = self.clock.now();
+            }
+            Event::WatcherEnded { watcher, .. } => {
+                if self.watching.remove(watcher) {
+                    self.since = self.clock.now();
+                }
+            }
             _ => {}
         }
         Ok(())
     }
 
-    /// The sandbox's start by the wall clock (ADR-0042; nothing yet).
-    pub fn instance(&mut self, _created: time::OffsetDateTime) {}
+    /// Whether an event stamped `ts` came from this sandbox's runtime: not before its start, give or take the clocks.
+    fn of_this_sandbox(&self, ts: &str) -> bool {
+        let Some(instance) = self.instance else {
+            return true;
+        };
+        time::OffsetDateTime::parse(ts, &time::format_description::well_known::Rfc3339)
+            .is_ok_and(|at| at >= instance - CLOCK_SKEW)
+    }
+
+    /// The sandbox's start by the wall clock: a sandbox started again has no watcher (ADR-0042).
+    pub fn instance(&mut self, created: time::OffsetDateTime) {
+        if self.instance != Some(created) {
+            self.instance = Some(created);
+            self.watching.clear();
+        }
+    }
 
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.
     pub fn started_now(&mut self) {
         self.started = self.clock.now();
         self.cap = None;
+        self.watching.clear();
     }
 
     /// Whether the last lifetime check found the sandbox past its cap (it then takes no new work).
@@ -128,7 +162,7 @@ impl Idle {
 
     pub fn expired(&self, window: std::time::Duration) -> bool {
         let elapsed = self.clock.now().saturating_sub(self.since);
-        self.active.is_none() && elapsed >= window
+        self.active.is_none() && self.watching.is_empty() && elapsed >= window
     }
 }
 
