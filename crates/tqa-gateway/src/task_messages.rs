@@ -13,8 +13,9 @@ use axum::{
 use serde::Deserialize;
 use serde_json::Value;
 use tqa_types::{
-    ClientFrame, ConversationId, MAX_LISTED_TASKS, MAX_TASK_HOPS, MAX_USER_MESSAGE_BYTES, TaskList,
-    TaskMessage, TaskMessageSent, TaskRef, TaskSummary, TurnOrigin,
+    ClientFrame, ConversationId, MAX_LISTED_TASKS, MAX_TASK_ATTACHMENTS, MAX_TASK_HOPS,
+    MAX_USER_MESSAGE_BYTES, TaskList, TaskMessage, TaskMessageSent, TaskRef, TaskSummary,
+    TurnOrigin,
 };
 use uuid::Uuid;
 
@@ -22,6 +23,8 @@ use crate::{GatewayError, app::State, conversations::idempotent::Keyed};
 
 mod sentence;
 
+/// The longest attachment path, as a workspace path may be.
+const MAX_PATH_BYTES: usize = 1024;
 /// A task message's request body is bounded: the text and the paths of its attachments.
 const MAX_REQUEST_BYTES: usize = MAX_USER_MESSAGE_BYTES + 64 * 1024;
 
@@ -134,10 +137,11 @@ pub(crate) async fn send(
         return Ok(Json(body));
     }
     let (to, hop) = admit(&state, (sender, &me), target, per_hour).await?;
+    let attachments = carry(&state, (sender, target), &request.attachments).await?;
     let from = conversation_id(sender)?;
     let turn = ClientFrame::UserMessage {
         text: sentence::from_task(&me.title, &from, &request.text),
-        attachments: Vec::new(),
+        attachments,
         host_keys: Vec::new(),
         lead_brief: None,
         team_wake: None,
@@ -191,15 +195,94 @@ fn message(bytes: &[u8]) -> Result<TaskMessage, GatewayError> {
     if request.text.len() > MAX_USER_MESSAGE_BYTES {
         return Err(GatewayError::BodyTooLarge);
     }
-    // Files go with a task message from the next slice (ADR-0042 section 10); until then they are refused, never
-    // dropped.
-    if !request.attachments.is_empty() {
+    attachment_paths(&request.attachments)?;
+    Ok(request)
+}
+
+/// At most [`MAX_TASK_ATTACHMENTS`] workspace paths, each relative and staying inside the workspace.
+///
+/// # Errors
+/// `400` on `attachments`.
+fn attachment_paths(paths: &[String]) -> Result<(), GatewayError> {
+    use crate::error::InvalidReason;
+    if paths.len() > MAX_TASK_ATTACHMENTS {
         return Err(GatewayError::Invalid {
             field: "attachments",
-            reason: crate::error::InvalidReason::ParameterInvalid,
+            reason: InvalidReason::ValueTooLong,
         });
     }
-    Ok(request)
+    let escapes = |path: &str| {
+        path.is_empty()
+            || path.len() > MAX_PATH_BYTES
+            || path.starts_with('/')
+            || path.contains('\0')
+            || path.split('/').any(|part| part.is_empty() || part == "..")
+    };
+    if paths.iter().any(|path| escapes(path)) {
+        return Err(GatewayError::Invalid {
+            field: "attachments",
+            reason: InvalidReason::ParameterInvalid,
+        });
+    }
+    Ok(())
+}
+
+/// The sender's files, read from its workspace into the gateway's store and then placed in the target's `uploads/` as
+/// a person's attachments, in order; their workspace paths there. Every file is read, and checked against the per-file
+/// limit and the upload space, before any is placed, so a missing or too large one refuses the whole send.
+///
+/// # Errors
+/// Per file, naming it: `400 path_invalid`, `404`, `413 upload_too_large`, `409 uploads_full`, `409 file_changed`,
+/// `409 files_unavailable`; storage failures.
+async fn carry(
+    state: &Arc<State>,
+    (sender, target): (Uuid, Uuid),
+    paths: &[String],
+) -> Result<Vec<String>, GatewayError> {
+    use crate::files::handed;
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let from = handed::workspace(state, sender).await?;
+    let staging = state.storage.handed_staging(sender).await?;
+    let carried = async {
+        let limits = handed::limits(state);
+        let mut total: u64 = 0;
+        for (index, path) in paths.iter().enumerate() {
+            let (size, _) = handed::copy_out(
+                state,
+                &from,
+                path,
+                &staging.join(index.to_string()),
+                limits.per_file,
+            )
+            .await
+            .map_err(|error| error.for_file(path))?;
+            total = total.saturating_add(size);
+            if total > limits.per_workspace {
+                return Err(GatewayError::Conflict("uploads_full").for_file(path));
+            }
+        }
+        let mut placed = Vec::with_capacity(paths.len());
+        for (index, path) in paths.iter().enumerate() {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let stored = staging.join(index.to_string());
+            placed.push(
+                handed::place_in_task(state, target, name, &stored)
+                    .await
+                    .map_err(|error| error.for_file(path))?,
+            );
+        }
+        Ok(placed)
+    }
+    .await;
+    if let Err(error) = state.storage.remove_handed(&staging).await {
+        tracing::warn!(
+            code = error.code(),
+            "a task message's file copies weren't removed"
+        );
+    }
+    carried
 }
 
 /// Whether `sender` may send `target` a message now: the target task, and the hop the message carries.
