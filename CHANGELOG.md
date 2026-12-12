@@ -16,7 +16,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A new installation gets Workstation by default (INST-U-004).** `deploy/install.sh` pulled only the Minimal
   environment (a shell and Python) unless it was given `--workstation`, and it never asked, so a new installation's
   agent had no data libraries, spreadsheets or browser. It now pulls Workstation too, which a task then runs in by
-  default; `--no-workstation` keeps Minimal only, about 3.3 GB less. `--workstation` still works.
+  default; `--no-workstation` keeps Minimal only, about 3.3 GB less. `--workstation` still works. A second installation
+  on the same computer (`--name`) still pulls it only with `--workstation`, because the installations already there
+  would take the new image as theirs.
 
 ### Fixed
 
