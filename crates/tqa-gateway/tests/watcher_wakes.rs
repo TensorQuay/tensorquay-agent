@@ -5,6 +5,7 @@
 //! - GW-I-414: `[tasks] watcher_wakes_per_hour` bounds a task's wakes in any hour: past it one turn says the limit
 //!   was reached and the rest are dropped until the hour has passed; 0 turns wakes off.
 //! - GW-I-415: a sandbox whose watcher runs keeps its slot: no eviction for queued work until the watcher ends.
+//! - GW-I-416: a watcher's turn never reaches a runtime below 17: an older sandbox is replaced, else the turn withdrawn.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -287,5 +288,130 @@ async fn gw_i_415_a_sandbox_whose_watcher_runs_keeps_its_slot(pool: PgPool) -> T
         }
         Ok(())
     })
+    .await
+}
+
+/// The runtime of the sandbox that replaced the task's old one, announcing `revision`.
+async fn replacement(
+    f: &Fixture,
+    id: &tqa_types::ConversationId,
+    destroys: usize,
+    revision: u16,
+) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == destroys {
+        if tokio::time::Instant::now() > deadline {
+            return Err("the old sandbox was not replaced".into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    f.forget_runtime(id)?;
+    loop {
+        match f.runtime_of_sandbox_at(id, revision).await {
+            Ok(runtime) => return Ok(runtime),
+            Err(_) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(error) => return Err(format!("no replacement sandbox: {error}").into()),
+        }
+    }
+}
+
+// TEST: GW-I-416
+/// A watcher's turn never reaches a runtime below 17, which would refuse its `origin` (ADR-0042), as a channel's wake
+/// never reaches one below 16: a sandbox older than the turn is replaced once its run has ended, and the turn goes to the
+/// new one; when the new one still runs a runtime below 17, the turn is withdrawn, and the person's own messages go on.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_416_a_watcher_s_turn_never_reaches_a_runtime_below_17(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        use std::sync::atomic::Ordering;
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime_at(&created.id, 16).await?;
+        runtime
+            .send(&lifecycle(
+                1,
+                Event::RunStarted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 1).await?;
+        runtime.send_live(&wake("w1", &["first"], 0, None)).await?;
+        turns_reach(f, &created.id, 1).await?;
+        let destroys = f.backend.destroys.load(Ordering::SeqCst);
+        runtime
+            .send(&lifecycle(
+                2,
+                Event::RunCompleted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        // Its run has ended: the sandbox older than the turn is replaced; the new one still runs 16.
+        let mut runtime = replacement(f, &created.id, destroys, 16).await?;
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "a runtime below 17 was handed the watcher's turn"
+        );
+        assert_eq!(
+            count_turns(f, &created.id).await?,
+            0,
+            "the turn is withdrawn"
+        );
+        assert_eq!(
+            f.backend.destroys.load(Ordering::SeqCst),
+            destroys + 1,
+            "replaced once"
+        );
+        // The person's own message still goes.
+        let accepted = f
+            .action(
+                &format!("/api/v1/conversations/{}/messages", created.id),
+                &cookie,
+                Some("person-1"),
+                &serde_json::json!({"text": "Go on."}),
+            )
+            .await?;
+        assert_eq!(accepted.status(), 202);
+        let ClientFrame::UserMessage { origin: None, .. } = runtime.action().await? else {
+            return Err("expected the person's message".into());
+        };
+        runtime
+            .send(&lifecycle(
+                3,
+                Event::RunStarted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 3).await?;
+        runtime.send_live(&wake("w1", &["second"], 0, None)).await?;
+        turns_reach(f, &created.id, 1).await?;
+        let destroys = f.backend.destroys.load(Ordering::SeqCst);
+        runtime
+            .send(&lifecycle(
+                4,
+                Event::RunCompleted {
+                    run_id: "run-2".parse()?,
+                },
+            ))
+            .await?;
+        // Replaced again, now with a runtime that reads it: the turn goes to it.
+        let mut runtime =
+            replacement(f, &created.id, destroys, tqa_types::PROTOCOL_REVISION).await?;
+        let ClientFrame::UserMessage { text, origin, .. } = runtime.action().await? else {
+            return Err("expected the watcher's turn".into());
+        };
+        assert_eq!(
+            origin.as_deref(),
+            Some(&TurnOrigin::Watcher {
+                watcher: "w1".into()
+            })
+        );
+        assert!(text.contains("second"), "{text}");
+        Ok(())
+    }))
     .await
 }
