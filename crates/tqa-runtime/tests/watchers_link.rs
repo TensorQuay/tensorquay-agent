@@ -165,14 +165,29 @@ async fn rt_i_077_the_sandbox_s_end_stops_the_rest() -> TestResult {
         .watchers
         .ok_or("no list")?;
     assert_eq!(listed.len(), 1);
-    let pid = std::fs::read_dir("/proc")?
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
-        .find(|pid| {
-            std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|line| line == b"sleep\x003077\x00")
-        })
-        .ok_or("its process isn't found")?;
+    // Its shell becomes `sleep` a moment after the start: a loaded runner found it still the shell (CI, 13 Dec 2026), so
+    // the test waits for it within the suite's bound rather than looking once.
+    let find = || {
+        std::fs::read_dir("/proc")
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+            .find(|pid| {
+                std::fs::read(format!("/proc/{pid}/cmdline"))
+                    .is_ok_and(|line| line == b"sleep\x003077\x00")
+            })
+    };
+    let deadline =
+        tokio::time::Instant::now() + tqa_testkit::deadline::scaled(Duration::from_secs(5));
+    let pid = loop {
+        if let Some(pid) = find() {
+            break pid;
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err("its process isn't found".into());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
     stop(shutdown, task).await?;
     // Its end is journaled before the runtime stops: the link, cancelled at the stop, may not carry it, and the next
     // runtime in the sandbox sends it from the journal, as any frame journaled last.
