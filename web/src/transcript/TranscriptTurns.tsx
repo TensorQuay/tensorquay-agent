@@ -90,10 +90,41 @@ export function TranscriptTurns({
                 {t("notice.wakeChannel")}
               </p>
             )}
+            {turn.prompt?.origin && (
+              <article
+                className="origin-message"
+                aria-label={
+                  turn.prompt.origin.kind === "watcher"
+                    ? t("prompt.watcher", {
+                        watcher: turn.prompt.origin.watcher,
+                      })
+                    : t("prompt.fromTask", { title: turn.prompt.origin.title })
+                }
+              >
+                <p className="origin-label type-small muted">
+                  {turn.prompt.origin.kind === "watcher"
+                    ? t("prompt.watcher", {
+                        watcher: turn.prompt.origin.watcher,
+                      })
+                    : t("prompt.fromTask", { title: turn.prompt.origin.title })}
+                </p>
+                <p className="message-text">{turn.prompt.text}</p>
+                {turn.prompt.attachments.length > 0 && (
+                  <Suspense fallback={null}>
+                    <SentAttachments
+                      paths={turn.prompt.attachments}
+                      conversationId={conversationId}
+                      onOpenFile={onOpenFile}
+                    />
+                  </Suspense>
+                )}
+              </article>
+            )}
             {turn.prompt &&
               !turn.prompt.brief &&
               !turn.prompt.wake &&
-              !turn.prompt.channelWake && (
+              !turn.prompt.channelWake &&
+              !turn.prompt.origin && (
                 <article
                   className="user-message"
                   aria-label={t("prompt.yours")}

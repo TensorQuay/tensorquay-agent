@@ -559,7 +559,15 @@ export function LiveConversation({
                         ? t("notice.wakeTeam")
                         : item.channelWake
                           ? t("notice.wakeChannel")
-                          : (item.text.split("\n")[0] ?? ""),
+                          : item.origin?.kind === "watcher"
+                            ? t("prompt.watcher", {
+                                watcher: item.origin.watcher,
+                              })
+                            : item.origin?.kind === "task"
+                              ? t("prompt.fromTask", {
+                                  title: item.origin.title,
+                                })
+                              : (item.text.split("\n")[0] ?? ""),
                       startedAt: transcript.runs[item.runId]?.startedAt ?? null,
                     },
                   ]

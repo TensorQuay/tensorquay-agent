@@ -53,7 +53,7 @@ describe("WEB-U-569 watchers and task messages in the transcript", () => {
       "Watcher w1 exited (exit status: 3). The agent was told.",
       "Watcher w2 was stopped by the agent.",
       "Watcher w3 was stopped with Stop watchers.",
-      "Watcher w4 stopped: the task's sandbox ended.",
+      "Watcher w4 stopped: the task’s sandbox ended.",
     ]) {
       expect(screen.getByText(said)).toHaveClass("transcript-notice");
     }
@@ -70,7 +70,9 @@ describe("WEB-U-569 watchers and task messages in the transcript", () => {
     ].reduce(apply, emptyTranscript());
     render(<TranscriptView transcript={state} />);
     const card = screen.getByRole("article", { name: "Watcher w1" });
-    expect(card).toHaveTextContent("New chat message: Anna: is the shop open today?");
+    expect(card).toHaveTextContent(
+      "New chat message: Anna: is the shop open today?",
+    );
     expect(screen.queryByRole("article", { name: "Your message" })).toBeNull();
   });
 

@@ -1,4 +1,9 @@
-import type { BudgetKind, Event } from "../protocol/generated/protocol";
+import type {
+  BudgetKind,
+  Event,
+  TurnOrigin,
+  WatcherEndReason,
+} from "../protocol/generated/protocol";
 import type { ParsedFrame } from "../protocol/validate";
 
 import { actionFailure, quotaKey } from "./action-failure";
@@ -13,7 +18,7 @@ import {
   updateTool,
   type EventFrame,
 } from "./steps";
-import type { KeyUseView, Transcript } from "./types";
+import type { KeyUseView, OriginView, Transcript } from "./types";
 
 export class SequenceGap extends Error {
   constructor(readonly after: number) {
@@ -159,6 +164,8 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       };
     // The runtime's answer to a sign-out goes to the gateway only, which turns it into a screen notice (ADR-0039 §6).
     case "screen.sign_out.done":
+    // A watcher's wake goes to the gateway only, which makes the task's message of it (ADR-0042).
+    case "task.wake":
       return state;
     case "event":
       return applyEvent(state, frame);
@@ -339,6 +346,8 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
             ...(event.team_wake ? { wake: true as const } : {}),
             // A channel's wake (revision 16): its notice too.
             ...(event.channel_wake ? { channelWake: true as const } : {}),
+            // A watcher's wake or another task's message (revision 17): said whose, never the person's.
+            ...(event.origin ? { origin: originView(event.origin) } : {}),
           },
         ],
       };
@@ -553,9 +562,49 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
         state,
         message("notice.routeFallback", { from: event.from, to: event.to }),
       );
+    case "watcher.started":
+      return notice(
+        state,
+        message("notice.watcherStarted", {
+          watcher: event.watcher,
+          command: event.command,
+        }),
+      );
+    case "watcher.ended":
+      return notice(
+        state,
+        watcherEnded(event.watcher, event.reason, event.status),
+      );
     default:
       return never(event);
   }
+}
+
+/** Why a watcher ended, in the task's words (ADR-0042). */
+function watcherEnded(
+  watcher: string,
+  reason: WatcherEndReason,
+  status: string | null | undefined,
+): Copy {
+  switch (reason) {
+    case "exited":
+      return message("notice.watcherExited", { watcher, status: status ?? "" });
+    case "stopped_by_agent":
+      return message("notice.watcherStoppedByAgent", { watcher });
+    case "stopped_by_person":
+      return message("notice.watcherStoppedByPerson", { watcher });
+    case "sandbox_ended":
+      return message("notice.watcherSandboxEnded", { watcher });
+    default:
+      return never(reason);
+  }
+}
+
+/** Where a turn no person typed came from, as the transcript names it. */
+function originView(origin: TurnOrigin): OriginView {
+  return origin.kind === "watcher"
+    ? { kind: "watcher", watcher: origin.watcher }
+    : { kind: "task", task: origin.task, title: origin.title };
 }
 
 function budgetNotice(budget: BudgetKind, used: number, limit: number): Copy {

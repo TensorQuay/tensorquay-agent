@@ -228,6 +228,20 @@
   color: var(--muted);
   font-weight: 400;
 }
+/* A watcher's wake or another task's message (ADR-0042): the agent's side of the page, outlined, never the person's
+   bubble; its label says whose. */
+.origin-message {
+  align-self: flex-start;
+  margin-right: auto;
+  width: fit-content;
+  max-width: min(100%, var(--measure));
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--control-radius);
+  box-shadow: inset 0 0 0 var(--border-width) var(--message-edge);
+}
+.origin-message .origin-label {
+  margin-block-end: var(--space-1);
+}
 .transcript-items + .user-message {
   margin-top: var(--space-8);
 }

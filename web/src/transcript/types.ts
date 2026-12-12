@@ -104,6 +104,11 @@ export type Item =
        * messages are waiting. The gateway's notice, never the person's words; the model's sentence is not shown.
        */
       channelWake?: true;
+      /**
+       * A watcher's wake or another task's message (protocol revision 17, ADR-0042): shown as the watcher's or as from
+       * that task, never as the person's words. Its text is the gateway's framing of what came.
+       */
+      origin?: OriginView;
     }
   | {
       kind: "notice";
@@ -222,3 +227,8 @@ export type ScreenNoticeView = {
   ended?: "hand_back" | "socket_closed" | "restart" | undefined;
   reason?: "not_cleared" | "unconfirmed" | undefined;
 };
+
+/** Where a turn no person typed came from (ADR-0042). */
+export type OriginView =
+  | { kind: "watcher"; watcher: string }
+  | { kind: "task"; task: string; title: string };
