@@ -181,8 +181,8 @@ LABEL org.tensorquay.environment="workstation" \
       org.tensorquay.environment.name="Workstation" \
       org.tensorquay.environment.capabilities="shell,python,node,build,browser,data"
 LABEL org.tensorquay.protocol-revision="17"
-COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
+COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
 # ADR-0039 slice 1, the computer-use spike: the Workstation with a virtual display, for RT-I-046's browser cases. A
 # test image: it carries no environment labels, so the gateway never offers it. The Desktop template's stage (slice 2)
@@ -200,8 +200,8 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/tqa-desktop-init"]
 
 FROM desktop-spike-os AS desktop-spike
 LABEL org.tensorquay.protocol-revision="17"
-COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
+COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
 # ADR-0039 slice 2: the Desktop template, the built-in environment with a desktop the agent sees and operates. On the
 # spike's display it adds the window manager, a session bus with the accessibility (AT-SPI) bus, xdotool, a VNC server
@@ -235,8 +235,8 @@ LABEL org.tensorquay.environment="desktop" \
       org.tensorquay.environment.name="Desktop" \
       org.tensorquay.environment.capabilities="shell,python,node,build,browser,data,desktop"
 LABEL org.tensorquay.protocol-revision="17"
-COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
+COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
 # RT-I-046 (ADR-0039 slices 1 and 2): the computer tool's two probes, built as clone-probe is and run on the Desktop
 # image's display: the browser cases, then the AT-SPI cases against Mousepad. Test-only, like clone-probe: no
@@ -272,5 +272,5 @@ LABEL org.tensorquay.environment="minimal" \
       org.tensorquay.environment.name="Minimal" \
       org.tensorquay.environment.capabilities="shell,python"
 LABEL org.tensorquay.protocol-revision="17"
-COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
+COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
