@@ -51,7 +51,18 @@ async function observeDenials(page: Page) {
 // SEC-001 (web side): the real policy proxy refuses a fetch; the denied fetch line says so once, live and on replay.
 test("SEC-001 real blocked network access", async ({ page }) => {
   const logged: string[] = [];
+  // Chromium logs this when the host's network changes under the page: Docker adds a sandbox's network as the task
+  // starts, so a request in flight then can fail on the runner (#265's run, 12 Dec 2026), and the page asks again
+  // (WEB-U-557). Kept apart, as queue-stack.ts keeps them; the page's own errors still count, and what it shows is
+  // checked below.
+  const networkChanged: string[] = [];
   page.on("console", (message) => {
+    if (
+      message.text() === "Failed to load resource: net::ERR_NETWORK_CHANGED"
+    ) {
+      networkChanged.push(message.location().url);
+      return;
+    }
     if (["error", "warning"].includes(message.type()))
       logged.push(message.text());
   });
@@ -102,6 +113,7 @@ test("SEC-001 real blocked network access", async ({ page }) => {
           conversationId,
           ...target,
         })),
+        network_changed: networkChanged,
       }),
       { mode: 0o600 },
     );
