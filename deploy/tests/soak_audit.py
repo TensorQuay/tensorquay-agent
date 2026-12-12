@@ -25,6 +25,15 @@ MODEL_ERRORS_KEPT = 200
 # A deadline the model asked for itself (shell's timeout_ms) is its own mistake when the tool stopped at it: the 17 Nov
 # run's model asked for 10 s on "sleep 20". A timeout under the default deadline is still a failure.
 REQUESTED_DEADLINE_SLACK_MS = 3000
+# A shell command stopped at its time limit: the bare text up to 18.4.0; since then the limit it reached and what it
+# printed follow "timeout: " (TOOL-U-006).
+STOPPED_TEXT = "timeout: tool deadline elapsed"
+STOPPED_PREFIX = "timeout: the command was stopped after "
+
+
+def stopped_at_limit(content):
+    """Whether a tool result's text is a command stopped at its time limit, in either release's words."""
+    return content == STOPPED_TEXT or content.startswith(STOPPED_PREFIX)
 
 
 class AuditError(AssertionError):
@@ -268,7 +277,7 @@ class RunAudit:
                 self.model_errors.append({"call_id": identity, "seq": frame["seq"], "ts": frame["ts"], "tool": name,
                                           "code": event["content"].split(":", 1)[0]})
         elif outcome == "error" and not self.scripted_tools and \
-                event.get("content") == "timeout: tool deadline elapsed" and identity in self.requested_deadlines and \
+                stopped_at_limit(event.get("content", "")) and identity in self.requested_deadlines and \
                 abs((timestamp_seconds(frame["ts"]) - self.tool_started[identity]) * 1000
                     - self.requested_deadlines[identity]) <= REQUESTED_DEADLINE_SLACK_MS:
             outcome = "model_error"
@@ -279,7 +288,7 @@ class RunAudit:
             when, started = timestamp_seconds(frame["ts"]), self.tool_started[identity]
             matching = [window for window in self.pause_windows if window["end"] is not None and
                         started < window["start"] <= when <= window["end"] + TOOL_RECOVERY_SECONDS]
-            require(outcome == "error" and event["content"] == "timeout: tool deadline elapsed" and matching,
+            require(outcome == "error" and stopped_at_limit(event["content"]) and matching,
                     "tool error outside its in-flight pause window")
             outcome = "timeout_while_paused"
             self.tool_timeouts.append({"call_id": identity, "seq": frame["seq"], "ts": frame["ts"], "pause": matching[-1]})

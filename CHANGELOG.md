@@ -16,6 +16,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A command the agent runs can take up to 10 minutes, and keeps what it printed if it is stopped (TOOL-U-006).** Every
+  command was stopped after 30 seconds, a limit the agent was never told, and a stopped command came back as "timeout"
+  with everything it had printed thrown away: installing packages, a build or a long script often ended there, and the
+  agent ran it again or gave up (18.4.0's known issue). Now a command runs 2 minutes, or up to 10 when the agent asks
+  for longer, and the agent is told both limits. A command stopped at its limit comes back with what it printed and how
+  to ask for more time. Stop and Send now still end a running command at once.
 - **On a phone, a task's page follows the agent's answer again (WEB-U-567, WEB-E2E-157).** In Safari on an iPhone, the
   page stopped following as soon as a message was sent and showed "Jump to latest" with a growing count, though nobody
   had scrolled: the browser moved the view to the top as the sent message took its place (and, on a busy phone, up a
