@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install  # noqa: E402
@@ -199,8 +200,13 @@ class MicroVMs:
 
     def restart(self):
         self.io.say("Restarting the gateway with microVMs beside Docker…")
-        self.step("Restarting the gateway", self.compose("up", "-d", "--no-build", "--force-recreate", "--wait",
-                                                         "gateway"), 900)
+        started = time.monotonic()
+        try:
+            self.step("Restarting the gateway", self.compose("up", "-d", "--no-build", "--force-recreate", "--wait",
+                                                             "gateway"), 900)
+        except StepFailed as failed:
+            said = install.gateway_says(self.system, self.compose, time.monotonic() - started, self.env)
+            raise StepFailed(str(failed) + said) from None
         base = "http://127.0.0.1:{}".format(self.env["TQA_HTTP_PORT"])
         waited = 0
         while True:

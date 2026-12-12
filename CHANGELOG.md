@@ -22,6 +22,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A failed install says why the gateway stopped (INST-U-005).** When the stack didn't start, `deploy/install.sh` and
+  `deploy/microvms.sh` said only that the gateway's container exited (1); the reason was in its log. They now print the
+  gateway's own words for the cause, for example a sandbox network pool that overlaps another network. For that one they
+  also name the Docker network and who made it, with the command that removes it, and the installer says where to give
+  another pool, since running it again keeps the one it was given.
 - **A command the agent runs can take up to 10 minutes, and keeps what it printed if it is stopped (TOOL-U-006).** Every
   command was stopped after 30 seconds, a limit the agent was never told, and a stopped command came back as "timeout"
   with everything it had printed thrown away: installing packages, a build or a long script often ended there, and the

@@ -482,8 +482,9 @@ come from a dedicated pool, by default `10.213.0.0/16` split into `/29`s (8192 s
 of 8). The pool must hold at least twice `sandbox.max_live` subnets; the gateway refuses to start otherwise.
 
 Pick a pool that nothing else on the host uses. The gateway refuses to start if the pool overlaps another Docker
-network or one of its own routes, and logs the conflict. It cannot see the host's routes from its container, so check
-those once when you install, and again if the host's networks change. Give the pool after `python3 -`: the default
+network or one of its own routes, and logs the conflict; `deploy/install.sh` and `deploy/microvms.sh` then print it,
+with the Docker network's name when it is one. It cannot see the host's routes from its container, so check those once
+when you install, and again if the host's networks change. Give the pool after `python3 -`: the default
 `10.213.0.0/16`, or your `[sandbox.network_pool]` cidr:
 
 ```sh
