@@ -3,7 +3,7 @@ use crate::{
     actions, auth, conversations, link,
     routes::{
         ChannelRoute, Handler, HostKeyRoute, ProfileRoute, ROUTES, ScreenRoute, TeamRoute,
-        TemplateRoute,
+        TemplateRoute, WatcherRoute,
     },
     stream,
 };
@@ -164,6 +164,13 @@ fn host_keys_router(route: HostKeyRoute) -> MethodRouter<Arc<AppState>> {
     }
 }
 
+fn watchers_router(route: WatcherRoute) -> MethodRouter<Arc<AppState>> {
+    match route {
+        WatcherRoute::List => get(crate::watchers::list),
+        WatcherRoute::Stop => post(crate::watchers::stop),
+    }
+}
+
 fn screen_router(route: ScreenRoute) -> MethodRouter<Arc<AppState>> {
     match route {
         ScreenRoute::Notices => get(crate::screen::list),
@@ -261,6 +268,7 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::WorkspaceFork => post(crate::workspaces::fork),
         Handler::HostKeys(route) => host_keys_router(route),
         Handler::Screen(route) => screen_router(route),
+        Handler::Watchers(route) => watchers_router(route),
         Handler::WorkspaceDelete => delete(crate::workspaces::delete),
         Handler::WorkspaceShares => get(crate::workspaces::shares),
         Handler::WorkspaceShareByEmail => put(crate::workspaces::share_by_email),

@@ -206,6 +206,8 @@ pub(crate) enum Handler {
     HostKeys(HostKeyRoute),
     /// The desktop's screen (ADR-0039 slice 5).
     Screen(ScreenRoute),
+    /// A task's watchers, as its person sees and stops them (ADR-0042).
+    Watchers(WatcherRoute),
     WorkspaceDelete,
     WorkspaceShares,
     WorkspaceShareByEmail,
@@ -217,6 +219,13 @@ pub(crate) struct Route {
     pub method: &'static str,
     pub path: &'static str,
     pub handler: Handler,
+}
+
+/// A task's watchers (ADR-0042): the running ones listed, and the person's Stop watchers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WatcherRoute {
+    List,
+    Stop,
 }
 
 /// The desktop's screen (ADR-0039 slice 5): the viewer and the sandbox's bridge, the notices, Sign out everywhere and a

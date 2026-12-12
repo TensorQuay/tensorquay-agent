@@ -1,7 +1,8 @@
 mod handlers;
 
 pub(crate) use handlers::{
-    ChannelRoute, Handler, HostKeyRoute, ProfileRoute, Route, ScreenRoute, TeamRoute, TemplateRoute,
+    ChannelRoute, Handler, HostKeyRoute, ProfileRoute, Route, ScreenRoute, TeamRoute,
+    TemplateRoute, WatcherRoute,
 };
 
 pub(crate) const ROUTES: &[Route] = &[
@@ -324,6 +325,16 @@ pub(crate) const ROUTES: &[Route] = &[
         method: "POST",
         path: "/api/v1/conversations/{id}/screen/sign-out",
         handler: Handler::Screen(ScreenRoute::SignOut),
+    },
+    Route {
+        method: "GET",
+        path: "/api/v1/conversations/{id}/watchers",
+        handler: Handler::Watchers(WatcherRoute::List),
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/conversations/{id}/watchers/stop",
+        handler: Handler::Watchers(WatcherRoute::Stop),
     },
     Route {
         method: "GET",

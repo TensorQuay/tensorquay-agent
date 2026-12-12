@@ -1,7 +1,14 @@
 //! Watchers wake their task (ADR-0042), the gateway's side: a runtime's `task.wake` becomes the task's next turn,
 //! marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
-//! watcher_wakes_per_hour` bounds a task's wakes.
-use crate::{GatewayError, app::State};
+//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them.
+use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
+use axum::{
+    Json,
+    extract::Path,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, LazyLock, Mutex, PoisonError},
@@ -170,17 +177,30 @@ async fn work(
     }
 }
 
-/// Whether the task's sandbox runs a watcher: one whose start was journaled in this sandbox (give or take the clocks,
-/// as the idle check counts) and whose end wasn't. Such a sandbox keeps its slot (ADR-0042).
+/// A watcher running in a task's sandbox, as its journal says.
+#[derive(Debug, Serialize)]
+pub(crate) struct Running {
+    /// Its id in the sandbox (`w1`).
+    pub id: String,
+    /// The command it runs.
+    pub command: String,
+    /// When its start was journaled, by the runtime's clock.
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: time::OffsetDateTime,
+}
+
+/// The watchers running in the task's sandbox: those whose start was journaled in this sandbox (give or take the
+/// clocks, as the idle check counts) and whose end wasn't, oldest first. None without a sandbox.
 ///
 /// # Errors
 /// Storage failure.
-pub(crate) async fn watching(
+pub(crate) async fn running(
     pool: &sqlx::PgPool,
     conversation: uuid::Uuid,
-) -> Result<bool, GatewayError> {
+) -> Result<Vec<Running>, GatewayError> {
     let rows = sqlx::query!(
-        "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\" FROM events e \
+        "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\", \
+         e.frame->'event'->>'command' AS command, e.ts FROM events e \
          JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
          AND e.ts >= s.created_at - interval '30 seconds' \
          AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
@@ -188,15 +208,104 @@ pub(crate) async fn watching(
     )
     .fetch_all(pool)
     .await?;
-    let mut live = std::collections::BTreeSet::new();
+    let mut live: Vec<Running> = Vec::new();
     for row in rows {
+        live.retain(|running| running.id != row.watcher);
         if row.kind == "watcher.started" {
-            live.insert(row.watcher);
-        } else {
-            live.remove(&row.watcher);
+            live.push(Running {
+                id: row.watcher,
+                command: row.command.unwrap_or_default(),
+                started_at: row.ts,
+            });
         }
     }
-    Ok(!live.is_empty())
+    Ok(live)
+}
+
+/// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn watching(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(!running(pool, conversation).await?.is_empty())
+}
+
+/// `GET /api/v1/conversations/{id}/watchers`: `200 {"watchers": [{id, command, started_at}]}`, the watchers running
+/// in the task's sandbox, oldest first.
+///
+/// # Errors
+/// `403` for another person's task, `404` for a missing one; a store failure.
+pub(crate) async fn list(
+    axum::extract::State(state): axum::extract::State<Arc<State>>,
+    Authz(user): Authz,
+    Path(id): Path<ConversationId>,
+) -> Result<Json<serde_json::Value>, GatewayError> {
+    crate::conversations::authorize(&state, &user, &id, false).await?;
+    let conversation = crate::conversations::uuid(&id)?;
+    let watchers = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        running(&state.pool, conversation),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "watchers": watchers })))
+}
+
+/// `POST /api/v1/conversations/{id}/watchers/stop` `{}`: `202` with no body. The task's runtime stops every watcher,
+/// and each one's end arrives as its `watcher.ended` notice (reason `person`); a runtime below revision 17 has none
+/// and is sent nothing.
+///
+/// # Errors
+/// `403` for another person's task, `404` for a missing one; a missing or reused `Idempotency-Key`; a store failure.
+pub(crate) async fn stop(
+    axum::extract::State(state): axum::extract::State<Arc<State>>,
+    Authz(user): Authz,
+    Path(id): Path<ConversationId>,
+    headers: HeaderMap,
+) -> Result<Response, GatewayError> {
+    crate::conversations::authorize(&state, &user, &id, false).await?;
+    let keyed = Keyed::new(
+        user.id,
+        &headers,
+        format!("POST /api/v1/conversations/{id}/watchers/stop"),
+        &serde_json::json!({}),
+    )?;
+    let first = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut transaction = state.pool.begin().await?;
+        if keyed.begin(&state, &mut transaction).await?.is_some() {
+            return Ok(false);
+        }
+        keyed
+            .record(
+                &mut transaction,
+                StatusCode::ACCEPTED,
+                &serde_json::json!({}),
+            )
+            .await?;
+        transaction.commit().await?;
+        Ok(true)
+    })
+    .await?;
+    let reads = state
+        .links
+        .sandbox(&id)
+        .is_some_and(|(_, revision)| revision >= tqa_types::WATCHERS_REVISION);
+    if first && reads {
+        let sent = crate::io::bounded(
+            state.config.io_timeout(),
+            &state.cancel,
+            state.links.deliver(&id, ClientFrame::WatchersStop {}),
+        )
+        .await;
+        if let Err(error) = sent {
+            // Its link went: the sandbox's end stops the watchers anyway.
+            tracing::info!(conversation_id = %id, code = error.code(), "a person's Stop watchers didn't reach the runtime");
+        }
+    }
+    Ok(StatusCode::ACCEPTED.into_response())
 }
 
 /// Sends `turn` as the task's owner's, under a key of its own: it waits behind a run in progress as any message does.

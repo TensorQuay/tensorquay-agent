@@ -4449,6 +4449,42 @@
           "minimum": 0
         }
       }
+    },
+    "Watchers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "watchers"
+      ],
+      "properties": {
+        "watchers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Watcher"
+          }
+        }
+      }
+    },
+    "Watcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "command",
+        "started_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     }
   }
 }

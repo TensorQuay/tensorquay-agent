@@ -19993,6 +19993,173 @@
         }
       }
     },
+    "/api/v1/conversations/{id}/watchers": {
+      "get": {
+        "operationId": "listWatchers",
+        "summary": "List the task's running watchers",
+        "description": "A task's watchers (ADR-0042) are commands its agent started with tqa-watch in its sandbox: each line one prints wakes the task. Lists those running in the task's sandbox now, oldest first, from the task's journal: a watcher whose start was journaled in this sandbox and whose end wasn't. None while no sandbox runs.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The task."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The running watchers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watchers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/watchers/stop": {
+      "post": {
+        "operationId": "stopWatchers",
+        "summary": "Stop the task's watchers",
+        "description": "Stop watchers (ADR-0042): the task's runtime stops every watcher it runs, and each one's end arrives on the task's stream as its watcher.ended notice with reason person. Answers 202 with no body, also when no watcher runs; a runtime too old to run watchers is sent nothing.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The task."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "A retried write with the same key answers the same."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; each watcher's end follows as its notice"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/conversations/{id}/screen/notices": {
       "get": {
         "operationId": "screenNotices",
@@ -30592,6 +30759,46 @@
           }
         },
         "description": "A file uploaded to a channel and kept for the uploader's next post (ADR-0014's amendment of 20 Nov 2026, A9)."
+      },
+      "Watchers": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "watchers"
+        ],
+        "properties": {
+          "watchers": {
+            "type": "array",
+            "description": "The running watchers, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Watcher"
+            }
+          }
+        }
+      },
+      "Watcher": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "command",
+          "started_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The watcher's id in its sandbox, as tqa-watch --stop takes it (w1)."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command it runs."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its start was journaled."
+          }
+        }
       }
     }
   }
