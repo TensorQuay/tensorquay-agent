@@ -6,6 +6,7 @@
 //! each case is ignored unless run with `--ignored`, as the image's entrypoint does.
 use std::{
     future::Future,
+    io::Write as _,
     path::Path,
     pin::Pin,
     sync::Arc,
@@ -781,14 +782,23 @@ async fn rt_i_047_a_start_center_tile_opens_its_document_by_ref_at_scale_1_25() 
 /// Double-clicks per condition (30 October 2026: 5 of 15 failed after a paste in, 0 of 14 with the selections cleared).
 const DOUBLE_CLICKS: usize = 15;
 
-/// Double-clicks Sheet1's tab `times` times, each time waiting for Rename Sheet and closing it; how many opened it.
+/// How long Calc is left after its sheet tab appears, before the first double-click. In its first 3 s Calc can let a
+/// double-click go (12 Dec 2026: 3 misses in 16 runs, each among the first three double-clicks, one 3 ms after the tab
+/// appeared; with 15 s first, none in 8 runs). Before this the control half, measured first, failed the case in about
+/// one run in five (17 Nov, 1 Dec and 12 Dec 2026), the half after the paste never.
+const CALC_SETTLES: Duration = Duration::from_secs(15);
+
+/// Double-clicks Sheet1's tab `times` times, each time waiting for Rename Sheet and closing it; which ones opened it.
+/// A miss is printed with its time since Calc's tab appeared.
 async fn rename_sheet_opens(
     tool: &Computer,
     cx: &ToolContext,
     times: usize,
-) -> Result<usize, Box<dyn std::error::Error>> {
-    let mut opened = 0;
+    since: Instant,
+) -> Result<Vec<bool>, Box<dyn std::error::Error>> {
+    let mut opened = Vec::with_capacity(times);
     for _ in 0..times {
+        let at = since.elapsed().as_millis();
         let snapshot = act(tool, cx, json!({"action": "observe"})).await?;
         let tab = find(&snapshot, "tab \"Sheet1\"")?;
         act(tool, cx, json!({"action": "double_click", "ref": tab})).await?;
@@ -800,13 +810,27 @@ async fn rename_sheet_opens(
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
+        opened.push(after.contains("Rename Sheet"));
         if after.contains("Rename Sheet") {
-            opened += 1;
             act(tool, cx, json!({"action": "key", "keys": "Escape"})).await?;
             tokio::time::sleep(Duration::from_millis(300)).await;
+        } else {
+            let _ = writeln!(
+                std::io::stdout(),
+                "MEASURE RT-I-058 miss: no Rename Sheet for the double-click {at} ms after Calc's tab appeared"
+            );
         }
     }
     Ok(opened)
+}
+
+/// The 1-based positions of the double-clicks that didn't open Rename Sheet.
+fn missed(each: &[bool]) -> Vec<usize> {
+    each.iter()
+        .enumerate()
+        .filter(|(_, opened)| !**opened)
+        .map(|(at, _)| at + 1)
+        .collect()
 }
 
 // TEST: RT-I-058
@@ -819,6 +843,8 @@ async fn rename_sheet_opens(
 async fn rt_i_058_a_double_click_after_a_paste_in_opens_rename_sheet_every_time() -> TestResult {
     let (tool, cx, _office, _driver) =
         office("office-paste", "--calc", "tab \"Sheet1\"", View::default()).await?;
+    let appeared = Instant::now();
+    tokio::time::sleep(CALC_SETTLES).await;
     // The control: the selections cleared, every double-click opens Rename Sheet.
     tokio::task::spawn_blocking(|| -> Result<(), String> {
         let fail = |error: Box<dyn std::error::Error>| error.to_string();
@@ -833,23 +859,30 @@ async fn rt_i_058_a_double_click_after_a_paste_in_opens_rename_sheet_every_time(
         Ok(())
     })
     .await??;
-    let cleared = rename_sheet_opens(&tool, &cx, DOUBLE_CLICKS).await?;
+    let cleared = rename_sheet_opens(&tool, &cx, DOUBLE_CLICKS, appeared).await?;
     // A paste in, as a person holding Take over makes one; then the same double-clicks.
     tokio::task::spawn_blocking(|| -> Result<(), String> {
         paste_in("pasted from the person").map_err(|error| error.to_string())
     })
     .await??;
-    let pasted = rename_sheet_opens(&tool, &cx, DOUBLE_CLICKS).await?;
+    let pasted = rename_sheet_opens(&tool, &cx, DOUBLE_CLICKS, appeared).await?;
     let text = tokio::task::spawn_blocking(|| selection("--clipboard").map_err(|e| e.to_string()))
         .await??;
     // Every measure in one line, so a failing run says all of it (30 October 2026: 10 of 15 after a paste, 14 of 14
     // cleared; 14 November 2026, on the current image: 30 of 30 and 30 of 30, so the case guards the symptom).
     let measured = format!(
-        "double-clicks opened Rename Sheet {pasted} of {DOUBLE_CLICKS} after a paste in ({cleared} of \
-         {DOUBLE_CLICKS} cleared); the clipboard holds {text:?}"
+        "double-clicks opened Rename Sheet {} of {DOUBLE_CLICKS} after a paste in ({} of {DOUBLE_CLICKS} cleared); \
+         missed (1-based): {:?} after the paste, {:?} cleared; the clipboard holds {text:?}",
+        pasted.len() - missed(&pasted).len(),
+        cleared.len() - missed(&cleared).len(),
+        missed(&pasted),
+        missed(&cleared),
     );
+    let _ = writeln!(std::io::stdout(), "MEASURE RT-I-058: {measured}");
     assert!(
-        pasted == DOUBLE_CLICKS && cleared == DOUBLE_CLICKS && text == "pasted from the person",
+        missed(&pasted).is_empty()
+            && missed(&cleared).is_empty()
+            && text == "pasted from the person",
         "{measured}"
     );
     Ok(())
