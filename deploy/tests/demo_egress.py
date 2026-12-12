@@ -43,3 +43,9 @@ def verify_result(env):
         assert set(denial) == {"conversationId", "host", "port"}, "Unexpected denial record"
         assert denial["host"] == "example.invalid" and denial["port"] == 443, "Unexpected denied destination"
     print("Policy proxy: {} denied fetch(es) to example.invalid:443 observed live".format(len(denials)), flush=True)
+    changed = result.get("network_changed", [])
+    assert isinstance(changed, list), "Unexpected network-change record"
+    if changed:
+        # Requests Chromium cut when Docker changed the host's network, kept apart from the page's own errors.
+        print("Browser: {} request(s) cut by a host network change (net::ERR_NETWORK_CHANGED)".format(len(changed)),
+              flush=True)
