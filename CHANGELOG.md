@@ -57,6 +57,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   XLSB and ODS spreadsheets as a table, but for the old binary XLS format it said only "This file can't be previewed",
   as for any file. It now says "This old .xls spreadsheet can't be previewed. Save it as .xlsx to see it here, or
   download it to open it.", with Download as before. In every language.
+- **A PDF, a web page or a table opened in the Files panel fills it to the bottom (WEB-E2E-158).** Beside the chat,
+  at full width or docked, a PDF's pages stopped at 70 % of the window's height and a web page or a table at 60 %,
+  heights kept from when a preview opened in a dialog, so a white band stayed under them in a full-height panel. Now
+  they reach the panel's bottom and scroll inside it, at any window size; one shorter than the room keeps its own
+  height.
 
 ## 18.4.0 (12 December 2026)
 

@@ -303,6 +303,38 @@ button.file-open:hover {
   max-height: calc(100dvh - 220px);
   align-items: center;
 }
+/* In the panel, docked or split, a PDF, a web page or a table reaches the panel's bottom and scrolls inside, whatever
+   the window's height: the 70vh and 60vh above stopped it about a fifth short of a full-height panel, a white band
+   under it (the product owner, 12 Dec 2026; WEB-E2E-158). One shorter than the room keeps its own height; a page's
+   frame, which has none of its own, takes the room. The panel's body lays the preview out as a column only then: an
+   image or a document still scrolls with the body. */
+.files-body:has(
+  > .file-preview > .file-kind > :is(.file-pdf, .file-page, .file-table)
+) {
+  display: flex;
+  flex-direction: column;
+}
+.files-body
+  > .file-preview:has(> .file-kind > :is(.file-pdf, .file-page, .file-table)) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.files-body
+  > .file-preview
+  > .file-kind:has(> :is(.file-pdf, .file-page, .file-table)) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.files-body > .file-preview > .file-kind > :is(.file-pdf, .file-table) {
+  flex: 0 1 auto;
+  min-height: var(--space-8);
+  max-height: none;
+}
+.files-body > .file-preview > .file-kind > .file-page {
+  flex: 1 1 auto;
+  min-height: 240px;
+  height: auto;
+}
 /* A page: its picture, and its text laid over it (WEB-U-277). It keeps the width it was drawn at, so the text stays on
    its words; the pages' column scrolls instead. */
 .file-pdf-page {
