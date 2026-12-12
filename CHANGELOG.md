@@ -22,6 +22,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent ran it again or gave up (18.4.0's known issue). Now a command runs 2 minutes, or up to 10 when the agent asks
   for longer, and the agent is told both limits. A command stopped at its limit comes back with what it printed and how
   to ask for more time. Stop and Send now still end a running command at once.
+- **An image registry that doesn't answer in time no longer stops an install (REL-U-018).** Pulling the images
+  (`deploy/pull-images.sh`, and so the installer) and adding microVMs (`deploy/microvms.sh`) stopped at the first
+  timeout from the registry: in our own check of the published 18.4.0, one such timeout stopped adding microVMs, and the
+  same pull passed a minute later. Now a pull that times out, loses its connection or finds the registry briefly
+  unavailable is tried once more after 10 seconds, saying so; any other refusal, such as a release that doesn't exist,
+  still stops at once with Docker's words.
 - **On a phone, a task's page follows the agent's answer again (WEB-U-567, WEB-E2E-157).** In Safari on an iPhone, the
   page stopped following as soon as a message was sent and showed "Jump to latest" with a growing count, though nobody
   had scrolled: the browser moved the view to the top as the sent message took its place (and, on a busy phone, up a
@@ -33,12 +39,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   server said how to read it. It now decodes as a browser shows it, by the labels the WHATWG Encoding Standard reads as
   windows-1252 (Latin-1 and US-ASCII among them). A page in UTF-8 reads as before, and one in any other charset is
   refused with the charset named.
-- **An image registry that doesn't answer in time no longer stops an install (REL-U-018).** Pulling the images
-  (`deploy/pull-images.sh`, and so the installer) and adding microVMs (`deploy/microvms.sh`) stopped at the first
-  timeout from the registry: in our own check of the published 18.4.0, one such timeout stopped adding microVMs, and the
-  same pull passed a minute later. Now a pull that times out, loses its connection or finds the registry briefly
-  unavailable is tried once more after 10 seconds, saying so; any other refusal, such as a release that doesn't exist,
-  still stops at once with Docker's words.
 
 ## 18.4.0 (12 December 2026)
 
