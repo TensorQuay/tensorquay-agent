@@ -4,6 +4,7 @@
 //!   out; a watcher's exit wakes the task with its status and last lines. The wake itself is never journaled.
 //! - GW-I-414: `[tasks] watcher_wakes_per_hour` bounds a task's wakes in any hour: past it one turn says the limit
 //!   was reached and the rest are dropped until the hour has passed; 0 turns wakes off.
+//! - GW-I-415: a sandbox whose watcher runs keeps its slot: no eviction for queued work until the watcher ends.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -210,4 +211,81 @@ async fn gw_i_414_zero_turns_wakes_off(pool: PgPool) -> TestResult {
     )
     .await?;
     Ok(())
+}
+
+/// `event` journaled now, by the runtime's clock.
+fn now(seq: u64, event: Event) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+    Ok(ServerFrame::Event {
+        seq: seq.into(),
+        run_id: None,
+        step: None,
+        ts: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?,
+        event,
+    })
+}
+
+// TEST: GW-I-415
+/// A sandbox whose watcher runs keeps its slot (ADR-0042): it isn't evicted for queued work, even its owner's own,
+/// until its watcher ends.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_415_a_sandbox_whose_watcher_runs_keeps_its_slot(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, "[admission]\nslots=4\nper_user=1", async |f| {
+        let (user, cookie) = f.admin().await?;
+        let watching = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&watching).await?;
+        runtime
+            .send(&now(
+                1,
+                Event::WatcherStarted {
+                    watcher: "w1".into(),
+                    command: "watch".into(),
+                },
+            )?)
+            .await?;
+        f.until_sequence(&watching.id, 1).await?;
+        let next = f.conversation(user.id).await?;
+        let accepted = f
+            .action(
+                &format!("/api/v1/conversations/{}/messages", next.id),
+                &cookie,
+                Some("next"),
+                &serde_json::json!({"text": "work"}),
+            )
+            .await?;
+        assert_eq!(accepted.status(), 202);
+        for _ in 0..10 {
+            f.gateway.sandboxes().admission_pass_now().await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            f.backend.list_conversations().await?.contains(&watching.id),
+            "evicted while its watcher ran"
+        );
+        assert!(f.backend.created(&next.id).is_none(), "the next task waits");
+        // The watcher ends: the idle sandbox makes room.
+        runtime
+            .send(&now(
+                2,
+                Event::WatcherEnded {
+                    watcher: "w1".into(),
+                    reason: tqa_types::WatcherEndReason::StoppedByAgent,
+                    status: None,
+                },
+            )?)
+            .await?;
+        f.until_sequence(&watching.id, 2).await?;
+        let started = std::time::Instant::now();
+        while f.backend.created(&next.id).is_none() {
+            assert!(
+                started.elapsed() < support::DEADLINE,
+                "the next task never started"
+            );
+            f.gateway.sandboxes().admission_pass_now().await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
+    })
+    .await
 }
