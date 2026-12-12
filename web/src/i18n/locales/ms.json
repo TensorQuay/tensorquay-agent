@@ -562,6 +562,8 @@
     "composer.running": "Ejen sedang bekerja. Hentikannya untuk menghantar mesej baharu.",
     "composer.sendAfter": "Hantar selepas ini",
     "composer.queuedSend": "Dihantar apabila ejen selesai: {text}",
+    "composer.queuedOrigin": "Sampai kepada ejen apabila ia selesai: {from}",
+    "composer.droppedOrigin": "Tidak sampai kepada ejen: {from}",
     "composer.queuedSendBy": "Daripada {author}, dihantar apabila ejen selesai: {text}",
     "composer.queuedSendHandBack": "Dihantar apabila anda menyerahkan balik desktop: {text}",
     "composer.queuedSendByHandBack": "Daripada {author}, dihantar apabila desktop diserahkan balik: {text}",

@@ -562,6 +562,8 @@
     "composer.running": "에이전트가 작업 중입니다. 새 메시지를 보내려면 중지하세요.",
     "composer.sendAfter": "이 작업 후 보내기",
     "composer.queuedSend": "에이전트가 끝나면 보냄: {text}",
+    "composer.queuedOrigin": "에이전트가 끝나면 전달됨: {from}",
+    "composer.droppedOrigin": "에이전트에게 전달되지 않음: {from}",
     "composer.queuedSendBy": "{author}님, 에이전트가 끝나면 보냄: {text}",
     "composer.queuedSendHandBack": "데스크톱을 넘기면 보냄: {text}",
     "composer.queuedSendByHandBack": "{author}님, 데스크톱이 넘겨지면 보냄: {text}",

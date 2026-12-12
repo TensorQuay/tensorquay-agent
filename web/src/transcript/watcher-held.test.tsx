@@ -13,17 +13,16 @@ const queued = (
   id: string,
   state: QueuedMessage["state"],
   origin?: QueuedMessage["origin"],
-): QueuedMessage =>
-  ({
-    id,
-    text: origin ? SENTENCE : "Also update the README.",
-    state,
-    attachments: [],
-    author: { id: ME, email: "me@example.invalid" },
-    created_at: "2026-12-12T12:00:00Z",
-    ...(state === "dropped" ? { reason: "run_failed" } : {}),
-    ...(origin ? { origin } : {}),
-  }) as QueuedMessage;
+): QueuedMessage => ({
+  id,
+  text: origin ? SENTENCE : "Also update the README.",
+  state,
+  attachments: [],
+  author: { id: ME, email: "me@example.invalid" },
+  created_at: "2026-12-12T12:00:00Z",
+  ...(state === "dropped" ? { reason: "run_failed" } : {}),
+  ...(origin ? { origin } : {}),
+});
 
 function composer(held: QueuedMessage[], dropped: QueuedMessage[]) {
   const onSendAgain = vi.fn();
@@ -72,7 +71,7 @@ describe("WEB-U-571 a watcher's waiting turn in the composer's list", () => {
       ],
       [],
     );
-    const [mine, watcher, task] = items as HTMLElement[];
+    const [mine, watcher, task] = items;
     expect(mine).toHaveTextContent(
       "Sends when the agent finishes: Also update the README.",
     );
@@ -93,7 +92,7 @@ describe("WEB-U-571 a watcher's waiting turn in the composer's list", () => {
       [],
       [queued("4", "dropped", { kind: "watcher", watcher: "w1" })],
     );
-    const [dropped] = items as HTMLElement[];
+    const [dropped] = items;
     expect(dropped).toHaveTextContent("Not delivered to the agent: Watcher w1");
     expect(
       within(dropped as HTMLElement).queryByRole("button", {

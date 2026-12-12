@@ -564,6 +564,8 @@
     "composer.running": "The agent is working. Stop it to send a new message.",
     "composer.sendAfter": "Send after this",
     "composer.queuedSend": "Sends when the agent finishes: {text}",
+    "composer.queuedOrigin": "Goes to the agent when it finishes: {from}",
+    "composer.droppedOrigin": "Not delivered to the agent: {from}",
     "composer.queuedSendBy": "From {author}, sends when the agent finishes: {text}",
     "composer.queuedSendHandBack": "Sends when you hand back the desktop: {text}",
     "composer.queuedSendByHandBack": "From {author}, sends when the desktop is handed back: {text}",

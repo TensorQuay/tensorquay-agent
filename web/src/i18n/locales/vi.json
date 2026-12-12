@@ -562,6 +562,8 @@
     "composer.running": "Tác tử đang làm việc. Hãy dừng nó để gửi tin nhắn mới.",
     "composer.sendAfter": "Gửi sau tác vụ này",
     "composer.queuedSend": "Sẽ gửi khi tác nhân kết thúc: {text}",
+    "composer.queuedOrigin": "Sẽ đến tác nhân khi nó kết thúc: {from}",
+    "composer.droppedOrigin": "Chưa đến được tác nhân: {from}",
     "composer.queuedSendBy": "Từ {author}, sẽ gửi khi tác nhân kết thúc: {text}",
     "composer.queuedSendHandBack": "Sẽ gửi khi bạn trả lại máy tính để bàn: {text}",
     "composer.queuedSendByHandBack": "Từ {author}, sẽ gửi khi máy tính để bàn được trả lại: {text}",

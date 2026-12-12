@@ -561,6 +561,8 @@
     "composer.running": "El agente está trabajando. Detenlo para enviar un mensaje nuevo.",
     "composer.sendAfter": "Enviar después de esto",
     "composer.queuedSend": "Se envía cuando el agente termine: {text}",
+    "composer.queuedOrigin": "Llega al agente cuando termine: {from}",
+    "composer.droppedOrigin": "No se entregó al agente: {from}",
     "composer.queuedSendBy": "De {author}, se envía cuando el agente termine: {text}",
     "composer.queuedSendHandBack": "Se envía cuando devuelvas el escritorio: {text}",
     "composer.queuedSendByHandBack": "De {author}, se envía cuando se devuelva el escritorio: {text}",

@@ -561,6 +561,8 @@
     "composer.running": "L’agent travaille. Arrêtez-le pour envoyer un nouveau message.",
     "composer.sendAfter": "Envoyer après celle-ci",
     "composer.queuedSend": "Envoi quand l’agent aura terminé : {text}",
+    "composer.queuedOrigin": "Ira à l’agent quand il aura terminé : {from}",
+    "composer.droppedOrigin": "Non remis à l’agent : {from}",
     "composer.queuedSendBy": "De {author}, envoi quand l’agent aura terminé : {text}",
     "composer.queuedSendHandBack": "Envoi quand vous rendrez le bureau : {text}",
     "composer.queuedSendByHandBack": "De {author}, envoi quand le bureau sera rendu : {text}",

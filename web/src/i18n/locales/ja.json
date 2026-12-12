@@ -562,6 +562,8 @@
     "composer.running": "エージェントが作業中です。新しいメッセージを送るには停止してください。",
     "composer.sendAfter": "この後に送信",
     "composer.queuedSend": "エージェントが完了したときに送信します：{text}",
+    "composer.queuedOrigin": "エージェントが完了したときに届きます：{from}",
+    "composer.droppedOrigin": "エージェントに届きませんでした：{from}",
     "composer.queuedSendBy": "{author} からのメッセージ。エージェントが完了したときに送信します：{text}",
     "composer.queuedSendHandBack": "デスクトップを返却したときに送信します：{text}",
     "composer.queuedSendByHandBack": "{author} からのメッセージ。デスクトップが返却されたときに送信します：{text}",

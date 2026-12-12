@@ -562,6 +562,8 @@
     "composer.running": "முகவர் வேலை செய்கிறது. புதிய செய்தி அனுப்ப அதை நிறுத்தவும்.",
     "composer.sendAfter": "இதன் பிறகு அனுப்பு",
     "composer.queuedSend": "அஜெண்ட் முடிந்தவுடன் அனுப்பப்படும்: {text}",
+    "composer.queuedOrigin": "அஜெண்ட் முடிந்தவுடன் சென்றடையும்: {from}",
+    "composer.droppedOrigin": "அஜெண்டைச் சென்றடையவில்லை: {from}",
     "composer.queuedSendBy": "{author} இலிருந்து, அஜெண்ட் முடிந்தவுடன் அனுப்பப்படும்: {text}",
     "composer.queuedSendHandBack": "டெஸ்க்டாப்பை நீங்கள் திருப்பி அளித்தவுடன் அனுப்பப்படும்: {text}",
     "composer.queuedSendByHandBack": "{author} இலிருந்து, டெஸ்க்டாப் திருப்பி அளிக்கப்பட்டவுடன் அனுப்பப்படும்: {text}",

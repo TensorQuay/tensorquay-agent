@@ -562,6 +562,8 @@
     "composer.running": "เอเจนต์กำลังทำงาน หยุดก่อนเพื่อส่งข้อความใหม่",
     "composer.sendAfter": "ส่งหลังจากนี้",
     "composer.queuedSend": "จะส่งเมื่อเอเจนต์เสร็จ: {text}",
+    "composer.queuedOrigin": "จะถึงเอเจนต์เมื่อเสร็จ: {from}",
+    "composer.droppedOrigin": "ไม่ได้ส่งถึงเอเจนต์: {from}",
     "composer.queuedSendBy": "จาก {author} จะส่งเมื่อเอเจนต์เสร็จ: {text}",
     "composer.queuedSendHandBack": "จะส่งเมื่อคุณส่งเดสก์ท็อปคืน: {text}",
     "composer.queuedSendByHandBack": "จาก {author} จะส่งเมื่อเดสก์ท็อปถูกส่งคืน: {text}",

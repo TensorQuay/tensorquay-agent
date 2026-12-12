@@ -562,6 +562,8 @@
     "composer.running": "智能体正在工作。停止它才能发送新消息。",
     "composer.sendAfter": "完成后发送",
     "composer.queuedSend": "智能体完成后发送：{text}",
+    "composer.queuedOrigin": "智能体完成后送达：{from}",
+    "composer.droppedOrigin": "未送达智能体：{from}",
     "composer.queuedSendBy": "来自 {author}，智能体完成后发送：{text}",
     "composer.queuedSendHandBack": "你交还桌面后发送：{text}",
     "composer.queuedSendByHandBack": "来自 {author}，桌面交还后发送：{text}",
