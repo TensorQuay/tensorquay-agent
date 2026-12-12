@@ -352,6 +352,15 @@ impl SandboxManager {
         refused: super::Refused,
     ) -> Result<(), GatewayError> {
         self.mark_closing(id, None).await?;
+        // A gone engine fails the queued work here, under this notice. Left queued, it was failed again by the
+        // admission pass once the sandbox's record had gone, in the error's own words, and on a busy host that second
+        // notice could come first (GW-I-123).
+        let routes = if refused == super::Refused::EngineGone {
+            self.fail_actions(id, &GatewayError::Conflict("decision_engine_unavailable"))
+                .await?
+        } else {
+            Vec::new()
+        };
         self.retire(id, slot, super::Teardown::Refused).await?;
         let (code, message, retryable) = refused.notice();
         // The owner learns why, not only that the sandbox failed (GW-I-087).
@@ -365,7 +374,11 @@ impl SandboxManager {
                 target: None,
             },
         )?;
-        self.state_notice(id, tqa_types::SandboxState::Failed)
+        self.state_notice(id, tqa_types::SandboxState::Failed)?;
+        if !routes.is_empty() {
+            self.publish_dropped(id).await;
+        }
+        Ok(())
     }
 
     /// Clients show a retired sandbox as sleeping. Work accepted while it retired starts a new sandbox now.
@@ -479,24 +492,36 @@ impl SandboxManager {
         }
         let mut notice = cause.frame();
         if let tqa_types::ServerFrame::Error {
-            code, retryable, ..
+            code,
+            retryable,
+            message,
+            ..
         } = &mut notice
         {
             // A failed action is always retryable by sending it again as a new action.
             *code = failure_code(cause);
             *retryable = true;
+            // A gone engine is said in words the owner can act on, as the link's refusal says it (GW-I-123).
+            if *code == tqa_types::ErrorCode::DecisionEngineUnavailable {
+                *message = super::Refused::EngineGone.notice().1.into();
+            }
         }
         self.services.events.control(id, notice)?;
         self.state_notice(id, tqa_types::SandboxState::Failed)?;
         if !routes.is_empty() {
-            let told =
-                crate::actions::held::publish(&self.services.pool, &self.services.events, id, None)
-                    .await;
-            if let Err(error) = told {
-                tracing::warn!(conversation_id = %id, code = error.code(), "the dropped message could not be told to the task's streams");
-            }
+            self.publish_dropped(id).await;
         }
         Ok(())
+    }
+
+    /// Shows the task's streams the message a failure dropped (GW-I-322); a failure to tell them is logged.
+    async fn publish_dropped(&self, id: &ConversationId) {
+        let told =
+            crate::actions::held::publish(&self.services.pool, &self.services.events, id, None)
+                .await;
+        if let Err(error) = told {
+            tracing::warn!(conversation_id = %id, code = error.code(), "the dropped message could not be told to the task's streams");
+        }
     }
 }
 

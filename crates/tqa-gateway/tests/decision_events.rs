@@ -308,6 +308,14 @@ async fn gw_i_123_an_engine_gone_before_the_link_retires_the_sandbox_once_and_vi
             }
         }
         assert!(told, "the notice came before Failed");
+        // Once: the queued message was failed under that notice, so no later pass tells the owner again, in the
+        // error's own words (a loaded CI runner showed that one first, 12 Dec 2026).
+        let quiet = tokio::time::Instant::now() + std::time::Duration::from_millis(1500);
+        while let Ok(next) = tokio::time::timeout_at(quiet, stream.next()).await {
+            if let ServerFrame::Error { message, .. } = next?.1 {
+                return Err(format!("a second notice: {message}").into());
+            }
+        }
         // The token is revoked, so the runtime's next dial is refused and it stops; nothing replaced the sandbox.
         assert_eq!(dial(f, &token, tqa_types::PROTOCOL_REVISION).await?.0, 401);
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -372,12 +380,17 @@ async fn gw_i_123_work_queued_before_the_engine_went_fails_once_and_visibly(
         for _ in 0..16 {
             match stream.next().await?.1 {
                 ServerFrame::Error {
-                    code, retryable, ..
+                    code,
+                    retryable,
+                    message,
+                    ..
                 } => {
                     assert_eq!(
                         (code, retryable),
                         (tqa_types::ErrorCode::DecisionEngineUnavailable, true)
                     );
+                    // In words the owner can act on, as when the link refuses the engine.
+                    assert!(message.contains("restore or re-enable"), "{message}");
                     told += 1;
                 }
                 ServerFrame::SessionReady { sandbox, .. }
