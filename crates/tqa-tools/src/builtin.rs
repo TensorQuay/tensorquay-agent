@@ -15,6 +15,7 @@ mod search;
 pub(crate) mod shell;
 #[cfg(test)]
 mod strict_tests;
+pub mod tasks;
 pub mod team;
 mod write_file;
 
