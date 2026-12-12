@@ -154,7 +154,7 @@ async fn core_u_059_a_call_model_on_a_declared_fallback_runs_there() -> TestResu
         }),
         Plan::All,
     );
-    let events = run(h).await?;
+    let events = Box::pin(run(h)).await?;
     assert_eq!(own.requests().len(), 0, "the own route isn't called");
     assert_eq!(
         backup.requests().len(),
@@ -212,7 +212,7 @@ async fn core_u_059_another_route_or_tool_falls_back_with_its_code() -> TestResu
         let mut h = Harness::new(vec![answer()], registry(std::slice::from_ref(&tool))?)?;
         let own = h.provider.clone();
         h.deps.decision = Scripted::new(Ok(decision), Plan::All);
-        let events = run(h).await?;
+        let events = Box::pin(run(h)).await?;
         assert_eq!(fallbacks(&events), [(DecisionPoint::BeforeStep, code)]);
         assert!(decisions(&events).is_empty());
         assert_eq!(own.requests().len(), 1, "the step ran on its own route");
@@ -233,7 +233,7 @@ async fn core_e_035_an_engine_failure_is_journaled_with_its_code() -> TestResult
     ] {
         let mut h = Harness::new(vec![answer()], registry(&[])?)?;
         h.deps.decision = Scripted::new(Err(failure), Plan::All);
-        let events = run(h).await?;
+        let events = Box::pin(run(h)).await?;
         assert_eq!(fallbacks(&events), [(DecisionPoint::BeforeStep, code)]);
         assert!(matches!(events.last(), Some(Event::RunCompleted { .. })));
     }
@@ -260,7 +260,7 @@ async fn core_e_035_a_plan_with_an_invented_call_falls_back_and_every_call_runs(
         }),
         Plan::Invented,
     );
-    let events = run(h).await?;
+    let events = Box::pin(run(h)).await?;
     assert_eq!(
         fallbacks(&events),
         [(
@@ -292,7 +292,7 @@ async fn core_u_059_a_selection_is_journaled_and_the_omitted_call_gets_an_error(
         }),
         Plan::SkipFirst,
     );
-    let events = run(h).await?;
+    let events = Box::pin(run(h)).await?;
     assert!(decisions(&events).contains(&(
         DecisionPoint::AfterResponse,
         DecisionChoice::Select {
@@ -313,7 +313,7 @@ async fn core_e_039_three_fallbacks_in_a_row_open_the_circuit_for_the_run() -> T
     let mut h = Harness::new(script, registry(std::slice::from_ref(&tool))?)?;
     let engine = Scripted::new(Err(EngineFailure::Timeout), Plan::All);
     h.deps.decision = engine.clone();
-    let events = run(h).await?;
+    let events = Box::pin(run(h)).await?;
     assert_eq!(engine.asked(), 3, "not asked after the circuit opens");
     assert_eq!(
         fallbacks(&events),
@@ -401,7 +401,7 @@ async fn core_u_060_a_stop_reason_out_of_bounds_falls_back() -> TestResult {
     for reason in [String::new(), "r".repeat(201), "two\nlines".to_owned()] {
         let mut h = Harness::new(vec![answer()], registry(&[])?)?;
         h.deps.decision = Scripted::new(Ok(Decision::Stop(reason.clone())), Plan::All);
-        let events = run(h).await?;
+        let events = Box::pin(run(h)).await?;
         assert_eq!(
             fallbacks(&events),
             [(DecisionPoint::BeforeStep, DecisionFallbackReason::Invalid)],

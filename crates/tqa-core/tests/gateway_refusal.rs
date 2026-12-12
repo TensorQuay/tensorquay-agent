@@ -59,7 +59,7 @@ async fn core_u_067_a_gateway_refusal_is_retried_and_fails_as_the_gateways() -> 
         ],
         ToolRegistry::new(),
     )?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed { code: ErrorCode::ProviderError, ref reason }
@@ -104,7 +104,7 @@ async fn core_u_067_a_gateway_refusal_is_retried_and_fails_as_the_gateways() -> 
 #[tokio::test]
 async fn core_u_067_a_refusal_that_isnt_retried_fails_at_once() -> TestResult {
     let h = Harness::new(vec![refused("forbidden", 403)], ToolRegistry::new())?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed { ref reason, .. } if reason == "gateway.forbidden 403"
@@ -124,7 +124,7 @@ async fn core_u_067_a_retry_after_a_refusal_completes() -> TestResult {
         vec![refused("secret_unavailable", 503), answer()],
         ToolRegistry::new(),
     )?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert_eq!(outcome, RunOutcome::Completed);
     assert!(events.iter().any(|event| matches!(
         event,
@@ -142,7 +142,7 @@ async fn core_u_079_a_helpers_share_refusal_fails_the_run_as_budget_too() -> Tes
         vec![refused("team_budget_helpers", 409)],
         ToolRegistry::new(),
     )?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert!(
         matches!(
             outcome,
@@ -165,7 +165,7 @@ async fn core_u_079_a_helpers_share_refusal_fails_the_run_as_budget_too() -> Tes
 #[tokio::test]
 async fn core_u_079_a_team_budget_refusal_fails_the_run_as_budget_without_retrying() -> TestResult {
     let h = Harness::new(vec![refused("team_budget", 409)], ToolRegistry::new())?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert!(
         matches!(
             outcome,
@@ -188,7 +188,7 @@ async fn core_u_079_a_team_budget_refusal_fails_the_run_as_budget_without_retryi
 #[tokio::test]
 async fn core_u_093_a_spent_channel_budget_ends_the_run_as_budget() -> TestResult {
     let h = Harness::new(vec![refused("channel_budget", 409)], ToolRegistry::new())?;
-    let (outcome, events) = run_once(h).await?;
+    let (outcome, events) = Box::pin(run_once(h)).await?;
     assert!(
         matches!(
             outcome,
