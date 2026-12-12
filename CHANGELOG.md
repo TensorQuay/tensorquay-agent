@@ -57,6 +57,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   XLSB and ODS spreadsheets as a table, but for the old binary XLS format it said only "This file can't be previewed",
   as for any file. It now says "This old .xls spreadsheet can't be previewed. Save it as .xlsx to see it here, or
   download it to open it.", with Download as before. In every language.
+- **A decision engine disabled while a task starts is reported once, in plain words (GW-I-123).** If an administrator
+  disabled a task's decision engine while its sandbox was starting, the owner was told that an administrator must
+  restore or re-enable it. A moment later a second notice followed: "operation conflicts with current state:
+  decision_engine_unavailable". On a busy computer that one could even come first. The same raw words were the only
+  notice for a message still waiting for a slot when its engine went. Now the message is failed with the first
+  notice, so nothing repeats it, and a waiting message's notice uses the same plain words.
 
 ## 18.4.0 (12 December 2026)
 
