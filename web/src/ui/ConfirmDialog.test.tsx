@@ -31,6 +31,41 @@ describe("WEB-U-023 confirm dialog", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("asks with danger's red by default and with the primary style for a change that destroys nothing", () => {
+    const { rerender } = render(
+      <ConfirmDialog
+        title="Revoke this token?"
+        confirm="Revoke token"
+        pending={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      >
+        Programs using it stop working at once.
+      </ConfirmDialog>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Revoke token" }),
+    ).toHaveAttribute("data-variant", "danger");
+    rerender(
+      <ConfirmDialog
+        title="Run new workspaces in microVMs?"
+        confirm="Save"
+        tone="primary"
+        pending={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      >
+        Existing workspaces keep running where they are.
+      </ConfirmDialog>,
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+  });
+
   it("cannot be dismissed while pending and shows a failure in place", () => {
     const close = vi.fn();
     const { rerender } = render(
