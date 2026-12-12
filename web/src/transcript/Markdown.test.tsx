@@ -50,6 +50,16 @@ describe("WEB-U-014 assistant Markdown", () => {
     );
   });
 
+  // WEB-U-568 (a demo take on 12 Dec 2026): a model writes "~" for "about". GitHub's single-tilde strikethrough struck
+  // out everything between two of them; only "~~" strikes text out.
+  it("WEB-U-568 keeps a tilde meaning about as text", async () => {
+    const text = "Sales jump ~30% from Jan\u2013Mar (~$5.0K/mo) to ~$6.4K/mo.";
+    const { container } = render(<TranscriptView transcript={answer(text)} />);
+    await rendered();
+    expect(container.querySelector("del")).not.toBeInTheDocument();
+    expect(container.querySelector("p")?.textContent).toBe(text);
+  });
+
   it("renders task lists, tables and labelled fenced code", async () => {
     render(
       <TranscriptView
