@@ -1169,6 +1169,7 @@
     "files.link": "Liên kết, không được truy cập",
     "files.download": "Tải xuống",
     "files.binary": "Không thể xem trước tệp này. Hãy tải xuống để mở.",
+    "files.oldXls": "Không thể xem trước bảng tính .xls cũ này. Hãy lưu thành .xlsx để xem tại đây, hoặc tải xuống để mở.",
     "files.tooLarge": "Quá lớn để xem trước ({size}). Hãy tải xuống để mở.",
     "files.imageFailed": "Không thể hiển thị hình ảnh này. Hãy tải xuống để mở.",
     "files.showSource": "Hiển thị mã nguồn",

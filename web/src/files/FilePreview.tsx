@@ -14,7 +14,7 @@ import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 
 import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
-import { previewKind } from "./file-kind";
+import { isOldSpreadsheet, previewKind } from "./file-kind";
 import { MAX_IMAGE_BYTES } from "./image-bytes";
 import { PagePreview } from "./PagePreview";
 import { PdfPreview } from "./PdfPreview";
@@ -169,7 +169,9 @@ export function FilePreview({
         limit={limits.preview_sheet_bytes}
       />
     ) : file.binary || file.text === null ? (
-      <p className="type-small muted files-state">{t("files.binary")}</p>
+      <p className="type-small muted files-state">
+        {t(isOldSpreadsheet(name) ? "files.oldXls" : "files.binary")}
+      </p>
     ) : file.text === "" ? (
       <p className="type-small muted files-state">{t("files.emptyFile")}</p>
     ) : kind === "document" ? (

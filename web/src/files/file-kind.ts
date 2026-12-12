@@ -24,11 +24,14 @@ export function previewKind(name: string): PreviewKind {
   if (kind === "csv" || kind === "tsv") return "table";
   if (kind === "html" || kind === "htm") return "page";
   if (kind === "pdf") return "pdf";
-  // Legacy .xls is not read (the gateway answers preview_unsupported); it downloads like any other file.
+  // Legacy .xls is not read (the gateway answers preview_unsupported): its note says so (isOldSpreadsheet).
   if (kind === "xlsx" || kind === "xlsm" || kind === "xlsb" || kind === "ods")
     return "sheet";
   return "text";
 }
+
+/** An old binary .xls spreadsheet: not previewed, and its note says to save it as .xlsx (WEB-U-088, issue #94). */
+export const isOldSpreadsheet = (name: string) => extension(name) === "xls";
 
 /**
  * Whether the files panel shows the file as what it is (an image, a document, a table, a web page, a PDF, a

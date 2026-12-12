@@ -1168,6 +1168,7 @@
     "files.link": "Enlace, no seguido",
     "files.download": "Descargar",
     "files.binary": "Este archivo no se puede previsualizar. Descárgalo para abrirlo.",
+    "files.oldXls": "Esta hoja de cálculo .xls antigua no se puede previsualizar. Guárdala como .xlsx para verla aquí, o descárgala para abrirla.",
     "files.tooLarge": "Demasiado grande para previsualizar ({size}). Descárgalo para abrirlo.",
     "files.imageFailed": "No se pudo mostrar esta imagen. Descárgala para abrirla.",
     "files.showSource": "Mostrar el código fuente",

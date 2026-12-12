@@ -1169,6 +1169,7 @@
     "files.link": "링크, 추적되지 않음",
     "files.download": "다운로드",
     "files.binary": "이 파일은 미리 볼 수 없습니다. 열려면 다운로드하세요.",
+    "files.oldXls": "이 오래된 .xls 스프레드시트는 미리 볼 수 없습니다. 여기서 보려면 .xlsx로 저장하거나, 열려면 다운로드하세요.",
     "files.tooLarge": "미리보기에 크기가 너무 큽니다 ({size}). 열려면 다운로드하세요.",
     "files.imageFailed": "이 이미지를 표시할 수 없습니다. 열려면 다운로드하세요.",
     "files.showSource": "소스 표시",
