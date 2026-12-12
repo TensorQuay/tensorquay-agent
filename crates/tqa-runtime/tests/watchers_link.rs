@@ -48,29 +48,39 @@ fn ended(f: &Fixture, id: &str) -> Option<(WatcherEndReason, Option<String>)> {
 }
 
 /// Waits (in real time: watchers run real processes) for `ready`.
-async fn eventually(mut ready: impl FnMut() -> bool) -> TestResult {
+async fn eventually(what: &str, mut ready: impl FnMut() -> bool) -> TestResult {
     for _ in 0..200 {
         if ready() {
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    Err("never happened".into())
+    Err(format!("never happened: {what}").into())
+}
+
+type Launched = (
+    tokio_util::sync::CancellationToken,
+    tokio::task::JoinHandle<Result<(), tqa_runtime::RuntimeError>>,
+);
+
+/// A runtime registered with the fake gateway, its watcher socket on `test`'s own name.
+async fn launched(test: &str) -> Result<(Fixture, String, Launched), Box<dyn std::error::Error>> {
+    let f = Fixture::new(vec![answer()]).await?;
+    f.gateway.set_bound(true);
+    let name = format!("tqa-watch-rt-i-077-{test}-{}", std::process::id());
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
+    let task = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    Ok((f, name, task))
 }
 
 // TEST: RT-I-077
-/// The whole life of three watchers over the link: lines wake, an exit wakes and is journaled, the person's stop and
-/// the sandbox's end are journaled, and no watcher outlives the runtime.
+/// A start is journaled with its command; its first line reaches the gateway at once as a wake, never journaled; the
+/// person's Stop watchers ends it, journaled as theirs.
 #[tokio::test(flavor = "multi_thread")]
-async fn rt_i_077_watchers_wake_the_task_and_are_journaled() -> TestResult {
-    let f = Fixture::new(vec![answer()]).await?;
-    f.gateway.set_bound(true);
-    let name = format!("tqa-watch-rt-i-077-{}", std::process::id());
-    let testing = tqa_runtime::testing::TestingHooks::default();
-    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
-    let (shutdown, task) = f.launch_with(testing)?;
-    f.gateway.wait_for_registrations(1).await?;
-
+async fn rt_i_077_lines_wake_the_task_and_the_person_s_stop_is_journaled() -> TestResult {
+    let (f, name, (shutdown, task)) = launched("lines").await?;
     let started = ask(
         &name,
         Request::Start {
@@ -83,7 +93,7 @@ async fn rt_i_077_watchers_wake_the_task_and_are_journaled() -> TestResult {
     assert!(f.gateway.stored().iter().any(|frame| matches!(frame,
         ServerFrame::Event { event: Event::WatcherStarted { watcher, command }, .. }
             if watcher == "w1" && command == "echo ready; sleep 30")));
-    eventually(|| !wakes(&f).is_empty()).await?;
+    eventually("the first wake", || !wakes(&f).is_empty()).await?;
     assert!(
         matches!(&wakes(&f)[0], ServerFrame::TaskWake { watcher, lines, left_out: 0, exit: None }
             if watcher == "w1" && lines == &["ready".to_owned()]),
@@ -97,44 +107,59 @@ async fn rt_i_077_watchers_wake_the_task_and_are_journaled() -> TestResult {
             .any(|frame| matches!(frame, ServerFrame::TaskWake { .. })),
         "a wake is never journaled"
     );
-
     f.gateway.send(ClientFrame::WatchersStop {}).await?;
-    eventually(|| ended(&f, "w1").is_some()).await?;
+    eventually("w1's end", || ended(&f, "w1").is_some()).await?;
     assert_eq!(
         ended(&f, "w1"),
         Some((WatcherEndReason::StoppedByPerson, None))
     );
+    stop(shutdown, task).await
+}
 
-    let second = ask(
+// TEST: RT-I-077
+/// One that exits by itself is journaled with its status and wakes the task with its exit and last stderr lines.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_077_an_exit_wakes_the_task_and_is_journaled() -> TestResult {
+    let (f, name, (shutdown, task)) = launched("exit").await?;
+    let started = ask(
         &name,
         Request::Start {
             command: "echo going >&2; exit 3".into(),
         },
     )
     .await?;
-    assert_eq!(second.id.as_deref(), Some("w2"));
-    eventually(|| ended(&f, "w2").is_some()).await?;
-    let Some((reason, Some(status))) = ended(&f, "w2") else {
-        return Err("w2's end has no status".into());
+    assert_eq!(started.id.as_deref(), Some("w1"));
+    eventually("its end", || ended(&f, "w1").is_some()).await?;
+    let Some((reason, Some(status))) = ended(&f, "w1") else {
+        return Err("its end has no status".into());
     };
     assert_eq!(reason, WatcherEndReason::Exited);
     assert!(status.contains('3'), "{status}");
-    eventually(|| wakes(&f).len() == 2).await?;
+    eventually("its exit's wake", || !wakes(&f).is_empty()).await?;
     assert!(
-        matches!(&wakes(&f)[1], ServerFrame::TaskWake { watcher, exit: Some(exit), .. }
-            if watcher == "w2" && exit.status == status && exit.last == ["going".to_owned()]),
-        "its exit wakes the task with its last stderr lines: {:?}",
+        matches!(&wakes(&f)[0], ServerFrame::TaskWake { watcher, exit: Some(exit), .. }
+            if watcher == "w1" && exit.status == status && exit.last == ["going".to_owned()]),
+        "{:?}",
         wakes(&f)
     );
+    stop(shutdown, task).await
+}
 
-    let third = ask(
+// TEST: RT-I-077
+/// At the runtime's stop the rest are stopped, their ends journaled as the sandbox's, their processes gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_077_the_sandbox_s_end_stops_the_rest() -> TestResult {
+    let (f, name, (shutdown, task)) = launched("end").await?;
+    let started = ask(
         &name,
         Request::Start {
-            command: "sleep 30".into(),
+            command: "sleep 3077".into(),
         },
     )
     .await?;
-    assert_eq!(third.id.as_deref(), Some("w3"));
+    assert_eq!(started.id.as_deref(), Some("w1"));
+    // Its start is journaled: the session's registration is done.
+    f.wait_event("watcher.started").await?;
     let listed = ask(&name, Request::List {})
         .await?
         .watchers
@@ -145,16 +170,90 @@ async fn rt_i_077_watchers_wake_the_task_and_are_journaled() -> TestResult {
         .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
         .find(|pid| {
             std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|line| line == b"sleep\x0030\x00")
-        });
+                .is_ok_and(|line| line == b"sleep\x003077\x00")
+        })
+        .ok_or("its process isn't found")?;
     stop(shutdown, task).await?;
-    eventually(|| ended(&f, "w3").is_some()).await?;
-    assert_eq!(
-        ended(&f, "w3"),
-        Some((WatcherEndReason::SandboxEnded, None))
-    );
-    if let Some(pid) = pid {
-        wait_for(|| !std::path::Path::new(&format!("/proc/{pid}")).exists()).await?;
+    // Its end is journaled before the runtime stops: the link, cancelled at the stop, may not carry it, and the next
+    // runtime in the sandbox sends it from the journal, as any frame journaled last.
+    let wal = std::fs::read_to_string(f.directory.path().join("state/events.jsonl"))?;
+    let journaled = wal
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .any(|line| {
+            let at = |path: &str| {
+                line.pointer(path)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            };
+            at("/frame/event/type").as_deref() == Some("watcher.ended")
+                && at("/frame/event/watcher").as_deref() == Some("w1")
+                && at("/frame/event/reason").as_deref() == Some("sandbox_ended")
+        });
+    assert!(journaled, "its end isn't in the journal");
+    wait_for(|| !std::path::Path::new(&format!("/proc/{pid}")).exists()).await
+}
+
+fn workstation_session() -> Result<ClientFrame, Box<dyn std::error::Error>> {
+    let mut value = serde_json::to_value(support::session()?)?;
+    value["environment"] = serde_json::json!({
+        "template": "workstation", "digest": format!("sha256:{}", "b".repeat(64)),
+        "capabilities": ["shell", "python", "node", "build"],
+    });
+    Ok(ClientFrame::parse(&serde_json::to_vec(&value)?)?)
+}
+
+fn seq_of(f: &Fixture, name: &str) -> Option<tqa_types::Seq> {
+    f.gateway
+        .stored()
+        .into_iter()
+        .find_map(|frame| match frame {
+            ServerFrame::Event { seq, event, .. } if support::event_name(&event) == name => {
+                Some(seq)
+            }
+            _ => None,
+        })
+}
+
+// TEST: RT-I-077
+/// `tqa-watch`'s socket is open before the runtime registers: a watcher started then is journaled after the session's
+/// first environment, never in its place, and the runtime goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment() -> TestResult {
+    let f = Fixture::new(vec![answer()]).await?;
+    f.gateway.set_bound(true);
+    f.gateway.set_session(workstation_session()?)?;
+    f.gateway.set_link_available(false);
+    let name = format!("tqa-watch-rt-i-077b-{}", std::process::id());
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
+    let (shutdown, task) = f.launch_with(testing)?;
+    let started = ask(
+        &name,
+        Request::Start {
+            command: "echo early; sleep 30".into(),
+        },
+    )
+    .await?;
+    assert!(started.ok, "{started:?}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    f.gateway.set_link_available(true);
+    // The redial waits on the fake clock.
+    for _ in 0..40 {
+        if f.gateway.registrations() >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        f.clock.advance(Duration::from_millis(250))?;
     }
+    f.gateway.wait_for_registrations(1).await?;
+    eventually("step 7", || {
+        seq_of(&f, "environment.changed").is_some() && seq_of(&f, "watcher.started").is_some()
+    })
+    .await?;
+    assert!(seq_of(&f, "environment.changed") < seq_of(&f, "watcher.started"));
+    eventually("step 8", || !wakes(&f).is_empty()).await?;
+    assert!(!task.is_finished(), "the runtime goes on");
+    stop(shutdown, task).await?;
     Ok(())
 }

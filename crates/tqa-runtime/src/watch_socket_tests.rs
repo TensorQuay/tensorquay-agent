@@ -7,8 +7,8 @@ use tokio_util::sync::CancellationToken;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-/// A runtime's watcher service on its own abstract name, its watchers, and its stop.
-async fn served(
+/// A runtime's watcher service on its own abstract name, its watchers, and its stop (inside a Tokio runtime).
+fn served(
     test: &str,
 ) -> Result<(String, Watchers, CancellationToken, tempfile::TempDir), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
@@ -42,7 +42,7 @@ async fn ask(name: &str, asked: Request) -> Result<Reply, Box<dyn std::error::Er
 /// a list shows it with its command, a stop ends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn rt_i_076_tqa_watch_starts_lists_and_stops_watchers() -> TestResult {
-    let (name, watchers, cancel, dir) = served("cycle").await?;
+    let (name, watchers, cancel, dir) = served("cycle")?;
     let started = ask(
         &name,
         Request::Start {
@@ -76,7 +76,7 @@ async fn rt_i_076_tqa_watch_starts_lists_and_stops_watchers() -> TestResult {
 /// request that isn't one; and with no runtime listening, `tqa-watch` says it works only inside a task's sandbox.
 #[tokio::test(flavor = "multi_thread")]
 async fn rt_i_076_refusals_say_why() -> TestResult {
-    let (name, watchers, cancel, _dir) = served("refusals").await?;
+    let (name, watchers, cancel, _dir) = served("refusals")?;
     let unknown = ask(&name, Request::Stop { id: "w9".into() }).await?;
     assert!(!unknown.ok);
     assert_eq!(

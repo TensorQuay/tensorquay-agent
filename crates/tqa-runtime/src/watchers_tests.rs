@@ -13,8 +13,9 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Events = mpsc::Receiver<(String, WatcherEvent)>;
 
 /// Watchers in a fresh directory with `gap` between wakes, their events, and the groups the reaper spares.
-fn set_up(gap: Duration) -> (Watchers, Events, SupervisedGroups, tempfile::TempDir) {
-    let dir = tempfile::tempdir().expect("a temporary directory");
+type SetUp = (Watchers, Events, SupervisedGroups, tempfile::TempDir);
+fn set_up(gap: Duration) -> Result<SetUp, std::io::Error> {
+    let dir = tempfile::tempdir()?;
     let spared = SupervisedGroups::default();
     let (send, events) = mpsc::channel(64);
     let watchers = Watchers::new(
@@ -28,7 +29,7 @@ fn set_up(gap: Duration) -> (Watchers, Events, SupervisedGroups, tempfile::TempD
         send,
         Arc::new(|_command: &mut tokio::process::Command| {}),
     );
-    (watchers, events, spared, dir)
+    Ok((watchers, events, spared, dir))
 }
 
 /// The next event within 5 s.
@@ -47,20 +48,18 @@ fn printed(lines: &[&str], left_out: u32) -> WatcherEvent {
 
 /// Whether `pid` is gone or a zombie.
 fn ended(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .map(|stat| {
-            stat.rsplit(')')
-                .next()
-                .is_some_and(|rest| rest.trim_start().starts_with('Z'))
-        })
-        .unwrap_or(true)
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit(')')
+            .next()
+            .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+    })
 }
 
 // TEST: RT-I-072
 /// A watcher keeps running in a group the reaper spares, and the first line it prints wakes its task at once.
 #[tokio::test]
 async fn rt_i_072_a_watcher_is_spared_and_its_first_line_goes_at_once() -> TestResult {
-    let (watchers, mut events, spared, _dir) = set_up(Duration::from_secs(10));
+    let (watchers, mut events, spared, _dir) = set_up(Duration::from_secs(10))?;
     let command = "echo 'New chat message: hello'; sleep 30";
     let started = Instant::now();
     assert_eq!(watchers.start(command).await?, "w1");
@@ -102,7 +101,7 @@ async fn rt_i_072_a_watcher_is_spared_and_its_first_line_goes_at_once() -> TestR
 #[tokio::test]
 async fn rt_i_072_lines_within_the_gap_go_together_in_the_next_wake() -> TestResult {
     let gap = Duration::from_millis(800);
-    let (watchers, mut events, _spared, _dir) = set_up(gap);
+    let (watchers, mut events, _spared, _dir) = set_up(gap)?;
     watchers
         .start("echo a; sleep 0.2; echo b; echo c; sleep 30")
         .await?;
@@ -112,7 +111,7 @@ async fn rt_i_072_lines_within_the_gap_go_together_in_the_next_wake() -> TestRes
     assert_eq!(next(&mut events).await?.1, printed(&["b", "c"], 0));
     let waited = first.elapsed();
     assert!(
-        waited >= gap - Duration::from_millis(100),
+        waited + Duration::from_millis(100) >= gap,
         "not before the gap's end: {waited:?}"
     );
     assert!(
@@ -127,7 +126,7 @@ async fn rt_i_072_lines_within_the_gap_go_together_in_the_next_wake() -> TestRes
 /// A wake holds at most 20 lines and 4 KiB, a line at most 1 KiB: what goes over is counted, never sent.
 #[tokio::test]
 async fn rt_i_072_a_wake_is_bounded() -> TestResult {
-    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600));
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600))?;
     watchers
         .start("echo first; sleep 0.2; for i in $(seq 1 30); do echo line$i; done; sleep 30")
         .await?;
@@ -138,7 +137,7 @@ async fn rt_i_072_a_wake_is_bounded() -> TestResult {
     assert_eq!(next(&mut events).await?.1, printed(&kept, 10));
     watchers.stop_all(StoppedBy::SandboxEnd).await;
 
-    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600));
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600))?;
     watchers
         .start("echo first; sleep 0.2; for i in 1 2 3 4 5 6; do head -c 1500 /dev/zero | tr '\\000' x; echo; done; sleep 30")
         .await?;
@@ -170,7 +169,7 @@ async fn rt_i_072_a_wake_is_bounded() -> TestResult {
 /// spares it no longer and it is listed no longer.
 #[tokio::test]
 async fn rt_i_073_an_exit_wakes_once_with_its_status_and_last_lines() -> TestResult {
-    let (watchers, mut events, spared, dir) = set_up(Duration::from_secs(10));
+    let (watchers, mut events, spared, dir) = set_up(Duration::from_secs(10))?;
     watchers
         .start("sleep 0.5; for i in $(seq 1 25); do echo err$i >&2; done; exit 3")
         .await?;
@@ -210,7 +209,7 @@ async fn rt_i_073_an_exit_wakes_once_with_its_status_and_last_lines() -> TestRes
 /// At most three watchers run for a task; a fourth is refused, and ids are never used again.
 #[tokio::test]
 async fn rt_i_074_at_most_three_watchers_run() -> TestResult {
-    let (watchers, _events, _spared, _dir) = set_up(Duration::from_secs(10));
+    let (watchers, _events, _spared, _dir) = set_up(Duration::from_secs(10))?;
     for id in ["w1", "w2", "w3"] {
         assert_eq!(watchers.start("sleep 30").await?, id);
     }
@@ -236,7 +235,7 @@ async fn rt_i_074_at_most_three_watchers_run() -> TestResult {
 /// unknown id is refused.
 #[tokio::test]
 async fn rt_i_075_a_stop_ends_the_group_and_wakes_nothing() -> TestResult {
-    let (watchers, mut events, spared, dir) = set_up(Duration::from_secs(10));
+    let (watchers, mut events, spared, dir) = set_up(Duration::from_secs(10))?;
     let child = dir.path().join("child");
     watchers
         .start(&format!(
@@ -291,7 +290,7 @@ async fn rt_i_075_a_stop_ends_the_group_and_wakes_nothing() -> TestResult {
 /// Stopping every watcher (the sandbox's end, the person's Stop watchers) stops each, each with its event.
 #[tokio::test]
 async fn rt_i_075_stop_all_stops_each_watcher() -> TestResult {
-    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_secs(10));
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_secs(10))?;
     watchers.start("sleep 30").await?;
     watchers.start("sleep 30").await?;
     next(&mut events).await?;

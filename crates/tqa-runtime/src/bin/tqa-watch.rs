@@ -1,5 +1,5 @@
 //! `tqa-watch`: start, list and stop a task's watchers from inside its sandbox (ADR-0042).
-use std::process::ExitCode;
+use std::{io::Write as _, process::ExitCode};
 use tqa_runtime::watch_protocol::{Action, SOCKET, USAGE, parse_args, render, request};
 
 fn main() -> ExitCode {
@@ -7,11 +7,11 @@ fn main() -> ExitCode {
     let asked = match parse_args(&args) {
         Ok(Action::Ask(asked)) => asked,
         Ok(Action::Usage) => {
-            println!("{USAGE}");
+            let _ = writeln!(std::io::stdout(), "{USAGE}");
             return ExitCode::SUCCESS;
         }
         Err(why) => {
-            eprintln!("tqa-watch: {why}\n{USAGE}");
+            let _ = writeln!(std::io::stderr(), "tqa-watch: {why}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -19,15 +19,15 @@ fn main() -> ExitCode {
         Ok(reply) => {
             let said = render(&asked, &reply);
             if reply.ok {
-                println!("{said}");
+                let _ = writeln!(std::io::stdout(), "{said}");
                 ExitCode::SUCCESS
             } else {
-                eprintln!("{said}");
+                let _ = writeln!(std::io::stderr(), "{said}");
                 ExitCode::FAILURE
             }
         }
         Err(error) => {
-            eprintln!("tqa-watch: {error}");
+            let _ = writeln!(std::io::stderr(), "tqa-watch: {error}");
             ExitCode::FAILURE
         }
     }

@@ -2,6 +2,7 @@
 mod actions;
 mod environment;
 mod shutdown;
+mod watching;
 
 /// The name of the supervisor's bounded wait for how the link ended, once its channels have closed (RT-I-038).
 pub const LINK_END_WAIT: &str = "supervisor.link_end";
@@ -46,6 +47,8 @@ struct Supervisor {
     controls: mpsc::Sender<Control>,
     /// The gateway's workspace requests (ADR-0030).
     workspace: crate::workspace_service::Service,
+    /// The task's watchers (ADR-0042).
+    watching: watching::Watching,
     link: JoinSet<Result<(), RuntimeError>>,
     runs: JoinSet<Result<RunOutcome, RuntimeError>>,
     link_shutdown: CancellationToken,
@@ -93,12 +96,13 @@ impl Supervisor {
     async fn open(deps: RuntimeDeps) -> Result<Self, RuntimeError> {
         let mcp = mcp_supervisor(&deps);
         let journal = Journal::open(journal_options(&deps)).await?;
+        let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
+        let watching = watching::open(&deps, journal.journal.clone(), controls.clone());
         let time = Time {
             clock: deps.clock,
             sleeper: deps.sleeper,
         };
         let (actions, receive) = mpsc::channel(deps.limits.queue_capacity);
-        let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
         let link_shutdown = CancellationToken::new();
         // The link's state and probes, for the runner's GatewayLink (CORE-U-062).
         let (link_state, probe_receive, gateway_link) =
@@ -127,6 +131,7 @@ impl Supervisor {
             time.clone(),
         ));
         Ok(Self {
+            watching,
             workspace: crate::workspace_service::Service::new(
                 deps.config.workspace.clone(),
                 controls.clone(),

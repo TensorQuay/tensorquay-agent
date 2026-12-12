@@ -86,6 +86,8 @@ impl Supervisor {
             LinkEvent::Action(ClientFrame::ScreenKeepSignIn { on }) => {
                 self.screen_keep_sign_in(on).await;
             }
+            // The person's Stop watchers (ADR-0042).
+            LinkEvent::Action(ClientFrame::WatchersStop {}) => self.watching.stop_for_person(),
             LinkEvent::Action(_) => self.error(
                 ErrorCode::InvalidFrame,
                 "this action is not supported on the runtime link",
@@ -363,6 +365,8 @@ impl Supervisor {
             self.record(frame)?;
         }
         self.environment(&session.environment, shutdown).await?;
+        // The watchers' notices go to the journal from now on, after the environment's (ADR-0042).
+        self.watching.forward();
         // A desktop session's screen bridge dials beside the link from its first registration; the environment is
         // frozen for the session, so it starts once (ADR-0039 section 5, RT-I-045).
         if crate::screen_bridge::wanted(&session.environment) && self.screen.is_empty() {
@@ -384,6 +388,11 @@ impl Supervisor {
         );
         // A run interrupted by the runtime's restart resumes with its keys, newly minted for this sandbox (GW-I-165).
         let host_keys = session.run_host_keys.clone();
+        // A Desktop's watchers get its display (ADR-0042).
+        self.watching.desktop.store(
+            crate::screen_bridge::wanted(&session.environment),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         self.session = Some(session);
         if !self.bootstrap_idle {
             self.emptied_before_a_resumed_run().await;

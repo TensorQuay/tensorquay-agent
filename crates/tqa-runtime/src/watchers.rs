@@ -81,6 +81,13 @@ pub(crate) struct Listed {
     pub command: String,
     pub age: Duration,
     /// Its group's leader.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the watcher tests check the group a watcher runs in"
+        )
+    )]
     pub pid: i32,
 }
 
