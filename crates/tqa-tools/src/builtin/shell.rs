@@ -2,7 +2,7 @@
 mod capture;
 pub(crate) mod group;
 use super::{arguments, file_io, specification};
-use crate::{Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+use crate::{StoppedOutput, Tool, ToolContext, ToolError, ToolLimits, ToolOutput, ToolSpec};
 use async_trait::async_trait;
 use capture::Capture;
 use group::ProcessGroup;
@@ -38,7 +38,7 @@ impl Shell {
                 changes_workspace: true,
                 ..specification(
                     "shell",
-                    "Run a command inside the sandbox",
+                    &description(&ToolLimits::RECOMMENDED),
                     json!({
                         "type":"object","required":["command","cwd","timeout_ms"],"additionalProperties":false,
                         "properties":{"command":{"type":"string"},"cwd":{"type":["string","null"]},"timeout_ms":{"type":["integer","null"],"minimum":1}}
@@ -129,9 +129,8 @@ impl Tool for Shell {
             Ok(path)
         })
         .await?;
-        let timeout = args.timeout_ms.map_or(cx.limits.shell_timeout, |ms| {
-            Duration::from_millis(ms).min(cx.limits.shell_timeout)
-        });
+        let limit = Limit::new(args.timeout_ms, &cx.limits);
+        let timeout = limit.timeout;
         if cx.clock.now().checked_add(timeout).is_none() {
             return Err(ToolError::invalid("/timeout_ms", "deadline overflow"));
         }
@@ -183,8 +182,7 @@ impl Tool for Shell {
         let result = tokio::select! {
             biased;
             () = cx.cancel.cancelled() => Err(ToolError::Cancelled),
-            () = cx.sleeper.sleep(timeout) => Err(ToolError::Timeout),
-            result = tokio::time::timeout(timeout, collect(&mut group, cx.limits.shell_output_bytes)) => result.unwrap_or(Err(ToolError::Timeout)),
+            result = collect(&mut group, cx.limits.shell_output_bytes, limit.reached(cx), &limit) => result,
         };
         let mut output = outcome(result, group.finish(cx.sleeper.as_ref()).await)?;
         if screen_input {
@@ -245,7 +243,106 @@ async fn environment(command: &mut Command, cx: &ToolContext) -> Result<(), Tool
     command.env("HOME", home);
     Ok(())
 }
-async fn collect(group: &mut ProcessGroup, max: usize) -> Result<ToolOutput, ToolError> {
+/// The shell's description: its default and longest time limits, so the model can ask for a slow command's time
+/// (the owner's decision of 9 Dec 2026). The runtime registers it with [`ToolLimits::RECOMMENDED`].
+fn description(limits: &ToolLimits) -> String {
+    format!(
+        "Run a command inside the sandbox. It is stopped after {} unless timeout_ms asks for longer, up to {} ({}): \
+         give a slow command, such as installing packages or a build, a longer timeout_ms.",
+        words(limits.shell_default_timeout.min(limits.shell_timeout)),
+        limits.shell_timeout.as_millis(),
+        words(limits.shell_timeout)
+    )
+}
+
+/// A command's time limit: the default without `timeout_ms`, else the time asked for, never past the longest
+/// (TOOL-U-006).
+struct Limit {
+    timeout: Duration,
+    asked: bool,
+    longest: Duration,
+}
+impl Limit {
+    fn new(timeout_ms: Option<u64>, limits: &ToolLimits) -> Self {
+        Self {
+            timeout: timeout_ms
+                .map_or(limits.shell_default_timeout, Duration::from_millis)
+                .min(limits.shell_timeout),
+            asked: timeout_ms.is_some(),
+            longest: limits.shell_timeout,
+        }
+    }
+    /// Ends at the limit by the context's clock (tests' fake one) or the real one, whichever comes first.
+    async fn reached(&self, cx: &ToolContext) {
+        tokio::select! {
+            () = cx.sleeper.sleep(self.timeout) => {}
+            () = tokio::time::sleep(self.timeout) => {}
+        }
+    }
+}
+
+/// What the model reads when a command reached its limit: which limit, how to get more, and what the command
+/// printed before it was stopped (the owner's decision of 9 Dec 2026).
+fn stopped_notice(
+    &Limit {
+        timeout,
+        asked,
+        longest,
+    }: &Limit,
+    printed: &str,
+) -> String {
+    let limit = words(timeout);
+    let notice = if timeout >= longest {
+        format!(
+            "the command was stopped after {limit}, the longest a command may run. Split the work into shorter commands."
+        )
+    } else if asked {
+        format!(
+            "the command was stopped after {limit}, the timeout_ms it asked for. A command can ask for up to {} ({}).",
+            longest.as_millis(),
+            words(longest)
+        )
+    } else {
+        format!(
+            "the command was stopped after {limit}, the limit when timeout_ms isn't set. A slow command, such as an \
+             install or a build, can ask for up to {} ({}) with timeout_ms.",
+            longest.as_millis(),
+            words(longest)
+        )
+    };
+    if printed.is_empty() {
+        format!("{notice} It printed nothing.")
+    } else {
+        format!("{notice} What it printed before it was stopped:\n{printed}")
+    }
+}
+
+/// A duration in plain words: whole minutes, else whole seconds, else milliseconds.
+fn words(duration: Duration) -> String {
+    let millis = duration.as_millis();
+    let (count, unit) = if millis.is_multiple_of(60_000) {
+        (millis / 60_000, "minute")
+    } else if millis.is_multiple_of(1000) {
+        (millis / 1000, "second")
+    } else {
+        return format!("{millis} ms");
+    };
+    if count == 1 {
+        format!("1 {unit}")
+    } else {
+        format!("{count} {unit}s")
+    }
+}
+
+/// The command's output once it returns; at its limit while it still runs, what it printed until then, within the
+/// output cap, with the limit's notice.
+async fn collect(
+    group: &mut ProcessGroup,
+    max: usize,
+    reached: impl Future<Output = ()>,
+    limit: &Limit,
+) -> Result<ToolOutput, ToolError> {
+    tokio::pin!(reached);
     let mut stdout = group
         .child
         .stdout
@@ -273,6 +370,11 @@ async fn collect(group: &mut ProcessGroup, max: usize) -> Result<ToolOutput, Too
             () = tokio::time::sleep_until(deadline), if status.is_some() => {
                 background = true;
                 break;
+            }
+            // Only while it runs: once it has returned, its pipes have their own short wait above.
+            () = &mut reached, if status.is_none() => {
+                let notice = stopped_notice(limit, &captured.finish());
+                return Err(ToolError::CommandTimeout(StoppedOutput::new(notice)));
             }
             result = stdout.read(&mut out), if out_open => {
                 let count = result?;

@@ -17,6 +17,8 @@ export async function pauseAndResume(page: Page) {
   await expect(page.getByLabel("Run status")).toHaveText(/^Working…/);
   await phase(page, "paused");
   await region.evaluate((element) => {
+    // The reader's own scroll: only their input pauses following (WEB-U-567).
+    element.dispatchEvent(new WheelEvent("wheel"));
     element.scrollTop = 0;
   });
   const jump = page.getByRole("button", {
@@ -230,6 +232,8 @@ export async function fixedShell(page: Page) {
   const region = page.getByRole("region", { name: "Transcript", exact: true });
   for (const position of [0, 1]) {
     await region.evaluate((element, position) => {
+      // The reader's own scroll: only their input pauses following (WEB-U-567).
+      element.dispatchEvent(new WheelEvent("wheel"));
       element.scrollTop = position * element.scrollHeight;
     }, position);
     expect

@@ -19,6 +19,8 @@ use url::{Position, Url};
 pub(super) struct Page {
     pub bytes: Vec<u8>,
     pub html: bool,
+    /// The `charset` the server named for the body, lowercase (TOOL-U-164).
+    pub charset: Option<String>,
 }
 pub(super) enum Response {
     Page(Page),
@@ -162,8 +164,16 @@ async fn receive(response: hyper::Response<Incoming>) -> Result<Response, ToolEr
         return Err(ToolError::OutputTooLarge { max: BODY_BYTES });
     }
     let html = supported_content_type(headers)?;
+    let charset = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(super::charset::label);
     let bytes = read_body(response.into_body(), gzip).await?;
-    Ok(Response::Page(Page { bytes, html }))
+    Ok(Response::Page(Page {
+        bytes,
+        html,
+        charset,
+    }))
 }
 
 fn gzip_encoding(headers: &hyper::HeaderMap) -> Result<bool, ToolError> {

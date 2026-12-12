@@ -532,3 +532,58 @@ async fn sec_034_web_content_is_marked_untrusted_and_cannot_close_its_marker() -
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn tool_u_164_a_page_in_the_charset_its_server_names_is_read() -> TestResult {
+    // A Latin-1 page with an é, a windows-1252 one with curly quotes and a euro sign, the label in mixed case and
+    // quoted, and US-ASCII, which browsers read as windows-1252 too.
+    let latin = fetch(page(
+        "text/html; charset=ISO-8859-1",
+        b"<p>caf\xE9 cr\xE8me</p>",
+    ))
+    .await??;
+    assert!(latin.text.contains("café crème"), "{}", latin.text);
+    let quotes = fetch(page(
+        "text/plain; charset=\"Windows-1252\"",
+        b"\x93Quoted\x94 for \x80 5",
+    ))
+    .await??;
+    assert!(
+        quotes.text.contains("\u{201C}Quoted\u{201D} for € 5"),
+        "{}",
+        quotes.text
+    );
+    let ascii = fetch(page("text/plain; charset=us-ascii", b"it\x92s")).await??;
+    assert!(ascii.text.contains("it\u{2019}s"), "{}", ascii.text);
+    // Valid UTF-8 stays UTF-8 whatever its label says, as before.
+    let utf8 = fetch(page("text/plain; charset=iso-8859-1", "naïve".as_bytes())).await??;
+    assert!(utf8.text.contains("naïve"), "{}", utf8.text);
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_u_164_a_body_in_another_charset_is_refused_by_name() -> TestResult {
+    let named = fetch(page("text/plain; charset=Shift_JIS", b"\x82\xa0")).await?;
+    let error = named.err().ok_or("a Shift_JIS body was accepted")?;
+    assert_eq!(error.code(), "unsupported");
+    assert!(
+        error.model_message().contains("charset=shift_jis"),
+        "{}",
+        error.model_message()
+    );
+    let unnamed = fetch(page("text/plain", b"caf\xE9")).await?;
+    let error = unnamed
+        .err()
+        .ok_or("a body that isn't UTF-8 was accepted without a charset")?;
+    assert!(
+        error.model_message().contains("not UTF-8 text"),
+        "{}",
+        error.model_message()
+    );
+    assert!(
+        !error.model_message().contains("charset"),
+        "{}",
+        error.model_message()
+    );
+    Ok(())
+}

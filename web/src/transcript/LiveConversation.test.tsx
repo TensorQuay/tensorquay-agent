@@ -302,6 +302,8 @@ describe("WEB-U-015 composer resumes following", () => {
     );
     page();
     const region = screen.getByRole("region", { name: "Transcript" });
+    // The reader's own scroll up (WEB-U-567: only their input pauses following).
+    fireEvent.wheel(region);
     region.scrollTop = 0;
     fireEvent.scroll(region);
     const jump = screen.getByRole("button", { name: /Jump to latest/ });
@@ -329,6 +331,7 @@ describe("WEB-U-015 composer resumes following", () => {
     const region = screen.getByRole("region", {
       name: "Transcript",
     });
+    fireEvent.wheel(region);
     region.scrollTop = 0;
     fireEvent.scroll(region);
     expect(

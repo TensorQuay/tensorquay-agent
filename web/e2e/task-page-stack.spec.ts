@@ -136,6 +136,8 @@ test("WEB-U-014/015 on the real stack: a long answer streams, its code copies, a
   ).toBeAttached({ timeout: afterStart(30_000) });
   const region = page.getByRole("region", { name: "Transcript", exact: true });
   await region.evaluate((element) => {
+    // The reader's own scroll: only their input pauses following (WEB-U-567).
+    element.dispatchEvent(new WheelEvent("wheel"));
     element.scrollTop = 0;
   });
   await expect(
