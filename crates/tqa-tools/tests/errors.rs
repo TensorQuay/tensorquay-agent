@@ -32,6 +32,9 @@ fn tool_u_011_error_codes_and_display_are_content_free() {
     assert!(limits.validate().is_ok());
     limits.shell_timeout = std::time::Duration::ZERO;
     assert!(limits.validate().is_err());
+    let mut limits = ToolLimits::RECOMMENDED;
+    limits.shell_default_timeout = std::time::Duration::ZERO;
+    assert!(limits.validate().is_err());
 }
 
 #[test]

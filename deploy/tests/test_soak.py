@@ -189,9 +189,15 @@ class RunTests(unittest.TestCase):
         audit.record(frame(4, "tool.start", call_id=identity))
 
     def test_only_a_timeout_from_an_inflight_tool_inside_its_own_pause_window_is_allowed(self):
+        # Both releases' words for a stopped command: up to 18.4.0 the bare text, since then the limit and what it
+        # printed (TOOL-U-006).
+        since_1841 = ("timeout: the command was stopped after 2 minutes, the limit when timeout_ms isn't set. "
+                      "It printed nothing.")
         for when, content, status in [(19, "timeout: tool deadline elapsed", "error"),
                                       (20, "timeout: tool deadline elapsed", "error"),
                                       (31, "timeout: tool deadline elapsed", "error"),
+                                      (19, since_1841, "error"), (31, since_1841, "error"),
+                                      (20, "timeout: the run was stopped", "error"),
                                       (20, "io: failed", "error"), (20, "cancelled", "cancelled")]:
             audit = self.started()
             self.tool(audit)
@@ -199,7 +205,7 @@ class RunTests(unittest.TestCase):
             result = frame(5, "tool.result", call_id="call-example", status=status, content=content)
             result["ts"] = "2000-01-01T00:00:{:02d}Z".format(when)
             with self.subTest(when=when, content=content):
-                if when in (19, 20) and content == "timeout: tool deadline elapsed" and status == "error":
+                if when in (19, 20) and content in ("timeout: tool deadline elapsed", since_1841) and status == "error":
                     audit.record(result)
                     self.assertEqual(len(audit.tool_timeouts), 1)
                 else:

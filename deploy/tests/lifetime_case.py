@@ -9,9 +9,10 @@ import time
 MAX_LIFETIME_SECONDS = 60
 GRACE_SECONDS = 120
 SETTINGS = "max_lifetime_seconds={}\n".format(MAX_LIFETIME_SECONDS)
-# The run keeps its sandbox busy past the cap and the grace with calls that each stay under the shell tool's 30 s
-# timeout: 11 x 20 s from the sandbox's start ends past 180 s, and what is left after the retirement (two calls or so)
-# stays well inside the new sandbox's own cap and grace, so exactly one call is interrupted.
+# The run keeps its sandbox busy past the cap and the grace with calls that each stay under 30 s, the shell tool's
+# limit up to 18.4.0 (2 minutes since): 11 x 20 s from the sandbox's start ends past 180 s, and what is left after the
+# retirement (two calls or so) stays well inside the new sandbox's own cap and grace, so exactly one call is
+# interrupted.
 STEP_SECONDS = 20
 STEPS = 11
 # The retirement comes from the worker's 250 ms pass once the sandbox is 180 s old; the sandbox starts after the

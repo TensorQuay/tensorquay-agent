@@ -81,7 +81,15 @@ async fn tool_u_006_timeout_kills_grandchild_group() -> TestResult {
             nix::sys::signal::Signal::SIGKILL,
         )?;
     }
-    assert!(matches!(result, Err(ToolError::Timeout)));
+    // The longest a command may run here is 150 ms, so the default (2 minutes) gives way to it.
+    let Err(error @ ToolError::CommandTimeout(_)) = result else {
+        return Err(format!("expected a command timeout, got {result:?}").into());
+    };
+    assert_eq!(
+        error.model_message(),
+        "timeout: the command was stopped after 150 ms, the longest a command may run. Split the work into shorter \
+         commands. It printed nothing."
+    );
     assert!(!alive, "grandchild survived timeout");
     Ok(())
 }

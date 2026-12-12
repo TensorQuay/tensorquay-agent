@@ -1,5 +1,5 @@
 //! HTML parsing runs off the async executor with bounded input and cooperative reads.
-use super::{TEXT_BYTES, file_io, transport::Page};
+use super::{TEXT_BYTES, charset, file_io, transport::Page};
 use crate::{ToolError, ToolOutput};
 use std::io::{self, Read};
 use tokio_util::sync::CancellationToken;
@@ -19,14 +19,13 @@ impl Read for Input<'_> {
 }
 pub(super) fn render(page: &Page, cancel: &CancellationToken) -> Result<ToolOutput, ToolError> {
     file_io::cancelled(cancel)?;
-    let source = std::str::from_utf8(&page.bytes)
-        .map_err(|_| ToolError::Unsupported("response is not UTF-8 text".into()))?;
+    let source = charset::decode(&page.bytes, page.charset.as_deref())?;
     if source.contains('\0') {
         return Err(ToolError::Unsupported("binary response body".into()));
     }
     let text = if page.html {
         let input = Input {
-            bytes: &page.bytes,
+            bytes: source.as_bytes(),
             cancel,
         };
         let converter = html2text::config::plain();
@@ -40,7 +39,7 @@ pub(super) fn render(page: &Page, cancel: &CancellationToken) -> Result<ToolOutp
         file_io::cancelled(cancel)?;
         result.map_err(|_| ToolError::Io("HTML text conversion failed".into()))?
     } else {
-        source.to_owned()
+        source.into_owned()
     };
     file_io::cancelled(cancel)?;
     if text.len() > TEXT_BYTES {
