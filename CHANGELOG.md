@@ -28,6 +28,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   little as a tool's card replaced its placeholder), and the page took that for you scrolling up. Now only your own
   scrolling (a swipe, the wheel, a key, or the browser's find) stops the page from following; a move the browser makes
   by itself while the page updates is undone at once. A WebKit phone check now runs with every change.
+- **`fetch_url` reads a page in the charset its server names (TOOL-U-164, issue #95).** A page served as
+  `charset=iso-8859-1` or `windows-1252`, still common on older sites, was refused as "not UTF-8 text" although the
+  server said how to read it. It now decodes as a browser shows it, by the labels the WHATWG Encoding Standard reads as
+  windows-1252 (Latin-1 and US-ASCII among them). A page in UTF-8 reads as before, and one in any other charset is
+  refused with the charset named.
 
 ## 18.4.0 (12 December 2026)
 
