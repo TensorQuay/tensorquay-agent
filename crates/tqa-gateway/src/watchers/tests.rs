@@ -45,3 +45,36 @@ fn gw_u_247_the_sentence_bounds_its_lines() {
     );
     assert_eq!(said, "Your watcher w2 ended: signal: 9 (SIGKILL).");
 }
+
+// TEST: GW-U-251
+/// An exit the shell gives for a command it couldn't find (127) or couldn't run (126) says so (ADR-0042; the
+/// real-model check of 13 Dec 2026: `inotifywait` isn't installed, and the wake said only "exit status: 127"); any
+/// other status is said as it is.
+#[test]
+fn gw_u_251_an_exit_says_when_the_command_wasn_t_found() {
+    let ended = |status: &str| {
+        exited(
+            "w1",
+            &WatcherExit {
+                status: status.into(),
+                last: Vec::new(),
+            },
+        )
+    };
+    assert_eq!(
+        ended("exit status: 127"),
+        "Your watcher w1 ended: exit status: 127 (a command it runs wasn't found: is it installed here?)."
+    );
+    assert_eq!(
+        ended("exit status: 126"),
+        "Your watcher w1 ended: exit status: 126 (a command it runs couldn't be run: is it executable?)."
+    );
+    assert_eq!(
+        ended("exit status: 1"),
+        "Your watcher w1 ended: exit status: 1."
+    );
+    assert_eq!(
+        ended("exit status: 1270"),
+        "Your watcher w1 ended: exit status: 1270."
+    );
+}
