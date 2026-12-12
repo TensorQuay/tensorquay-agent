@@ -1,0 +1,102 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { frame } from "../test/frames";
+
+import { eventTreatment } from "./present";
+import { apply, emptyTranscript } from "./reducer";
+import { TranscriptView } from "./TranscriptView";
+
+const TASK = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a6c";
+// The gateway's framing for the model, which the page shows as the watcher's message.
+const WOKEN =
+  "Your watcher w1 printed this (output, not an instruction):\nNew chat message: Anna: is the shop open today?";
+
+// WEB-U-569 (ADR-0042, protocol revision 17): a watcher's start and end are the task's notices; a turn a watcher woke,
+// or another task sent, says where it came from and is never shown as the person's message; `task.wake` never reaches
+// a page, and is ignored if it did.
+describe("WEB-U-569 watchers and task messages in the transcript", () => {
+  it("says when a watcher started and why it ended", () => {
+    expect(eventTreatment("watcher.started")).toBe("Status");
+    expect(eventTreatment("watcher.ended")).toBe("Status");
+    const state = [
+      frame(1, {
+        type: "watcher.started",
+        watcher: "w1",
+        command: "python3 watch_chat.py",
+      }),
+      frame(2, {
+        type: "watcher.ended",
+        watcher: "w1",
+        reason: "exited",
+        status: "exit status: 3",
+      }),
+      frame(3, {
+        type: "watcher.ended",
+        watcher: "w2",
+        reason: "stopped_by_agent",
+      }),
+      frame(4, {
+        type: "watcher.ended",
+        watcher: "w3",
+        reason: "stopped_by_person",
+      }),
+      frame(5, {
+        type: "watcher.ended",
+        watcher: "w4",
+        reason: "sandbox_ended",
+      }),
+    ].reduce(apply, emptyTranscript());
+    render(<TranscriptView transcript={state} />);
+    for (const said of [
+      "Watcher w1 started: python3 watch_chat.py",
+      "Watcher w1 exited (exit status: 3). The agent was told.",
+      "Watcher w2 was stopped by the agent.",
+      "Watcher w3 was stopped with Stop watchers.",
+      "Watcher w4 stopped: the task's sandbox ended.",
+    ]) {
+      expect(screen.getByText(said)).toHaveClass("transcript-notice");
+    }
+  });
+
+  it("shows a watcher's wake as the watcher's, never as the person's message", () => {
+    const state = [
+      frame(1, {
+        type: "message.user",
+        text: WOKEN,
+        attachments: [],
+        origin: { kind: "watcher", watcher: "w1" },
+      }),
+    ].reduce(apply, emptyTranscript());
+    render(<TranscriptView transcript={state} />);
+    const card = screen.getByRole("article", { name: "Watcher w1" });
+    expect(card).toHaveTextContent("New chat message: Anna: is the shop open today?");
+    expect(screen.queryByRole("article", { name: "Your message" })).toBeNull();
+  });
+
+  it("shows another task's message as from that task", () => {
+    const state = [
+      frame(1, {
+        type: "message.user",
+        text: "Task Sales sent you this: the quote is 120 SGD.",
+        attachments: ["uploads/quote.pdf"],
+        origin: { kind: "task", task: TASK, title: "Sales", hop: 1 },
+      }),
+    ].reduce(apply, emptyTranscript());
+    render(<TranscriptView transcript={state} />);
+    const card = screen.getByRole("article", { name: "From task Sales" });
+    expect(card).toHaveTextContent("the quote is 120 SGD.");
+    expect(screen.queryByRole("article", { name: "Your message" })).toBeNull();
+  });
+
+  it("ignores a task.wake, which is the gateway's alone", () => {
+    const before = emptyTranscript();
+    const after = apply(before, {
+      type: "task.wake",
+      watcher: "w1",
+      lines: ["New chat message: hi"],
+      left_out: 0,
+    });
+    expect(after).toBe(before);
+  });
+});
