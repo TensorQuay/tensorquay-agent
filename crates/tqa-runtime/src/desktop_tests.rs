@@ -2,8 +2,8 @@
 //! profile emptied; a driver a run still holds, a process still naming the profile, and a profile that can't be
 //! removed each refuse with their reason.
 use super::{
-    READY_WAIT, Slot, exited, focused, forget_dead, front_again, holders, launch_on_freed, release, reopened,
-    sign_out,
+    READY_WAIT, Slot, exited, focused, forget_dead, front_again, holders, launch_on_freed, release,
+    reopened, sign_out,
 };
 use crate::SupervisedGroups;
 use async_trait::async_trait;
@@ -795,7 +795,10 @@ async fn rt_i_067_the_front_goes_back_only_to_the_same_window_of_the_same_proces
 
 /// A stand-in browser that records whether `held` (a pid) still held the profile when it started, then exits as
 /// Chromium does when it hands its launch to a browser already on the profile.
-fn stand_in(root: &std::path::Path, held: u32) -> Result<(std::path::PathBuf, std::path::PathBuf), std::io::Error> {
+fn stand_in(
+    root: &std::path::Path,
+    held: u32,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), std::io::Error> {
     let saw = root.join("saw");
     let binary = root.join("browser");
     // A stopped holder may stay a zombie until it is waited for; its command line is empty then, as `holders` reads.

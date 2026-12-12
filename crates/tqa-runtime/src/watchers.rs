@@ -2,8 +2,13 @@
 //! process group the reaper spares, each line they print a wake of their own task. A watcher lives until it exits, the
 //! agent or the person stops it, or the sandbox ends; the gateway turns its events into the task's messages and notices.
 use crate::SupervisedGroups;
-use std::{path::PathBuf, sync::Arc, time::Duration};
-use tokio::sync::mpsc;
+use rustix::process::{Pid, Signal, kill_process_group};
+use std::{collections::VecDeque, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _},
+    sync::{Mutex, mpsc, oneshot},
+    time::Instant,
+};
 
 /// How many watchers a task may run at once.
 pub(crate) const MAX_WATCHERS: usize = 3;
@@ -82,17 +87,36 @@ pub(crate) struct Listed {
 /// Prepares a watcher's command before it starts: the shell tool's environment in production.
 pub(crate) type Prepare = Arc<dyn Fn(&mut tokio::process::Command) + Send + Sync>;
 
+/// How long a stopped watcher's group has after SIGTERM before SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+/// How long an exited watcher's pipes are read for what it printed last.
+const DRAIN: Duration = Duration::from_millis(300);
+/// A watcher's log is started again past this size, so a chatty watcher can't fill the sandbox's `/tmp`.
+const LOG_BYTES: u64 = 1024 * 1024;
+
+struct Running {
+    id: String,
+    command: String,
+    pid: i32,
+    started: Instant,
+    stop: Option<oneshot::Sender<StoppedBy>>,
+    done: Option<tokio::task::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct State {
+    next: u32,
+    running: Vec<Running>,
+}
+
 /// A task's watchers.
 #[derive(Clone)]
 pub(crate) struct Watchers {
-    #[allow(dead_code)]
     settings: Arc<WatcherSettings>,
-    #[allow(dead_code)]
     spared: SupervisedGroups,
-    #[allow(dead_code)]
     events: mpsc::Sender<(String, WatcherEvent)>,
-    #[allow(dead_code)]
     prepare: Prepare,
+    state: Arc<Mutex<State>>,
 }
 
 impl Watchers {
@@ -107,6 +131,7 @@ impl Watchers {
             spared,
             events,
             prepare,
+            state: Arc::default(),
         }
     }
 
@@ -114,24 +139,401 @@ impl Watchers {
     ///
     /// # Errors
     /// [`Refused::TooMany`] at the bound, [`Refused::Spawn`] when it can't start.
-    pub(crate) async fn start(&self, _command: &str) -> Result<String, Refused> {
-        Err(Refused::Spawn("not built yet".into()))
+    pub(crate) async fn start(&self, command: &str) -> Result<String, Refused> {
+        let mut state = self.state.lock().await;
+        if state.running.len() >= self.settings.max {
+            return Err(Refused::TooMany {
+                max: self.settings.max,
+            });
+        }
+        let spawn = |error: std::io::Error| Refused::Spawn(error.to_string());
+        let id = format!("w{}", state.next + 1);
+        tokio::fs::create_dir_all(&self.settings.logs)
+            .await
+            .map_err(spawn)?;
+        let log = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .append(false)
+            .open(self.settings.logs.join(format!("{id}.log")))
+            .await
+            .map_err(spawn)?;
+        // As the shell tool starts a command: the tool processes' OOM score, then the environment `prepare` gives.
+        let mut process =
+            tqa_tools::tool_command("sh", std::env::var_os("PATH").as_deref()).map_err(spawn)?;
+        process.arg("-c").arg(command);
+        (self.prepare)(&mut process);
+        process
+            .current_dir(&self.settings.workspace)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true);
+        let child = process.spawn().map_err(spawn)?;
+        let pid = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .ok_or_else(|| Refused::Spawn("it exited at once".into()))?;
+        self.spared.add(pid);
+        state.next += 1;
+        let _ = self
+            .events
+            .send((
+                id.clone(),
+                WatcherEvent::Started {
+                    command: command.to_owned(),
+                },
+            ))
+            .await;
+        let (stop, stopped) = oneshot::channel();
+        let done = tokio::spawn(
+            Supervised {
+                id: id.clone(),
+                pid,
+                child,
+                stopped,
+                log,
+                gap: self.settings.gap,
+                watchers: self.clone(),
+            }
+            .run(),
+        );
+        state.running.push(Running {
+            id: id.clone(),
+            command: command.to_owned(),
+            pid,
+            started: Instant::now(),
+            stop: Some(stop),
+            done: Some(done),
+        });
+        Ok(id)
     }
 
-    /// Stops watcher `id` with its whole group.
+    /// Stops watcher `id` with its whole group; answers once it is gone and its event sent.
     ///
     /// # Errors
     /// [`Refused::NoSuchWatcher`] when none runs with that id.
-    pub(crate) async fn stop(&self, _id: &str, _by: StoppedBy) -> Result<(), Refused> {
-        Err(Refused::NoSuchWatcher)
+    pub(crate) async fn stop(&self, id: &str, by: StoppedBy) -> Result<(), Refused> {
+        let (stop, done) = {
+            let mut state = self.state.lock().await;
+            let running = state
+                .running
+                .iter_mut()
+                .find(|running| running.id == id && running.stop.is_some())
+                .ok_or(Refused::NoSuchWatcher)?;
+            (running.stop.take(), running.done.take())
+        };
+        if let Some(stop) = stop {
+            let _ = stop.send(by);
+        }
+        if let Some(done) = done {
+            let _ = done.await;
+        }
+        Ok(())
     }
 
-    /// Stops every watcher.
-    pub(crate) async fn stop_all(&self, _by: StoppedBy) {}
+    /// Stops every watcher; answers once all are gone.
+    pub(crate) async fn stop_all(&self, by: StoppedBy) {
+        let all: Vec<_> = {
+            let mut state = self.state.lock().await;
+            state
+                .running
+                .iter_mut()
+                .map(|running| (running.stop.take(), running.done.take()))
+                .collect()
+        };
+        let mut waits = Vec::new();
+        for (stop, done) in all {
+            if let Some(stop) = stop {
+                let _ = stop.send(by);
+            }
+            waits.extend(done);
+        }
+        for done in waits {
+            let _ = done.await;
+        }
+    }
 
     /// The running watchers, oldest first.
     pub(crate) async fn list(&self) -> Vec<Listed> {
-        Vec::new()
+        self.state
+            .lock()
+            .await
+            .running
+            .iter()
+            .map(|running| Listed {
+                id: running.id.clone(),
+                command: running.command.clone(),
+                age: running.started.elapsed(),
+                pid: running.pid,
+            })
+            .collect()
+    }
+
+    /// A watcher ended: spared no longer, listed no longer.
+    async fn forget(&self, id: &str, pid: i32) {
+        self.spared.remove(pid);
+        self.state
+            .lock()
+            .await
+            .running
+            .retain(|running| running.id != id);
+    }
+}
+
+/// How a watcher ended.
+enum End {
+    Exited(String),
+    Stopped(StoppedBy),
+}
+
+/// One watcher's process, read and paced until it ends.
+struct Supervised {
+    id: String,
+    pid: i32,
+    child: tokio::process::Child,
+    stopped: oneshot::Receiver<StoppedBy>,
+    log: tokio::fs::File,
+    gap: Duration,
+    watchers: Watchers,
+}
+
+impl Supervised {
+    async fn run(mut self) {
+        let mut stdout = self.child.stdout.take();
+        let mut stderr = self.child.stderr.take();
+        let (mut out, mut err) = (Lines::default(), Lines::default());
+        let mut pacer = Pacer::new(self.gap);
+        let mut last: VecDeque<String> = VecDeque::with_capacity(LAST_LINES);
+        let mut logged: u64 = 0;
+        let (mut out_buffer, mut err_buffer) = ([0u8; 4096], [0u8; 4096]);
+        let end = loop {
+            let due = pacer.due_at();
+            tokio::select! {
+                by = &mut self.stopped => break End::Stopped(by.unwrap_or(StoppedBy::SandboxEnd)),
+                status = self.child.wait() => {
+                    break End::Exited(status.map_or_else(|_| "an unknown status".to_owned(), |status| status.to_string()));
+                }
+                read = read_some(stdout.as_mut(), &mut out_buffer), if stdout.is_some() => match read {
+                    Some(bytes) => out.push(bytes).into_iter().for_each(|line| pacer.push(line)),
+                    None => stdout = None,
+                },
+                read = read_some(stderr.as_mut(), &mut err_buffer), if stderr.is_some() => match read {
+                    Some(bytes) => {
+                        let lines = err.push(bytes);
+                        self.logged(&lines, &mut logged, &mut last).await;
+                    }
+                    None => stderr = None,
+                },
+                () = sleep_until(due), if due.is_some() => {}
+            }
+            self.paced(&mut pacer, false).await;
+        };
+        match end {
+            End::Stopped(by) => {
+                self.stop_group().await;
+                self.send(WatcherEvent::Stopped { by }).await;
+            }
+            End::Exited(status) => {
+                // What it printed last is still in its pipes; a child it left behind goes with its group.
+                let deadline = Instant::now() + DRAIN;
+                while stdout.is_some() || stderr.is_some() {
+                    tokio::select! {
+                        read = read_some(stdout.as_mut(), &mut out_buffer), if stdout.is_some() => match read {
+                            Some(bytes) => out.push(bytes).into_iter().for_each(|line| pacer.push(line)),
+                            None => stdout = None,
+                        },
+                        read = read_some(stderr.as_mut(), &mut err_buffer), if stderr.is_some() => match read {
+                            Some(bytes) => {
+                                let lines = err.push(bytes);
+                                self.logged(&lines, &mut logged, &mut last).await;
+                            }
+                            None => stderr = None,
+                        },
+                        () = tokio::time::sleep_until(deadline) => break,
+                    }
+                }
+                out.rest().into_iter().for_each(|line| pacer.push(line));
+                let rest: Vec<String> = err.rest().into_iter().collect();
+                self.logged(&rest, &mut logged, &mut last).await;
+                signal_group(self.pid, Signal::KILL);
+                self.paced(&mut pacer, true).await;
+                self.send(WatcherEvent::Exited {
+                    status,
+                    last: last.into_iter().collect(),
+                })
+                .await;
+            }
+        }
+        self.watchers.forget(&self.id, self.pid).await;
+    }
+
+    async fn send(&self, event: WatcherEvent) {
+        let _ = self.watchers.events.send((self.id.clone(), event)).await;
+    }
+
+    /// Sends what is due, or everything waiting when `all`.
+    async fn paced(&self, pacer: &mut Pacer, all: bool) {
+        if let Some((lines, left_out)) = pacer.take(Instant::now(), all) {
+            self.send(WatcherEvent::Printed { lines, left_out }).await;
+        }
+    }
+
+    /// Keeps stderr lines in the log, started again past [`LOG_BYTES`], and the last [`LAST_LINES`].
+    async fn logged(&mut self, lines: &[String], logged: &mut u64, last: &mut VecDeque<String>) {
+        for line in lines {
+            let size = u64::try_from(line.len() + 1).unwrap_or(u64::MAX);
+            if *logged + size > LOG_BYTES && self.log.set_len(0).await.is_ok() {
+                let _ = self.log.seek(std::io::SeekFrom::Start(0)).await;
+                *logged = 0;
+            }
+            if self
+                .log
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .is_ok()
+            {
+                *logged += size;
+            }
+            if last.len() == LAST_LINES {
+                last.pop_front();
+            }
+            last.push_back(line.clone());
+        }
+        let _ = self.log.flush().await;
+    }
+
+    /// SIGTERM to the group, SIGKILL after [`STOP_GRACE`], the leader waited for.
+    async fn stop_group(&mut self) {
+        signal_group(self.pid, Signal::TERM);
+        if tokio::time::timeout(STOP_GRACE, self.child.wait())
+            .await
+            .is_err()
+        {
+            signal_group(self.pid, Signal::KILL);
+            let _ = self.child.wait().await;
+        }
+        signal_group(self.pid, Signal::KILL);
+    }
+}
+
+fn signal_group(group: i32, signal: Signal) {
+    if let Some(pid) = Pid::from_raw(group) {
+        let _ = kill_process_group(pid, signal);
+    }
+}
+
+/// Reads what a pipe has; `None` at its end or on a failure.
+async fn read_some<'a, R: tokio::io::AsyncRead + Unpin>(
+    pipe: Option<&mut R>,
+    buffer: &'a mut [u8],
+) -> Option<&'a [u8]> {
+    let pipe = pipe?;
+    match pipe.read(buffer).await {
+        Ok(0) | Err(_) => None,
+        Ok(read) => Some(&buffer[..read]),
+    }
+}
+
+async fn sleep_until(due: Option<Instant>) {
+    if let Some(due) = due {
+        tokio::time::sleep_until(due).await;
+    }
+}
+
+/// Splits a pipe's bytes into lines of at most [`LINE_BYTES`], never holding more than one line's worth.
+#[derive(Default)]
+struct Lines {
+    current: Vec<u8>,
+}
+
+impl Lines {
+    fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        let mut done = Vec::new();
+        for byte in bytes {
+            if *byte == b'\n' {
+                done.push(self.finish());
+            } else if self.current.len() < LINE_BYTES {
+                self.current.push(*byte);
+            }
+        }
+        done
+    }
+
+    /// The last line, when it didn't end in a newline.
+    fn rest(&mut self) -> Option<String> {
+        (!self.current.is_empty()).then(|| self.finish())
+    }
+
+    fn finish(&mut self) -> String {
+        let text = String::from_utf8_lossy(&self.current);
+        let mut line = text.trim_end_matches('\r').to_owned();
+        self.current.clear();
+        // Invalid bytes become U+FFFD, three bytes each: cut again, at a character's boundary.
+        if line.len() > LINE_BYTES {
+            let mut end = LINE_BYTES;
+            while !line.is_char_boundary(end) {
+                end -= 1;
+            }
+            line.truncate(end);
+        }
+        line
+    }
+}
+
+/// One watcher's wakes: the first line at once, then one wake a gap, each within [`WAKE_LINES`] and [`WAKE_BYTES`].
+struct Pacer {
+    gap: Duration,
+    last: Option<Instant>,
+    waiting: Vec<String>,
+    bytes: usize,
+    left_out: u32,
+}
+
+impl Pacer {
+    const fn new(gap: Duration) -> Self {
+        Self {
+            gap,
+            last: None,
+            waiting: Vec::new(),
+            bytes: 0,
+            left_out: 0,
+        }
+    }
+
+    fn push(&mut self, line: String) {
+        if self.waiting.len() < WAKE_LINES && self.bytes + line.len() <= WAKE_BYTES {
+            self.bytes += line.len();
+            self.waiting.push(line);
+        } else {
+            self.left_out = self.left_out.saturating_add(1);
+        }
+    }
+
+    /// When the next wake is due, if anything waits.
+    fn due_at(&self) -> Option<Instant> {
+        if self.waiting.is_empty() && self.left_out == 0 {
+            return None;
+        }
+        Some(self.last.map_or_else(Instant::now, |last| last + self.gap))
+    }
+
+    /// The wake due at `now`, or anything waiting when `all`: due once a gap passed since the last, the first at once.
+    fn take(&mut self, now: Instant, all: bool) -> Option<(Vec<String>, u32)> {
+        if self.waiting.is_empty() && self.left_out == 0 {
+            return None;
+        }
+        if !all && self.last.is_some_and(|last| now < last + self.gap) {
+            return None;
+        }
+        self.last = Some(now);
+        self.bytes = 0;
+        Some((
+            std::mem::take(&mut self.waiting),
+            std::mem::take(&mut self.left_out),
+        ))
     }
 }
 

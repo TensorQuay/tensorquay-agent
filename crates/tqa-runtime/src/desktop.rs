@@ -112,7 +112,11 @@ async fn opened(
 /// start and end waited out the launch's bound for nothing (RT-I-071). The desktop's browser is the runtime's (ADR-0039
 /// section 6: Take over always finds it). Only the slot's lock holder calls it, with the slot empty, so the runtime's
 /// own browser is already gone.
-async fn launch_on_freed(binary: &Path, profile: &Path, wait: Duration) -> Result<Browser, DriverError> {
+async fn launch_on_freed(
+    binary: &Path,
+    profile: &Path,
+    wait: Duration,
+) -> Result<Browser, DriverError> {
     let strays = holders(profile);
     if !strays.is_empty() {
         let names: Vec<&str> = strays.iter().map(|(_, name)| name.as_str()).collect();
