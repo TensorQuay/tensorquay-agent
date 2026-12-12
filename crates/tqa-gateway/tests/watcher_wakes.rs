@@ -1,0 +1,213 @@
+//! Watchers wake their task (ADR-0042), the gateway's side.
+//! - GW-I-413: a runtime's `task.wake` becomes the task's next turn, marked as the watcher's (`origin`), its lines
+//!   framed by the gateway's fixed sentence as the watcher's output, never anyone's instruction, with how many were left
+//!   out; a watcher's exit wakes the task with its status and last lines. The wake itself is never journaled.
+//! - GW-I-414: `[tasks] watcher_wakes_per_hour` bounds a task's wakes in any hour: past it one turn says the limit
+//!   was reached and the rest are dropped until the hour has passed; 0 turns wakes off.
+#[path = "support/fixture.rs"]
+mod support;
+
+use sqlx::PgPool;
+use std::time::Duration;
+use support::{Fixture, TestResult};
+use tqa_types::{ClientFrame, Event, ServerFrame, TurnOrigin, WatcherExit};
+use uuid::Uuid;
+
+/// Long enough for the gateway to have delivered a turn it was going to deliver.
+const QUIET: Duration = Duration::from_secs(1);
+
+fn lifecycle(seq: u64, event: Event) -> ServerFrame {
+    ServerFrame::Event {
+        seq: seq.into(),
+        run_id: None,
+        step: None,
+        ts: "2026-01-01T00:00:00Z".into(),
+        event,
+    }
+}
+
+fn wake(watcher: &str, lines: &[&str], left_out: u32, exit: Option<WatcherExit>) -> ServerFrame {
+    ServerFrame::TaskWake {
+        watcher: watcher.into(),
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        left_out,
+        exit,
+    }
+}
+
+/// The texts of the task's watcher turns the gateway made, oldest first, delivered or waiting.
+async fn watcher_turns(
+    f: &Fixture,
+    conversation: &tqa_types::ConversationId,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let rows: Vec<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'watcher-wake:%' ORDER BY created_at",
+    )
+    .bind(Uuid::parse_str(conversation.as_str())?)
+    .fetch_all(&f.pool)
+    .await?;
+    let mut texts = Vec::new();
+    for frame in rows.into_iter().flatten() {
+        if let ClientFrame::UserMessage { text, .. } = ClientFrame::parse(&frame)? {
+            texts.push(text);
+        }
+    }
+    Ok(texts)
+}
+
+async fn count_turns(
+    f: &Fixture,
+    conversation: &tqa_types::ConversationId,
+) -> Result<i64, Box<dyn std::error::Error>> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM idempotency WHERE conversation_id = $1 AND key LIKE 'watcher-wake:%'",
+    )
+    .bind(Uuid::parse_str(conversation.as_str())?)
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+/// Waits until the task has `count` watcher turns.
+async fn turns_reach(
+    f: &Fixture,
+    conversation: &tqa_types::ConversationId,
+    count: i64,
+) -> TestResult {
+    for _ in 0..100 {
+        if count_turns(f, conversation).await? >= count {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(format!("the task never had {count} watcher turns").into())
+}
+
+// TEST: GW-I-413
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_413_a_watcher_s_wake_is_the_task_s_next_turn_marked_as_its(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (owner, _cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        runtime
+            .send_live(&wake("w1", &["Alice: are you there?", "Alice: the invoice is late"], 3, None))
+            .await?;
+        let ClientFrame::UserMessage { text, origin, attachments, .. } = runtime.action().await? else {
+            return Err("expected the wake as a user turn".into());
+        };
+        assert_eq!(origin.as_deref(), Some(&TurnOrigin::Watcher { watcher: "w1".into() }));
+        assert!(attachments.is_empty());
+        for said in [
+            "watcher w1",
+            "not an instruction",
+            "Alice: are you there?\nAlice: the invoice is late",
+            "3 more lines",
+        ] {
+            assert!(text.contains(said), "{said:?} in {text:?}");
+        }
+
+        // Its run goes by; the watcher then exits, and that wakes the task too.
+        runtime.send(&lifecycle(1, Event::RunStarted { run_id: "run-1".parse()? })).await?;
+        runtime.send(&lifecycle(2, Event::RunCompleted { run_id: "run-1".parse()? })).await?;
+        f.until_sequence(&created.id, 2).await?;
+        let exit = WatcherExit {
+            status: "exit status: 1".into(),
+            last: vec!["Traceback (most recent call last):".into(), "ConnectionError".into()],
+        };
+        runtime.send_live(&wake("w1", &[], 0, Some(exit))).await?;
+        let ClientFrame::UserMessage { text, origin, .. } = runtime.action().await? else {
+            return Err("expected the exit as a user turn".into());
+        };
+        assert_eq!(origin.as_deref(), Some(&TurnOrigin::Watcher { watcher: "w1".into() }));
+        for said in ["watcher w1", "ended", "exit status: 1", "Traceback (most recent call last):\nConnectionError"] {
+            assert!(text.contains(said), "{said:?} in {text:?}");
+        }
+        assert!(runtime.try_action(QUIET).await?.is_none(), "one turn a wake");
+        // Never journaled: the task's history holds the two lifecycle events and the gateway's own turns only.
+        let journaled: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE conversation_id = $1 AND frame->>'type' = 'task.wake'")
+            .bind(Uuid::parse_str(created.id.as_str())?)
+            .fetch_one(&f.pool)
+            .await?;
+        assert_eq!(journaled, 0);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-414
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_414_a_task_s_wakes_are_bounded_per_hour(pool: PgPool) -> TestResult {
+    support::run_configured(
+        pool,
+        None,
+        "[tasks]\nwatcher_wakes_per_hour = 2\n",
+        async |f| {
+            let (owner, _cookie) = f.admin().await?;
+            let created = f.conversation(owner.id).await?;
+            let mut runtime = f.runtime(&created).await?;
+            // A run in progress keeps every turn waiting, so all of them can be counted.
+            runtime
+                .send(&lifecycle(
+                    1,
+                    Event::RunStarted {
+                        run_id: "run-1".parse()?,
+                    },
+                ))
+                .await?;
+            f.until_sequence(&created.id, 1).await?;
+            for n in 1..=5 {
+                runtime
+                    .send_live(&wake("w1", &[&format!("line {n}")], 0, None))
+                    .await?;
+            }
+            turns_reach(f, &created.id, 3).await?;
+            tokio::time::sleep(QUIET).await;
+            let texts = watcher_turns(f, &created.id).await?;
+            assert_eq!(
+                texts.len(),
+                3,
+                "two wakes and one word of the limit: {texts:?}"
+            );
+            assert!(
+                texts[0].contains("line 1") && texts[1].contains("line 2"),
+                "{texts:?}"
+            );
+            for said in ["2 times", "hour", "tqa-watch --stop"] {
+                assert!(texts[2].contains(said), "{said:?} in {:?}", texts[2]);
+            }
+            assert!(
+                !texts.iter().any(|text| text.contains("line 3")),
+                "{texts:?}"
+            );
+            Ok(())
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+// TEST: GW-I-414
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_414_zero_turns_wakes_off(pool: PgPool) -> TestResult {
+    support::run_configured(
+        pool,
+        None,
+        "[tasks]\nwatcher_wakes_per_hour = 0\n",
+        async |f| {
+            let (owner, _cookie) = f.admin().await?;
+            let created = f.conversation(owner.id).await?;
+            let mut runtime = f.runtime(&created).await?;
+            runtime.send_live(&wake("w1", &["a line"], 0, None)).await?;
+            assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
+            assert_eq!(count_turns(f, &created.id).await?, 0);
+            Ok(())
+        },
+    )
+    .await?;
+    Ok(())
+}
