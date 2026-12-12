@@ -3,8 +3,8 @@
 From 18.5.
 
 A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
-without you typing: a **watcher**, which wakes the task when something it waits for happens, and **task messages**,
-which let one of your tasks ask another.
+without you typing: a watcher, which wakes the task when something it waits for happens, and task messages, which
+let one of your tasks ask another.
 
 ## A task that waits: watchers
 Ask in words, for example "Keep an eye on the support chat on the desktop and answer each new message". The agent
@@ -12,12 +12,12 @@ writes a small script that checks for what you asked about and starts it as a wa
 is idle. Each time the script reports something, the task wakes with that report as its next turn: the agent reads it,
 does what it should, for example answers in the chat, and goes idle again. Nothing is spent while nothing happens.
 
-- In the transcript, each watcher's start says **Watcher w1 started:** and its command; a wake shows as a message
-  from **Watcher w1**, never as yours. When a watcher ends, the transcript says why: it exited (and the agent was told),
+- In the transcript, each watcher's start says **Watcher … started: …** with its number (w1, w2…) and its command; a
+  wake shows as a message from **Watcher …**, never as yours. When a watcher ends, the transcript says why: it exited (and the agent was told),
   the agent stopped it, you stopped it, or the task's sandbox ended.
-- While watchers run, the task's header says **Watching: N** with their commands. **Stop watchers** stops them all.
+- While watchers run, the task's header says **Watching: …** with how many there are and their commands. **Stop watchers** stops them all.
 - A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
-  **Goes to the agent when it finishes: Watcher w1**, and **Cancel** drops it.
+  **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it.
 - A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
   your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
