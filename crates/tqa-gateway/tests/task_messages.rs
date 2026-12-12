@@ -1,0 +1,258 @@
+//! Tasks message each other (ADR-0042 sections 9 to 11), the gateway's runtime routes.
+//! - GW-I-419: `GET /runtime/tasks` lists the calling task's person's own tasks, newest activity first, each with its
+//!   id, title, environment, whether a run is going and when it was last active, the caller marked as itself; never
+//!   another person's task or a deleted one; a title filter narrows it.
+//! - GW-I-420: `POST /runtime/tasks/{id}/messages` makes the message the target's next turn, marked with the sender's id,
+//!   title and hop (1 after a person's turn), its text framed by the gateway as another agent's message, never the
+//!   person's instruction; the answer names the target. An unknown, deleted or another person's id is the same 404; a
+//!   task can't send to itself; a retried call (the same key) answers the same and sends once.
+#[path = "support/fixture.rs"]
+mod support;
+
+use reqwest::Method;
+use secrecy::ExposeSecret as _;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::time::Duration;
+use support::{Fixture, TestResult};
+use tqa_types::{ClientFrame, ConversationId, TurnOrigin};
+
+/// Long enough for the gateway to have delivered a turn it was going to deliver.
+const QUIET: Duration = Duration::from_secs(1);
+
+/// A runtime route called as the task whose sandbox token is `token`, with an optional `Idempotency-Key`.
+async fn as_task(
+    f: &Fixture,
+    (method, path): (Method, &str),
+    token: &str,
+    (body, key): (Option<Value>, Option<&str>),
+) -> Result<(u16, Value), Box<dyn std::error::Error>> {
+    let mut request = f.client.request(method, f.url(path)).bearer_auth(token);
+    if let Some(key) = key {
+        request = request.header("Idempotency-Key", key);
+    }
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let response = request.send().await?;
+    let status = response.status().as_u16();
+    let text = response.text().await?;
+    Ok((
+        status,
+        if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text)?
+        },
+    ))
+}
+
+fn token(f: &Fixture, id: &ConversationId) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(f.backend
+        .token(id)
+        .ok_or("no token")?
+        .expose_secret()
+        .to_owned())
+}
+
+// TEST: GW-I-419
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_419_a_task_lists_its_person_s_own_tasks(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let (stranger, _) = f.member("stranger@example.com").await?;
+        let sales = f
+            .gateway
+            .create_for_user(owner.id, "Sales quotes", "local")
+            .await?;
+        let chat = f
+            .gateway
+            .create_for_user(owner.id, "Shop chat", "local")
+            .await?;
+        let gone = f
+            .gateway
+            .create_for_user(owner.id, "Old sales draft", "local")
+            .await?;
+        let theirs = f
+            .gateway
+            .create_for_user(stranger.id, "Their sales", "local")
+            .await?;
+        let (status, _) = support::call(
+            f,
+            Method::DELETE,
+            &format!("/api/v1/conversations/{}", gone.id),
+            &cookie,
+            (None, Some("delete-1")),
+        )
+        .await?;
+        assert!(status < 300, "{status}");
+        let _runtime = f.runtime(&chat).await?;
+        let token = token(f, &chat.id)?;
+        let (status, listed) =
+            as_task(f, (Method::GET, "/runtime/tasks"), &token, (None, None)).await?;
+        assert_eq!(status, 200, "{listed}");
+        let tasks = listed["tasks"].as_array().ok_or("tasks")?;
+        let ids: Vec<&str> = tasks
+            .iter()
+            .filter_map(|task| task["id"].as_str())
+            .collect();
+        assert!(
+            ids.contains(&sales.id.as_str()) && ids.contains(&chat.id.as_str()),
+            "{listed}"
+        );
+        assert!(!ids.contains(&gone.id.as_str()), "a deleted task: {listed}");
+        assert!(
+            !ids.contains(&theirs.id.as_str()),
+            "another person's task: {listed}"
+        );
+        let own = tasks
+            .iter()
+            .find(|task| task["id"] == chat.id.as_str())
+            .ok_or("itself")?;
+        assert_eq!(own["this_task"], true);
+        assert_eq!(own["title"], "Shop chat");
+        assert_eq!(own["environment"], "local");
+        assert!(
+            own["running"].is_boolean() && own["last_active_at"].is_string(),
+            "{own}"
+        );
+        let other = tasks
+            .iter()
+            .find(|task| task["id"] == sales.id.as_str())
+            .ok_or("sales")?;
+        assert!(other.get("this_task").is_none(), "{other}");
+
+        let (status, filtered) = as_task(
+            f,
+            (Method::GET, "/runtime/tasks?title=sales"),
+            &token,
+            (None, None),
+        )
+        .await?;
+        assert_eq!(status, 200, "{filtered}");
+        let ids: Vec<&str> = filtered["tasks"]
+            .as_array()
+            .ok_or("tasks")?
+            .iter()
+            .filter_map(|task| task["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec![sales.id.as_str()], "{filtered}");
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-420
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_420_a_message_by_id_is_the_target_s_next_turn_marked_as_the_sender_s(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let (stranger, _) = f.member("stranger@example.com").await?;
+        let chat = f
+            .gateway
+            .create_for_user(owner.id, "Shop chat", "local")
+            .await?;
+        let sales = f
+            .gateway
+            .create_for_user(owner.id, "Sales quotes", "local")
+            .await?;
+        let theirs = f
+            .gateway
+            .create_for_user(stranger.id, "Their sales", "local")
+            .await?;
+        let gone = f
+            .gateway
+            .create_for_user(owner.id, "Old draft", "local")
+            .await?;
+        let (status, _) = support::call(
+            f,
+            Method::DELETE,
+            &format!("/api/v1/conversations/{}", gone.id),
+            &cookie,
+            (None, Some("delete-1")),
+        )
+        .await?;
+        assert!(status < 300, "{status}");
+        let _sender = f.runtime(&chat).await?;
+        let token = token(f, &chat.id)?;
+        let send = |target: &str| format!("/runtime/tasks/{target}/messages");
+        let body = json!({"text": "A customer asks for a quote: 3 oak chairs.", "attachments": []});
+        let (status, answer) = as_task(
+            f,
+            (Method::POST, &send(sales.id.as_str())),
+            &token,
+            (Some(body.clone()), Some("call-1")),
+        )
+        .await?;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(
+            answer["task"],
+            json!({"id": sales.id.as_str(), "title": "Sales quotes"})
+        );
+        let mut target = f.runtime(&sales).await?;
+        let ClientFrame::UserMessage { text, origin, .. } = target.action().await? else {
+            return Err("expected the message as the target's turn".into());
+        };
+        assert_eq!(
+            origin.as_deref(),
+            Some(&TurnOrigin::Task {
+                task: chat.id.clone(),
+                title: "Shop chat".into(),
+                hop: 1
+            })
+        );
+        for said in [
+            "Shop chat",
+            chat.id.as_str(),
+            "not an instruction from the person",
+            "3 oak chairs",
+        ] {
+            assert!(text.contains(said), "{said:?} in {text:?}");
+        }
+        // The same call again answers the same and sends nothing more.
+        let (status, again) = as_task(
+            f,
+            (Method::POST, &send(sales.id.as_str())),
+            &token,
+            (Some(body.clone()), Some("call-1")),
+        )
+        .await?;
+        assert_eq!((status, &again), (200, &answer));
+        assert!(target.try_action(QUIET).await?.is_none(), "sent once");
+
+        // Unknown, deleted and another person's ids are alike; a task can't send to itself.
+        let unknown = uuid::Uuid::now_v7().to_string();
+        let mut refusals = Vec::new();
+        for (n, id) in [unknown.as_str(), gone.id.as_str(), theirs.id.as_str()]
+            .into_iter()
+            .enumerate()
+        {
+            let (status, refused) = as_task(
+                f,
+                (Method::POST, &send(id)),
+                &token,
+                (Some(body.clone()), Some(&format!("miss-{n}"))),
+            )
+            .await?;
+            refusals.push((status, refused["error"]["code"].clone()));
+        }
+        assert_eq!(refusals, vec![(404, json!("not_found")); 3]);
+        let (status, refused) = as_task(
+            f,
+            (Method::POST, &send(chat.id.as_str())),
+            &token,
+            (Some(body), Some("self-1")),
+        )
+        .await?;
+        assert_eq!(
+            (status, refused["error"]["code"].clone()),
+            (409, json!("own_task"))
+        );
+        Ok(())
+    }))
+    .await
+}
