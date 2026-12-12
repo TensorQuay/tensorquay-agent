@@ -1,0 +1,41 @@
+# Watchers and task messages: a task that waits, and tasks that talk
+<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422. -->
+From 18.5.
+
+A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
+without you typing: a **watcher**, which wakes the task when something it waits for happens, and **task messages**,
+which let one of your tasks ask another.
+
+## A task that waits: watchers
+Ask in words, for example "Keep an eye on the support chat on the desktop and answer each new message". The agent
+writes a small script that checks for what you asked about and starts it as a watcher. Its run then ends, and the task
+is idle. Each time the script reports something, the task wakes with that report as its next turn: the agent reads it,
+does what it should, for example answers in the chat, and goes idle again. Nothing is spent while nothing happens.
+
+- In the transcript, each watcher's start says **Watcher w1 started:** and its command; a wake shows as a message
+  from **Watcher w1**, never as yours. When a watcher ends, the transcript says why: it exited (and the agent was told),
+  the agent stopped it, you stopped it, or the task's sandbox ended.
+- While watchers run, the task's header says **Watching: N** with their commands. **Stop watchers** stops them all.
+- A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
+  **Goes to the agent when it finishes: Watcher w1**, and **Cancel** drops it.
+- A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
+  your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
+- Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
+  told once, and later wakes are dropped until the hour has passed.
+
+## Tasks that talk: task messages
+A task's agent can list your tasks and send one of them a message, with files from its workspace attached as your own
+uploads would be. Ask in words, for example "When a quote request comes in, ask the Sales quotes task for a price and
+send them the customer's photo". The agent finds the other task's id with its task list and sends to that id.
+
+- The message becomes the other task's next turn; if that task is working, it waits for the run's end. It shows as
+  **From task** and the sending task's title, never as yours, and the agent is told it is another task's message, not
+  your instruction. Attached files are in its `uploads/` folder, as yours would be.
+- The sending task's step reads **Messaged another of your tasks**; the answer, if the other task sends one back, is
+  the sender's next turn, marked the same way.
+- A task reaches only your own tasks: never another person's, even in a shared workspace, a deleted task or a helper.
+  A helper can neither list nor send: it works for its lead.
+- Tasks can pass 3 messages back and forth in a row; the fourth is refused until you write to one of them or a watcher
+  wakes it, so two agents can't keep each other busy without you.
+- Your administrator bounds how many messages a task may send in an hour (60 by default), and can turn task messages
+  off.
