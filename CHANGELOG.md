@@ -25,8 +25,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **An image registry that doesn't answer in time no longer stops an install (REL-U-018).** Pulling the images
   (`deploy/pull-images.sh`, and so the installer) and adding microVMs (`deploy/microvms.sh`) stopped at the first
   timeout from the registry: in our own check of the published 18.4.0, one such timeout stopped adding microVMs, and the
-  same pull passed a minute later. Now a pull that times out or loses its connection is tried once more after 10
-  seconds, saying so; any other refusal, such as a release that doesn't exist, still stops at once with Docker's words.
+  same pull passed a minute later. Now a pull that times out, loses its connection or finds the registry briefly
+  unavailable is tried once more after 10 seconds, saying so; any other refusal, such as a release that doesn't exist,
+  still stops at once with Docker's words.
 
 ## 18.4.0 (12 December 2026)
 

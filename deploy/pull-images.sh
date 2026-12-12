@@ -55,12 +55,15 @@ if [ "$microvms" = 1 ]; then
   fi
 fi
 
-# A registry that didn't answer in time or dropped the connection, in the container engine's words: the pull is tried
-# once more after 10 s (REL-U-018; 18.4.0's release check met one such timeout, and the registry answered at once a
-# minute later). Any other failure (no such release, no access) is final at once. deploy/tools/shell.py's
-# TRANSIENT_PULL holds the same words, for the installer's and deploy/microvms.sh's own pulls.
+# A registry that didn't answer in time, dropped the connection or was briefly unavailable (502, 503, 504), in the
+# container engine's words: the pull is tried once more after 10 s (REL-U-018; 18.4.0's release check met one such
+# timeout, and the registry answered at once a minute later). Any other failure (no such release, no access) is final
+# at once. deploy/tools/shell.py's TRANSIENT_PULL holds the same words, for the installer's and deploy/microvms.sh's
+# own pulls.
 transient='timeout awaiting response headers|TLS handshake timeout|Client\.Timeout exceeded'
-transient+='|i/o timeout|connection reset by peer'
+transient+='|i/o timeout|context deadline exceeded|request canceled while waiting for connection'
+transient+='|connection reset by peer|unexpected EOF'
+transient+='|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout'
 
 # pull_image REF: docker pull, once more on a transient failure (said on stderr, which the installer shows if it fails).
 pull_image() {

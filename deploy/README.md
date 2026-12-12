@@ -91,9 +91,9 @@ the digest the registry gives, tags the runtimes as the build does, so the envir
 way, and prints the three `export` lines step 1 needs. `--workstation` and `--desktop` work as for the build below.
 It needs no build tools and takes a few minutes. `--fake-model` also pulls the scripted test model, tagged
 `tqa-fake-model:local` as the build tags it (releases after 18.2.0; earlier ones build it). Releases before 18.0 have no
-prebuilt images. If the registry doesn't answer in time or drops the connection, it says so and tries that image once
-more after 10 seconds, as the installer and `deploy/microvms.sh` do with their own pulls (from 18.4.1); any other
-refusal stops it at once with Docker's words.
+prebuilt images. If the registry doesn't answer in time, drops the connection or is briefly unavailable, it says so and
+tries that image once more after 10 seconds, as the installer and `deploy/microvms.sh` do with their own pulls (from
+18.4.1); any other refusal stops it at once with Docker's words.
 
 **Or build them** on the machine that runs the stack, every image from this checkout's source. From the repository
 root:

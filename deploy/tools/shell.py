@@ -10,12 +10,15 @@ import sys
 STDERR_TAIL_LINES = 40
 # The generated database password and bootstrap token, and the harness's stack password.
 SECRET_NAMES = ("TQA_POSTGRES_PASSWORD", "TQA_BOOTSTRAP_TOKEN", "TQA_STACK_PASSWORD")
-# A registry that didn't answer in time or dropped the connection, in the container engine's words (18.4.0's release
-# check met one: "net/http: timeout awaiting response headers", and the registry answered at once a minute later). A
-# pull that fails so is tried once more after PULL_RETRY_SECONDS (REL-U-018); any other failure (no such release, no
-# access) is final at once. deploy/pull-images.sh matches the same words.
+# A registry that didn't answer in time, dropped the connection or was briefly unavailable (502, 503, 504), in the
+# container engine's words (18.4.0's release check met one: "net/http: timeout awaiting response headers", and the
+# registry answered at once a minute later). A pull that fails so is tried once more after PULL_RETRY_SECONDS
+# (REL-U-018); any other failure (no such release, no access) is final at once. deploy/pull-images.sh matches the same
+# words.
 TRANSIENT_PULL = re.compile(r"timeout awaiting response headers|TLS handshake timeout|Client\.Timeout exceeded|"
-                            r"i/o timeout|connection reset by peer")
+                            r"i/o timeout|context deadline exceeded|request canceled while waiting for connection|"
+                            r"connection reset by peer|unexpected EOF|"
+                            r"502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout")
 PULL_RETRY_SECONDS = 10
 
 

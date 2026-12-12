@@ -149,12 +149,21 @@ class PullImagesTests(unittest.TestCase):
                      'Get "https://ghcr.io/v2/": net/http: request canceled (Client.Timeout exceeded while awaiting '
                      'headers)',
                      'Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 192.0.2.53:53: read udp: i/o timeout',
-                     'read tcp 192.0.2.2:51234->192.0.2.34:443: read: connection reset by peer'):
+                     'read tcp 192.0.2.2:51234->192.0.2.34:443: read: connection reset by peer',
+                     'failed to copy: httpReadSeeker: failed open: failed to do request: Get "https://pkg-containers.'
+                     'githubusercontent.com/...": context deadline exceeded',
+                     'Get "https://ghcr.io/v2/": net/http: request canceled while waiting for connection',
+                     'error pulling image configuration: download failed after attempts=6: unexpected EOF',
+                     'unexpected status from HEAD request to https://ghcr.io/v2/x/manifests/1: 502 Bad Gateway',
+                     'received unexpected HTTP status: 503 Service Unavailable',
+                     'unexpected status from GET request to https://ghcr.io/v2/x/blobs/y: 504 Gateway Timeout'):
             with self.subTest(said=said):
                 self.assertTrue(shell.TRANSIENT_PULL.search(said))
                 self.assertTrue(subprocess.run(["grep", "-qE", words], input=said, text=True).returncode == 0)
         for said in ("manifest unknown", "denied", "pull access denied for x, repository does not exist",
-                     "timed out after 3600 s", "no space left on device"):
+                     "timed out after 3600 s", "no space left on device",
+                     "unexpected status from HEAD request to https://ghcr.io/v2/x/manifests/1: 401 Unauthorized",
+                     "unexpected status from GET request to https://ghcr.io/v2/x/manifests/1: 404 Not Found"):
             with self.subTest(said=said):
                 self.assertFalse(shell.TRANSIENT_PULL.search(said))
                 self.assertTrue(subprocess.run(["grep", "-qE", words], input=said, text=True).returncode == 1)
