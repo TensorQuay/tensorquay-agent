@@ -26613,7 +26613,9 @@
                 "channel_post",
                 "channel_read",
                 "channel_wait",
-                "task_claim"
+                "task_claim",
+                "list_tasks",
+                "send_to_task"
               ]
             },
             "description": "Built-in tools allowed; absent means every built-in tool, [] none."
@@ -26797,7 +26799,9 @@
                 "channel_post",
                 "channel_read",
                 "channel_wait",
-                "task_claim"
+                "task_claim",
+                "list_tasks",
+                "send_to_task"
               ]
             },
             "description": "Built-in tools allowed; absent means every built-in tool, [] none."

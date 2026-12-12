@@ -185,6 +185,23 @@ fn gw_u_049_limits_and_shapes_have_their_reasons() {
     assert_eq!(refused("skills", json!("all")), None);
 }
 
+// TEST: GW-U-249
+#[test]
+fn gw_u_249_a_profile_may_list_the_task_tools() -> Result<()> {
+    let mut profile = full();
+    profile["tools"] = json!(["read_file", "list_tasks", "send_to_task"]);
+    let accepted = checked(profile).map_err(|refusal| format!("{refusal:?}"))?;
+    assert_eq!(accepted.tools.as_ref().map(Vec::len), Some(3));
+    for name in ["list_task", "send_to_tasks", "tasks"] {
+        assert_eq!(
+            refused("tools", json!([name])),
+            Some(("tools", InvalidReason::UnknownReference)),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
 // TEST: GW-U-066
 #[test]
 fn gw_u_066_a_profile_may_list_the_channel_tools() -> Result<()> {

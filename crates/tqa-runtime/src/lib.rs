@@ -23,6 +23,7 @@ mod screen_store;
 mod session;
 mod shell;
 mod supervisor;
+mod tasks;
 mod teams;
 mod time;
 mod wall_clock;

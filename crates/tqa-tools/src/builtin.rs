@@ -57,10 +57,13 @@ pub const BUILTIN_TOOL_NAMES: [&str; 11] = [
 pub const CHANNEL_TOOL_NAMES: [&str; 4] =
     ["channel_post", "channel_read", "channel_wait", "task_claim"];
 
-/// Whether a profile's tool allow-list may name `name`: a built-in tool or a channel tool (ADR-0012, ADR-0014).
+/// Whether a profile's tool allow-list may name `name`: a built-in tool, a channel tool or a task tool (ADR-0012,
+/// ADR-0014, ADR-0042).
 #[must_use]
 pub fn profile_tool(name: &str) -> bool {
-    BUILTIN_TOOL_NAMES.contains(&name) || CHANNEL_TOOL_NAMES.contains(&name)
+    BUILTIN_TOOL_NAMES.contains(&name)
+        || CHANNEL_TOOL_NAMES.contains(&name)
+        || tasks::TASK_TOOL_NAMES.contains(&name)
 }
 
 /// What the model is told about a paging tool's `cursor`, sent with its schema (TOOL-U-051): it's opaque and never a
