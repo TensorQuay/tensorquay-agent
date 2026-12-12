@@ -114,6 +114,8 @@ class FakeSystem:
         self.environments.append(env)
         if args == ["docker", "info", "--format", "{{.SecurityOptions}}"]:
             return "[name=seccomp,profile=builtin" + (" name=rootless" if self.rootless else "") + "]\n"
+        if args == ["docker", "info", "--format", "{{.SystemTime}}"]:
+            return "2026-12-12T10:30:40.5+08:00\n"
         if args[:2] == ["docker", "run"] and "stat" in args:
             # As toybox's stat answers: the group of the one file named, and a refusal without one.
             if self.group_fails or args[-4:] != ["stat", "-c", "%g", "/var/run/docker.sock"]:

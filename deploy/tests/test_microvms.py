@@ -106,6 +106,26 @@ class FakeSystem:
         return "agent"
 
 
+class RestartFails(FakeSystem):
+    """The scripted host whose gateway exits at the restart, with two Docker networks."""
+
+    def run(self, args, *, env=None, capture=False, timeout=None):
+        args = list(args)
+        if args[:2] == ["docker", "compose"] and "up" in args:
+            self.commands.append(args)
+            raise shell.CommandFailed(args, 1, "container tqa-gateway exited (1)")
+        if args[:3] == ["docker", "network", "ls"]:
+            self.commands.append(args)
+            return "bridge\ntqa-sandboxes-old\n"
+        if args[:3] == ["docker", "network", "inspect"]:
+            self.commands.append(args)
+            return "bridge\t\t\t203.0.113.0/24 \ntqa-sandboxes-old\t\ttqa-sandboxes-old\t192.0.2.8/29 \n"
+        if args == ["docker", "info", "--format", "{{.SystemTime}}"]:
+            self.commands.append(args)
+            return "2026-12-12T10:35:01.5+08:00\n"
+        return super().run(args, env=env, capture=capture, timeout=timeout)
+
+
 class MicroVMsTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -295,6 +315,22 @@ class MicroVMsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(said[-2:], [microvms.LICENCES, said[-1]])
         self.assertIn("Would pull", said[-1])
+
+    # TEST: INST-U-005
+    def test_a_restart_that_fails_says_the_gateways_first_error_and_the_network_it_names(self):
+        log = ('{"level":"ERROR","fields":{"message":"the sandbox network pool overlaps an existing network or route",'
+               '"conflict":"192.0.2.8/29","pool":"10.213.0.0/16"}}\n'
+               '{"level":"ERROR","fields":{"message":"a start-up step failed","step":"sandbox backend"}}\n')
+        system = RestartFails(log=log)
+        code, said = self.run_it(system)
+        self.assertEqual(code, 3)
+        self.assertEqual(said[-2:], ["The gateway says: the sandbox network pool overlaps an existing network or route "
+                                     "(conflict 192.0.2.8/29, pool 10.213.0.0/16)",
+                                     "192.0.2.8/29 is Docker's network tqa-sandboxes-old, made by TensorQuay for "
+                                     "tqa-sandboxes-old: if nothing needs it, docker network rm tqa-sandboxes-old "
+                                     "removes it."])
+        logs = next(command for command in system.commands if "logs" in command)
+        self.assertEqual(logs[logs.index("--since") - 1:logs.index("--since")], ["--no-log-prefix"])
 
 
 if __name__ == "__main__":
