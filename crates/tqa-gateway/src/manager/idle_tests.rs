@@ -134,7 +134,7 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
     tokio::time::advance(window * 3).await;
     assert!(!idle.expired(window), "its watcher runs");
     idle.observe(&at("2026-12-12T10:40:00Z", ended("w1")))?;
-    tokio::time::advance(window - Duration::from_secs(1)).await;
+    tokio::time::advance(window.saturating_sub(Duration::from_secs(1))).await;
     assert!(
         !idle.expired(window),
         "idle time counts from the watcher's end"
