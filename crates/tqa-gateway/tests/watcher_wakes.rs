@@ -7,6 +7,7 @@
 //! - GW-I-415: a sandbox whose watcher runs keeps its slot: no eviction for queued work until the watcher ends.
 //! - GW-I-416: a watcher's turn never reaches a runtime below 17: an older sandbox is replaced, else the turn withdrawn.
 //! - GW-I-417: the person lists a task's running watchers and stops them; a runtime below 17 is sent nothing.
+//! - GW-I-418: a watcher's turn waiting behind a run is listed with its origin, and its owner may cancel it.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -523,6 +524,70 @@ async fn gw_i_417_the_person_sees_and_stops_a_task_s_watchers(pool: PgPool) -> T
         assert!(
             old.try_action(QUIET).await?.is_none(),
             "a runtime below 17 was sent watchers.stop"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-418
+/// A watcher's turn waiting behind a run is listed as the watcher's (ADR-0042): the queued list carries its `origin`, so
+/// a client never shows the gateway's sentence as the person's message; the task's owner may cancel it, as their own.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_418_a_waiting_watcher_turn_is_listed_as_the_watcher_s(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        runtime
+            .send(&lifecycle(
+                1,
+                Event::RunStarted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        f.until_sequence(&created.id, 1).await?;
+        runtime
+            .send_live(&wake("w1", &["Anna: are you open?"], 0, None))
+            .await?;
+        turns_reach(f, &created.id, 1).await?;
+        let path = format!("/api/v1/conversations/{}/messages/queued", created.id);
+        let (status, listed) =
+            support::call(f, reqwest::Method::GET, &path, &cookie, (None, None)).await?;
+        assert_eq!(status, 200, "{listed}");
+        let items = listed["items"].as_array().ok_or("items")?;
+        assert_eq!(items.len(), 1, "{listed}");
+        assert_eq!(items[0]["state"], "held");
+        assert_eq!(
+            items[0]["origin"],
+            serde_json::json!({"kind": "watcher", "watcher": "w1"})
+        );
+        let id = items[0]["id"].as_str().ok_or("id")?;
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::DELETE,
+            &format!("{path}/{id}"),
+            &cookie,
+            (None, None),
+        )
+        .await?;
+        assert!(
+            status < 300,
+            "the owner cancels the watcher's turn: {status}"
+        );
+        runtime
+            .send(&lifecycle(
+                2,
+                Event::RunCompleted {
+                    run_id: "run-1".parse()?,
+                },
+            ))
+            .await?;
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "a cancelled turn isn't delivered"
         );
         Ok(())
     }))
