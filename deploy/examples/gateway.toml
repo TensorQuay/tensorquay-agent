@@ -42,6 +42,9 @@ HOME = "/tmp"
 # route (counted in Usage with the task). A person's rename is never replaced. On by default:
 # [tasks]
 # auto_title = true
+# A task's watchers (`tqa-watch` in its sandbox) wake it with what they print: at most this many times in any hour,
+# then once more to say so. 0 turns watcher wakes off:
+# watcher_wakes_per_hour = 60
 
 [web]
 upstream = "http://web:3000"

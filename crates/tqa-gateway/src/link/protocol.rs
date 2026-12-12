@@ -93,6 +93,8 @@ pub(crate) enum Received {
         last: bool,
         data: String,
     },
+    /// A watcher's wake (ADR-0042): it becomes the task's next turn, never journaled or sent to clients.
+    Wake(Box<crate::watchers::Wake>),
     /// The runtime refused a message as busy: the turn of held messages goes back to waiting when it was one
     /// (GW-I-129); otherwise the refusal reaches clients as any other.
     Busy(Box<ServerFrame>),
@@ -116,6 +118,64 @@ fn not_from_a_runtime(frame: &ServerFrame) -> Option<&'static str> {
     }
 }
 
+/// A frame answered here, never journaled or sent to clients; any other comes back.
+#[expect(
+    clippy::result_large_err,
+    reason = "every journaled frame comes back: boxing it would allocate for each one on the link's hot path"
+)]
+fn answered_here(
+    conversation: &ConversationId,
+    frame: ServerFrame,
+) -> Result<Received, ServerFrame> {
+    match frame {
+        ServerFrame::Heartbeat { run_id } => Ok(Received::Heartbeat(run_id)),
+        ServerFrame::TaskWake {
+            watcher,
+            lines,
+            left_out,
+            exit,
+        } => Ok(Received::Wake(Box::new(crate::watchers::Wake {
+            watcher,
+            lines,
+            left_out,
+            exit,
+        }))),
+        ServerFrame::WorkspaceReply(reply) => Ok(Received::Workspace(Box::new(reply))),
+        ServerFrame::ScreenUpload {
+            id,
+            chunk,
+            last,
+            data,
+        } => Ok(Received::ScreenUpload {
+            id,
+            chunk,
+            last,
+            data,
+        }),
+        // Sign out everywhere's answer (ADR-0039): to the sign-out waiting for it, never to clients or the journal.
+        ServerFrame::ScreenSignOutDone { ok, reason, ready } => {
+            crate::screen::answered(conversation, ok, reason, ready);
+            Ok(Received::Accepted)
+        }
+        // A desktop run's end reset is over (ADR-0039 section 6): a Take over waiting for it gets control.
+        ServerFrame::ScreenReset { ok, ready, kept } => {
+            if !ok {
+                tracing::warn!(
+                    "the runtime couldn't empty the desktop browser's profile after a run"
+                );
+            }
+            crate::screen::reset_done(conversation, ok, ready, kept);
+            Ok(Received::Accepted)
+        }
+        frame @ ServerFrame::Error {
+            code: tqa_types::ErrorCode::Busy,
+            seq: None,
+            ..
+        } => Ok(Received::Busy(Box::new(frame))),
+        frame => Err(frame),
+    }
+}
+
 pub(crate) async fn receive(
     store: &dyn FrameSink,
     conversation: &ConversationId,
@@ -126,43 +186,9 @@ pub(crate) async fn receive(
     if let Some(why) = not_from_a_runtime(&frame) {
         return Err(GatewayError::Forbidden(why));
     }
-    let frame = match frame {
-        ServerFrame::Heartbeat { run_id } => return Ok(Received::Heartbeat(run_id)),
-        ServerFrame::WorkspaceReply(reply) => return Ok(Received::Workspace(Box::new(reply))),
-        ServerFrame::ScreenUpload {
-            id,
-            chunk,
-            last,
-            data,
-        } => {
-            return Ok(Received::ScreenUpload {
-                id,
-                chunk,
-                last,
-                data,
-            });
-        }
-        // Sign out everywhere's answer (ADR-0039): to the sign-out waiting for it, never to clients or the journal.
-        ServerFrame::ScreenSignOutDone { ok, reason, ready } => {
-            crate::screen::answered(conversation, ok, reason, ready);
-            return Ok(Received::Accepted);
-        }
-        // A desktop run's end reset is over (ADR-0039 section 6): a Take over waiting for it gets control.
-        ServerFrame::ScreenReset { ok, ready, kept } => {
-            if !ok {
-                tracing::warn!(
-                    "the runtime couldn't empty the desktop browser's profile after a run"
-                );
-            }
-            crate::screen::reset_done(conversation, ok, ready, kept);
-            return Ok(Received::Accepted);
-        }
-        frame @ ServerFrame::Error {
-            code: tqa_types::ErrorCode::Busy,
-            seq: None,
-            ..
-        } => return Ok(Received::Busy(Box::new(frame))),
-        frame => frame,
+    let frame = match answered_here(conversation, frame) {
+        Ok(received) => return Ok(received),
+        Err(frame) => frame,
     };
     if let ServerFrame::SessionReady {
         conversation_id, ..

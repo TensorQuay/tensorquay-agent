@@ -53,6 +53,7 @@ mod stream;
 )]
 mod teams;
 mod telemetry;
+mod watchers;
 mod web;
 mod wire;
 mod workspaces;
