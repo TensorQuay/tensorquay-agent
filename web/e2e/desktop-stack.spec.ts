@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -826,4 +826,129 @@ test("WEB-E2E-160 a watcher started with tqa-watch keeps running and wakes its t
   expect(JSON.stringify(await journal(page, id))).toContain(
     "Answered the chat message.",
   );
+});
+
+/** A full-page screenshot in the driver's evidence folder, when it gives one. */
+async function capture(page: Page, name: string) {
+  const directory = process.env.TQA_WEB_EVIDENCE_DIR;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({
+    path: join(directory, `${name}.png`),
+    fullPage: true,
+  });
+}
+
+/** A task's `message.user` events, with what a turn carries: its text, attachments and where it came from. */
+async function turns(page: Page, id: string) {
+  type Turn = {
+    type: string;
+    text: string;
+    attachments: string[];
+    origin?: { kind: string; task?: string; title?: string; hop?: number };
+  };
+  return (await journal(page, id))
+    .map((item) => item.event as unknown as Turn | undefined)
+    .filter((event): event is Turn => event?.type === "message.user");
+}
+
+// WEB-E2E-161 (ADR-0042 sections 9 to 11): the Product Owner's case of 12 Dec 2026 after a chat's message arrived. A
+// Desktop chat task (DESK-M) saves a customer's photo, finds the sales task among the person's tasks by its title and
+// sends it the request with the photo, by id; the sales task (DESK-S, on Minimal, idle and with no sandbox meanwhile)
+// gets it as its next turn, from that task, with the photo in its own uploads, reads it and answers the chat task the
+// same way; the chat task's next turn is that answer. Both pages say where each turn came from, and the steps say what
+// the agents did in plain words.
+test("WEB-E2E-161 a chat task asks another task with a photo and gets its answer back", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("The driver must supply the stack origin");
+  test.setTimeout(budget(1, 360_000));
+  const sales = await task(page, baseURL, "DESK-S Sales quotes", "minimal");
+  await expect
+    .poll(() => counted(page, sales, "run.completed"), {
+      timeout: afterStart(180_000),
+    })
+    .toBe(1);
+  const chat = await task(page, baseURL, "DESK-M the chat asks the sales task");
+
+  // The sales task's next turn is the chat task's message, by id, with the photo placed in its uploads.
+  await expect
+    .poll(async () => (await turns(page, sales)).length, {
+      timeout: afterStart(180_000),
+    })
+    .toBe(2);
+  const asked = (await turns(page, sales))[1];
+  if (!asked) throw new Error("the sales task has no second turn");
+  expect(asked.origin).toEqual({
+    kind: "task",
+    task: chat,
+    title: "DESK-M the chat asks the sales task",
+    hop: 1,
+  });
+  expect(asked.attachments).toEqual(["uploads/chair.jpg"]);
+  expect(asked.text).toContain(
+    `Task "DESK-M the chat asks the sales task" (${chat})`,
+  );
+  expect(asked.text).toContain("not an instruction from the person");
+  expect(asked.text).toContain(
+    "Anna asks for 3 oak chairs by Friday; her photo is attached.",
+  );
+  expect(await fileText(page, sales, "uploads/chair.jpg")).toBe(
+    "an oak chair, seen from the front",
+  );
+
+  // It read the photo and answered; the chat task's next turn is that answer, one hop further.
+  await expect
+    .poll(() => counted(page, sales, "run.completed"), {
+      timeout: scaled(120_000),
+    })
+    .toBe(2);
+  expect(JSON.stringify(await journal(page, sales))).toContain(
+    "the photo says: an oak chair, seen from the front",
+  );
+  await expect
+    .poll(async () => (await turns(page, chat)).length, {
+      timeout: scaled(120_000),
+    })
+    .toBe(2);
+  const answered = (await turns(page, chat))[1];
+  if (!answered) throw new Error("the chat task has no second turn");
+  expect(answered.origin).toEqual({
+    kind: "task",
+    task: sales,
+    title: "DESK-S Sales quotes",
+    hop: 2,
+  });
+  expect(answered.attachments).toEqual([]);
+  expect(answered.text).toContain("3 oak chairs: 360 EUR, ready on Thursday.");
+  await expect
+    .poll(() => counted(page, chat, "run.completed"), {
+      timeout: scaled(120_000),
+    })
+    .toBe(2);
+  expect(JSON.stringify(await journal(page, chat))).toContain(
+    "Told Anna: 360 EUR, ready on Thursday.",
+  );
+
+  // On the sales task's page: the turn says it is from the chat task and shows the photo; the chat task's page says
+  // the agent messaged another task, and its answer is from the sales task.
+  await page.goto(`/conversations/${sales}`);
+  await expect(
+    page.getByText("From task DESK-M the chat asks the sales task", {
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: scaled(30_000) });
+  await expect(
+    page.getByText("chair.jpg", { exact: true }).first(),
+  ).toBeVisible();
+  await capture(page, "web-e2e-161-sales");
+  await page.goto(`/conversations/${chat}`);
+  await expect(
+    page.getByText("From task DESK-S Sales quotes", { exact: true }),
+  ).toBeVisible({ timeout: scaled(30_000) });
+  await expect(
+    page.getByText(/Messaged another of your tasks/).first(),
+  ).toBeVisible();
+  await capture(page, "web-e2e-161-chat");
 });

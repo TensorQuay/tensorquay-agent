@@ -47,7 +47,8 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(scenario["select"], "prompt")
         phrases = {reply["when"] for reply in scenario["responses"]}
         self.assertEqual({phrase.split(" ")[0] for phrase in phrases},
-                         {"DESK-A", "DESK-B", "DESK-C", "DESK-D", "DESK-E", "DESK-G", "DESK-H", "DESK-I", "DESK-W"})
+                         {"DESK-A", "DESK-B", "DESK-C", "DESK-D", "DESK-E", "DESK-G", "DESK-H", "DESK-I", "DESK-M",
+                          "DESK-S", "DESK-W"})
         fields = {"action", "ref", "text", "keys", "ms", "direction", "amount"}
         for reply in scenario["responses"]:
             for event in reply["events"]:
