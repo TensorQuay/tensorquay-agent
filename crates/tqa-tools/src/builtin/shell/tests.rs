@@ -157,11 +157,19 @@ async fn tool_u_006_a_command_past_its_limit_returns_what_it_printed()
     let Err(error @ ToolError::CommandTimeout(_)) = result else {
         return Err(format!("expected a command timeout, got {result:?}").into());
     };
-    assert_eq!(
-        error.model_message(),
-        "timeout: the command was stopped after 500 ms, the limit when timeout_ms isn't set. A slow command, such as \
-         an install or a build, can ask for up to 600000 (10 minutes) with timeout_ms. What it printed before it was \
-         stopped:\none\n[stderr] two\n"
+    // The two streams are read as their lines arrive, and which pipe is read first is the scheduler's: on a busy
+    // runner the error line came first (main's CI, 12 Dec 2026). Both lines, each whole, in either order.
+    let message = error.model_message();
+    let printed = message
+        .strip_prefix(
+            "timeout: the command was stopped after 500 ms, the limit when timeout_ms isn't set. A slow command, such \
+             as an install or a build, can ask for up to 600000 (10 minutes) with timeout_ms. What it printed before \
+             it was stopped:\n",
+        )
+        .ok_or_else(|| format!("the notice is missing: {message:?}"))?;
+    assert!(
+        printed == "one\n[stderr] two\n" || printed == "[stderr] two\none\n",
+        "what it printed: {printed:?}"
     );
     Ok(())
 }

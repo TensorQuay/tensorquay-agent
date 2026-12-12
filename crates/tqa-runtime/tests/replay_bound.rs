@@ -48,11 +48,16 @@ async fn rt_i_011_offline_events_coalesce_and_replay_in_bounded_pages_without_lo
 }
 
 async fn offline_log(f: &Fixture) -> Result<Vec<ServerFrame>, Box<dyn std::error::Error>> {
+    // Every few appends wait for the WAL's sync; on a loaded CI runner one sync outlasted the 5 s I/O bound, which
+    // reports as an Io sink error like a failed write (main's CI, 12 Dec 2026). The bound scales as the fixture's
+    // other liveness bounds do; the replay's own bounds below are unchanged.
+    let mut limits = RuntimeLimits::RECOMMENDED;
+    limits.io_timeout = tqa_testkit::deadline::scaled(limits.io_timeout);
     let mut session = Journal::open(JournalOptions {
         directory: f.directory.path().join("state"),
         wall_clock: Arc::new(FixedWall),
         sleeper: Arc::new(tqa_llm::TokioSleeper),
-        limits: RuntimeLimits::RECOMMENDED,
+        limits,
         workspace_sync: None,
         testing: tqa_runtime::testing::TestingHooks::default(),
     })
@@ -70,8 +75,8 @@ async fn offline_log(f: &Fixture) -> Result<Vec<ServerFrame>, Box<dyn std::error
         }
         count
     });
-    for _ in 0..EVENTS {
-        session
+    for n in 1..=EVENTS {
+        let emitted = session
             .journal
             .emit(
                 Event::SandboxState {
@@ -79,7 +84,12 @@ async fn offline_log(f: &Fixture) -> Result<Vec<ServerFrame>, Box<dyn std::error
                 },
                 EventContext::default(),
             )
-            .await?;
+            .await;
+        if let Err(error) = emitted {
+            // The sink keeps only a code; the journal keeps the cause (a deadline, a write, a sync).
+            let cause = session.journal.take_failure();
+            return Err(format!("event {n} was not journaled: {error:?}, cause {cause:?}").into());
+        }
     }
     assert!(session.changes.has_changed()?);
     assert!(
