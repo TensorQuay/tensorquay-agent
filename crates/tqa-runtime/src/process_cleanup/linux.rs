@@ -103,12 +103,13 @@ impl Reaper {
 }
 
 fn reap_pass(limit: usize, supervised: &SupervisedGroups) -> Result<Pass, RuntimeError> {
-    // A recorded MCP server's or the browser's leader and its group are left alone, and in a desktop session so are
+    // A recorded MCP server's, watcher's or the browser's leader and its group's members (an orphan of theirs included)
+    // are left alone, and in a desktop session so are
     // the display's clients (an application the agent opened) and, until a later decision, orphans too young to have
     // become one; every other direct child is killed with its group.
     let mut children: Vec<Child> = children(limit)?
         .into_iter()
-        .filter(|child| !supervised.contains(child.pid.as_raw_nonzero().get()))
+        .filter(|child| !spared(supervised, child.pid))
         .collect();
     let mut deferred = Vec::new();
     if let Some(display) = supervised.display()
@@ -148,11 +149,19 @@ fn decide(
     for child in deferred {
         let same = now.get(&child.pid) == Some(&child.start);
         let raw = child.pid.as_raw_nonzero().get();
-        if same && !supervised.contains(raw) && !super::display::holds(raw, &clients) {
+        if same && !spared(supervised, child.pid) && !super::display::holds(raw, &clients) {
             kill(child.pid)?;
         }
     }
     Ok(())
+}
+
+/// Whether the reaper leaves direct child `pid` alone: a recorded leader or a member of its group.
+fn spared(supervised: &SupervisedGroups, pid: Pid) -> bool {
+    let group = process::getpgid(Some(pid))
+        .ok()
+        .map(|group| group.as_raw_nonzero().get());
+    supervised.spares(pid.as_raw_nonzero().get(), group)
 }
 
 /// Kills a child with its group (when it has one of its own) and reaps it.
