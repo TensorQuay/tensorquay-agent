@@ -72,6 +72,9 @@ pub(crate) enum Refused {
     /// The command couldn't be started.
     #[error("the watcher couldn't be started: {0}")]
     Spawn(String),
+    /// It had already ended by itself, with this status, when the stop came: its exit wakes the task.
+    #[error("it had already ended by itself ({0}); its end wakes the task")]
+    Ended(String),
 }
 
 /// A running watcher, as `tqa-watch --list` shows it.

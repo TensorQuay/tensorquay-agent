@@ -287,6 +287,29 @@ async fn rt_i_075_a_stop_ends_the_group_and_wakes_nothing() -> TestResult {
 }
 
 // TEST: RT-I-075
+/// A stop that comes just after the watcher exited by itself (its pipes still read, held open by a child it left)
+/// isn't told "stopped": the exit stands, with its wake, and the stop says it had already ended (review of #270, F5).
+#[tokio::test]
+async fn rt_i_075_a_stop_after_the_watcher_s_own_exit_says_it_had_ended() -> TestResult {
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_secs(10))?;
+    watchers.start("sleep 5 & exit 3").await?;
+    next(&mut events).await?;
+    let pid = watchers.list().await.first().ok_or("not listed")?.pid;
+    // Its shell is reaped at its exit; the drain then reads its pipes for a moment.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while std::fs::metadata(format!("/proc/{pid}")).is_ok() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let stopped = watchers.stop("w1", StoppedBy::Agent).await;
+    let (_, event) = next(&mut events).await?;
+    let WatcherEvent::Exited { status, .. } = event else {
+        return Err(format!("expected its exit, got {event:?} (the stop answered {stopped:?})").into());
+    };
+    assert_eq!(stopped, Err(Refused::Ended(status)), "the stop says it had already ended");
+    Ok(())
+}
+
+// TEST: RT-I-075
 /// Stopping every watcher (the sandbox's end, the person's Stop watchers) stops each, each with its event.
 #[tokio::test]
 async fn rt_i_075_stop_all_stops_each_watcher() -> TestResult {
