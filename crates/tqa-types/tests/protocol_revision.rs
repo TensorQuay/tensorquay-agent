@@ -266,5 +266,6 @@ const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
         ("TurnOrigin", "title"),
         ("TurnOrigin", "hop"),
         ("ClientFrame", "watchers.stop"),
+        ("ClientFrame", "watchers"),
     ],
 ];

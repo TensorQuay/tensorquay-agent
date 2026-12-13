@@ -25,6 +25,8 @@ fn served(
         events,
         Arc::new(|_command: &mut tokio::process::Command| {}),
     );
+    // As a session that lets watchers wake the task (RT-I-081).
+    watchers.allow(true);
     let name = format!("tqa-watch-test-{}-{test}", std::process::id());
     let cancel = CancellationToken::new();
     tokio::spawn(serve(bind(&name)?, watchers.clone(), cancel.clone()));

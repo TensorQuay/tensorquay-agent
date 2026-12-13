@@ -29,6 +29,8 @@ fn set_up(gap: Duration) -> Result<SetUp, std::io::Error> {
         send,
         Arc::new(|_command: &mut tokio::process::Command| {}),
     );
+    // As a session that lets watchers wake the task (RT-I-081).
+    watchers.allow(true);
     Ok((watchers, events, spared, dir))
 }
 

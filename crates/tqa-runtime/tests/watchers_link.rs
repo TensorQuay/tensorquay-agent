@@ -14,6 +14,26 @@ async fn ask(name: &str, asked: Request) -> Result<Reply, Box<dyn std::error::Er
     for _ in 0..100 {
         let (name, asked) = (name.to_owned(), asked.clone());
         if let Ok(reply) = tokio::task::spawn_blocking(move || request(&name, &asked)).await? {
+            // The fake gateway counts a registration when the link opens, a moment before the runtime applies the
+            // session; until then a start is refused as off (RT-I-081).
+            if !reply
+                .error
+                .as_deref()
+                .is_some_and(|why| why.starts_with("watchers are off"))
+            {
+                return Ok(reply);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err("the runtime never listened".into())
+}
+
+/// Asks the runtime on `name` once it listens, taking its first answer, a refusal included.
+async fn ask_once(name: &str, asked: Request) -> Result<Reply, Box<dyn std::error::Error>> {
+    for _ in 0..100 {
+        let (name, asked) = (name.to_owned(), asked.clone());
+        if let Ok(reply) = tokio::task::spawn_blocking(move || request(&name, &asked)).await? {
             return Ok(reply);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -237,8 +257,9 @@ fn seq_of(f: &Fixture, name: &str) -> Option<tqa_types::Seq> {
 }
 
 // TEST: RT-I-077
-/// `tqa-watch`'s socket is open before the runtime registers: a watcher started then is journaled after the session's
-/// first environment, never in its place, and the runtime goes on.
+/// `tqa-watch`'s socket is open before the runtime registers: a start then is refused, as no session has said watchers
+/// may wake the task (RT-I-081); one started once it registers is journaled after the session's first environment,
+/// never in its place, and the runtime goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment() -> TestResult {
     let f = Fixture::new(vec![answer()]).await?;
@@ -249,14 +270,14 @@ async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment(
     let testing = tqa_runtime::testing::TestingHooks::default();
     *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
     let (shutdown, task) = f.launch_with(testing)?;
-    let started = ask(
+    let early = ask_once(
         &name,
         Request::Start {
             command: "echo early; sleep 30".into(),
         },
     )
     .await?;
-    assert!(started.ok, "{started:?}");
+    assert!(!early.ok, "{early:?}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     f.gateway.set_link_available(true);
     // The redial waits on the fake clock.
@@ -268,6 +289,14 @@ async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment(
         f.clock.advance(Duration::from_millis(250))?;
     }
     f.gateway.wait_for_registrations(1).await?;
+    let started = ask(
+        &name,
+        Request::Start {
+            command: "echo early; sleep 30".into(),
+        },
+    )
+    .await?;
+    assert!(started.ok, "{started:?}");
     eventually("step 7", || {
         seq_of(&f, "environment.changed").is_some() && seq_of(&f, "watcher.started").is_some()
     })
@@ -287,9 +316,7 @@ async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment(
 async fn rt_i_081_without_the_session_s_say_so_no_watcher_starts() -> TestResult {
     let f = Fixture::new(vec![answer()]).await?;
     let mut said = serde_json::to_value(support::session()?)?;
-    said.as_object_mut()
-        .ok_or("an object")?
-        .remove("watchers");
+    said.as_object_mut().ok_or("an object")?.remove("watchers");
     f.gateway
         .set_session(tqa_types::ClientFrame::parse(said.to_string().as_bytes())?)?;
     f.gateway.set_bound(true);
@@ -298,7 +325,7 @@ async fn rt_i_081_without_the_session_s_say_so_no_watcher_starts() -> TestResult
     *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
     let (shutdown, task) = f.launch_with(testing)?;
     f.gateway.wait_for_registrations(1).await?;
-    let started = ask(
+    let started = ask_once(
         &name,
         Request::Start {
             command: "echo ready; sleep 30".into(),
@@ -311,8 +338,13 @@ async fn rt_i_081_without_the_session_s_say_so_no_watcher_starts() -> TestResult
     assert!(why.contains("don't wait"), "says how to go on: {why}");
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(
-        !f.gateway.frames().iter().any(|frame| matches!(frame,
-            ServerFrame::Event { event: Event::WatcherStarted { .. } | Event::WatcherWoke { .. }, .. })),
+        !f.gateway.frames().iter().any(|frame| matches!(
+            frame,
+            ServerFrame::Event {
+                event: Event::WatcherStarted { .. } | Event::WatcherWoke { .. },
+                ..
+            }
+        )),
         "nothing journaled"
     );
     stop(shutdown, task).await

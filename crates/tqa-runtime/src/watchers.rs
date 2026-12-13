@@ -72,6 +72,13 @@ pub(crate) enum Refused {
     /// The command couldn't be started.
     #[error("the watcher couldn't be started: {0}")]
     Spawn(String),
+    /// The session doesn't let watchers wake the task: an older gateway, or wakes turned off (review of #270, F4,
+    /// F10).
+    #[error(
+        "watchers are off here: this installation doesn't let a watcher wake a task, so don't wait for one; check \
+         again within this turn, or tell the person what you're waiting for"
+    )]
+    Off,
     /// It had already ended by itself, with this status, when the stop came: its exit wakes the task.
     #[error("it had already ended by itself ({0}); its end wakes the task")]
     Ended(String),
@@ -127,6 +134,8 @@ pub(crate) struct Watchers {
     events: mpsc::Sender<(String, WatcherEvent)>,
     prepare: Prepare,
     state: Arc<Mutex<State>>,
+    /// Whether the session says watchers may wake the task (`session.config`'s `watchers`); off until it does.
+    allowed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Watchers {
@@ -142,14 +151,25 @@ impl Watchers {
             events,
             prepare,
             state: Arc::default(),
+            allowed: Arc::default(),
         }
+    }
+
+    /// What the session says: whether watchers may wake the task. Watchers already running go on until they end or
+    /// are stopped.
+    pub(crate) fn allow(&self, on: bool) {
+        self.allowed.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Starts `command` as a watcher; answers its id.
     ///
     /// # Errors
-    /// [`Refused::TooMany`] at the bound, [`Refused::Spawn`] when it can't start.
+    /// [`Refused::Off`] unless the session lets watchers wake the task, [`Refused::TooMany`] at the bound,
+    /// [`Refused::Spawn`] when it can't start.
     pub(crate) async fn start(&self, command: &str) -> Result<String, Refused> {
+        if !self.allowed.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Refused::Off);
+        }
         let mut state = self.state.lock().await;
         if state.running.len() >= self.settings.max {
             return Err(Refused::TooMany {

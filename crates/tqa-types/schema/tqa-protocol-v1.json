@@ -285,6 +285,13 @@
               "const": "session.config",
               "type": "string"
             },
+            "watchers": {
+              "description": "Whether the task's watchers may wake it (revision 17, ADR-0042): true, and `tqa-watch` starts watchers;\nfalse (`[tasks] watcher_wakes_per_hour = 0`) or absent (an older gateway, which couldn't read their events),\nand it refuses, saying why. Sent only to a runtime announcing revision 17 or later.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "workspace": {
               "allOf": [
                 {

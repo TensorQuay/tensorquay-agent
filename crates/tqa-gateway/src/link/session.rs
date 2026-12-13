@@ -140,6 +140,10 @@ pub(super) async fn encode(
         // The administrator's caps for a desktop environment; a change applies at the next session.
         computer_limits: computer_limits(&settings.limits, &environment)?,
         keep_sign_in: kept_sign_in(record.keep_sign_in, revision),
+        // Whether watchers may wake the task (ADR-0042): only to a runtime that reads revision 17, which starts none
+        // without it (review of #270, F4, F10).
+        watchers: (revision >= tqa_types::WATCHERS_REVISION)
+            .then_some(state.config.tasks.watcher_wakes_per_hour > 0),
         // Only a runtime that can take it (revision 11): an older one would refuse the whole configuration.
         host_ca: state
             .host_ca

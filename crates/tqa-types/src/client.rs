@@ -101,6 +101,11 @@ pub enum ClientFrame {
         /// Sent only to a runtime announcing revision 15 or later.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_sign_in: Option<bool>,
+        /// Whether the task's watchers may wake it (revision 17, ADR-0042): true, and `tqa-watch` starts watchers;
+        /// false (`[tasks] watcher_wakes_per_hour = 0`) or absent (an older gateway, which couldn't read their events),
+        /// and it refuses, saying why. Sent only to a runtime announcing revision 17 or later.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        watchers: Option<bool>,
     },
     /// Gateway-to-runtime route replacement for subsequent runs, rejected on client bindings.
     #[serde(rename = "session.update")]

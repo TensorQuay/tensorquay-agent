@@ -24,7 +24,15 @@ async fn ask(name: &str, asked: Request) -> Result<Reply, Box<dyn std::error::Er
     for _ in 0..100 {
         let (name, asked) = (name.to_owned(), asked.clone());
         if let Ok(reply) = tokio::task::spawn_blocking(move || request(&name, &asked)).await? {
-            return Ok(reply);
+            // The fake gateway counts a registration when the link opens, a moment before the runtime applies the
+            // session; until then a start is refused as off (RT-I-081).
+            if !reply
+                .error
+                .as_deref()
+                .is_some_and(|why| why.starts_with("watchers are off"))
+            {
+                return Ok(reply);
+            }
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

@@ -88,12 +88,16 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    cancel would; a watcher started later under the same id wakes the task again (GW-I-423). Amended 13 Dec 2026 after
    the real-model check, where eight wakes of one watcher became eight runs, all after the agent had stopped it.
 8. **Bounds the gateway enforces itself,** because the runtime runs on the agent's own, untrusted ground: the lines'
-   bounds again (20 lines, 4 KiB, 1 KiB a line), and `[tasks] watcher_wakes_per_hour` (default 60, 0 turns watcher
-   wakes off), counted over the last hour per task. Past it one turn says the limit was reached and how to stop a
+   bounds again (20 lines, 4 KiB, 1 KiB a line), and `[tasks] watcher_wakes_per_hour` (default 60, 0 turns watchers
+   off: `session.config`'s `watchers` says false and `tqa-watch` refuses), counted over the last hour per task. Past it one turn says the limit was reached and how to stop a
    watcher, and later wakes are dropped until the hour has passed. The 10 s pacing is the runtime's; a runtime that
    skipped it still can't pass the hourly bound. A watcher's turn never reaches a runtime below revision 17, which
    would refuse its `origin`: a sandbox older than the turn is replaced once its run has ended, and if the new one is
-   still older the turn is withdrawn; `watchers.stop` goes to none. Each wake is a run and counts as usage like any
+   still older the turn is withdrawn; `watchers.stop` goes to none. A runtime starts a watcher only when its
+   session says watchers may wake the task (`session.config`'s `watchers`, sent only to a runtime announcing 17): a
+   gateway older than 17 says nothing and couldn't read their events, so under one `tqa-watch` refuses, saying why,
+   as it does before the first registration; the prompt still names `tqa-watch` (amended 13 Dec 2026, review of
+   #270, F4, F10). Each wake is a run and counts as usage like any
    message; nothing is spent while nothing happens.
 
 ### The agent is told (prompt version 17)

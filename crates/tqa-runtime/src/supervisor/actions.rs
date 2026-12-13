@@ -345,6 +345,8 @@ impl Supervisor {
             current.route = session.route;
             current.mcp = session.mcp;
             current.network = session.network;
+            current.watchers = session.watchers;
+            self.watching.watchers.allow(session.watchers);
             return Ok(());
         }
         if session.protocol != 1 {
@@ -388,6 +390,8 @@ impl Supervisor {
         );
         // A run interrupted by the runtime's restart resumes with its keys, newly minted for this sandbox (GW-I-165).
         let host_keys = session.run_host_keys.clone();
+        // Watchers only when the session says they may wake the task (ADR-0042; review of #270, F4, F10).
+        self.watching.watchers.allow(session.watchers);
         // A Desktop's watchers get its display (ADR-0042).
         self.watching.desktop.store(
             crate::screen_bridge::wanted(&session.environment),

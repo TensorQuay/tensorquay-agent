@@ -127,7 +127,7 @@ From 18.5 a task's watchers wake it with what they print, and a task can message
 
 | Setting | What it bounds | Default |
 |---|---|---|
-| `watcher_wakes_per_hour` under `[tasks]` in `gateway.toml` | How many times in any hour a task's watchers may wake it; past it the task is told once and later wakes are dropped until the hour has passed. 0 turns watcher wakes off. Needs a restart | 60 |
+| `watcher_wakes_per_hour` under `[tasks]` in `gateway.toml` | How many times in any hour a task's watchers may wake it; past it the task is told once and later wakes are dropped until the hour has passed. 0 turns watchers off: `tqa-watch` refuses, saying so, and watchers already running go on until they end or are stopped. Needs a restart | 60 |
 | `task_messages_per_hour` under `[tasks]` in `gateway.toml` | How many messages a task may send the person's other tasks in any hour; past it a send is refused until the oldest is an hour old. 0 turns task messages off. Needs a restart | 60 |
 
 Three bounds are fixed: at most 3 watchers run at once in a task; a watcher wakes its task at most once every 10

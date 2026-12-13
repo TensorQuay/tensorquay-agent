@@ -31,7 +31,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `screen.sign_out` | link, gateway → runtime | Sign the desktop's browser out everywhere (ADR-0039) |
 | `screen.keep_sign_in` | link, gateway → runtime | The task's "keep the sign-in" switch changed: `on` (revision 15, ADR-0039 section 6); `session.config` carries `keep_sign_in` when on |
 | `screen.stored` | link, gateway → runtime | Whether the gateway kept an uploaded screenshot |
-| `watchers.stop` | link, gateway → runtime | The person's Stop watchers: end every watcher of the task (revision 17, ADR-0042) |
+| `watchers.stop` | link, gateway → runtime | The person's Stop watchers: end every watcher of the task (revision 17, ADR-0042); `session.config` carries `watchers` (true, or false when the installation turns wakes off), without which a runtime starts no watcher |
 
 ## Server frames (`ServerFrame`)
 | Type | Binding | What it carries |

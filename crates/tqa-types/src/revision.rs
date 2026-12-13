@@ -186,7 +186,7 @@ pub const PROTOCOL_REVISIONS: [ProtocolRevision; PROTOCOL_REVISION as usize] = [
     },
     ProtocolRevision {
         number: 17,
-        adds: "a task wakes itself, and tasks message each other (ADR-0042): the journaled watcher.started, watcher.woke (a watcher's lines, left_out, its exit: a wake of its task) and watcher.ended, the origin of a turn no person typed on user.message and message.user (a watcher, or another task with its id, title and hop), and the gateway's watchers.stop; an older runtime has no watchers and never receives watchers.stop",
+        adds: "a task wakes itself, and tasks message each other (ADR-0042): the journaled watcher.started, watcher.woke (a watcher's lines, left_out, its exit: a wake of its task) and watcher.ended, the origin of a turn no person typed on user.message and message.user (a watcher, or another task with its id, title and hop), the gateway's watchers.stop, and session.config's watchers (whether watchers may wake the task: false when the installation turns wakes off; a runtime starts none without it, so none runs under an older gateway); an older runtime has no watchers and never receives watchers.stop or watchers",
         schema: &[
             ("WatcherExit", "status"),
             ("WatcherExit", "last"),
@@ -211,6 +211,7 @@ pub const PROTOCOL_REVISIONS: [ProtocolRevision; PROTOCOL_REVISION as usize] = [
             ("TurnOrigin", "title"),
             ("TurnOrigin", "hop"),
             ("ClientFrame", "watchers.stop"),
+            ("ClientFrame", "watchers"),
         ],
         removes: &[],
     },

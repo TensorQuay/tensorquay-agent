@@ -31,7 +31,7 @@ impl ProcessCleanup for NoChildren {
 pub fn session() -> Result<ClientFrame, Box<dyn std::error::Error>> {
     Ok(ClientFrame::parse(serde_json::to_string(&serde_json::json!({"type":"session.config","conversation_id":"conversation","last_stored_seq":0,
     "route":{"name":"local","protocol":"openai_chat","model":"fake-model","relay_path":"/relay/r/local","context_window":32768,"max_output":4096,"native_tools":true,"parallel_tools":true,"vision":false,"reasoning":null},
-    "network":{"allowed":[],"more":0},"limits":{"max_steps":10,"wall_clock_secs":600,"tool_result_bytes":8192},"workspace":{"display":"/workspace"},"protocol":1}))?.as_bytes())?)
+    "network":{"allowed":[],"more":0},"limits":{"max_steps":10,"wall_clock_secs":600,"tool_result_bytes":8192},"workspace":{"display":"/workspace"},"protocol":1,"watchers":true}))?.as_bytes())?)
 }
 pub fn answer() -> Script {
     Script::new(vec![Scripted::Text("answer".into())])

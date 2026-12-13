@@ -37,6 +37,9 @@ pub(crate) struct Session {
     /// Whether the task keeps the desktop browser's sign-in across runs (revision 15, ADR-0039 section 6, amended for
     /// 18.0); false from a gateway that says nothing. Not frozen: `screen.keep_sign_in` changes it mid-session.
     pub keep_sign_in: bool,
+    /// Whether the task's watchers may wake it (revision 17, ADR-0042); false from a gateway that says nothing, which
+    /// couldn't read their events. Not frozen: a later registration says it again.
+    pub watchers: bool,
 }
 impl Session {
     pub fn parse(frame: ClientFrame) -> Result<(Self, Seq), RuntimeError> {
@@ -58,6 +61,7 @@ impl Session {
             run_host_keys,
             computer_limits,
             keep_sign_in,
+            watchers,
             ..
         } = frame
         else {
@@ -81,6 +85,7 @@ impl Session {
                 run_host_keys,
                 computer_limits: computer_limits.unwrap_or_default(),
                 keep_sign_in: keep_sign_in.unwrap_or(false),
+                watchers: watchers.unwrap_or(false),
             },
             last_stored_seq,
         ))
