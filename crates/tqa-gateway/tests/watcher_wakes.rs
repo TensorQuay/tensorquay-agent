@@ -439,7 +439,8 @@ async fn gw_i_416_a_watcher_s_turn_never_reaches_a_runtime_below_17(pool: PgPool
 // TEST: GW-I-417
 /// The person sees and stops a task's watchers (ADR-0042): `GET .../watchers` lists those running in the task's sandbox,
 /// from the journal (an ended one, or one an earlier sandbox started, isn't listed); `POST .../watchers/stop` answers
-/// 202 and sends `watchers.stop` to a runtime that reads it, and nothing to one below 17; another person's task is 403.
+/// 202 and sends `watchers.stop` to a runtime that reads it, and nothing to one below 17; with watchers listed and no
+/// link it is 409 `sandbox_not_ready`, its key not taken; another person's task is 403.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_417_the_person_sees_and_stops_a_task_s_watchers(pool: PgPool) -> TestResult {
@@ -507,6 +508,43 @@ async fn gw_i_417_the_person_sees_and_stops_a_task_s_watchers(pool: PgPool) -> T
         )
         .await?;
         assert_eq!(status, 202);
+        assert!(matches!(
+            runtime.action().await?,
+            ClientFrame::WatchersStop {}
+        ));
+
+        // The link goes: a stop that can't reach the runtime is refused and its key isn't taken, so the same stop goes
+        // once the runtime is back (review of #270, F11: the bar stayed on "Stopping…" after a 202 that sent nothing).
+        runtime.close().await?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.gateway.readiness().is_ready(&created.id).await {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
+        let (status, refused) = support::call(
+            f,
+            reqwest::Method::POST,
+            &stop,
+            &cookie,
+            (Some(serde_json::json!({})), Some("stop-4")),
+        )
+        .await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &serde_json::json!("sandbox_not_ready")),
+            "{refused}"
+        );
+        let mut runtime = f.runtime(&created).await?;
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::POST,
+            &stop,
+            &cookie,
+            (Some(serde_json::json!({})), Some("stop-4")),
+        )
+        .await?;
+        assert_eq!(status, 202, "the same stop again, once the runtime is back");
         assert!(matches!(
             runtime.action().await?,
             ClientFrame::WatchersStop {}
