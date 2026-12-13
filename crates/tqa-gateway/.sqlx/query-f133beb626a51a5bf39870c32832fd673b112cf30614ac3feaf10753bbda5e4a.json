@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM agent_team_members WHERE conversation_id = $1) AS \"helper!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "helper!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f133beb626a51a5bf39870c32832fd673b112cf30614ac3feaf10753bbda5e4a"
+}

@@ -21,6 +21,7 @@ fn acted(result: bool) -> Result<Vec<ServerFrame>, Box<dyn Error>> {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "task".into(),
             attachments: vec![],
         },

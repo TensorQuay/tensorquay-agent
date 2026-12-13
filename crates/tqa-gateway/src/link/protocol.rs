@@ -93,6 +93,8 @@ pub(crate) enum Received {
         last: bool,
         data: String,
     },
+    /// A watcher's wake (ADR-0042), journaled as `watcher.woke`: it becomes the task's next turn.
+    Wake(Box<crate::watchers::Wake>),
     /// The runtime refused a message as busy: the turn of held messages goes back to waiting when it was one
     /// (GW-I-129); otherwise the refusal reaches clients as any other.
     Busy(Box<ServerFrame>),
@@ -116,6 +118,53 @@ fn not_from_a_runtime(frame: &ServerFrame) -> Option<&'static str> {
     }
 }
 
+/// A frame answered here, never journaled or sent to clients; any other comes back.
+#[expect(
+    clippy::result_large_err,
+    reason = "every journaled frame comes back: boxing it would allocate for each one on the link's hot path"
+)]
+fn answered_here(
+    conversation: &ConversationId,
+    frame: ServerFrame,
+) -> Result<Received, ServerFrame> {
+    match frame {
+        ServerFrame::Heartbeat { run_id } => Ok(Received::Heartbeat(run_id)),
+        ServerFrame::WorkspaceReply(reply) => Ok(Received::Workspace(Box::new(reply))),
+        ServerFrame::ScreenUpload {
+            id,
+            chunk,
+            last,
+            data,
+        } => Ok(Received::ScreenUpload {
+            id,
+            chunk,
+            last,
+            data,
+        }),
+        // Sign out everywhere's answer (ADR-0039): to the sign-out waiting for it, never to clients or the journal.
+        ServerFrame::ScreenSignOutDone { ok, reason, ready } => {
+            crate::screen::answered(conversation, ok, reason, ready);
+            Ok(Received::Accepted)
+        }
+        // A desktop run's end reset is over (ADR-0039 section 6): a Take over waiting for it gets control.
+        ServerFrame::ScreenReset { ok, ready, kept } => {
+            if !ok {
+                tracing::warn!(
+                    "the runtime couldn't empty the desktop browser's profile after a run"
+                );
+            }
+            crate::screen::reset_done(conversation, ok, ready, kept);
+            Ok(Received::Accepted)
+        }
+        frame @ ServerFrame::Error {
+            code: tqa_types::ErrorCode::Busy,
+            seq: None,
+            ..
+        } => Ok(Received::Busy(Box::new(frame))),
+        frame => Err(frame),
+    }
+}
+
 pub(crate) async fn receive(
     store: &dyn FrameSink,
     conversation: &ConversationId,
@@ -126,43 +175,9 @@ pub(crate) async fn receive(
     if let Some(why) = not_from_a_runtime(&frame) {
         return Err(GatewayError::Forbidden(why));
     }
-    let frame = match frame {
-        ServerFrame::Heartbeat { run_id } => return Ok(Received::Heartbeat(run_id)),
-        ServerFrame::WorkspaceReply(reply) => return Ok(Received::Workspace(Box::new(reply))),
-        ServerFrame::ScreenUpload {
-            id,
-            chunk,
-            last,
-            data,
-        } => {
-            return Ok(Received::ScreenUpload {
-                id,
-                chunk,
-                last,
-                data,
-            });
-        }
-        // Sign out everywhere's answer (ADR-0039): to the sign-out waiting for it, never to clients or the journal.
-        ServerFrame::ScreenSignOutDone { ok, reason, ready } => {
-            crate::screen::answered(conversation, ok, reason, ready);
-            return Ok(Received::Accepted);
-        }
-        // A desktop run's end reset is over (ADR-0039 section 6): a Take over waiting for it gets control.
-        ServerFrame::ScreenReset { ok, ready, kept } => {
-            if !ok {
-                tracing::warn!(
-                    "the runtime couldn't empty the desktop browser's profile after a run"
-                );
-            }
-            crate::screen::reset_done(conversation, ok, ready, kept);
-            return Ok(Received::Accepted);
-        }
-        frame @ ServerFrame::Error {
-            code: tqa_types::ErrorCode::Busy,
-            seq: None,
-            ..
-        } => return Ok(Received::Busy(Box::new(frame))),
-        frame => frame,
+    let frame = match answered_here(conversation, frame) {
+        Ok(received) => return Ok(received),
+        Err(frame) => frame,
     };
     if let ServerFrame::SessionReady {
         conversation_id, ..
@@ -197,6 +212,26 @@ pub(crate) async fn receive(
         if let Some(sandbox) = transition {
             return Ok(Received::Transition { sandbox, completed });
         }
+        if let ServerFrame::Event {
+            seq,
+            event:
+                tqa_types::Event::WatcherWoke {
+                    watcher,
+                    lines,
+                    left_out,
+                    exit,
+                },
+            ..
+        } = frame
+        {
+            return Ok(Received::Wake(Box::new(crate::watchers::Wake {
+                watcher,
+                lines,
+                left_out,
+                exit,
+                seq,
+            })));
+        }
     } else {
         store.control(conversation, frame)?;
     }
@@ -205,12 +240,20 @@ pub(crate) async fn receive(
 
 /// A plain journal frame: a sequenced event with no effect of its own beyond being stored and published, so it may
 /// be journaled in a batch (GW-U-116). A run lifecycle event moves the sandbox state and has per-event effects in its
-/// transaction, so it is never one; nor is a frame that doesn't parse, which is received alone to report why.
+/// transaction, so it is never one; nor is a watcher's wake, which starts a turn once stored; nor is a frame that
+/// doesn't parse, which is received alone to report why.
 pub(crate) fn plain_journal(bytes: &[u8]) -> Option<ServerFrame> {
     let frame = ServerFrame::parse(bytes).ok()?;
     let plain = matches!(frame, ServerFrame::Event { .. })
         && wire::sequence(&frame).is_some()
         && wire::run_transition(&frame).is_none()
+        && !matches!(
+            frame,
+            ServerFrame::Event {
+                event: tqa_types::Event::WatcherWoke { .. },
+                ..
+            }
+        )
         && !retired(&frame);
     plain.then_some(frame)
 }

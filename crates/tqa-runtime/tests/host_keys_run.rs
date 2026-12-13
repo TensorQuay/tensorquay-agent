@@ -16,6 +16,7 @@ fn keyed() -> Result<ClientFrame, Box<dyn std::error::Error>> {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "question".into(),
         attachments: vec![],
         host_keys: vec![HostKeyGrant::new(

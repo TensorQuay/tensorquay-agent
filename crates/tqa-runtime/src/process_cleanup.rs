@@ -13,8 +13,9 @@ use std::{
 use tqa_types::{Clock, Sleeper};
 
 /// What the reaper leaves alone among the runtime's direct children. The process groups the runtime itself spawned for
-/// long-lived services (MCP servers) and the runtime's own browser on a desktop, each recorded at spawn by its leader's
-/// pid: never a name or a command line, so a process a model starts cannot hide by imitating a server. And, in a
+/// long-lived services (MCP servers, watchers) and the runtime's own browser on a desktop, each recorded at spawn by
+/// its leader's pid, with the members of those groups: never a name or a command line, so a process a model starts
+/// cannot hide by imitating a server. And, in a
 /// desktop session, the clients of its display (ADR-0039 section 10): an application the agent opens stays, as on a
 /// person's desktop, told strictly by a socket connected to the display's own (`display.rs`).
 #[derive(Clone, Debug, Default)]
@@ -61,6 +62,21 @@ impl SupervisedGroups {
     #[must_use]
     pub fn contains(&self, pid: i32) -> bool {
         self.with(|spared| spared.groups.contains(&pid) || spared.browser == Some(pid))
+    }
+    /// Whether a direct child is spared: a recorded leader, or in a recorded leader's group. A descendant whose parent
+    /// left it (a helper that daemonized) becomes the runtime's child under its subreaper, still in the group it was
+    /// started in; killing it with that group took the watcher or service with it (review of #270, F8). A process
+    /// can also join a recorded group on purpose (`setpgid` within the runtime's session) and so outlive the reaper;
+    /// it stays inside the sandbox, which bounds it, can't wake the task, and keeps no sandbox from idling (only a
+    /// watcher does), so the reaper, a tidy-up rather than a boundary, accepts it (review of #270, round 2).
+    #[must_use]
+    pub fn spares(&self, pid: i32, group: Option<i32>) -> bool {
+        self.with(|spared| {
+            [Some(pid), group]
+                .into_iter()
+                .flatten()
+                .any(|id| spared.groups.contains(&id) || spared.browser == Some(id))
+        })
     }
 }
 

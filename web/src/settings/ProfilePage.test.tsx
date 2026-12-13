@@ -170,6 +170,7 @@ describe("WEB-U-105 a profile's tools", () => {
       "Web",
       "Skills",
       "Channels",
+      "Your other tasks",
     ]);
     const files = within(tools()).getByRole("group", { name: "Files" });
     expect(
@@ -185,7 +186,19 @@ describe("WEB-U-105 a profile's tools", () => {
     );
     for (const tool of within(tools()).getAllByRole("checkbox"))
       expect(tool).toBeChecked();
-    expect(within(tools()).getAllByRole("checkbox")).toHaveLength(15);
+    expect(within(tools()).getAllByRole("checkbox")).toHaveLength(17);
+    // WEB-U-572 (ADR-0042): the task tools, in their own group.
+    const tasks = within(tools()).getByRole("group", {
+      name: "Your other tasks",
+    });
+    expect(
+      within(tasks)
+        .getAllByRole("checkbox")
+        .map((tool) => tool.closest("label")?.textContent),
+    ).toEqual(["List your tasks", "Message your tasks"]);
+    expect(box("Message your tasks")).toHaveAccessibleDescription(
+      "Send one of your other tasks a message, with files",
+    );
   });
 
   it("marks All as mixed while only some are ticked, and ticks or clears every tool", async () => {

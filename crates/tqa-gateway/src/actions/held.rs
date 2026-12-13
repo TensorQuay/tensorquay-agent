@@ -48,12 +48,18 @@ pub(crate) struct Part {
     pub team_wake: Option<tqa_types::TeamWake>,
     /// The gateway's wake of a channel member (revision 16): a turn of its own too.
     pub channel_wake: Option<Box<tqa_types::ChannelWake>>,
+    /// A watcher's wake or another task's message (revision 17, ADR-0042): a turn of its own, so the data it frames is
+    /// never joined with a person's words.
+    pub origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 
 impl Part {
-    /// Whether this part is a turn of its own: a brief or a wake.
+    /// Whether this part is a turn of its own: a brief, a wake or another task's message.
     const fn alone(&self) -> bool {
-        self.lead_brief.is_some() || self.team_wake.is_some() || self.channel_wake.is_some()
+        self.lead_brief.is_some()
+            || self.team_wake.is_some()
+            || self.channel_wake.is_some()
+            || self.origin.is_some()
     }
 }
 
@@ -62,13 +68,15 @@ impl Part {
 /// next turn. A member's first turn, with its lead's brief, and the gateway's wake always go alone.
 pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
     if let Some(first) = parts.first().filter(|part| part.alone()) {
+        let (taken, text) = same_watcher(parts);
         return (
-            1,
+            taken,
             ClientFrame::UserMessage {
                 lead_brief: first.lead_brief.clone(),
                 team_wake: first.team_wake,
                 channel_wake: first.channel_wake.clone(),
-                text: first.text.clone(),
+                origin: first.origin.clone(),
+                text,
                 attachments: first.attachments.clone(),
                 host_keys: Vec::new(),
             },
@@ -108,11 +116,47 @@ pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text,
             attachments,
             host_keys: Vec::new(),
         },
     )
+}
+
+/// The leading parts that go as the first one's turn, and their text: a watcher's wakes waiting together go as one
+/// turn, each block with its own framing, within one turn's bound (GW-U-250); any other part that goes alone, alone.
+fn same_watcher(parts: &[Part]) -> (usize, String) {
+    let watcher = |part: &Part| match part.origin.as_deref() {
+        Some(tqa_types::TurnOrigin::Watcher { watcher })
+            if part.lead_brief.is_none()
+                && part.team_wake.is_none()
+                && part.channel_wake.is_none()
+                && part.attachments.is_empty() =>
+        {
+            Some(watcher.clone())
+        }
+        _ => None,
+    };
+    let Some(first) = parts.first() else {
+        return (0, String::new());
+    };
+    let mut text = first.text.clone();
+    let Some(own) = watcher(first) else {
+        return (1, text);
+    };
+    let mut taken = 1;
+    for part in &parts[1..] {
+        if watcher(part).as_ref() != Some(&own)
+            || text.len() + SEPARATOR.len() + part.text.len() > MAX_USER_MESSAGE_BYTES
+        {
+            break;
+        }
+        text.push_str(SEPARATOR);
+        text.push_str(&part.text);
+        taken += 1;
+    }
+    (taken, text)
 }
 
 /// Whether a failed action's error says its environment never started for it (GW-I-322): the message is then listed
@@ -197,6 +241,10 @@ pub(crate) struct Item {
     /// A team member's first turn, with its lead's brief (GW-I-300): a client shows its notice, not the frame.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     lead_brief: bool,
+    /// A turn no person typed (ADR-0042): a watcher's wake or another task's message. A client shows whose it is, never
+    /// the gateway's sentence as the person's message; its owner may cancel it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 
 #[derive(Serialize)]
@@ -246,6 +294,7 @@ pub(crate) async fn list(
                 team_wake,
                 channel_wake,
                 lead_brief,
+                origin,
                 ..
             }) = ClientFrame::parse(row.queued_frame.as_deref()?)
             else {
@@ -274,6 +323,7 @@ pub(crate) async fn list(
                 team_wake,
                 channel_wake,
                 lead_brief: lead_brief.is_some(),
+                origin,
             })
         })
         .collect();

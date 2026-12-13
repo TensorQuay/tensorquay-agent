@@ -137,6 +137,8 @@ const WORDS: Readonly<Record<string, Words>> = {
   channel_read: plain("step.channelRead"),
   channel_wait: plain("step.channelWait"),
   task_claim: plain("step.taskClaim"),
+  list_tasks: plain("step.listTasks"),
+  send_to_task: plain("step.sendToTask"),
   start_member: (tool, t) =>
     t("step.startHelper", { name: helper(tool, "role", t) }),
   assign: (tool, t) => t("step.giveWork", { name: helper(tool, "to", t) }),

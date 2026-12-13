@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"sent!\", COALESCE(EXTRACT(EPOCH FROM min(created_at) + interval '1 hour' - CURRENT_TIMESTAMP), 0)::float8 AS \"wait!\" FROM idempotency WHERE user_id = $1 AND about_conversation = $2 AND route LIKE $3 AND created_at > CURRENT_TIMESTAMP - interval '1 hour'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sent!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "wait!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "47efc22ab1ca0a5aa8730c5b600facd05f46098d4face3487a5105b89718858a"
+}

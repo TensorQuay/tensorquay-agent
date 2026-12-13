@@ -104,6 +104,11 @@ export type Item =
        * messages are waiting. The gateway's notice, never the person's words; the model's sentence is not shown.
        */
       channelWake?: true;
+      /**
+       * A watcher's wake or another task's message (protocol revision 17, ADR-0042): shown as the watcher's or as from
+       * that task, never as the person's words. Its text is the gateway's framing of what came.
+       */
+      origin?: OriginView;
     }
   | {
       kind: "notice";
@@ -179,6 +184,8 @@ export type Transcript = {
   team: { id: string; version: number; lastSeq: number } | null;
   /** A desktop task's screen notices as they arrive live (ADR-0039 §6, PROTO-U-038); the stored ones are read. */
   screenNotices: ScreenNoticeView[];
+  /** How many watcher starts and ends this page has seen (ADR-0042): the running watchers are read again on each. */
+  watcherEvents: number;
   /** The latest failed action, by stable code; the view words it in the reader's language. */
   actionFailure: { generation: number; code: string } | null;
   /** When each blocked destination's line was last shown (live only, pruned after a minute). */
@@ -222,3 +229,8 @@ export type ScreenNoticeView = {
   ended?: "hand_back" | "socket_closed" | "restart" | undefined;
   reason?: "not_cleared" | "unconfirmed" | undefined;
 };
+
+/** Where a turn no person typed came from (ADR-0042). */
+export type OriginView =
+  | { kind: "watcher"; watcher: string }
+  | { kind: "task"; task: string; title: string };

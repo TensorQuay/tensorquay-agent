@@ -162,9 +162,11 @@ test("WEB-U-014/WEB-U-015 follows a long Markdown stream and copies code on HTTP
   ).toBeLessThanOrEqual(250 * 1024);
   expect(
     scriptBytes,
-    // 18 KiB under the budget since 18.0 (WEB-U-472, WEB-U-473), 8 KiB more than WEB-U-014's 10 KiB headroom line.
-    "Conversation JavaScript must retain at least 18 KiB of headroom",
-  ).toBeLessThanOrEqual(232 * 1024);
+    // 18 KiB under the budget since 18.0 (WEB-U-472, WEB-U-473); 16 KiB since 18.5, whose watchers and task messages
+    // every task page needs at once (a wake's or a task's message, its origin in the waiting list and the transcript,
+    // a watcher's notices: 1.3 KB once their bar loads only with a watcher). Still 6 KiB more than WEB-U-014's 10 KiB.
+    "Conversation JavaScript must retain at least 16 KiB of headroom",
+  ).toBeLessThanOrEqual(234 * 1024);
   await expect(
     page.getByText("End of streamed answer.", { exact: true }),
   ).toBeInViewport();

@@ -83,6 +83,7 @@ impl Services {
         input.history = history;
         self.prepare_channels(&input, &mut tools).await?;
         self.prepare_teams(&input, &mut tools).await?;
+        self.prepare_tasks(&input, &mut tools)?;
         let fallback_routes = crate::provider::fallbacks(&self.config, &input.session, &self.time)?;
         let decision = self.decision_engine(&input.session, &tools)?;
         // `.tqa/` is the task's private state, never a project's commit.
@@ -239,6 +240,36 @@ impl Services {
             tools
                 .register(tool)
                 .map_err(|_| RuntimeError::Configuration("team tool schemas"))?;
+        }
+        Ok(())
+    }
+    /// The task tools (ADR-0042 section 9): every run from a gateway at revision 17 or later, which has their routes,
+    /// gets `list_tasks` and `send_to_task`, as the profile's allow-list lets them in. Nothing is asked at run start: the
+    /// gateway answers each call for the run's own person.
+    fn prepare_tasks(
+        &self,
+        input: &Invocation,
+        tools: &mut ToolRegistry,
+    ) -> Result<(), RuntimeError> {
+        if input.session.gateway_revision < Some(tqa_types::WATCHERS_REVISION) {
+            return Ok(());
+        }
+        let allowed = input
+            .session
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.tools.as_deref());
+        let client = Arc::new(crate::tasks::GatewayTasks::new(
+            &self.config.origin,
+            &self.config.token,
+        )?);
+        for tool in builtin::tasks::tools(client) {
+            let name = tool.spec().name.as_str();
+            if allowed.is_none_or(|allowed| allowed.iter().any(|allowed| allowed == name)) {
+                tools
+                    .register(tool)
+                    .map_err(|_| RuntimeError::Configuration("task tool schemas"))?;
+            }
         }
         Ok(())
     }

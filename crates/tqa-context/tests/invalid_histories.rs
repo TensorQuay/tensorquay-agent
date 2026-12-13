@@ -19,6 +19,7 @@ fn user(text: &str) -> Event {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: text.into(),
         attachments: vec![],
     }

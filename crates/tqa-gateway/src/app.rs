@@ -327,7 +327,7 @@ impl Gateway {
         } = startup;
         let tasks = TaskTracker::new();
         let (relay, web, telemetry) = Self::from_config(&config)?;
-        let (upstream_roots, internal) = egress_trust(&config);
+        let (upstream_roots, internal) = crate::egress::trust(&config);
         let passwords = Passwords::new(&config, tasks.clone(), cancel.clone());
         let (storage, dummy_hash, secret_store, host_ca) = Box::pin(Self::stores(
             &config,
@@ -344,6 +344,7 @@ impl Gateway {
         .await?;
         // One publisher for channels, the event store's: a woken run's end is said from there (C-6).
         let channels = events.channels().clone();
+        let (undelivered, undelivered_queue) = tokio::sync::mpsc::unbounded_channel();
         let (manager, own_backend) = Box::pin(build_manager(
             &config,
             backend,
@@ -360,6 +361,7 @@ impl Gateway {
                 tasks: tasks.clone(),
                 idle_clock,
                 channels: channels.clone(),
+                undelivered,
             },
         ))
         .await?;
@@ -404,6 +406,13 @@ impl Gateway {
             tasks,
         });
         let gateway = Self { state };
+        gateway
+            .state
+            .tasks
+            .spawn(crate::task_messages::tell_undelivered(
+                gateway.state.clone(),
+                undelivered_queue,
+            ));
         // Before the gateway listens: a page that reconnects after a restart finds the hand-back already recorded.
         crate::screen::hand_back_at_start(&gateway.state).await;
         start_background(&gateway, own_backend);
@@ -965,36 +974,4 @@ async fn build_manager(
     manager.start_usage_sampler();
     manager.start_internal_inventory();
     Ok((manager, own))
-}
-
-/// What the egress proxy trusts and guards: the roots for keyed hosts, and what internal rules never reach (the
-/// configured `internal_never` and the sandbox pool; the manager adds the engine's networks).
-fn egress_trust(
-    config: &GatewayConfig,
-) -> (
-    std::sync::RwLock<Arc<rustls::RootCertStore>>,
-    Arc<crate::egress::internal::Guard>,
-) {
-    let pool =
-        crate::egress::internal::Network::parse(&config.sandbox.network_pool.cidr().to_string());
-    let guard = crate::egress::internal::Guard::new(
-        config.egress.internal_never.clone(),
-        pool.into_iter().collect(),
-    );
-    (public_roots(&config.egress), Arc::new(guard))
-}
-
-/// The roots a keyed host's certificate is verified against (ADR-0037 §4): the public ones, and `egress.ca_file`'s,
-/// which the configuration already checked are all usable authorities.
-fn public_roots(
-    egress: &crate::config::EgressConfig,
-) -> std::sync::RwLock<Arc<rustls::RootCertStore>> {
-    use rustls::pki_types::{CertificateDer, pem::PemObject};
-    let mut roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    if let Some(pem) = &egress.ca_pem {
-        roots.add_parsable_certificates(CertificateDer::pem_slice_iter(pem).filter_map(Result::ok));
-    }
-    std::sync::RwLock::new(Arc::new(roots))
 }

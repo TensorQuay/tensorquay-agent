@@ -370,9 +370,11 @@ class DebianSnapshot(unittest.TestCase):
 
 class BinaryLast(unittest.TestCase):
     """REL-U-011: the runtime binary is each shipped target's last filesystem change, so a change to the program alone
-    reuses every OS, toolchain and package layer below it (it was copied into runtime-base, under all of them)."""
+    reuses every OS, toolchain and package layer below it (it was copied into runtime-base, under all of them).
+    `tqa-watch` (ADR-0042), built with it, comes just before it."""
     RUNTIME = "images/runtime/Dockerfile"
     BINARY = "COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime"
+    WATCH = "COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch"
     CHANGES = ("RUN ", "COPY ", "ADD ", "WORKDIR ")
 
     def changes(self, stage):
@@ -382,7 +384,7 @@ class BinaryLast(unittest.TestCase):
     def test_each_shipped_target_copies_the_runtime_last(self):
         for target in ("base", "workstation", "desktop"):
             with self.subTest(target=target):
-                self.assertEqual(self.changes(target)[-1:], [self.BINARY])
+                self.assertEqual(self.changes(target)[-2:], [self.WATCH, self.BINARY])
 
     def test_no_stage_a_shipped_target_builds_on_holds_the_runtime(self):
         for target in ("base", "workstation", "desktop"):

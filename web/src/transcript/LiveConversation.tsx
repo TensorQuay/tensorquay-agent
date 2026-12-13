@@ -3,6 +3,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Fragment,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -66,6 +68,17 @@ import { useFollow } from "./use-follow";
 import { gatewayTurn, useHeldMessages } from "./use-held";
 import { useKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
+import { useWatchers } from "./use-watchers";
+
+// The watchers' bar (ADR-0042): only a task with a running watcher loads it and its copy, off the first load of every
+// other task page (WEB-U-014). Where its code can't load (a tab older than an upgrade, a dropped connection), the bar
+// stays away and the transcript stays; the next load shows it.
+const WatchersBar = lazy(() =>
+  import("./WatchersBar").then(
+    ({ WatchersBar }) => ({ default: WatchersBar }),
+    () => ({ default: () => null }),
+  ),
+);
 
 /** Wires one conversation's store and actions while keeping status announcements separate from text. */
 export function LiveConversation({
@@ -140,6 +153,12 @@ export function LiveConversation({
   const desktop = screenOffered(environment, conversation, session?.id ?? null);
   // The task's "keep the sign-in" switch (ADR-0039 §6, amended for 18.0), offered on a desktop task's Screen tab.
   const keepSignIn = useKeepSignIn(conversation);
+  // Read again on each watcher notice and sandbox change (ADR-0042), so the header's count is the sandbox's own.
+  const watchers = useWatchers(
+    conversation.id,
+    `${transcript.watcherEvents}:${transcript.sandbox}`,
+    transcript.watcherEvents > 0,
+  );
   // WEB-U-422: the Desktop tool's step words load as a Desktop task's page opens (its environment says so, whoever
   // views it), or at the first computer step; a Desktop task's steps wait for them, so none shows a stand-in label.
   const desktopTask = environment?.capabilities.includes("desktop") ?? false;
@@ -383,6 +402,11 @@ export function LiveConversation({
         />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
+        {watchers.length > 0 && (
+          <Suspense fallback={null}>
+            <WatchersBar conversationId={conversation.id} watchers={watchers} />
+          </Suspense>
+        )}
         {!actions.prompt?.failure && (
           <ErrorMessage
             error={
@@ -559,7 +583,15 @@ export function LiveConversation({
                         ? t("notice.wakeTeam")
                         : item.channelWake
                           ? t("notice.wakeChannel")
-                          : (item.text.split("\n")[0] ?? ""),
+                          : item.origin?.kind === "watcher"
+                            ? t("prompt.watcher", {
+                                watcher: item.origin.watcher,
+                              })
+                            : item.origin?.kind === "task"
+                              ? t("prompt.fromTask", {
+                                  title: item.origin.title,
+                                })
+                              : (item.text.split("\n")[0] ?? ""),
                       startedAt: transcript.runs[item.runId]?.startedAt ?? null,
                     },
                   ]

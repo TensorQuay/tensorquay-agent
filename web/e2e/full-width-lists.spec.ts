@@ -74,7 +74,7 @@ for (const width of [1280, 390] as const)
       await page.goto("/settings/agent-profiles/new");
       const tools = page.getByRole("region", { name: "Tools" });
       const cards = tools.getByRole("group");
-      await expect(cards).toHaveCount(7);
+      await expect(cards).toHaveCount(8);
       const first = await box(cards.first());
       await fromTheLeft(tools, cards.first());
       // About three to a row at 1280, one on a phone.

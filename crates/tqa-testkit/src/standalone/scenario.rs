@@ -605,7 +605,7 @@ fn compile(
     })
 }
 
-/// A reply with `seq_of` placeholders, compiled per request (TK-U-042).
+/// A reply with `seq_of` or `task_of` placeholders, compiled per request (TK-U-042, TK-U-055).
 pub(super) struct Template {
     reply: Reply,
     turn: usize,
@@ -613,7 +613,8 @@ pub(super) struct Template {
 
 impl Template {
     /// The reply for a request whose body is `body`: each `{"seq_of": {"type": T, "from": F}}` argument becomes the
-    /// latest seq the request's history names as `seq="N" type="T" from="F"` (a team read's block, ADR-0034).
+    /// latest seq the request's history names as `seq="N" type="T" from="F"` (a team read's block, ADR-0034), and each
+    /// `{"task_of": "<title>"}` the id of the latest `list_tasks` line titled exactly that (ADR-0042).
     ///
     /// # Errors
     /// A placeholder the history doesn't answer, named, never a fallback seq; or a reply that won't compile.
@@ -640,13 +641,31 @@ fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-/// The `(type, from)` of a `seq_of` placeholder; `Err` when `value` has the key but not that shape.
-fn placeholder(value: &Value) -> Result<Option<(&str, &str)>, &'static str> {
-    let Some(inner) = value
-        .as_object()
-        .filter(|members| members.len() == 1)
-        .and_then(|members| members.get("seq_of"))
-    else {
+/// A tool argument the history fills.
+enum Placeholder<'a> {
+    /// `{"seq_of": {"type": T, "from": F}}`: a team message's seq.
+    Seq { kind: &'a str, from: &'a str },
+    /// `{"task_of": "<title>"}`: the id `list_tasks` gives that title.
+    Task(&'a str),
+}
+
+/// The placeholder `value` is, if any; `Err` when `value` has a placeholder's key but not its shape.
+fn placeholder(value: &Value) -> Result<Option<Placeholder<'_>>, &'static str> {
+    let Some(members) = value.as_object() else {
+        return Ok(None);
+    };
+    if let Some(title) = members.get("task_of") {
+        return match title.as_str() {
+            Some(title) if !title.is_empty() && members.len() == 1 => {
+                Ok(Some(Placeholder::Task(title)))
+            }
+            _ => Err("task_of takes a task's title, nonempty, and stands alone"),
+        };
+    }
+    if members.len() != 1 {
+        return Ok(None);
+    }
+    let Some(inner) = members.get("seq_of") else {
         return Ok(None);
     };
     let shape = "seq_of takes {\"type\": a message type, \"from\": a member name}, both nonempty";
@@ -658,7 +677,9 @@ fn placeholder(value: &Value) -> Result<Option<(&str, &str)>, &'static str> {
         members.get("type").and_then(Value::as_str),
         members.get("from").and_then(Value::as_str),
     ) {
-        (Some(kind), Some(from)) if !kind.is_empty() && !from.is_empty() => Ok(Some((kind, from))),
+        (Some(kind), Some(from)) if !kind.is_empty() && !from.is_empty() => {
+            Ok(Some(Placeholder::Seq { kind, from }))
+        }
         _ => Err(shape),
     }
 }
@@ -685,14 +706,24 @@ fn has_placeholder(value: &Value) -> Result<bool, &'static str> {
     Ok(found)
 }
 
-/// Replaces each placeholder in `value` with its seq from `texts`.
+/// Replaces each placeholder in `value` with what `texts` give it.
 fn fill(value: &mut Value, texts: &[&str]) -> Result<(), String> {
-    if let Some((kind, from)) = placeholder(value).map_err(str::to_owned)? {
-        let seq = latest_seq(texts, kind, from).ok_or_else(|| {
-            format!("seq_of: the conversation's history names no {kind} from {from}")
-        })?;
-        *value = Value::from(seq);
-        return Ok(());
+    match placeholder(value).map_err(str::to_owned)? {
+        Some(Placeholder::Seq { kind, from }) => {
+            let seq = latest_seq(texts, kind, from).ok_or_else(|| {
+                format!("seq_of: the conversation's history names no {kind} from {from}")
+            })?;
+            *value = Value::from(seq);
+            return Ok(());
+        }
+        Some(Placeholder::Task(title)) => {
+            let id = latest_task(texts, title).ok_or_else(|| {
+                format!("task_of: the conversation's history lists no task titled {title:?}")
+            })?;
+            *value = Value::from(id);
+            return Ok(());
+        }
+        None => {}
     }
     match value {
         Value::Array(items) => items.iter_mut().try_for_each(|item| fill(item, texts)),
@@ -701,6 +732,21 @@ fn fill(value: &mut Value, texts: &[&str]) -> Result<(), String> {
             .try_for_each(|member| fill(member, texts)),
         _ => Ok(()),
     }
+}
+
+/// The id of the last `- <id>: "<title>" (` line in `texts`: `list_tasks`' line for a task, its title written as Rust's
+/// `{:?}` writes it, as the tool does.
+fn latest_task<'a>(texts: &[&'a str], title: &str) -> Option<&'a str> {
+    let after = format!(": {title:?} (");
+    texts
+        .iter()
+        .flat_map(|text| text.lines())
+        .filter_map(|line| {
+            let (id, rest) = line.strip_prefix("- ")?.split_once(": ")?;
+            (format!(": {rest}").starts_with(&after) && !id.is_empty() && !id.contains(' '))
+                .then_some(id)
+        })
+        .next_back()
 }
 
 /// The largest N among `seq="N" type="{kind}" from="{from}"` in `texts`.

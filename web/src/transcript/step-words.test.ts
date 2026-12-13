@@ -129,6 +129,11 @@ describe("WEB-U-436 the live line names the step from its tool call", () => {
       "Answering the lead…",
     );
     expect(words("channel_wait", {})).toBe("Waiting for the channel…");
+    // WEB-U-572 (ADR-0042): the task tools, as what the agent is doing.
+    expect(words("list_tasks", { title: null })).toBe("Looking at your tasks…");
+    expect(words("send_to_task", { task_id: "t-1", text: "Hi" })).toBe(
+      "Messaging another of your tasks…",
+    );
     // A tool the page doesn't know is named, as its line names it.
     expect(words("lint_docs", {})).toBe("Using lint_docs…");
   });

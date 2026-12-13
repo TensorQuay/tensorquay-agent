@@ -24,6 +24,8 @@ mod seq_of;
 mod server_traits;
 #[path = "standalone/support.rs"]
 mod support;
+#[path = "standalone/task_of.rs"]
+mod task_of;
 use serde_json::{Value, json};
 use std::{io::Write, sync::Arc, time::Duration};
 use support::*;

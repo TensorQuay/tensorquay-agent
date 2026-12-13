@@ -206,6 +206,10 @@ pub(crate) enum Handler {
     HostKeys(HostKeyRoute),
     /// The desktop's screen (ADR-0039 slice 5).
     Screen(ScreenRoute),
+    /// A task's watchers, as its person sees and stops them (ADR-0042).
+    Watchers(WatcherRoute),
+    /// Tasks message each other (ADR-0042): a run lists its person's tasks and messages one.
+    Tasks(TaskRoute),
     WorkspaceDelete,
     WorkspaceShares,
     WorkspaceShareByEmail,
@@ -217,6 +221,34 @@ pub(crate) struct Route {
     pub method: &'static str,
     pub path: &'static str,
     pub handler: Handler,
+}
+
+/// A task's watchers (ADR-0042): the running ones listed, and the person's Stop watchers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WatcherRoute {
+    List,
+    Stop,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TaskRoute {
+    RuntimeList,
+    RuntimeSend,
+}
+
+impl Handler {
+    /// Whether the router's `grouped` sub-router serves it.
+    pub(crate) fn is_grouped(self) -> bool {
+        matches!(
+            self,
+            Self::Templates(_)
+                | Self::Teams(_)
+                | Self::Tasks(_)
+                | Self::Profiles(_)
+                | Self::Channels(_)
+                | Self::AdminMcpServers
+        )
+    }
 }
 
 /// The desktop's screen (ADR-0039 slice 5): the viewer and the sandbox's bridge, the notices, Sign out everywhere and a

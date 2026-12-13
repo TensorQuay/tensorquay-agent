@@ -83,7 +83,7 @@ fn prompt_u_028_no_web_apps_line_where_none_can_be_built() {
     // A prompt without the line is the one version 14 rendered: nothing else moved.
     assert_eq!(
         render(&[], &NetworkSnapshot::default()),
-        include_str!("fixtures/system-v9.txt")
+        include_str!("fixtures/system-v17.txt")
     );
-    assert_eq!(PROMPT_VERSION, 16, "the prompt contract changed");
+    assert_eq!(PROMPT_VERSION, 17, "the prompt contract changed");
 }

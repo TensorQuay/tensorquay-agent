@@ -96,7 +96,7 @@ async fn core_u_033_an_act_runs_one_call_as_its_own_step_and_the_model_sees_a_no
     let mut h = Harness::new(vec![answer()], registry(std::slice::from_ref(&tool))?)?;
     h.deps.decision = Sequence::new(vec![act("read_file", r#"{"path":"a.rs"}"#)]);
     let provider = h.provider.clone();
-    let (outcome, events) = run(h).await?;
+    let (outcome, events) = Box::pin(run(h)).await?;
     assert_eq!(outcome, RunOutcome::Completed);
     assert_eq!(tool.calls(), vec![serde_json::json!({"path":"a.rs"})]);
     let order: Vec<&str> = events
@@ -157,7 +157,7 @@ async fn core_u_033_an_act_outside_the_step_or_its_schema_falls_back() -> TestRe
         let tool = fake("read_file", true, vec![])?;
         let mut h = Harness::new(vec![answer()], registry(std::slice::from_ref(&tool))?)?;
         h.deps.decision = Sequence::new(vec![decision]);
-        let (outcome, events) = run(h).await?;
+        let (outcome, events) = Box::pin(run(h)).await?;
         assert_eq!(outcome, RunOutcome::Completed);
         assert_eq!(fallbacks(&events), [code]);
         assert!(tool.calls().is_empty());
@@ -175,7 +175,7 @@ async fn core_u_033_a_fourth_act_in_a_row_is_act_loop_and_the_model_decides() ->
             .collect(),
     );
     let provider = h.provider.clone();
-    let (outcome, events) = run(h).await?;
+    let (outcome, events) = Box::pin(run(h)).await?;
     assert_eq!(outcome, RunOutcome::Completed);
     assert_eq!(tool.calls().len(), 3);
     assert_eq!(fallbacks(&events), [DecisionFallbackReason::ActLoop]);

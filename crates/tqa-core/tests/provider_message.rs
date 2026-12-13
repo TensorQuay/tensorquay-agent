@@ -73,7 +73,7 @@ async fn run_once(h: Harness) -> Result<(RunOutcome, Vec<ServerFrame>), Box<dyn 
 async fn core_u_052_a_rejected_request_fails_with_the_providers_words() -> TestResult {
     let body = r#"{"error":{"message":"max_tokens is too large for Bearer abc123","type":"invalid_request_error"}}"#;
     let h = Harness::new(vec![http_body(400, body)], ToolRegistry::new())?;
-    let (outcome, frames) = run_once(h).await?;
+    let (outcome, frames) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed { code: ErrorCode::ProviderError, ref reason } if reason == "http 400"
@@ -107,7 +107,7 @@ async fn core_u_052_each_retry_says_why_and_the_final_failure_keeps_the_last_wor
         ],
         ToolRegistry::new(),
     )?;
-    let (outcome, frames) = run_once(h).await?;
+    let (outcome, frames) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed {
@@ -138,7 +138,7 @@ async fn core_u_052_a_retry_then_success_completes_with_the_message_on_the_retry
         vec![http_body(500, "internal hiccup"), answer()],
         ToolRegistry::new(),
     )?;
-    let (outcome, frames) = run_once(h).await?;
+    let (outcome, frames) = Box::pin(run_once(h)).await?;
     assert_eq!(outcome, RunOutcome::Completed);
     let events = events_of(&frames);
     assert_eq!(
@@ -156,7 +156,7 @@ async fn core_u_052_non_http_failures_carry_no_message() -> TestResult {
         result: Err(LlmError::Timeout(TimeoutKind::Idle)),
     };
     let h = Harness::new(vec![timeout(), timeout(), timeout()], ToolRegistry::new())?;
-    let (outcome, frames) = run_once(h).await?;
+    let (outcome, frames) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed {
@@ -171,7 +171,7 @@ async fn core_u_052_non_http_failures_carry_no_message() -> TestResult {
     assert_eq!(failure(&events).and_then(|(_, _, message)| message), None);
     // An empty body gives no message either: absent, never an empty string.
     let h = Harness::new(vec![http_body(400, " \n ")], ToolRegistry::new())?;
-    let (_, frames) = run_once(h).await?;
+    let (_, frames) = Box::pin(run_once(h)).await?;
     assert!(!serde_json::to_string(&frames)?.contains("provider_message"));
     Ok(())
 }
@@ -203,7 +203,7 @@ async fn core_u_052_a_switched_route_reports_each_providers_own_words() -> TestR
         },
         provider: backup,
     }];
-    let (outcome, frames) = run_once(h).await?;
+    let (outcome, frames) = Box::pin(run_once(h)).await?;
     assert!(matches!(
         outcome,
         RunOutcome::Failed {
@@ -260,6 +260,7 @@ async fn core_u_052_the_journal_and_a_later_run_hold_the_same_text() -> TestResu
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "again".into(),
         attachments: vec![],
     };

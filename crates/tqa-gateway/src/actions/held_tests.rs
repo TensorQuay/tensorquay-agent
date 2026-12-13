@@ -9,6 +9,7 @@ fn part(text: &str, attachments: &[&str]) -> Part {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "also check the tests\n\nand update the changelog".into(),
             attachments: vec!["uploads/a.png".into(), "uploads/b.log".into()],
             host_keys: Vec::new(),
@@ -43,6 +45,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "only this".into(),
             attachments: vec![],
             host_keys: Vec::new(),
@@ -89,6 +92,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
     let woken = Part {
         team_wake: Some(wake),
         channel_wake: None,
+        origin: None,
         ..part("New messages from your lead since message 4.", &[])
     };
     // The wake goes alone, marked, even with a person's message waiting behind it: joined, the person's words would
@@ -101,6 +105,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
             lead_brief: None,
             team_wake: Some(wake),
             channel_wake: None,
+            origin: None,
             text: "New messages from your lead since message 4.".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
@@ -114,6 +119,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
         ClientFrame::UserMessage {
             team_wake: None,
             channel_wake: None,
+            origin: None,
             ..
         }
     ));
@@ -145,6 +151,7 @@ fn gw_u_078_a_members_first_turn_is_a_turn_of_its_own_with_its_brief() {
             lead_brief: Some(brief),
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: "the frame".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
@@ -159,7 +166,69 @@ fn gw_u_078_a_members_first_turn_is_a_turn_of_its_own_with_its_brief() {
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             ..
         }
     ));
+}
+
+fn woke(watcher: &str, text: &str) -> Part {
+    Part {
+        origin: Some(Box::new(tqa_types::TurnOrigin::Watcher {
+            watcher: watcher.into(),
+        })),
+        ..part(text, &[])
+    }
+}
+
+// TEST: GW-U-250
+/// A watcher's wakes waiting together go as one turn, its own, each block with its framing (ADR-0042, amended 13 Dec
+/// 2026): the real-model check had eight wakes of one watcher waiting behind runs, and each became a run of its own.
+/// Another watcher's wake, another task's message and a person's message each stay out of it.
+#[test]
+fn gw_u_250_a_watcher_s_waiting_wakes_go_as_one_turn() -> Result<(), Box<dyn std::error::Error>> {
+    let origin = |watcher: &str| {
+        Some(Box::new(tqa_types::TurnOrigin::Watcher {
+            watcher: watcher.into(),
+        }))
+    };
+    let (taken, turn) = join(&[
+        woke("w4", "Your watcher w4 printed this:\nMARK-1"),
+        woke("w4", "Your watcher w4 printed this:\nMARK-2"),
+        woke("w3", "Your watcher w3 printed this:\nchat-2.txt"),
+        woke("w4", "Your watcher w4 printed this:\nMARK-3"),
+    ]);
+    assert_eq!(taken, 2);
+    assert_eq!(
+        turn,
+        ClientFrame::UserMessage {
+            lead_brief: None,
+            team_wake: None,
+            channel_wake: None,
+            origin: origin("w4"),
+            text: "Your watcher w4 printed this:\nMARK-1\n\nYour watcher w4 printed this:\nMARK-2"
+                .into(),
+            attachments: Vec::new(),
+            host_keys: Vec::new(),
+        }
+    );
+    // Another task's message is never joined with a watcher's wake, nor a person's words.
+    let task = Part {
+        origin: Some(Box::new(tqa_types::TurnOrigin::Task {
+            task: "01a26ba2-911b-7592-b141-7184b4c65c56".parse()?,
+            title: "Shop chat".into(),
+            hop: 1,
+        })),
+        ..part("Task \"Shop chat\" sent you this.", &[])
+    };
+    assert_eq!(join(&[woke("w1", "a"), task.clone()]).0, 1);
+    assert_eq!(join(&[task, woke("w1", "a")]).0, 1);
+    assert_eq!(
+        join(&[woke("w1", "a"), part("a person's message", &[])]).0,
+        1
+    );
+    // Within one turn's bound: what wouldn't fit waits for the next turn.
+    let long = "x".repeat(MAX_USER_MESSAGE_BYTES / 2 + 1);
+    assert_eq!(join(&[woke("w1", &long), woke("w1", &long)]).0, 1);
+    Ok(())
 }

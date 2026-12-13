@@ -84,6 +84,7 @@ async fn gw_i_197_the_lead_reads_its_helpers_transcript_in_pages(pool: PgPool) -
                     lead_brief: None,
                     team_wake: None,
                     channel_wake: None,
+                    origin: None,
                 },
             ),
             (
@@ -234,6 +235,7 @@ async fn gw_i_277_read_helper_says_where_the_helper_is_now(pool: PgPool) -> Test
                     lead_brief: None,
                     team_wake: None,
                     channel_wake: None,
+                    origin: None,
                 },
             ),
             (

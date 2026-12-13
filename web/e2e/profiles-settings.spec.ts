@@ -146,9 +146,10 @@ for (const width of [1280, 390] as const)
         /^Web/,
         /^Skills/,
         /^Channels/,
+        /^Your other tasks/,
       ]);
       const boxes = tools.getByRole("checkbox");
-      await expect(boxes).toHaveCount(15);
+      await expect(boxes).toHaveCount(17);
       // All sits above the group cards, at the grid's left edge (WEB-U-105, WEB-U-131).
       const allBox = await tools
         .getByRole("checkbox", { name: "All", exact: true })

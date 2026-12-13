@@ -554,8 +554,8 @@ impl SandboxManager {
         Ok(None)
     }
 
-    /// Retires the least recently active idle sandbox: live, not pinned, no queued work and no active run.
-    /// Busy and pinned sandboxes are never evicted. One eviction is in flight at a time.
+    /// Retires the least recently active idle sandbox: live, not pinned, no queued work, no active run and no running
+    /// watcher (ADR-0042). Busy and pinned sandboxes are never evicted. One eviction is in flight at a time.
     /// Returns the owner of the sandbox whose eviction is requested or already in flight, if any. `owner` limits new
     /// candidates to that owner; `desktops` to Desktops, for a waiting desktop task (GW-I-305). Whatever waits, a
     /// Desktop goes only when its browser profile is known empty and nobody holds its screen (GW-I-308). A sandbox with
@@ -597,6 +597,16 @@ impl SandboxManager {
                 ))
                 .await?;
             if active == crate::events::RunActivity::Active {
+                continue;
+            }
+            // A sandbox whose watcher runs keeps its slot (ADR-0042).
+            if self
+                .bounded(crate::watchers::watching(
+                    &self.services.pool,
+                    candidate.conversation_id,
+                ))
+                .await?
+            {
                 continue;
             }
             let id: ConversationId = candidate

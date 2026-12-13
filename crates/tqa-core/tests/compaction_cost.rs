@@ -43,6 +43,7 @@ fn transcript() -> Result<Vec<ServerFrame>, Box<dyn std::error::Error>> {
                 lead_brief: None,
                 team_wake: None,
                 channel_wake: None,
+                origin: None,
                 text: format!("request {turn}"),
                 attachments: vec![],
             },
@@ -145,6 +146,7 @@ async fn sample(transcript: &[ServerFrame]) -> Result<Sample, Box<dyn std::error
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "continue".into(),
         attachments: vec![],
     };

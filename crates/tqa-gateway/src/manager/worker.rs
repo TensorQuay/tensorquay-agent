@@ -214,7 +214,8 @@ impl SandboxManager {
         }
         // A pinned sandbox is kept through idle up to its lifetime (keep-alive pin); the lifetime is checked above. So
         // is one whose task keeps a desktop sign-in (ADR-0039 section 6, amended for 18.0): the sign-in lives in the
-        // sandbox, and a person's pause between messages must not end it.
+        // sandbox, and a person's pause between messages must not end it. So is one whose watcher runs (ADR-0042): the
+        // idle check counts no idle time while it does.
         let due = !activity.pinned && !activity.keep_sign_in && idle.expired(activity.timers.idle);
         if due && self.mark_closing(id, Some(idle)).await? {
             self.retire(id, slot, super::Teardown::Idle).await?;
@@ -414,7 +415,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 sqlx::query!(
-                    "SELECT s.last_action_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
+                    "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -423,6 +424,8 @@ impl SandboxManager {
             })
             .await?;
         idle.action(row.last_action_at);
+        // A watcher journaled before this sandbox started was an earlier one's (ADR-0042).
+        idle.instance(row.created_at);
         let frames = self
             .services
             .events

@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
         "docs/user-guide/desktop",
         "docs/user-guide/sharing",
         "docs/user-guide/channels",
+        "docs/user-guide/watchers-and-task-messages",
         "docs/user-guide/helpers",
         "docs/user-guide/keys",
       ],

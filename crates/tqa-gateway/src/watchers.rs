@@ -1,0 +1,411 @@
+//! Watchers wake their task (ADR-0042), the gateway's side: a runtime's journaled `watcher.woke` becomes the task's
+//! next turn, marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
+//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them.
+use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
+use axum::{
+    Json,
+    extract::Path,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+    time::Duration,
+};
+use tokio::{sync::mpsc, time::Instant};
+use tqa_types::{ClientFrame, ConversationId, ServerFrame, TurnOrigin, WatcherExit};
+
+#[path = "watchers/sentence.rs"]
+mod sentence;
+pub(crate) use sentence::{exited, limited, printed};
+
+/// The window the per-hour bound counts in.
+const HOUR: Duration = Duration::from_hours(1);
+/// The most lines of one wake, as the runtime sends them; more are counted as left out.
+pub(crate) const WAKE_LINES: usize = 20;
+/// The most bytes of one wake's lines.
+pub(crate) const WAKE_BYTES: usize = 4096;
+/// The most bytes of one line.
+pub(crate) const LINE_BYTES: usize = 1024;
+/// Past this many tasks the budgets drop those idle for an hour.
+const BUDGETS_KEPT: usize = 1024;
+/// How long a task's delivery worker waits for its next wake before it ends.
+const WORKER_IDLE: Duration = Duration::from_mins(1);
+
+/// A runtime's wake, as it journaled it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Wake {
+    pub watcher: String,
+    pub lines: Vec<String>,
+    pub left_out: u32,
+    pub exit: Option<WatcherExit>,
+    /// Its journal sequence: the turn's key, so a wake journaled again (a replay after an uncertain append) is sent once.
+    pub seq: tqa_types::Seq,
+}
+
+/// A task's wakes in the last hour, and when it was last told it reached the bound.
+#[derive(Default)]
+struct Budget {
+    wakes: VecDeque<Instant>,
+    told: Option<Instant>,
+}
+
+/// What a wake may do.
+#[derive(Debug, PartialEq, Eq)]
+enum Admit {
+    /// It becomes a turn.
+    Wake,
+    /// It reached the bound: one turn says so.
+    Limit,
+    /// It is dropped.
+    Drop,
+}
+
+static BUDGETS: LazyLock<Mutex<HashMap<ConversationId, Budget>>> = LazyLock::new(Mutex::default);
+/// A task's turns to send, each under its own key.
+type Turns = mpsc::UnboundedSender<(String, ClientFrame)>;
+/// Each task's delivery worker, which sends its wakes (each under its own key) one after another, in the order they came.
+static QUEUES: LazyLock<Mutex<HashMap<ConversationId, Turns>>> = LazyLock::new(Mutex::default);
+
+/// Counts a wake of `conversation` against `limit` an hour (0: wakes are off).
+fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {
+    if limit == 0 {
+        return Admit::Drop;
+    }
+    let mut budgets = BUDGETS.lock().unwrap_or_else(PoisonError::into_inner);
+    if budgets.len() > BUDGETS_KEPT {
+        budgets.retain(|_, budget| {
+            budget
+                .wakes
+                .back()
+                .is_some_and(|last| now.saturating_duration_since(*last) < HOUR)
+        });
+    }
+    let budget = budgets.entry(conversation.clone()).or_default();
+    while budget
+        .wakes
+        .front()
+        .is_some_and(|first| now.saturating_duration_since(*first) >= HOUR)
+    {
+        budget.wakes.pop_front();
+    }
+    if budget.wakes.len() < usize::try_from(limit).unwrap_or(usize::MAX) {
+        budget.wakes.push_back(now);
+        return Admit::Wake;
+    }
+    if budget
+        .told
+        .is_some_and(|told| now.saturating_duration_since(told) < HOUR)
+    {
+        return Admit::Drop;
+    }
+    budget.told = Some(now);
+    Admit::Limit
+}
+
+/// A runtime's wake for `conversation`: counted against the bound, then sent as the task's next turn in the background
+/// (never holding up the link it came on).
+pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake) {
+    let limit = state.config.tasks.watcher_wakes_per_hour;
+    let text = match admit(conversation, limit, Instant::now()) {
+        Admit::Wake => match &wake.exit {
+            Some(exit) => exited(&wake.watcher, exit),
+            None => printed(&wake.watcher, &wake.lines, wake.left_out),
+        },
+        Admit::Limit => limited(limit),
+        Admit::Drop => {
+            tracing::info!(conversation_id = %conversation, "a watcher's wake was dropped: wakes are off or at their bound");
+            return;
+        }
+    };
+    let key = format!("watcher-wake:{conversation}:{}", wake.seq);
+    let turn = ClientFrame::UserMessage {
+        text,
+        attachments: Vec::new(),
+        host_keys: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: Some(Box::new(TurnOrigin::Watcher {
+            watcher: wake.watcher,
+        })),
+    };
+    let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+    let turn = match queues.get(conversation) {
+        Some(queue) => match queue.send((key, turn)) {
+            Ok(()) => return,
+            Err(mpsc::error::SendError(turn)) => turn,
+        },
+        None => (key, turn),
+    };
+    let (queue, turns) = mpsc::unbounded_channel();
+    // The bound above keeps the queue short: at most the hour's wakes and one word of the limit.
+    if queue.send(turn).is_err() {
+        return;
+    }
+    queues.insert(conversation.clone(), queue);
+    let (state, id) = (Arc::clone(state), conversation.clone());
+    let tasks = state.tasks.clone();
+    tasks.spawn(work(state, id, turns));
+}
+
+/// How far back a stored wake may still become a turn: well inside the shortest time a turn's key is kept (an hour,
+/// `[limits] idempotency_hours`), so a wake whose turn was made and its key purged is never made again.
+const RECOVERED_WITHIN_SECS: f64 = 1800.0;
+
+/// At a revision 17 runtime's registration, the task's wakes stored in this sandbox in the last half hour that have no
+/// turn go as woken now, in order: the gateway stores a wake before it makes its turn, so a gateway that stopped, or a
+/// store that answered too late, between the two left it unsaid, and the runtime replays nothing it was told is stored
+/// (review of #270, round 2). A watcher stopped after its lines leaves them unsaid, as its waiting wakes are withdrawn
+/// (GW-I-423); a watcher's exit still says it ended. A wake also replayed now is sent once, by its key.
+pub(crate) async fn recover(state: Arc<State>, conversation: ConversationId) {
+    match unsaid(&state, &conversation).await {
+        Ok(wakes) => {
+            for wake in wakes {
+                woke(&state, &conversation, wake);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(conversation_id = %conversation, code = error.code(), "the task's stored wakes weren't checked for their turns");
+        }
+    }
+}
+
+/// The task's stored wakes [`recover`] sends, oldest first.
+async fn unsaid(state: &State, conversation: &ConversationId) -> Result<Vec<Wake>, GatewayError> {
+    let id = crate::conversations::uuid(conversation)?;
+    let key = format!("watcher-wake:{conversation}:");
+    let rows = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        Ok(sqlx::query!(
+            "SELECT e.seq, e.frame AS \"frame!\" FROM events e \
+             JOIN sandbox_instances s ON s.conversation_id = e.conversation_id \
+             JOIN conversations c ON c.id = e.conversation_id \
+             WHERE e.conversation_id = $1 AND e.frame->'event'->>'type' = 'watcher.woke' \
+             AND e.ts >= s.created_at - interval '30 seconds' \
+             AND e.ts >= CURRENT_TIMESTAMP - make_interval(secs => $3::double precision) \
+             AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.user_id = c.owner_id AND i.key = $2 || e.seq::text) \
+             AND (jsonb_typeof(e.frame->'event'->'exit') = 'object' OR NOT EXISTS (SELECT 1 FROM events d \
+                  WHERE d.conversation_id = e.conversation_id AND d.seq > e.seq \
+                  AND d.frame->'event'->>'type' = 'watcher.ended' \
+                  AND d.frame->'event'->>'watcher' = e.frame->'event'->>'watcher' \
+                  AND d.frame->'event'->>'reason' IN ('stopped_by_agent', 'stopped_by_person'))) \
+             ORDER BY e.seq",
+            id,
+            key,
+            RECOVERED_WITHIN_SECS
+        )
+        .fetch_all(&state.pool)
+        .await?)
+    })
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(
+            |row| match serde_json::from_value::<ServerFrame>(row.frame).ok()? {
+                ServerFrame::Event {
+                    event:
+                        tqa_types::Event::WatcherWoke {
+                            watcher,
+                            lines,
+                            left_out,
+                            exit,
+                        },
+                    ..
+                } => Some(Wake {
+                    watcher,
+                    lines,
+                    left_out,
+                    exit,
+                    seq: u64::try_from(row.seq).ok()?.into(),
+                }),
+                _ => None,
+            },
+        )
+        .collect())
+}
+
+/// Sends a task's wakes in order until none came for a while; it leaves the queue under the queues' lock, so a wake is
+/// either in its channel or starts the next worker.
+async fn work(
+    state: Arc<State>,
+    id: ConversationId,
+    mut turns: mpsc::UnboundedReceiver<(String, ClientFrame)>,
+) {
+    loop {
+        let next = tokio::select! {biased;
+            () = state.cancel.cancelled() => return,
+            next = tokio::time::timeout(WORKER_IDLE, turns.recv()) => next,
+        };
+        match next {
+            Ok(Some(turn)) => {
+                if let Err(error) = deliver(&state, &id, turn).await {
+                    tracing::warn!(conversation_id = %id, code = error.code(), "a watcher's wake didn't become a turn");
+                }
+            }
+            Ok(None) => return,
+            Err(_) => {
+                let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
+                if turns.is_empty() {
+                    queues.remove(&id);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// A watcher running in a task's sandbox, as its journal says.
+#[derive(Debug, Serialize)]
+pub(crate) struct Running {
+    /// Its id in the sandbox (`w1`).
+    pub id: String,
+    /// The command it runs.
+    pub command: String,
+    /// When its start was journaled, by the runtime's clock.
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: time::OffsetDateTime,
+}
+
+/// The watchers running in the task's sandbox: those whose start was journaled in this sandbox (give or take the
+/// clocks, as the idle check counts) and whose end wasn't, oldest first. None without a sandbox.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn running(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<Vec<Running>, GatewayError> {
+    let rows = sqlx::query!(
+        "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\", \
+         e.frame->'event'->>'command' AS command, e.ts FROM events e \
+         JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
+         AND e.ts >= s.created_at - interval '30 seconds' \
+         AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
+        conversation
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut live: Vec<Running> = Vec::new();
+    for row in rows {
+        live.retain(|running| running.id != row.watcher);
+        if row.kind == "watcher.started" {
+            live.push(Running {
+                id: row.watcher,
+                command: row.command.unwrap_or_default(),
+                started_at: row.ts,
+            });
+        }
+    }
+    Ok(live)
+}
+
+/// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn watching(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(!running(pool, conversation).await?.is_empty())
+}
+
+/// `GET /api/v1/conversations/{id}/watchers`: `200 {"watchers": [{id, command, started_at}]}`, the watchers running
+/// in the task's sandbox, oldest first.
+///
+/// # Errors
+/// `403` for another person's task, `404` for a missing one; a store failure.
+pub(crate) async fn list(
+    axum::extract::State(state): axum::extract::State<Arc<State>>,
+    Authz(user): Authz,
+    Path(id): Path<ConversationId>,
+) -> Result<Json<serde_json::Value>, GatewayError> {
+    crate::conversations::authorize(&state, &user, &id, false).await?;
+    let conversation = crate::conversations::uuid(&id)?;
+    let watchers = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        running(&state.pool, conversation),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "watchers": watchers })))
+}
+
+/// `POST /api/v1/conversations/{id}/watchers/stop` `{}`: `202` with no body. The task's runtime stops every watcher,
+/// and each one's end arrives as its `watcher.ended` notice (reason `person`). A runtime below revision 17 has none and
+/// is sent nothing; with none listed there is nothing to stop. The key is taken only once the stop reached the runtime,
+/// so a stop refused for want of its link goes when asked again (review of #270, F11).
+///
+/// # Errors
+/// `403` for another person's task, `404` for a missing one; `409 sandbox_not_ready` while watchers are listed but the
+/// task's runtime can't be reached; a missing or reused `Idempotency-Key`; a store failure.
+pub(crate) async fn stop(
+    axum::extract::State(state): axum::extract::State<Arc<State>>,
+    Authz(user): Authz,
+    Path(id): Path<ConversationId>,
+    headers: HeaderMap,
+) -> Result<Response, GatewayError> {
+    crate::conversations::authorize(&state, &user, &id, false).await?;
+    let keyed = Keyed::new(
+        user.id,
+        &headers,
+        format!("POST /api/v1/conversations/{id}/watchers/stop"),
+        &serde_json::json!({}),
+    )?;
+    let conversation = crate::conversations::uuid(&id)?;
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut transaction = state.pool.begin().await?;
+        if keyed.begin(&state, &mut transaction).await?.is_some() {
+            return Ok(());
+        }
+        if !running(&state.pool, conversation).await?.is_empty() {
+            match state.links.sandbox(&id) {
+                Some((_, revision)) if revision < tqa_types::WATCHERS_REVISION => {}
+                Some(_) => state
+                    .links
+                    .deliver(&id, ClientFrame::WatchersStop {})
+                    .await
+                    .map_err(|error| {
+                        tracing::info!(conversation_id = %id, code = error.code(), "a person's Stop watchers didn't reach the runtime");
+                        GatewayError::Conflict("sandbox_not_ready")
+                    })?,
+                None => return Err(GatewayError::Conflict("sandbox_not_ready")),
+            }
+        }
+        keyed
+            .record(
+                &mut transaction,
+                StatusCode::ACCEPTED,
+                &serde_json::json!({}),
+            )
+            .await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::ACCEPTED.into_response())
+}
+
+/// Sends `turn` as the task's owner's, under its wake's key: it waits behind a run in progress as any message does, and
+/// a wake sent before is not sent again.
+async fn deliver(
+    state: &State,
+    id: &ConversationId,
+    (key, turn): (String, ClientFrame),
+) -> Result<(), GatewayError> {
+    let owner = sqlx::query_scalar!(
+        "SELECT owner_id FROM conversations WHERE id = $1",
+        crate::conversations::uuid(id)?
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    let user = crate::teams::first_turn::person(state, owner).await?;
+    crate::actions::send_turn(state, &user, id, (&key, turn), None).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "watchers/tests.rs"]
+mod tests;

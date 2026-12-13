@@ -52,6 +52,9 @@ pub struct UserTurn {
     pub team_wake: Option<tqa_types::TeamWake>,
     /// The gateway's wake of a channel member (revision 16), journaled beside the text as `team_wake` is.
     pub channel_wake: Option<Box<tqa_types::ChannelWake>>,
+    /// Where a turn no person typed came from (revision 17, ADR-0042): journaled beside the text, which the gateway
+    /// framed as data.
+    pub origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 /// Explicit dependencies; none of these services is discovered from the host by the loop.
 pub struct RunnerDeps {
@@ -212,6 +215,7 @@ fn validate_turn(message: &UserTurn) -> Result<(), CoreError> {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: message.text.clone(),
         attachments: message.attachments.clone(),
         host_keys: Vec::new(),

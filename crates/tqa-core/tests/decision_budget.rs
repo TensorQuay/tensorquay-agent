@@ -113,7 +113,7 @@ async fn core_u_064_a_spent_budget_is_one_fallback_and_the_engine_is_not_asked_a
         let mut h = Harness::new(script, registry(std::slice::from_ref(&tool))?)?;
         let engine = Spent::new(point);
         h.deps.decision = engine.clone();
-        let events = run(h).await?;
+        let events = Box::pin(run(h)).await?;
         assert_eq!(
             fallbacks(&events),
             [(point, DecisionFallbackReason::BudgetSpent)],

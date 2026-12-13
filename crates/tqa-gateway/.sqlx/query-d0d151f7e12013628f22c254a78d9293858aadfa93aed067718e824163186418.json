@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.seq, e.frame AS \"frame!\" FROM events e JOIN sandbox_instances s ON s.conversation_id = e.conversation_id JOIN conversations c ON c.id = e.conversation_id WHERE e.conversation_id = $1 AND e.frame->'event'->>'type' = 'watcher.woke' AND e.ts >= s.created_at - interval '30 seconds' AND e.ts >= CURRENT_TIMESTAMP - make_interval(secs => $3::double precision) AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.user_id = c.owner_id AND i.key = $2 || e.seq::text) AND (jsonb_typeof(e.frame->'event'->'exit') = 'object' OR NOT EXISTS (SELECT 1 FROM events d WHERE d.conversation_id = e.conversation_id AND d.seq > e.seq AND d.frame->'event'->>'type' = 'watcher.ended' AND d.frame->'event'->>'watcher' = e.frame->'event'->>'watcher' AND d.frame->'event'->>'reason' IN ('stopped_by_agent', 'stopped_by_person'))) ORDER BY e.seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "frame!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "frame"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d0d151f7e12013628f22c254a78d9293858aadfa93aed067718e824163186418"
+}

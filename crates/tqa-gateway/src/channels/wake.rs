@@ -641,6 +641,7 @@ async fn deliver(state: &State, due: &Due, hop: i16) -> Result<bool, GatewayErro
         lead_brief: None,
         team_wake: None,
         channel_wake: Some(Box::new(ChannelWake { channel, after })),
+        origin: None,
     };
     let user = crate::teams::first_turn::person(state, due.owner).await?;
     let id: tqa_types::ConversationId = due

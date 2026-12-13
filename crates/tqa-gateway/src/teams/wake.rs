@@ -52,6 +52,7 @@ fn turn(lead: bool, after: i64) -> Result<ClientFrame, GatewayError> {
             after: u64::try_from(after).map_err(|_| GatewayError::StoreUnavailable)?,
         }),
         channel_wake: None,
+        origin: None,
     })
 }
 
@@ -179,6 +180,7 @@ mod tests {
                     lead_brief: None,
                     team_wake: Some(TeamWake { after: 9 }),
                     channel_wake: None,
+                    origin: None,
                 },
                 "a lead: {is_lead}"
             );

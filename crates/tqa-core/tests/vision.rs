@@ -33,6 +33,7 @@ fn turn(attachments: &[&str]) -> UserTurn {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "look at these".into(),
         attachments: attachments
             .iter()
@@ -177,6 +178,7 @@ async fn core_u_039_images_of_earlier_runs_are_not_sent_again() -> TestResult {
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "and now?".into(),
         attachments: vec![],
     };
@@ -348,6 +350,7 @@ fn runs_answering(padding: usize) -> Result<Vec<ServerFrame>, Box<dyn Error>> {
                 lead_brief: None,
                 team_wake: None,
                 channel_wake: None,
+                origin: None,
                 text: format!("request {index}"),
                 attachments: vec![],
             },

@@ -123,6 +123,9 @@ pub struct TestingHooks {
     pub fail_delivery_at: Arc<AtomicU64>,
     /// Largest WAL page handed to a replay caller; observes the buffer bound without counting WAL storage.
     pub replay_page_peak: Arc<AtomicUsize>,
+    /// The abstract socket name `tqa-watch` reaches this runtime on instead of `tqa-watch` (ADR-0042). Tests run many
+    /// runtimes on one host, so a runtime built for tests listens only when its test names a socket.
+    pub watch_socket: Arc<std::sync::Mutex<Option<String>>>,
     /// The desktop browser's profile directory instead of `/run/tqa-browser/profile`, so a test can see it emptied.
     pub browser_profile: Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
     /// The desktop browser's starts after its profile was emptied. With `browser_profile` set, a start only makes the

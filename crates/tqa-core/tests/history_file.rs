@@ -29,6 +29,7 @@ fn completed_run(index: usize, seq: usize) -> Result<Vec<Event>, Box<dyn Error>>
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text,
             attachments: vec![],
         },
@@ -125,6 +126,7 @@ async fn run(
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "what was the code word?".into(),
         attachments: vec![],
     };

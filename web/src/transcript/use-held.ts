@@ -83,7 +83,10 @@ export function useHeldMessages(
   return {
     /** The gateway's list once read (null before): one gone from it was cancelled, here or in another tab. */
     listed: query.data?.items ?? null,
-    waiting: people.filter((message) => message.state === "waiting_for_slot"),
+    // A turn no person typed (a watcher's, another task's: ADR-0042) is never shown as the person's waiting bubble.
+    waiting: people.filter(
+      (message) => message.state === "waiting_for_slot" && !message.origin,
+    ),
     /** Whether the gateway's wake of this team reader waits for a slot or its sandbox (WEB-U-387). */
     wakeWaiting: gatewayWaiting((message) => Boolean(message.team_wake)),
     /** Whether a channel's wake of this member waits for a slot or its sandbox (WEB-U-514). */

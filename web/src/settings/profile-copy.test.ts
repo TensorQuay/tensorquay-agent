@@ -114,6 +114,7 @@ describe("WEB-U-105 a profile's tools", () => {
       "web",
       "skills",
       "channels",
+      "tasks",
     ]);
     const grouped = TOOL_GROUPS.flatMap(([, tools]) => tools);
     expect([...grouped].sort()).toEqual([...TOOLS].sort());

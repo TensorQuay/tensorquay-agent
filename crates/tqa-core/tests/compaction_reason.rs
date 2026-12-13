@@ -61,6 +61,7 @@ fn long_history() -> Result<Vec<tqa_types::ServerFrame>, Box<dyn std::error::Err
                 lead_brief: None,
                 team_wake: None,
                 channel_wake: None,
+                origin: None,
                 text: format!("request {turn}"),
                 attachments: vec![],
             },

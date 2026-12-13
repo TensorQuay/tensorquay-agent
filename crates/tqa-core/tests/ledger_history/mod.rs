@@ -79,6 +79,7 @@ pub fn completed_run(
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            origin: None,
             text: format!("request {index}"),
             attachments: vec![],
         },
@@ -277,6 +278,7 @@ pub async fn next_turn_journal(
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
+        origin: None,
         text: "the current request".into(),
         attachments: attachments.iter().map(|path| (*path).to_owned()).collect(),
     };

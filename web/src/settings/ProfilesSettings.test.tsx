@@ -423,6 +423,8 @@ describe("WEB-U-049 the profile form", () => {
       "Read channels",
       "Wait on channels",
       "Claim channel tasks",
+      "List your tasks",
+      "Message your tasks",
     ])
       fireEvent.click(within(page()).getByLabelText(tool));
     set("Skills offered", "Only these skills");

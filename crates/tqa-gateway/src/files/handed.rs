@@ -208,3 +208,48 @@ pub(crate) async fn place(
         }
     }
 }
+
+/// Places the stored file `from` in the `uploads/` of the task `target` as a person's upload named `name` (sanitised;
+/// a name already taken gets the next free one), whether or not a sandbox runs for it (ADR-0042's task messages): on
+/// Docker in its directory; on a microVM through its live sandbox, its kept uploads first, or kept by the gateway until
+/// one starts, as a person's upload is (ADR-0030's amendment of 6 Dec 2026). Answers its workspace path.
+///
+/// # Errors
+/// `413 upload_too_large`, `409 uploads_full`, `409 files_unavailable`, `path_invalid` when `uploads` is a link, I/O.
+pub(crate) async fn place_in_task(
+    state: &State,
+    target: Uuid,
+    name: &str,
+    from: &Path,
+) -> Result<String, GatewayError> {
+    let binding = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        crate::workspaces::of_conversation(&state.pool, target).await
+    })
+    .await?;
+    let name = upload::sanitise(name);
+    let limits = limits(state);
+    let bytes = tokio::fs::read(from).await?;
+    if !binding.block_images() {
+        let root = state.storage.workspace(binding.id).await?;
+        let stored = blocking(move || {
+            let root = path::open_root(&root)?;
+            upload::store(root.as_fd(), &name, &[bytes], limits)
+        })
+        .await?;
+        return Ok(stored.path);
+    }
+    let id: ConversationId = target.to_string().parse().map_err(|_| GatewayError::Io)?;
+    let keeper = super::kept::Keeper::of(state);
+    if let Some(link) = super::holder::live(state, &id, binding.id).await? {
+        let via = super::linked::via(state, &link);
+        keeper.copy_in_for_request(binding.id, &via).await;
+        let body = futures::stream::once(async move {
+            Ok::<_, std::convert::Infallible>(bytes::Bytes::from(bytes))
+        });
+        let (stored, held) =
+            super::linked::upload_via(&via, &name, Box::pin(body), limits, None).await?;
+        keeper.record(binding.id, held, &stored).await;
+        return Ok(stored.path);
+    }
+    Ok(keeper.keep(binding.id, name, vec![bytes]).await?.path)
+}

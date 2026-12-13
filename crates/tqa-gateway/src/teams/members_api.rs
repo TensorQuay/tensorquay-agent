@@ -468,6 +468,7 @@ mod tests {
                 lead_brief: None,
                 team_wake: None,
                 channel_wake: None,
+                origin: None,
             };
             if !take(&mut page, seq, frame(seq, call), 50) {
                 break;
@@ -488,6 +489,7 @@ mod tests {
                     lead_brief: None,
                     team_wake: None,
                     channel_wake: None,
+                    origin: None,
                 },
             )
         };
@@ -532,6 +534,7 @@ mod tests {
                         lead_brief: None,
                         team_wake,
                         channel_wake: None,
+                        origin: None,
                     }
                 ),
                 50

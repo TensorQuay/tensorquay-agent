@@ -130,6 +130,7 @@ pub(crate) async fn send(state: &State, member: Uuid) -> Result<(), GatewayError
         lead_brief: Some(lead_brief(&row.role, workspace, brief)),
         team_wake: None,
         channel_wake: None,
+        origin: None,
     };
     if !sent(
         state,

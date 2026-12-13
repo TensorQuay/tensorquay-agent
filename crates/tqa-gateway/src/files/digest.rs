@@ -152,8 +152,8 @@ pub(super) fn answer_step(answer: &mut String, frame: &ServerFrame) {
     }
 }
 
-/// Whether the frame before a run's start says the gateway woke it (a team's or a channel's wake) or a lead briefed
-/// it: such a run is not a person's task ending.
+/// Whether the frame before a run's start says the gateway woke it (a team's or a channel's wake), a lead briefed it,
+/// or a watcher or another task started it (ADR-0042): such a run is not a person's task ending.
 pub(super) fn woken(opener: Option<&ServerFrame>) -> bool {
     matches!(
         opener,
@@ -166,6 +166,9 @@ pub(super) fn woken(opener: Option<&ServerFrame>) -> bool {
                 ..
             } | Event::MessageUser {
                 lead_brief: Some(_),
+                ..
+            } | Event::MessageUser {
+                origin: Some(_),
                 ..
             },
             ..
