@@ -137,26 +137,17 @@ pub(crate) async fn send(
         return Ok(Json(body));
     }
     let (to, hop) = admit(&state, (sender, &me), target, per_hour).await?;
-    let attachments = carry(&state, (sender, target), &request.attachments).await?;
-    let from = conversation_id(sender)?;
-    let turn = ClientFrame::UserMessage {
-        text: sentence::from_task(&me.title, &from, &request.text),
-        attachments,
-        host_keys: Vec::new(),
-        lead_brief: None,
-        team_wake: None,
-        channel_wake: None,
-        origin: Some(Box::new(TurnOrigin::Task {
-            task: from,
-            title: me.title.clone(),
-            hop,
-        })),
-    };
     let to_id = conversation_id(target)?;
     let person = crate::teams::first_turn::person(&state, me.owner).await?;
-    // The turn's own key comes from the call's, so a call retried after its turn was stored stores it once.
+    // The turn's own key comes from the call's, so a call retried after its turn was stored stores it once. A turn
+    // stored already is the first try's, its files placed: placing them again would put copies beside it and give a
+    // turn the stored one doesn't match (review of #270, F7).
     let key = format!("task-message:{}", keyed.key());
-    crate::actions::send_turn(&state, &person, &to_id, (&key, turn), None).await?;
+    if !stored(&state, person.id, &key).await? {
+        let attachments = carry(&state, (sender, target), &request.attachments).await?;
+        let turn = turn(&me, sender, &request.text, attachments, hop)?;
+        crate::actions::send_turn(&state, &person, &to_id, (&key, turn), None).await?;
+    }
     let body = serde_json::to_value(TaskMessageSent {
         task: TaskRef {
             id: to_id,
@@ -309,6 +300,48 @@ async fn admit(
     }
     within_hour(state, (me.owner, sender), per_hour).await?;
     Ok((to, hop))
+}
+
+/// Whether the person's turn under `key` is stored already: a call retried after its turn was stored.
+async fn stored(state: &State, person: Uuid, key: &str) -> Result<bool, GatewayError> {
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query_scalar!(
+            "SELECT EXISTS (SELECT 1 FROM idempotency WHERE key = $1 AND user_id = $2) AS \"stored!\"",
+            key,
+            person
+        )
+        .fetch_one(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await
+}
+
+/// The target's turn: the message framed as another agent's, with its files' paths there and where it came from.
+///
+/// # Errors
+/// The sender's id as a conversation id.
+fn turn(
+    me: &Task,
+    sender: Uuid,
+    text: &str,
+    attachments: Vec<String>,
+    hop: u16,
+) -> Result<ClientFrame, GatewayError> {
+    let from = conversation_id(sender)?;
+    Ok(ClientFrame::UserMessage {
+        text: sentence::from_task(&me.title, &from, text),
+        attachments,
+        host_keys: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: Some(Box::new(TurnOrigin::Task {
+            task: from,
+            title: me.title.clone(),
+            hop,
+        })),
+    })
 }
 
 /// The answer a call under the same key already had, if any.
