@@ -863,7 +863,12 @@ async fn gw_i_425_the_session_says_whether_watchers_may_wake_the_task(pool: PgPo
         let (owner, _) = f.admin().await?;
         let current = f.conversation(owner.id).await?;
         let runtime = f.runtime(&current).await?;
-        assert_eq!(runtime.config["watchers"], serde_json::json!(true), "{}", runtime.config);
+        assert_eq!(
+            runtime.config["watchers"],
+            serde_json::json!(true),
+            "{}",
+            runtime.config
+        );
         let older = f.conversation(owner.id).await?;
         let old = f.runtime_at(&older.id, 16).await?;
         assert!(old.config.get("watchers").is_none(), "{}", old.config);
@@ -885,7 +890,12 @@ async fn gw_i_425_with_wakes_off_the_session_says_no_watchers(pool: PgPool) -> T
             let (owner, _) = f.admin().await?;
             let created = f.conversation(owner.id).await?;
             let runtime = f.runtime(&created).await?;
-            assert_eq!(runtime.config["watchers"], serde_json::json!(false), "{}", runtime.config);
+            assert_eq!(
+                runtime.config["watchers"],
+                serde_json::json!(false),
+                "{}",
+                runtime.config
+            );
             Ok(())
         },
     ))
