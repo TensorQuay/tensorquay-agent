@@ -2,7 +2,7 @@
 //! watcher's `watcher.started`, its lines or exit as `watcher.woke` (a wake of its task), and its `watcher.ended`; the
 //! gateway's turn of a wake or of another task's message carries its `origin` on `user.message` and on `message.user`;
 //! the person's Stop watchers reaches the runtime as `watchers.stop`.
-use serde_json::{Value, json};
+use serde_json::json;
 use tqa_types::{
     ClientFrame, Event, PROTOCOL_REVISIONS, ServerFrame, TurnOrigin, WatcherEndReason, WatcherExit,
 };
@@ -10,12 +10,6 @@ use tqa_types::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const TASK: &str = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a6c";
-
-fn round_trip_server(wire: &Value) -> Result<ServerFrame, Box<dyn std::error::Error>> {
-    let frame = ServerFrame::parse(wire.to_string().as_bytes())?;
-    assert_eq!(&serde_json::to_value(&frame)?, wire, "written back as read");
-    Ok(frame)
-}
 
 // TEST: PROTO-U-050
 #[test]

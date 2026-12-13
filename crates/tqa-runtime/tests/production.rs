@@ -91,6 +91,18 @@ async fn rt_i_001_production_reaper_removes_an_escaped_child_and_its_zombie() ->
     Ok(())
 }
 
+/// A process's parent, from `/proc/<pid>/stat`.
+#[cfg(target_os = "linux")]
+fn parent_of(pid: i32) -> Option<u32> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit(')')
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
 // TEST: RT-I-072
 /// A recorded group's descendant that its parent left (a double fork, as a helper that daemonizes does) becomes the
 /// runtime's direct child under its child subreaper, still in that group: the reaper leaves it and the group alone
@@ -119,23 +131,14 @@ async fn rt_i_072_the_reaper_spares_a_recorded_group_s_orphan() -> TestResult {
     deps.cleanup.supervised().add(leader_pid);
     let mut orphan = None;
     for _ in 0..250 {
-        if let Ok(text) = fs::read_to_string(&marker)
-            && let Ok(pid) = text.trim().parse::<i32>()
+        let pid = fs::read_to_string(&marker)
+            .ok()
+            .and_then(|text| text.trim().parse::<i32>().ok());
+        if let Some(pid) = pid
+            && parent_of(pid) == Some(std::process::id())
         {
-            let parent = fs::read_to_string(format!("/proc/{pid}/stat"))
-                .ok()
-                .and_then(|stat| {
-                    stat.rsplit(')')
-                        .next()?
-                        .split_whitespace()
-                        .nth(1)?
-                        .parse::<u32>()
-                        .ok()
-                });
-            if parent == Some(std::process::id()) {
-                orphan = Some(pid);
-                break;
-            }
+            orphan = Some(pid);
+            break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

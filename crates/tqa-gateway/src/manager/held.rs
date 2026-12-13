@@ -319,30 +319,42 @@ impl SandboxManager {
             Ok(())
         })
         .await?;
-        if let Some(tqa_types::TurnOrigin::Task { task, hop, .. }) = origin.as_deref()
-            && !crate::task_messages::is_undelivered(key)
-        {
-            let told = self
-                .services
-                .undelivered
-                .send(crate::task_messages::Undelivered {
-                    key: key.to_owned(),
-                    person: user,
-                    sender: task.clone(),
-                    target: id.clone(),
-                    hop: *hop,
-                    text,
-                });
-            if told.is_err() {
-                tracing::warn!(conversation_id = %id, "an undelivered task message's sender couldn't be told");
-            }
+        if !self.say_back(id, (key, user), origin.as_deref(), text) {
             tracing::info!(conversation_id = %id, revision,
-                "a task message was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
-            return Ok(Hand::Withdrawn);
+                "a watcher's turn was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
         }
-        tracing::info!(conversation_id = %id, revision,
-            "a watcher's turn was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
         Ok(Hand::Withdrawn)
+    }
+
+    /// For another task's message withdrawn here, hands it to the gateway to tell its sender (review of #270, F3);
+    /// never for such a notice itself. Whether it was another task's message.
+    fn say_back(
+        &self,
+        id: &ConversationId,
+        (key, user): (&str, uuid::Uuid),
+        origin: Option<&tqa_types::TurnOrigin>,
+        text: String,
+    ) -> bool {
+        let Some(tqa_types::TurnOrigin::Task { task, hop, .. }) = origin else {
+            return false;
+        };
+        if crate::task_messages::is_undelivered(key) {
+            return true;
+        }
+        let undelivered = crate::task_messages::Undelivered {
+            key: key.to_owned(),
+            person: user,
+            sender: task.clone(),
+            target: id.clone(),
+            hop: *hop,
+            text,
+        };
+        if self.services.undelivered.send(undelivered).is_err() {
+            tracing::warn!(conversation_id = %id, "an undelivered task message's sender couldn't be told");
+        }
+        tracing::info!(conversation_id = %id,
+            "a task message was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
+        true
     }
 
     /// Withdraws a channel's wake its member's runtime can't read, and tells the channel once.

@@ -64,10 +64,10 @@ enum Admit {
 }
 
 static BUDGETS: LazyLock<Mutex<HashMap<ConversationId, Budget>>> = LazyLock::new(Mutex::default);
+/// A task's turns to send, each under its own key.
+type Turns = mpsc::UnboundedSender<(String, ClientFrame)>;
 /// Each task's delivery worker, which sends its wakes (each under its own key) one after another, in the order they came.
-static QUEUES: LazyLock<
-    Mutex<HashMap<ConversationId, mpsc::UnboundedSender<(String, ClientFrame)>>>,
-> = LazyLock::new(Mutex::default);
+static QUEUES: LazyLock<Mutex<HashMap<ConversationId, Turns>>> = LazyLock::new(Mutex::default);
 
 /// Counts a wake of `conversation` against `limit` an hour (0: wakes are off).
 fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {

@@ -77,6 +77,15 @@ fn kept_sign_in(on: bool, revision: u16) -> Option<bool> {
     (on && revision >= tqa_types::KEEP_SIGN_IN_REVISION).then_some(true)
 }
 
+/// The install CA, only for a runtime that can take it (revision 11): an older one would refuse the whole configuration.
+fn host_ca(state: &State, revision: u16) -> Option<String> {
+    state
+        .host_ca
+        .as_ref()
+        .filter(|_| revision >= tqa_types::HOST_KEYS_REVISION)
+        .map(|ca| ca.bundle_pem())
+}
+
 /// The `session.config` for a runtime at or above the protocol floor.
 pub(super) async fn encode(
     state: &State,
@@ -144,12 +153,7 @@ pub(super) async fn encode(
         // without it (review of #270, F4, F10).
         watchers: (revision >= tqa_types::WATCHERS_REVISION)
             .then_some(state.config.tasks.watcher_wakes_per_hour > 0),
-        // Only a runtime that can take it (revision 11): an older one would refuse the whole configuration.
-        host_ca: state
-            .host_ca
-            .as_ref()
-            .filter(|_| revision >= tqa_types::HOST_KEYS_REVISION)
-            .map(|ca| ca.bundle_pem()),
+        host_ca: host_ca(state, revision),
         conversation_id: conversation.clone(),
         last_stored_seq,
         route,

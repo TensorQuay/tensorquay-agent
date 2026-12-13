@@ -44,10 +44,9 @@ mod tests {
     /// id, the message quoted without the gateway's framing and cut at 300 characters; and a notice's key is known, so a
     /// withdrawn notice is never said back (review of #270, F3).
     #[test]
-    fn gw_u_252_an_undelivered_message_is_said_back_in_the_system_s_words() {
-        let id: ConversationId = "0195d8c0-0000-7000-8000-00000000c4a3"
-            .parse()
-            .expect("an id");
+    fn gw_u_252_an_undelivered_message_is_said_back_in_the_system_s_words()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let id: ConversationId = "0195d8c0-0000-7000-8000-00000000c4a3".parse()?;
         let framed = from_task(
             "Shop chat",
             &id,
@@ -80,5 +79,6 @@ mod tests {
         assert!(!crate::task_messages::is_undelivered(
             "task-message:conversation:ab"
         ));
+        Ok(())
     }
 }
