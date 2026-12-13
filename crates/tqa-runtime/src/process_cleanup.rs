@@ -70,9 +70,10 @@ impl SupervisedGroups {
     #[must_use]
     pub fn spares(&self, pid: i32, group: Option<i32>) -> bool {
         self.with(|spared| {
-            [Some(pid), group].into_iter().flatten().any(|id| {
-                spared.groups.contains(&id) || spared.browser == Some(id)
-            })
+            [Some(pid), group]
+                .into_iter()
+                .flatten()
+                .any(|id| spared.groups.contains(&id) || spared.browser == Some(id))
         })
     }
 }

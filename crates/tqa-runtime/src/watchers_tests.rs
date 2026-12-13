@@ -303,9 +303,15 @@ async fn rt_i_075_a_stop_after_the_watcher_s_own_exit_says_it_had_ended() -> Tes
     let stopped = watchers.stop("w1", StoppedBy::Agent).await;
     let (_, event) = next(&mut events).await?;
     let WatcherEvent::Exited { status, .. } = event else {
-        return Err(format!("expected its exit, got {event:?} (the stop answered {stopped:?})").into());
+        return Err(
+            format!("expected its exit, got {event:?} (the stop answered {stopped:?})").into(),
+        );
     };
-    assert_eq!(stopped, Err(Refused::Ended(status)), "the stop says it had already ended");
+    assert_eq!(
+        stopped,
+        Err(Refused::Ended(status)),
+        "the stop says it had already ended"
+    );
     Ok(())
 }
 

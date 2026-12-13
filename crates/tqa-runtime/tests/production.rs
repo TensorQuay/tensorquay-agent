@@ -106,7 +106,10 @@ async fn rt_i_072_the_reaper_spares_a_recorded_group_s_orphan() -> TestResult {
     leader
         .args([
             "-c",
-            &format!("(sleep 1000 & echo $! > '{}'); sleep 1000", marker.display()),
+            &format!(
+                "(sleep 1000 & echo $! > '{}'); sleep 1000",
+                marker.display()
+            ),
         ])
         .stdout(std::process::Stdio::null())
         .process_group(0)
