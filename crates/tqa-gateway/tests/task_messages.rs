@@ -633,6 +633,76 @@ async fn gw_i_422_files_go_with_a_task_message_as_a_person_s_attachments(
 }
 
 // TEST: GW-I-422
+/// A send whose turn was stored but whose answer was lost (the gateway stopped between the two) is sent again by the
+/// runtime under the same key: it answers as the first would have, and its files are placed once, not again as
+/// `notes (1).txt` beside a turn that names the first copy (review of #270, F7).
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_422_a_send_retried_after_a_lost_answer_places_its_files_once(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        None,
+        SMALL_UPLOADS,
+        async |f| {
+            let (owner, _) = f.admin().await?;
+            let chat = f
+                .gateway
+                .create_for_user(owner.id, "Shop chat", "local")
+                .await?;
+            let sales = f
+                .gateway
+                .create_for_user(owner.id, "Sales quotes", "local")
+                .await?;
+            let _sender = f.runtime(&chat).await?;
+            let mut target = f.runtime(&sales).await?;
+            let (from, to) = (
+                workspace_dir(f, &chat.id).await?,
+                workspace_dir(f, &sales.id).await?,
+            );
+            put(&from, "notes.txt", b"3 chairs, oak, by Friday")?;
+            let token = token(f, &chat.id)?;
+            let path = format!("/runtime/tasks/{}/messages", sales.id);
+            let body = json!({"text": "A quote, please.", "attachments": ["notes.txt"]});
+            let (status, first) = as_task(
+                f,
+                (Method::POST, &path),
+                &token,
+                (Some(body.clone()), Some("k-1")),
+            )
+            .await?;
+            assert_eq!(status, 200, "{first}");
+            let ClientFrame::UserMessage { attachments, .. } = target.action().await? else {
+                return Err("expected the message as the target's turn".into());
+            };
+            assert_eq!(attachments, ["uploads/notes.txt"]);
+            // The answer is lost: the call's record goes, the turn stays.
+            let gone = sqlx::query("DELETE FROM idempotency WHERE route = $1")
+                .bind(format!("POST /runtime/tasks/{} as {}", path.trim_start_matches("/runtime/tasks/"), chat.id))
+                .execute(&f.pool)
+                .await?
+                .rows_affected();
+            assert_eq!(gone, 1, "the call's own record");
+            let (status, again) =
+                as_task(f, (Method::POST, &path), &token, (Some(body), Some("k-1"))).await?;
+            assert_eq!((status, &again), (200, &first), "{again}");
+            assert_eq!(
+                uploads(&to),
+                ["notes.txt"],
+                "the file placed once"
+            );
+            assert!(
+                target.try_action(QUIET).await?.is_none(),
+                "the turn sent once"
+            );
+            Ok(())
+        },
+    ))
+    .await
+}
+
+// TEST: GW-I-422
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_422_a_bad_file_refuses_the_whole_send_before_anything_goes(
