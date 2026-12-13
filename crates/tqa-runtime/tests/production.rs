@@ -91,6 +91,76 @@ async fn rt_i_001_production_reaper_removes_an_escaped_child_and_its_zombie() ->
     Ok(())
 }
 
+// TEST: RT-I-072
+/// A recorded group's descendant that its parent left (a double fork, as a helper that daemonizes does) becomes the
+/// runtime's direct child under its child subreaper, still in that group: the reaper leaves it and the group alone
+/// (review of #270, F8: a watcher whose helper daemonized was killed with it at the end of the agent's next shell call).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn rt_i_072_the_reaper_spares_a_recorded_group_s_orphan() -> TestResult {
+    let _process = PROCESS.lock().await;
+    let directory = TempDir::new()?;
+    let deps = dependencies(&directory)?;
+    let marker = directory.path().join("orphan");
+    let mut leader = tokio::process::Command::new("sh");
+    leader
+        .args([
+            "-c",
+            &format!("(sleep 1000 & echo $! > '{}'); sleep 1000", marker.display()),
+        ])
+        .stdout(std::process::Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true);
+    let mut leader = leader.spawn()?;
+    let leader_pid = i32::try_from(leader.id().ok_or("leader pid")?)?;
+    deps.cleanup.supervised().add(leader_pid);
+    let mut orphan = None;
+    for _ in 0..250 {
+        if let Ok(text) = fs::read_to_string(&marker)
+            && let Ok(pid) = text.trim().parse::<i32>()
+        {
+            let parent = fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|stat| {
+                    stat.rsplit(')')
+                        .next()?
+                        .split_whitespace()
+                        .nth(1)?
+                        .parse::<u32>()
+                        .ok()
+                });
+            if parent == Some(std::process::id()) {
+                orphan = Some(pid);
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let orphan = orphan.ok_or("the orphan never became this process's child")?;
+    tokio::time::timeout(
+        tqa_testkit::deadline::scaled(Duration::from_secs(5)),
+        deps.cleanup.reap(),
+    )
+    .await??;
+    let alive = |pid: i32| {
+        fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            !stat
+                .rsplit(')')
+                .next()
+                .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+        })
+    };
+    let (leader_alive, orphan_alive) = (alive(leader_pid), alive(orphan));
+    deps.cleanup.supervised().remove(leader_pid);
+    let _ = std::process::Command::new("kill")
+        .args(["-KILL", "--", &format!("-{leader_pid}")])
+        .status();
+    let _ = leader.wait().await;
+    assert!(leader_alive, "the recorded group's leader survived");
+    assert!(orphan_alive, "its orphan, still in its group, survived");
+    Ok(())
+}
+
 /// The reaper leaves exactly the recorded MCP server groups alone. A process started with the
 /// same command line but not recorded, as a model's shell could start it, is still reaped, and the cleanup still finishes.
 #[cfg(all(target_os = "linux", feature = "testing"))]
