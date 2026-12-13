@@ -278,3 +278,42 @@ async fn rt_i_077_a_watcher_started_before_registration_follows_the_environment(
     stop(shutdown, task).await?;
     Ok(())
 }
+
+// TEST: RT-I-081
+/// A session that doesn't say watchers may wake the task (a gateway older than revision 17, which couldn't read their
+/// events, or one with `[tasks] watcher_wakes_per_hour = 0`) gets none: `tqa-watch` is refused with why and how to go
+/// on, and nothing is started or journaled (review of #270, F4, F10).
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_081_without_the_session_s_say_so_no_watcher_starts() -> TestResult {
+    let f = Fixture::new(vec![answer()]).await?;
+    let mut said = serde_json::to_value(support::session()?)?;
+    said.as_object_mut()
+        .ok_or("an object")?
+        .remove("watchers");
+    f.gateway
+        .set_session(tqa_types::ClientFrame::parse(said.to_string().as_bytes())?)?;
+    f.gateway.set_bound(true);
+    let name = format!("tqa-watch-rt-i-081-{}", std::process::id());
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    let started = ask(
+        &name,
+        Request::Start {
+            command: "echo ready; sleep 30".into(),
+        },
+    )
+    .await?;
+    assert!(!started.ok, "{started:?}");
+    let why = started.error.unwrap_or_default();
+    assert!(why.contains("watchers are off"), "{why}");
+    assert!(why.contains("don't wait"), "says how to go on: {why}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !f.gateway.frames().iter().any(|frame| matches!(frame,
+            ServerFrame::Event { event: Event::WatcherStarted { .. } | Event::WatcherWoke { .. }, .. })),
+        "nothing journaled"
+    );
+    stop(shutdown, task).await
+}

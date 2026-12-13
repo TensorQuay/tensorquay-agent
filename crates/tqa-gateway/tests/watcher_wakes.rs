@@ -851,3 +851,43 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
     }))
     .await
 }
+
+// TEST: GW-I-425
+/// The session says whether watchers may wake the task (ADR-0042; review of #270, F4, F10): `watchers: true` to a
+/// runtime that reads revision 17, `false` with `[tasks] watcher_wakes_per_hour = 0`, and nothing to one below 17,
+/// which would refuse the whole configuration.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_425_the_session_says_whether_watchers_may_wake_the_task(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, _) = f.admin().await?;
+        let current = f.conversation(owner.id).await?;
+        let runtime = f.runtime(&current).await?;
+        assert_eq!(runtime.config["watchers"], serde_json::json!(true), "{}", runtime.config);
+        let older = f.conversation(owner.id).await?;
+        let old = f.runtime_at(&older.id, 16).await?;
+        assert!(old.config.get("watchers").is_none(), "{}", old.config);
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-425
+/// With `[tasks] watcher_wakes_per_hour = 0` the session says watchers may not wake the task.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_425_with_wakes_off_the_session_says_no_watchers(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        None,
+        "[tasks]\nwatcher_wakes_per_hour = 0\n",
+        async |f| {
+            let (owner, _) = f.admin().await?;
+            let created = f.conversation(owner.id).await?;
+            let runtime = f.runtime(&created).await?;
+            assert_eq!(runtime.config["watchers"], serde_json::json!(false), "{}", runtime.config);
+            Ok(())
+        },
+    ))
+    .await
+}
