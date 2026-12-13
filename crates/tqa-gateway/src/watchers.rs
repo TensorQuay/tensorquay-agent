@@ -259,11 +259,13 @@ pub(crate) async fn list(
 }
 
 /// `POST /api/v1/conversations/{id}/watchers/stop` `{}`: `202` with no body. The task's runtime stops every watcher,
-/// and each one's end arrives as its `watcher.ended` notice (reason `person`); a runtime below revision 17 has none
-/// and is sent nothing.
+/// and each one's end arrives as its `watcher.ended` notice (reason `person`). A runtime below revision 17 has none and
+/// is sent nothing; with none listed there is nothing to stop. The key is taken only once the stop reached the runtime,
+/// so a stop refused for want of its link goes when asked again (review of #270, F11).
 ///
 /// # Errors
-/// `403` for another person's task, `404` for a missing one; a missing or reused `Idempotency-Key`; a store failure.
+/// `403` for another person's task, `404` for a missing one; `409 sandbox_not_ready` while watchers are listed but the
+/// task's runtime can't be reached; a missing or reused `Idempotency-Key`; a store failure.
 pub(crate) async fn stop(
     axum::extract::State(state): axum::extract::State<Arc<State>>,
     Authz(user): Authz,
@@ -277,10 +279,25 @@ pub(crate) async fn stop(
         format!("POST /api/v1/conversations/{id}/watchers/stop"),
         &serde_json::json!({}),
     )?;
-    let first = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+    let conversation = crate::conversations::uuid(&id)?;
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
         if keyed.begin(&state, &mut transaction).await?.is_some() {
-            return Ok(false);
+            return Ok(());
+        }
+        if !running(&state.pool, conversation).await?.is_empty() {
+            match state.links.sandbox(&id) {
+                Some((_, revision)) if revision < tqa_types::WATCHERS_REVISION => {}
+                Some(_) => state
+                    .links
+                    .deliver(&id, ClientFrame::WatchersStop {})
+                    .await
+                    .map_err(|error| {
+                        tracing::info!(conversation_id = %id, code = error.code(), "a person's Stop watchers didn't reach the runtime");
+                        GatewayError::Conflict("sandbox_not_ready")
+                    })?,
+                None => return Err(GatewayError::Conflict("sandbox_not_ready")),
+            }
         }
         keyed
             .record(
@@ -290,25 +307,9 @@ pub(crate) async fn stop(
             )
             .await?;
         transaction.commit().await?;
-        Ok(true)
+        Ok(())
     })
     .await?;
-    let reads = state
-        .links
-        .sandbox(&id)
-        .is_some_and(|(_, revision)| revision >= tqa_types::WATCHERS_REVISION);
-    if first && reads {
-        let sent = crate::io::bounded(
-            state.config.io_timeout(),
-            &state.cancel,
-            state.links.deliver(&id, ClientFrame::WatchersStop {}),
-        )
-        .await;
-        if let Err(error) = sent {
-            // Its link went: the sandbox's end stops the watchers anyway.
-            tracing::info!(conversation_id = %id, code = error.code(), "a person's Stop watchers didn't reach the runtime");
-        }
-    }
     Ok(StatusCode::ACCEPTED.into_response())
 }
 

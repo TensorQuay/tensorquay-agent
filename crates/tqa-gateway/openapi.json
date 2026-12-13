@@ -20325,7 +20325,7 @@
       "post": {
         "operationId": "stopWatchers",
         "summary": "Stop the task's watchers",
-        "description": "Stop watchers (ADR-0042): the task's runtime stops every watcher it runs, and each one's end arrives on the task's stream as its watcher.ended notice with reason person. Answers 202 with no body, also when no watcher runs; a runtime too old to run watchers is sent nothing.",
+        "description": "Stop watchers (ADR-0042): the task's runtime stops every watcher it runs, and each one's end arrives on the task's stream as its watcher.ended notice with reason person. Answers 202 with no body, also when no watcher runs; a runtime too old to run watchers is sent nothing. While watchers run but the task's runtime can't be reached, answers 409 sandbox_not_ready and keeps the Idempotency-Key free, so the same stop can be sent again.",
         "security": [
           {
             "sessionCookie": []
@@ -20391,6 +20391,16 @@
           },
           "404": {
             "description": "not_found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "sandbox_not_ready: watchers run but the task's runtime can't be reached now; nothing was stopped",
             "content": {
               "application/json": {
                 "schema": {
