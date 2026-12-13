@@ -93,7 +93,7 @@ pub(crate) enum Received {
         last: bool,
         data: String,
     },
-    /// A watcher's wake (ADR-0042): it becomes the task's next turn, never journaled or sent to clients.
+    /// A watcher's wake (ADR-0042), journaled as `watcher.woke`: it becomes the task's next turn.
     Wake(Box<crate::watchers::Wake>),
     /// The runtime refused a message as busy: the turn of held messages goes back to waiting when it was one
     /// (GW-I-129); otherwise the refusal reaches clients as any other.
@@ -129,17 +129,6 @@ fn answered_here(
 ) -> Result<Received, ServerFrame> {
     match frame {
         ServerFrame::Heartbeat { run_id } => Ok(Received::Heartbeat(run_id)),
-        ServerFrame::TaskWake {
-            watcher,
-            lines,
-            left_out,
-            exit,
-        } => Ok(Received::Wake(Box::new(crate::watchers::Wake {
-            watcher,
-            lines,
-            left_out,
-            exit,
-        }))),
         ServerFrame::WorkspaceReply(reply) => Ok(Received::Workspace(Box::new(reply))),
         ServerFrame::ScreenUpload {
             id,
@@ -223,6 +212,26 @@ pub(crate) async fn receive(
         if let Some(sandbox) = transition {
             return Ok(Received::Transition { sandbox, completed });
         }
+        if let ServerFrame::Event {
+            seq,
+            event:
+                tqa_types::Event::WatcherWoke {
+                    watcher,
+                    lines,
+                    left_out,
+                    exit,
+                },
+            ..
+        } = frame
+        {
+            return Ok(Received::Wake(Box::new(crate::watchers::Wake {
+                watcher,
+                lines,
+                left_out,
+                exit,
+                seq,
+            })));
+        }
     } else {
         store.control(conversation, frame)?;
     }
@@ -231,12 +240,20 @@ pub(crate) async fn receive(
 
 /// A plain journal frame: a sequenced event with no effect of its own beyond being stored and published, so it may
 /// be journaled in a batch (GW-U-116). A run lifecycle event moves the sandbox state and has per-event effects in its
-/// transaction, so it is never one; nor is a frame that doesn't parse, which is received alone to report why.
+/// transaction, so it is never one; nor is a watcher's wake, which starts a turn once stored; nor is a frame that
+/// doesn't parse, which is received alone to report why.
 pub(crate) fn plain_journal(bytes: &[u8]) -> Option<ServerFrame> {
     let frame = ServerFrame::parse(bytes).ok()?;
     let plain = matches!(frame, ServerFrame::Event { .. })
         && wire::sequence(&frame).is_some()
         && wire::run_transition(&frame).is_none()
+        && !matches!(
+            frame,
+            ServerFrame::Event {
+                event: tqa_types::Event::WatcherWoke { .. },
+                ..
+            }
+        )
         && !retired(&frame);
     plain.then_some(frame)
 }

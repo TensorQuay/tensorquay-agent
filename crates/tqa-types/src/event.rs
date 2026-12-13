@@ -110,6 +110,23 @@ pub enum Event {
         /// What it runs, as the agent gave it.
         command: String,
     },
+    /// What a watcher printed, or its exit (revision 17, ADR-0042): a wake of its own task, which the gateway makes the
+    /// task's next turn within its own bounds. Journaled outside any run, so one made during a run waits for the run's
+    /// end, and one made while the link is down is replayed; a watcher the agent or the person stops before it is
+    /// journaled takes its waiting wakes with it.
+    #[serde(rename = "watcher.woke")]
+    WatcherWoke {
+        /// The watcher's id in its sandbox (`w1`).
+        watcher: String,
+        /// The lines it printed since its last wake, each at most 1 KiB, together at most 20 and 4 KiB.
+        lines: Vec<String>,
+        /// How many more lines it printed over those bounds, never sent.
+        #[serde(default)]
+        left_out: u32,
+        /// Its exit, on its last wake.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<crate::WatcherExit>,
+    },
     /// A watcher ended (revision 17, ADR-0042), and why. Journaled outside any run.
     #[serde(rename = "watcher.ended")]
     WatcherEnded {

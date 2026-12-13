@@ -18,7 +18,7 @@ pub enum WatcherEndReason {
     SandboxEnded,
 }
 
-/// A watcher's exit, on its last `task.wake`.
+/// A watcher's exit, on its last `watcher.woke`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WatcherExit {

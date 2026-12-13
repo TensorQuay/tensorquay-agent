@@ -1,5 +1,5 @@
-//! PROTO-U-050 (ADR-0042, revision 17): a task wakes itself, and tasks message each other. The runtime sends a watcher's
-//! lines or exit as `task.wake` (runtime to gateway only) and journals `watcher.started` and `watcher.ended`; the
+//! PROTO-U-050 (ADR-0042, revision 17): a task wakes itself, and tasks message each other. The runtime journals a
+//! watcher's `watcher.started`, its lines or exit as `watcher.woke` (a wake of its task), and its `watcher.ended`; the
 //! gateway's turn of a wake or of another task's message carries its `origin` on `user.message` and on `message.user`;
 //! the person's Stop watchers reaches the runtime as `watchers.stop`.
 use serde_json::{Value, json};
@@ -20,15 +20,15 @@ fn round_trip_server(wire: &Value) -> Result<ServerFrame, Box<dyn std::error::Er
 // TEST: PROTO-U-050
 #[test]
 fn proto_u_050_a_watcher_wake_carries_its_lines_and_its_exit() -> TestResult {
-    let lines = json!({"type":"task.wake","watcher":"w1","lines":["New chat message: is the shop open?"],"left_out":2});
-    let ServerFrame::TaskWake {
+    let lines = json!({"type":"watcher.woke","watcher":"w1","lines":["New chat message: is the shop open?"],"left_out":2});
+    let Event::WatcherWoke {
         watcher,
         lines: printed,
         left_out,
         exit,
-    } = round_trip_server(&lines)?
+    } = serde_json::from_value(lines.clone())?
     else {
-        return Err("not a task.wake".into());
+        return Err("not a watcher.woke".into());
     };
     assert_eq!(
         (watcher.as_str(), printed.as_slice(), left_out, exit),
@@ -39,10 +39,16 @@ fn proto_u_050_a_watcher_wake_carries_its_lines_and_its_exit() -> TestResult {
             None
         )
     );
-    let exited = json!({"type":"task.wake","watcher":"w2","lines":[],"left_out":0,
+    let exited = json!({"type":"watcher.woke","watcher":"w2","lines":[],"left_out":0,
         "exit":{"status":"exit status: 3","last":["curl: (7) Failed to connect"]}});
-    let ServerFrame::TaskWake { exit, .. } = round_trip_server(&exited)? else {
-        return Err("not a task.wake".into());
+    let event: Event = serde_json::from_value(exited.clone())?;
+    assert_eq!(
+        serde_json::to_value(&event)?,
+        exited,
+        "written back as read"
+    );
+    let Event::WatcherWoke { exit, .. } = event else {
+        return Err("not a watcher.woke".into());
     };
     assert_eq!(
         exit,
@@ -51,6 +57,16 @@ fn proto_u_050_a_watcher_wake_carries_its_lines_and_its_exit() -> TestResult {
             last: vec!["curl: (7) Failed to connect".into()],
         })
     );
+    // Journaled like any event; the retired runtime-to-gateway frame is no frame at all.
+    let frame = json!({"type":"event","seq":5,"run_id":null,"step":null,"ts":"2026-12-13T00:00:00Z","event":lines});
+    assert!(matches!(
+        ServerFrame::parse(frame.to_string().as_bytes())?,
+        ServerFrame::Event {
+            event: Event::WatcherWoke { .. },
+            ..
+        }
+    ));
+    assert!(ServerFrame::parse(br#"{"type":"task.wake","watcher":"w1","lines":[]}"#).is_err());
     Ok(())
 }
 
@@ -159,8 +175,8 @@ fn proto_u_050_revision_17_names_them_and_the_floor_stays_10() {
     let row = &PROTOCOL_REVISIONS[16];
     assert_eq!(row.number, 17);
     for named in [
-        ("ServerFrame", "task.wake"),
-        ("ServerFrame", "left_out"),
+        ("Event", "watcher.woke"),
+        ("Event", "left_out"),
         ("WatcherExit", "status"),
         ("WatcherExit", "last"),
         ("Event", "watcher.started"),

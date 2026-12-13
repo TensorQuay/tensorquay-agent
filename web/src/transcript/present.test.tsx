@@ -49,6 +49,7 @@ const treatments: Record<Event["type"], Treatment> = {
   "mcp.server": "Hidden",
   decision: "Hidden",
   "screen.capture": "Hidden",
+  "watcher.woke": "Hidden",
   // WEB-U-093: said once per run, as a notice.
   "decision.fallback": "Status",
 };

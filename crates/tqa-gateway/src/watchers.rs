@@ -1,5 +1,5 @@
-//! Watchers wake their task (ADR-0042), the gateway's side: a runtime's `task.wake` becomes the task's next turn,
-//! marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
+//! Watchers wake their task (ADR-0042), the gateway's side: a runtime's journaled `watcher.woke` becomes the task's
+//! next turn, marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
 //! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them.
 use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
 use axum::{
@@ -34,13 +34,15 @@ const BUDGETS_KEPT: usize = 1024;
 /// How long a task's delivery worker waits for its next wake before it ends.
 const WORKER_IDLE: Duration = Duration::from_mins(1);
 
-/// A runtime's wake, as it sent it.
+/// A runtime's wake, as it journaled it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Wake {
     pub watcher: String,
     pub lines: Vec<String>,
     pub left_out: u32,
     pub exit: Option<WatcherExit>,
+    /// Its journal sequence: the turn's key, so a wake journaled again (a replay after an uncertain append) is sent once.
+    pub seq: tqa_types::Seq,
 }
 
 /// A task's wakes in the last hour, and when it was last told it reached the bound.
@@ -62,9 +64,10 @@ enum Admit {
 }
 
 static BUDGETS: LazyLock<Mutex<HashMap<ConversationId, Budget>>> = LazyLock::new(Mutex::default);
-/// Each task's delivery worker, which sends its wakes one after another, in the order they came.
-static QUEUES: LazyLock<Mutex<HashMap<ConversationId, mpsc::UnboundedSender<ClientFrame>>>> =
-    LazyLock::new(Mutex::default);
+/// Each task's delivery worker, which sends its wakes (each under its own key) one after another, in the order they came.
+static QUEUES: LazyLock<
+    Mutex<HashMap<ConversationId, mpsc::UnboundedSender<(String, ClientFrame)>>>,
+> = LazyLock::new(Mutex::default);
 
 /// Counts a wake of `conversation` against `limit` an hour (0: wakes are off).
 fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {
@@ -117,6 +120,7 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
             return;
         }
     };
+    let key = format!("watcher-wake:{conversation}:{}", wake.seq);
     let turn = ClientFrame::UserMessage {
         text,
         attachments: Vec::new(),
@@ -130,11 +134,11 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
     };
     let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
     let turn = match queues.get(conversation) {
-        Some(queue) => match queue.send(turn) {
+        Some(queue) => match queue.send((key, turn)) {
             Ok(()) => return,
             Err(mpsc::error::SendError(turn)) => turn,
         },
-        None => turn,
+        None => (key, turn),
     };
     let (queue, turns) = mpsc::unbounded_channel();
     // The bound above keeps the queue short: at most the hour's wakes and one word of the limit.
@@ -152,7 +156,7 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
 async fn work(
     state: Arc<State>,
     id: ConversationId,
-    mut turns: mpsc::UnboundedReceiver<ClientFrame>,
+    mut turns: mpsc::UnboundedReceiver<(String, ClientFrame)>,
 ) {
     loop {
         let next = tokio::select! {biased;
@@ -308,11 +312,12 @@ pub(crate) async fn stop(
     Ok(StatusCode::ACCEPTED.into_response())
 }
 
-/// Sends `turn` as the task's owner's, under a key of its own: it waits behind a run in progress as any message does.
+/// Sends `turn` as the task's owner's, under its wake's key: it waits behind a run in progress as any message does, and
+/// a wake sent before is not sent again.
 async fn deliver(
     state: &State,
     id: &ConversationId,
-    turn: ClientFrame,
+    (key, turn): (String, ClientFrame),
 ) -> Result<(), GatewayError> {
     let owner = sqlx::query_scalar!(
         "SELECT owner_id FROM conversations WHERE id = $1",
@@ -321,7 +326,6 @@ async fn deliver(
     .fetch_one(&state.pool)
     .await?;
     let user = crate::teams::first_turn::person(state, owner).await?;
-    let key = format!("watcher-wake:{}", uuid::Uuid::now_v7().simple());
     crate::actions::send_turn(state, &user, id, (&key, turn), None).await?;
     Ok(())
 }

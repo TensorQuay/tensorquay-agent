@@ -165,8 +165,6 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       };
     // The runtime's answer to a sign-out goes to the gateway only, which turns it into a screen notice (ADR-0039 §6).
     case "screen.sign_out.done":
-    // A watcher's wake goes to the gateway only, which makes the task's message of it (ADR-0042).
-    case "task.wake":
       return state;
     case "event":
       return applyEvent(state, frame);
@@ -576,6 +574,9 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
         { ...state, watcherEvents: state.watcherEvents + 1 },
         watcherEnded(event.watcher, event.reason, event.status),
       );
+    // A watcher's wake: the gateway makes the task's next turn of it, shown as the watcher's (ADR-0042).
+    case "watcher.woke":
+      return state;
     default:
       return never(event);
   }

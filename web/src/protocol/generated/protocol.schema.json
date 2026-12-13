@@ -607,6 +607,45 @@
         },
         {
           "properties": {
+            "exit": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/WatcherExit"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "left_out": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lines": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "watcher.woke",
+              "type": "string"
+            },
+            "watcher": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "watcher",
+            "lines"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "reason": {
               "allOf": [
                 {
@@ -3063,45 +3102,6 @@
             "kind",
             "at",
             "after_seq"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "exit": {
-              "anyOf": [
-                {
-                  "$ref": "#/definitions/WatcherExit"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "left_out": {
-              "default": 0,
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "lines": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": {
-              "const": "task.wake",
-              "type": "string"
-            },
-            "watcher": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "watcher",
-            "lines"
           ],
           "type": "object"
         },

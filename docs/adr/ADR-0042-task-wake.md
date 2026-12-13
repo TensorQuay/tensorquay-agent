@@ -41,16 +41,24 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    each watcher's id, age and command; `tqa-watch --stop <id>` stops one. At most 3 run at once. One argument is the
    shell's own text; several are a program and its arguments, each kept whole, so `tqa-watch sh -c "while …; done"`
    runs as typed (RT-I-076, amended 13 Dec 2026 after the real-stack run joined them unquoted).
-   A watcher's `watcher.started` and `watcher.ended` notices are journaled only between runs: a run's frames are
-   contiguous, so a notice made while a run goes on waits for its end (RT-I-079; on the real stack a notice taken
-   mid-run stopped the runtime). Its wakes go at once; the gateway queues the turn behind the run.
-2. **Each line a watcher prints to stdout wakes its task.** The runtime sends `task.wake` on its own link: the lines
+   A watcher's `watcher.started`, `watcher.woke` and `watcher.ended` are journaled only between runs: a run's frames
+   are contiguous, so one made while a run goes on waits for its end (RT-I-079; on the real stack a notice taken
+   mid-run stopped the runtime). Its wakes wait too, as the turn they start would anyway, and the lines of a watcher's
+   wakes waiting together join into one, within one wake's bounds (amended 13 Dec 2026 with point 2).
+2. **Each line a watcher prints to stdout wakes its task.** The runtime journals `watcher.woke`: the lines
    (at most one wake every 10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
    most 1 KiB, and how many were left out). A watcher's stderr goes to `.tqa/watch/<id>.log` in the workspace, which
    the agent can read. A watcher that exits wakes the task once with its exit status and its last stderr lines, so the
-   agent can fix it and start it again.
+   agent can fix it and start it again. Amended 13 Dec 2026 after the review of the first build (F1, F2): wakes went
+   as ephemeral control frames, so one made while the link was down was dropped at the redial (a gateway restart lost
+   a chat message's wake), and one made during a run went at once, so a watcher stopped later in that run still started
+   the next run. Journaled, a wake is replayed after an outage like any event, and one still waiting when the agent or
+   the person stops its watcher goes with the watcher, never sent; one waiting at the sandbox's end is kept, as it told
+   of something that happened (RT-I-080).
 3. **Only its own task.** The gateway makes the wake that conversation's next turn and nothing else; no credential
-   enters the sandbox and no other task can be named. The wake itself is never journaled; the turn it becomes is.
+   enters the sandbox and no other task can be named. The turn's key is the wake's journal sequence, so a wake taken
+   twice (an append retried after an uncertain answer) is sent once; clients don't show the wake itself, only its
+   turn.
 4. **The runtime journals each watcher's start and end** as `watcher.started` (id, command) and `watcher.ended`
    (exited with its status, stopped by the agent, stopped by the person, or the sandbox's end). Its forwarder starts
    after the session's first registration has journaled its environment, so a watcher started before that waits for
@@ -131,7 +139,8 @@ themselves.
 ## Consequences
 
 - A task can react to the outside world within seconds and stay idle, costing nothing, in between.
-- Protocol revision 17 (`task.wake`, the watcher notices, `watchers.stop`, `origin`); runtime images carry `tqa-watch`
+- Protocol revision 17 (the watcher events `watcher.started`, `watcher.woke` and `watcher.ended`, `watchers.stop`,
+  `origin`); runtime images carry `tqa-watch`
   and are labelled 17. An older runtime keeps working and simply gets none of it.
 - A watcher holds a slot while it runs, as a pinned task does, until the lifetime limit; administrators bound wakes and
   task messages per hour.

@@ -1,6 +1,6 @@
 //! RT-I-077: the runtime's watchers reach the gateway (ADR-0042). A watcher started through `tqa-watch`'s socket is
-//! journaled as `watcher.started`; its lines go to the gateway as `task.wake`, never journaled; its exit wakes the task
-//! too and is journaled as `watcher.ended`; the person's `watchers.stop` and the sandbox's end stop the rest, each
+//! journaled as `watcher.started`; its lines are journaled as `watcher.woke`, a wake of its task; its exit wakes the
+//! task too and is journaled as `watcher.ended`; the person's `watchers.stop` and the sandbox's end stop the rest, each
 //! journaled with why. Real processes, a fake gateway.
 #[path = "support/fixture.rs"]
 mod support;
@@ -21,11 +21,24 @@ async fn ask(name: &str, asked: Request) -> Result<Reply, Box<dyn std::error::Er
     Err("the runtime never listened".into())
 }
 
-fn wakes(f: &Fixture) -> Vec<ServerFrame> {
+/// Each journaled wake: its watcher, lines, left-out count and exit.
+fn wakes(f: &Fixture) -> Vec<(String, Vec<String>, u32, Option<tqa_types::WatcherExit>)> {
     f.gateway
-        .frames()
+        .stored()
         .into_iter()
-        .filter(|frame| matches!(frame, ServerFrame::TaskWake { .. }))
+        .filter_map(|frame| match frame {
+            ServerFrame::Event {
+                event:
+                    Event::WatcherWoke {
+                        watcher,
+                        lines,
+                        left_out,
+                        exit,
+                    },
+                ..
+            } => Some((watcher, lines, left_out, exit)),
+            _ => None,
+        })
         .collect()
 }
 
@@ -76,8 +89,8 @@ async fn launched(test: &str) -> Result<(Fixture, String, Launched), Box<dyn std
 }
 
 // TEST: RT-I-077
-/// A start is journaled with its command; its first line reaches the gateway at once as a wake, never journaled; the
-/// person's Stop watchers ends it, journaled as theirs.
+/// A start is journaled with its command; its first line is journaled at once as a wake; the person's Stop watchers
+/// ends it, journaled as theirs.
 #[tokio::test(flavor = "multi_thread")]
 async fn rt_i_077_lines_wake_the_task_and_the_person_s_stop_is_journaled() -> TestResult {
     let (f, name, (shutdown, task)) = launched("lines").await?;
@@ -95,17 +108,10 @@ async fn rt_i_077_lines_wake_the_task_and_the_person_s_stop_is_journaled() -> Te
             if watcher == "w1" && command == "echo ready; sleep 30")));
     eventually("the first wake", || !wakes(&f).is_empty()).await?;
     assert!(
-        matches!(&wakes(&f)[0], ServerFrame::TaskWake { watcher, lines, left_out: 0, exit: None }
+        matches!(&wakes(&f)[0], (watcher, lines, 0, None)
             if watcher == "w1" && lines == &["ready".to_owned()]),
         "{:?}",
         wakes(&f)
-    );
-    assert!(
-        !f.gateway
-            .stored()
-            .iter()
-            .any(|frame| matches!(frame, ServerFrame::TaskWake { .. })),
-        "a wake is never journaled"
     );
     f.gateway.send(ClientFrame::WatchersStop {}).await?;
     eventually("w1's end", || ended(&f, "w1").is_some()).await?;
@@ -137,7 +143,7 @@ async fn rt_i_077_an_exit_wakes_the_task_and_is_journaled() -> TestResult {
     assert!(status.contains('3'), "{status}");
     eventually("its exit's wake", || !wakes(&f).is_empty()).await?;
     assert!(
-        matches!(&wakes(&f)[0], ServerFrame::TaskWake { watcher, exit: Some(exit), .. }
+        matches!(&wakes(&f)[0], (watcher, _, _, Some(exit))
             if watcher == "w1" && exit.status == status && exit.last == ["going".to_owned()]),
         "{:?}",
         wakes(&f)

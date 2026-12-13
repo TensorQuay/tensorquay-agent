@@ -81,6 +81,8 @@ export function eventTreatment(type: Event["type"]): Treatment {
     case "decision":
     // A desktop action's screenshot record: hidden until the action replay (ADR-0039 slice 5).
     case "screen.capture":
+    // A watcher's wake: the turn the gateway makes of it is shown instead (ADR-0042).
+    case "watcher.woke":
       return "Hidden"; // copy-lint: not user copy
     default: {
       const unhandled: never = type;

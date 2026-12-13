@@ -43,7 +43,6 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `workspace.reply` | link, runtime → gateway | One part of a workspace request's answer; never stored |
 | `screen.upload` | link, runtime → gateway | A chunk of a screenshot for the gateway's store |
 | `screen.sign_out.done` | link, runtime → gateway | The answer to `screen.sign_out`, once the browser has started again: `ok`, `reason`, and `ready` (the browser back and focused; absent: true) |
-| `task.wake` | link, runtime → gateway | A watcher printed lines or exited: its id, the lines, how many were left out, and its `WatcherExit` if it ended; the gateway makes it the task's next turn; never stored (revision 17, ADR-0042) |
 | `screen.reset` | link, runtime → gateway | A desktop run's end reset is over: `ok` (the profile emptied) and `ready` (the browser back and focused; absent: true); `kept` (absent: false) when the task keeps its sign-in and the profile stayed (revision 15) |
 | `message.queue` | client | The messages waiting behind the task's run changed |
 | `task.titled` | client | The model named the task |
@@ -88,6 +87,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `run.failed` | The run stopped with a classified failure |
 | `run.resumed` | A journaled run resumed at a complete step |
 | `watcher.started` | A watcher started, with its id and command; journaled between runs (revision 17, ADR-0042) |
+| `watcher.woke` | What a watcher printed (its lines, how many were left out) or its `WatcherExit`: a wake of its task, which the gateway makes the task's next turn; journaled between runs, never shown itself (revision 17, ADR-0042) |
 | `watcher.ended` | A watcher ended, with its `WatcherEndReason`: it exited (with its status), the agent or the person stopped it, or the sandbox ended |
 | `permission.resolved` | retired: an approval's answer (ADR-0035) |
 | `permission.expired` | retired: an approval that expired |

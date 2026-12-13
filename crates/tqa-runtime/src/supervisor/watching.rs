@@ -1,8 +1,10 @@
-//! The task's watchers (ADR-0042): `tqa-watch`'s socket, their notices journaled, their wakes sent to the gateway.
+//! The task's watchers (ADR-0042): `tqa-watch`'s socket; their starts, wakes and ends journaled outside any run.
 use crate::RuntimeDeps;
 use crate::journal::Journal;
-use crate::link::Control;
-use crate::watchers::{MAX_WATCHERS, StoppedBy, WAKE_GAP, WatcherEvent, WatcherSettings, Watchers};
+use crate::watchers::{
+    MAX_WATCHERS, StoppedBy, WAKE_BYTES, WAKE_GAP, WAKE_LINES, WatcherEvent, WatcherSettings,
+    Watchers,
+};
 use std::collections::VecDeque;
 use std::sync::{
     Arc,
@@ -11,7 +13,7 @@ use std::sync::{
 use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 use tqa_core::{EventContext, EventSink};
-use tqa_types::{Event, ServerFrame, WatcherEndReason, WatcherExit};
+use tqa_types::{Event, WatcherEndReason, WatcherExit};
 
 /// The most watcher events waiting for the supervisor.
 const EVENT_QUEUE: usize = 64;
@@ -38,7 +40,6 @@ pub(super) struct Watching {
 struct Forwarding {
     events: mpsc::Receiver<(String, WatcherEvent)>,
     journal: Arc<Journal>,
-    controls: mpsc::Sender<Control>,
     gate: Arc<Mutex<()>>,
 }
 
@@ -60,13 +61,9 @@ fn socket_name(deps: &RuntimeDeps) -> Option<String> {
     }
 }
 
-/// The task's watchers, with the shell's environment and no host keys, and `tqa-watch`'s socket. Their notices and
-/// wakes wait for [`Watching::forward`].
-pub(super) fn open(
-    deps: &RuntimeDeps,
-    journal: Arc<Journal>,
-    controls: mpsc::Sender<Control>,
-) -> Watching {
+/// The task's watchers, with the shell's environment and no host keys, and `tqa-watch`'s socket. Their events wait
+/// for [`Watching::forward`].
+pub(super) fn open(deps: &RuntimeDeps, journal: Arc<Journal>) -> Watching {
     let (sender, events) = mpsc::channel(EVENT_QUEUE);
     let desktop = Arc::new(AtomicBool::new(false));
     let gate = Arc::new(Mutex::new(()));
@@ -116,7 +113,6 @@ pub(super) fn open(
         waiting: Some(Forwarding {
             events,
             journal,
-            controls,
             gate: gate.clone(),
         }),
         forwarder: None,
@@ -159,33 +155,32 @@ impl Watching {
     }
 }
 
-/// Sends each watcher's wakes at once and journals its start and end, in their order, whenever no run holds the gate
-/// (a run's frames are contiguous: RT-I-079), until `closing`; then what is left, and ends. A wake never waits for a
-/// notice: the gateway queues the turn it starts behind the run anyway.
+/// Journals each watcher's start, wakes and end, in their order, whenever no run holds the gate (a run's frames are
+/// contiguous: RT-I-079), until `closing`; then what is left, and ends. A wake made during a run waits for its end, as
+/// the turn it starts would anyway; one made while the link is down is in the journal, replayed at the redial (RT-I-080).
 async fn forward(forwarding: Forwarding, closing: CancellationToken) {
     let Forwarding {
         mut events,
         journal,
-        controls,
         gate,
     } = forwarding;
-    let mut notices: VecDeque<Event> = VecDeque::new();
+    let mut waiting: VecDeque<Event> = VecDeque::new();
     loop {
         tokio::select! {
             biased;
-            held = gate.clone().lock_owned(), if !notices.is_empty() => {
-                while let Some(event) = notices.pop_front() {
+            held = gate.clone().lock_owned(), if !waiting.is_empty() => {
+                while let Some(event) = waiting.pop_front() {
                     journal_notice(event, &journal).await;
                 }
                 drop(held);
             }
             next = events.recv() => match next {
-                Some((id, event)) => take(frames(id, event), &mut notices, &controls),
+                Some((id, event)) => take(id, event, &mut waiting),
                 None => break,
             },
             () = closing.cancelled() => {
                 while let Ok((id, event)) = events.try_recv() {
-                    take(frames(id, event), &mut notices, &controls);
+                    take(id, event, &mut waiting);
                 }
                 break;
             }
@@ -193,27 +188,93 @@ async fn forward(forwarding: Forwarding, closing: CancellationToken) {
     }
     // The end: every run has ended by now (the supervisor joins them first), so the gate is free; bounded all the same.
     let held = tokio::time::timeout(CLOSING_WAIT, gate.lock_owned()).await;
-    while let Some(event) = notices.pop_front() {
+    while let Some(event) = waiting.pop_front() {
         journal_notice(event, &journal).await;
     }
     drop(held);
 }
 
-/// How long the forwarder's last notices wait for the gate when the sandbox ends.
+/// How long the forwarder's last events wait for the gate when the sandbox ends.
 const CLOSING_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// A wake to the gateway now; a notice to wait for the gate.
-fn take(frames: Vec<Frame>, notices: &mut VecDeque<Event>, controls: &mpsc::Sender<Control>) {
-    for frame in frames {
-        match frame {
-            Frame::Journaled(event) => notices.push_back(event),
-            Frame::Wake(frame) => {
-                if controls.try_send(Control { frame, sent: None }).is_err() {
-                    tracing::warn!("watchers: a wake couldn't be queued for the gateway");
-                }
+/// Queues what watcher `id`'s event journals. Its lines join its wake still waiting, within a wake's bounds, so the run
+/// after a long one reads them in one turn; its exit wakes the task and is journaled as its end; a stop by the agent or
+/// the person takes its waiting wakes with it, never sent (RT-I-080), while one at the sandbox's end leaves them, as
+/// they told of something that happened.
+fn take(id: String, event: WatcherEvent, waiting: &mut VecDeque<Event>) {
+    match event {
+        WatcherEvent::Started { command } => waiting.push_back(Event::WatcherStarted {
+            watcher: id,
+            command,
+        }),
+        WatcherEvent::Printed { lines, left_out } => {
+            let joined = waiting.iter_mut().rev().find_map(|event| match event {
+                Event::WatcherWoke {
+                    watcher,
+                    lines,
+                    left_out,
+                    exit: None,
+                } if *watcher == id => Some((lines, left_out)),
+                _ => None,
+            });
+            match joined {
+                Some((into, over)) => join(into, over, lines, left_out),
+                None => waiting.push_back(Event::WatcherWoke {
+                    watcher: id,
+                    lines,
+                    left_out,
+                    exit: None,
+                }),
             }
         }
+        WatcherEvent::Exited { status, last } => {
+            waiting.push_back(Event::WatcherWoke {
+                watcher: id.clone(),
+                lines: Vec::new(),
+                left_out: 0,
+                exit: Some(WatcherExit {
+                    status: status.clone(),
+                    last,
+                }),
+            });
+            waiting.push_back(Event::WatcherEnded {
+                watcher: id,
+                reason: WatcherEndReason::Exited,
+                status: Some(status),
+            });
+        }
+        WatcherEvent::Stopped { by } => {
+            if matches!(by, StoppedBy::Agent | StoppedBy::Person) {
+                waiting.retain(
+                    |event| !matches!(event, Event::WatcherWoke { watcher, .. } if *watcher == id),
+                );
+            }
+            waiting.push_back(Event::WatcherEnded {
+                watcher: id,
+                reason: match by {
+                    StoppedBy::Agent => WatcherEndReason::StoppedByAgent,
+                    StoppedBy::Person => WatcherEndReason::StoppedByPerson,
+                    StoppedBy::SandboxEnd => WatcherEndReason::SandboxEnded,
+                },
+                status: None,
+            });
+        }
     }
+}
+
+/// Adds `more` lines to a waiting wake's `lines` within a wake's bounds (the first kept, as the watcher's own pacing
+/// keeps them); the rest are counted in `left_out`.
+fn join(lines: &mut Vec<String>, left_out: &mut u32, more: Vec<String>, more_left_out: u32) {
+    let mut bytes: usize = lines.iter().map(String::len).sum();
+    for line in more {
+        if lines.len() < WAKE_LINES && bytes + line.len() <= WAKE_BYTES {
+            bytes += line.len();
+            lines.push(line);
+        } else {
+            *left_out = left_out.saturating_add(1);
+        }
+    }
+    *left_out = left_out.saturating_add(more_left_out);
 }
 
 /// A watcher's notice into the journal.
@@ -223,51 +284,6 @@ async fn journal_notice(event: Event, journal: &Journal) {
     }
 }
 
-/// What a watcher's event becomes.
-enum Frame {
-    /// A notice in the transcript.
-    Journaled(Event),
-    /// A wake for the gateway, never journaled.
-    Wake(ServerFrame),
-}
-
-/// A watcher's start and end are journaled; its lines and its exit wake the task.
-fn frames(id: String, event: WatcherEvent) -> Vec<Frame> {
-    match event {
-        WatcherEvent::Started { command } => vec![Frame::Journaled(Event::WatcherStarted {
-            watcher: id,
-            command,
-        })],
-        WatcherEvent::Printed { lines, left_out } => vec![Frame::Wake(ServerFrame::TaskWake {
-            watcher: id,
-            lines,
-            left_out,
-            exit: None,
-        })],
-        WatcherEvent::Exited { status, last } => vec![
-            Frame::Wake(ServerFrame::TaskWake {
-                watcher: id.clone(),
-                lines: Vec::new(),
-                left_out: 0,
-                exit: Some(WatcherExit {
-                    status: status.clone(),
-                    last,
-                }),
-            }),
-            Frame::Journaled(Event::WatcherEnded {
-                watcher: id,
-                reason: WatcherEndReason::Exited,
-                status: Some(status),
-            }),
-        ],
-        WatcherEvent::Stopped { by } => vec![Frame::Journaled(Event::WatcherEnded {
-            watcher: id,
-            reason: match by {
-                StoppedBy::Agent => WatcherEndReason::StoppedByAgent,
-                StoppedBy::Person => WatcherEndReason::StoppedByPerson,
-                StoppedBy::SandboxEnd => WatcherEndReason::SandboxEnded,
-            },
-            status: None,
-        })],
-    }
-}
+#[cfg(test)]
+#[path = "watching_tests.rs"]
+mod tests;

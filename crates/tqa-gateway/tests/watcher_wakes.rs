@@ -1,7 +1,7 @@
 //! Watchers wake their task (ADR-0042), the gateway's side.
-//! - GW-I-413: a runtime's `task.wake` becomes the task's next turn, marked as the watcher's (`origin`), its lines
-//!   framed by the gateway's fixed sentence as the watcher's output, never anyone's instruction, with how many were left
-//!   out; a watcher's exit wakes the task with its status and last lines. The wake itself is never journaled.
+//! - GW-I-413: a runtime's journaled `watcher.woke` becomes the task's next turn, marked as the watcher's (`origin`),
+//!   its lines framed by the gateway's fixed sentence as the watcher's output, never anyone's instruction, with how many
+//!   were left out; a watcher's exit wakes the task with its status and last lines. Each wake is journaled once.
 //! - GW-I-414: `[tasks] watcher_wakes_per_hour` bounds a task's wakes in any hour: past it one turn says the limit
 //!   was reached and the rest are dropped until the hour has passed; 0 turns wakes off.
 //! - GW-I-415: a sandbox whose watcher runs keeps its slot: no eviction for queued work until the watcher ends.
@@ -32,13 +32,23 @@ fn lifecycle(seq: u64, event: Event) -> ServerFrame {
     }
 }
 
-fn wake(watcher: &str, lines: &[&str], left_out: u32, exit: Option<WatcherExit>) -> ServerFrame {
-    ServerFrame::TaskWake {
-        watcher: watcher.into(),
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-        left_out,
-        exit,
-    }
+/// A watcher's wake, journaled at `seq` as the runtime journals it.
+fn wake(
+    seq: u64,
+    watcher: &str,
+    lines: &[&str],
+    left_out: u32,
+    exit: Option<WatcherExit>,
+) -> ServerFrame {
+    lifecycle(
+        seq,
+        Event::WatcherWoke {
+            watcher: watcher.into(),
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+            left_out,
+            exit,
+        },
+    )
 }
 
 /// The texts of the task's watcher turns the gateway made, oldest first, delivered or waiting.
@@ -99,7 +109,7 @@ async fn gw_i_413_a_watcher_s_wake_is_the_task_s_next_turn_marked_as_its(
         let created = f.conversation(owner.id).await?;
         let mut runtime = f.runtime(&created).await?;
         runtime
-            .send_live(&wake("w1", &["Alice: are you there?", "Alice: the invoice is late"], 3, None))
+            .send_live(&wake(1, "w1", &["Alice: are you there?", "Alice: the invoice is late"], 3, None))
             .await?;
         let ClientFrame::UserMessage { text, origin, attachments, .. } = runtime.action().await? else {
             return Err("expected the wake as a user turn".into());
@@ -116,14 +126,14 @@ async fn gw_i_413_a_watcher_s_wake_is_the_task_s_next_turn_marked_as_its(
         }
 
         // Its run goes by; the watcher then exits, and that wakes the task too.
-        runtime.send(&lifecycle(1, Event::RunStarted { run_id: "run-1".parse()? })).await?;
-        runtime.send(&lifecycle(2, Event::RunCompleted { run_id: "run-1".parse()? })).await?;
-        f.until_sequence(&created.id, 2).await?;
+        runtime.send(&lifecycle(2, Event::RunStarted { run_id: "run-1".parse()? })).await?;
+        runtime.send(&lifecycle(3, Event::RunCompleted { run_id: "run-1".parse()? })).await?;
+        f.until_sequence(&created.id, 3).await?;
         let exit = WatcherExit {
             status: "exit status: 1".into(),
             last: vec!["Traceback (most recent call last):".into(), "ConnectionError".into()],
         };
-        runtime.send_live(&wake("w1", &[], 0, Some(exit))).await?;
+        runtime.send_live(&wake(4, "w1", &[], 0, Some(exit))).await?;
         let ClientFrame::UserMessage { text, origin, .. } = runtime.action().await? else {
             return Err("expected the exit as a user turn".into());
         };
@@ -132,12 +142,12 @@ async fn gw_i_413_a_watcher_s_wake_is_the_task_s_next_turn_marked_as_its(
             assert!(text.contains(said), "{said:?} in {text:?}");
         }
         assert!(runtime.try_action(QUIET).await?.is_none(), "one turn a wake");
-        // Never journaled: the task's history holds the two lifecycle events and the gateway's own turns only.
-        let journaled: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE conversation_id = $1 AND frame->>'type' = 'task.wake'")
+        // Each wake is in the task's history once, as the runtime journaled it (RT-I-080).
+        let journaled: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE conversation_id = $1 AND frame->'event'->>'type' = 'watcher.woke'")
             .bind(Uuid::parse_str(created.id.as_str())?)
             .fetch_one(&f.pool)
             .await?;
-        assert_eq!(journaled, 0);
+        assert_eq!(journaled, 2);
         Ok(())
     })
     .await
@@ -167,7 +177,7 @@ async fn gw_i_414_a_task_s_wakes_are_bounded_per_hour(pool: PgPool) -> TestResul
             f.until_sequence(&created.id, 1).await?;
             for n in 1..=5 {
                 runtime
-                    .send_live(&wake("w1", &[&format!("line {n}")], 0, None))
+                    .send_live(&wake(1 + n, "w1", &[&format!("line {n}")], 0, None))
                     .await?;
             }
             turns_reach(f, &created.id, 3).await?;
@@ -208,7 +218,9 @@ async fn gw_i_414_zero_turns_wakes_off(pool: PgPool) -> TestResult {
             let (owner, _cookie) = f.admin().await?;
             let created = f.conversation(owner.id).await?;
             let mut runtime = f.runtime(&created).await?;
-            runtime.send_live(&wake("w1", &["a line"], 0, None)).await?;
+            runtime
+                .send_live(&wake(1, "w1", &["a line"], 0, None))
+                .await?;
             assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
             assert_eq!(count_turns(f, &created.id).await?, 0);
             Ok(())
@@ -342,12 +354,14 @@ async fn gw_i_416_a_watcher_s_turn_never_reaches_a_runtime_below_17(pool: PgPool
             ))
             .await?;
         f.until_sequence(&created.id, 1).await?;
-        runtime.send_live(&wake("w1", &["first"], 0, None)).await?;
+        runtime
+            .send_live(&wake(2, "w1", &["first"], 0, None))
+            .await?;
         turns_reach(f, &created.id, 1).await?;
         let destroys = f.backend.destroys.load(Ordering::SeqCst);
         runtime
             .send(&lifecycle(
-                2,
+                3,
                 Event::RunCompleted {
                     run_id: "run-1".parse()?,
                 },
@@ -384,19 +398,21 @@ async fn gw_i_416_a_watcher_s_turn_never_reaches_a_runtime_below_17(pool: PgPool
         };
         runtime
             .send(&lifecycle(
-                3,
+                4,
                 Event::RunStarted {
                     run_id: "run-2".parse()?,
                 },
             ))
             .await?;
-        f.until_sequence(&created.id, 3).await?;
-        runtime.send_live(&wake("w1", &["second"], 0, None)).await?;
+        f.until_sequence(&created.id, 4).await?;
+        runtime
+            .send_live(&wake(5, "w1", &["second"], 0, None))
+            .await?;
         turns_reach(f, &created.id, 1).await?;
         let destroys = f.backend.destroys.load(Ordering::SeqCst);
         runtime
             .send(&lifecycle(
-                4,
+                6,
                 Event::RunCompleted {
                     run_id: "run-2".parse()?,
                 },
@@ -552,7 +568,7 @@ async fn gw_i_418_a_waiting_watcher_turn_is_listed_as_the_watcher_s(pool: PgPool
             .await?;
         f.until_sequence(&created.id, 1).await?;
         runtime
-            .send_live(&wake("w1", &["Anna: are you open?"], 0, None))
+            .send_live(&wake(2, "w1", &["Anna: are you open?"], 0, None))
             .await?;
         turns_reach(f, &created.id, 1).await?;
         let path = format!("/api/v1/conversations/{}/messages/queued", created.id);
@@ -581,7 +597,7 @@ async fn gw_i_418_a_waiting_watcher_turn_is_listed_as_the_watcher_s(pool: PgPool
         );
         runtime
             .send(&lifecycle(
-                2,
+                3,
                 Event::RunCompleted {
                     run_id: "run-1".parse()?,
                 },
@@ -632,15 +648,19 @@ async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> Test
             ))
             .await?;
         f.until_sequence(&created.id, 1).await?;
-        runtime.send_live(&wake("w4", &["MARK-1"], 0, None)).await?;
-        runtime.send_live(&wake("w4", &["MARK-2"], 0, None)).await?;
         runtime
-            .send_live(&wake("w3", &["/workspace/uploads/chat-2.txt"], 0, None))
+            .send_live(&wake(2, "w4", &["MARK-1"], 0, None))
+            .await?;
+        runtime
+            .send_live(&wake(3, "w4", &["MARK-2"], 0, None))
+            .await?;
+        runtime
+            .send_live(&wake(4, "w3", &["/workspace/uploads/chat-2.txt"], 0, None))
             .await?;
         turns_reach(f, &created.id, 3).await?;
         runtime
             .send(&lifecycle(
-                2,
+                5,
                 Event::RunCompleted {
                     run_id: "run-1".parse()?,
                 },
@@ -652,7 +672,7 @@ async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> Test
         assert!(!text.contains("chat-2.txt"), "{text}");
         runtime
             .send(&lifecycle(
-                3,
+                6,
                 Event::RunStarted {
                     run_id: "run-2".parse()?,
                 },
@@ -660,7 +680,7 @@ async fn gw_i_423_a_watcher_s_waiting_wakes_go_as_one_turn(pool: PgPool) -> Test
             .await?;
         runtime
             .send(&lifecycle(
-                4,
+                7,
                 Event::RunCompleted {
                     run_id: "run-2".parse()?,
                 },
@@ -699,15 +719,19 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
             .await?;
         f.until_sequence(&created.id, 1).await?;
         runtime
-            .send_live(&wake("w3", &["/workspace/uploads/chat-1.txt"], 0, None))
+            .send_live(&wake(2, "w3", &["/workspace/uploads/chat-1.txt"], 0, None))
             .await?;
-        runtime.send_live(&wake("w4", &["MARK-1"], 0, None)).await?;
-        runtime.send_live(&wake("w4", &["MARK-2"], 0, None)).await?;
+        runtime
+            .send_live(&wake(3, "w4", &["MARK-1"], 0, None))
+            .await?;
+        runtime
+            .send_live(&wake(4, "w4", &["MARK-2"], 0, None))
+            .await?;
         turns_reach(f, &created.id, 3).await?;
         // The run in which the agent stopped w4 ends; the runtime journals the stop right after it (RT-I-079).
         runtime
             .send(&lifecycle(
-                2,
+                5,
                 Event::RunCompleted {
                     run_id: "run-1".parse()?,
                 },
@@ -715,7 +739,7 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
             .await?;
         runtime
             .send(&lifecycle(
-                3,
+                6,
                 Event::WatcherEnded {
                     watcher: "w4".into(),
                     reason: WatcherEndReason::StoppedByAgent,
@@ -723,13 +747,13 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
                 },
             ))
             .await?;
-        f.until_sequence(&created.id, 3).await?;
+        f.until_sequence(&created.id, 6).await?;
         let (text, origin) = next_turn(&mut runtime).await?;
         assert_eq!(origin, Some(from("w3")));
         assert!(text.contains("chat-1.txt"), "{text}");
         runtime
             .send(&lifecycle(
-                4,
+                7,
                 Event::RunStarted {
                     run_id: "run-2".parse()?,
                 },
@@ -737,13 +761,13 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
             .await?;
         runtime
             .send(&lifecycle(
-                5,
+                8,
                 Event::RunCompleted {
                     run_id: "run-2".parse()?,
                 },
             ))
             .await?;
-        f.until_sequence(&created.id, 5).await?;
+        f.until_sequence(&created.id, 8).await?;
         assert!(
             runtime.try_action(QUIET).await?.is_none(),
             "a stopped watcher's wakes are withdrawn"
@@ -763,20 +787,20 @@ async fn gw_i_423_a_stopped_watcher_s_waiting_wakes_are_withdrawn(pool: PgPool) 
         // queued before the stop was journaled are withdrawn.
         runtime
             .send(&lifecycle(
-                6,
+                9,
                 Event::RunStarted {
                     run_id: "run-3".parse()?,
                 },
             ))
             .await?;
-        f.until_sequence(&created.id, 6).await?;
+        f.until_sequence(&created.id, 9).await?;
         runtime
-            .send_live(&wake("w4", &["MARK-new"], 0, None))
+            .send_live(&wake(10, "w4", &["MARK-new"], 0, None))
             .await?;
         turns_reach(f, &created.id, 4).await?;
         runtime
             .send(&lifecycle(
-                7,
+                11,
                 Event::RunCompleted {
                     run_id: "run-3".parse()?,
                 },

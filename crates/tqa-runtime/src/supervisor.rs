@@ -97,7 +97,7 @@ impl Supervisor {
         let mcp = mcp_supervisor(&deps);
         let journal = Journal::open(journal_options(&deps)).await?;
         let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
-        let watching = watching::open(&deps, journal.journal.clone(), controls.clone());
+        let watching = watching::open(&deps, journal.journal.clone());
         let time = Time {
             clock: deps.clock,
             sleeper: deps.sleeper,

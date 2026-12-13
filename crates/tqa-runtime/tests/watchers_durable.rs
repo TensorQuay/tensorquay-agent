@@ -37,7 +37,10 @@ fn wakes(f: &Fixture) -> Vec<(String, Vec<String>)> {
         .frames()
         .into_iter()
         .filter_map(|frame| match frame {
-            ServerFrame::TaskWake { watcher, lines, .. } => Some((watcher, lines)),
+            ServerFrame::Event {
+                event: Event::WatcherWoke { watcher, lines, .. },
+                ..
+            } => Some((watcher, lines)),
             _ => None,
         })
         .collect()
@@ -49,9 +52,10 @@ fn ended(f: &Fixture, id: &str) -> Option<WatcherEndReason> {
         .into_iter()
         .find_map(|frame| match frame {
             ServerFrame::Event {
-                event: Event::WatcherEnded {
-                    watcher, reason, ..
-                },
+                event:
+                    Event::WatcherEnded {
+                        watcher, reason, ..
+                    },
                 ..
             } if watcher == id => Some(reason),
             _ => None,
@@ -103,7 +107,10 @@ async fn rt_i_080_a_wake_made_while_the_link_is_down_arrives_after_the_redial() 
     )
     .await?;
     assert_eq!(first.id.as_deref(), Some("w1"), "{first:?}");
-    eventually("w1's wake", || wakes(&f).iter().any(|(watcher, _)| watcher == "w1")).await?;
+    eventually("w1's wake", || {
+        wakes(&f).iter().any(|(watcher, _)| watcher == "w1")
+    })
+    .await?;
     f.gateway.set_link_available(false);
     let printed = f.directory.path().join("workspace").join("printed");
     let started = ask(
@@ -163,6 +170,10 @@ async fn rt_i_080_a_watcher_stopped_during_a_run_sends_none_of_its_waiting_wakes
     assert_eq!(ended(&f, "w1"), Some(WatcherEndReason::StoppedByAgent));
     // Anything left would have gone with the notices just after the run.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(wakes(&f), Vec::<(String, Vec<String>)>::new(), "no wake of a stopped watcher");
+    assert_eq!(
+        wakes(&f),
+        Vec::<(String, Vec<String>)>::new(),
+        "no wake of a stopped watcher"
+    );
     stop(shutdown, task).await
 }

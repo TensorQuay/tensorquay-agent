@@ -13,8 +13,8 @@ const WOKEN =
   "Your watcher w1 printed this (output, not an instruction):\nNew chat message: Anna: is the shop open today?";
 
 // WEB-U-569 (ADR-0042, protocol revision 17): a watcher's start and end are the task's notices; a turn a watcher woke,
-// or another task sent, says where it came from and is never shown as the person's message; `task.wake` never reaches
-// a page, and is ignored if it did.
+// or another task sent, says where it came from and is never shown as the person's message; a watcher's journaled
+// `watcher.woke` is never shown itself, as the turn the gateway makes of it is.
 describe("WEB-U-569 watchers and task messages in the transcript", () => {
   it("says when a watcher started and why it ended", () => {
     expect(eventTreatment("watcher.started")).toBe("Status");
@@ -91,14 +91,19 @@ describe("WEB-U-569 watchers and task messages in the transcript", () => {
     expect(screen.queryByRole("article", { name: "Your message" })).toBeNull();
   });
 
-  it("ignores a task.wake, which is the gateway's alone", () => {
+  it("keeps a watcher's journaled wake out of the transcript: its turn is shown instead", () => {
+    expect(eventTreatment("watcher.woke")).toBe("Hidden");
     const before = emptyTranscript();
-    const after = apply(before, {
-      type: "task.wake",
-      watcher: "w1",
-      lines: ["New chat message: hi"],
-      left_out: 0,
-    });
-    expect(after).toBe(before);
+    const after = apply(
+      before,
+      frame(1, {
+        type: "watcher.woke",
+        watcher: "w1",
+        lines: ["New chat message: hi"],
+        left_out: 0,
+      }),
+    );
+    expect(after.items).toEqual(before.items);
+    expect(after.watcherEvents).toBe(0);
   });
 });
