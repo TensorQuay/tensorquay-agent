@@ -7,7 +7,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-081, GW-I-413 to GW-I-418, GW-I-423, GW-I-425,
+- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-081, GW-I-413 to GW-I-418, GW-I-423, GW-I-425, GW-I-426,
   GW-U-246 to GW-U-248, GW-U-250, GW-U-251, TOOL-U-166, PROMPT-U-031, WEB-U-569 to WEB-U-571, WEB-E2E-160).** An agent could wait only inside one run,
   and anything it started in the background was stopped when its command returned, so a task couldn't react to
   something new, such as a message in a web chat it looks after, unless someone typed. Now the agent can start a

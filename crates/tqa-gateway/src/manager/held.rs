@@ -243,15 +243,16 @@ impl SandboxManager {
 
     /// A channel's wake about to go to a runtime below revision 16, which couldn't parse it (ADR-0014's amendment of 20
     /// Nov 2026, A4, A10; C-15 of 21 Nov 2026), or a turn no person typed (a watcher's or another task's, ADR-0042)
-    /// about to go to one
-    /// below 17, which would refuse its `origin`. An upgrade needs nothing from people: a sandbox older than the turn (it
-    /// predates the environment's current image) is replaced, as an administrator's stop does (the task resumes on its
-    /// files, at its environment's current image), and the turn waits queued for the new one. A sandbox that started
-    /// after the turn already runs the current image, so replacing it can't help: the turn is withdrawn, for a
-    /// channel's wake the channel told once that the member can't be woken, and for another task's message its sender
-    /// told in a turn from this task (review of #270, F3). This runs only between runs (messages wait
-    /// for a run's end), so a run in progress is never cut short; and it rests on stored times, so a gateway restart
-    /// neither repeats nor loses it.
+    /// about to go to one below 17, which would refuse its `origin`. An upgrade needs nothing from people: a sandbox
+    /// older than the turn (it predates the environment's current image) is replaced, as an administrator's stop does
+    /// (the task resumes on its files, at its environment's current image), and the turn waits queued for the new one. A
+    /// sandbox that started after the turn already runs the current image, so replacing it can't help: the turn is
+    /// withdrawn, for a channel's wake the channel told once that the member can't be woken, and for another task's
+    /// message its sender told in a turn from this task (review of #270, F3). This runs only between runs (messages
+    /// wait for a run's end), so a run in progress is never cut short. The choice rests on stored times, so a gateway
+    /// restart neither repeats nor loses it; the channel's notice is stored with the withdrawal, while a sender's notice
+    /// follows it, so a gateway that stops between the two leaves that sender untold (review of #270, round 2: rare,
+    /// as it needs a target still on an older runtime after an upgrade).
     async fn withhold_wake(
         &self,
         id: &ConversationId,

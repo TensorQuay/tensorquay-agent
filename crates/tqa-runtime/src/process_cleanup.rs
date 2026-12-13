@@ -65,8 +65,10 @@ impl SupervisedGroups {
     }
     /// Whether a direct child is spared: a recorded leader, or in a recorded leader's group. A descendant whose parent
     /// left it (a helper that daemonized) becomes the runtime's child under its subreaper, still in the group it was
-    /// started in; killing it with that group took the watcher or service with it (review of #270, F8). Joining a
-    /// group takes a deliberate `setpgid` within the runtime's session, and gains nothing a watcher doesn't give.
+    /// started in; killing it with that group took the watcher or service with it (review of #270, F8). A process
+    /// can also join a recorded group on purpose (`setpgid` within the runtime's session) and so outlive the reaper;
+    /// it stays inside the sandbox, which bounds it, can't wake the task, and keeps no sandbox from idling (only a
+    /// watcher does), so the reaper, a tidy-up rather than a boundary, accepts it (review of #270, round 2).
     #[must_use]
     pub fn spares(&self, pid: i32, group: Option<i32>) -> bool {
         self.with(|spared| {

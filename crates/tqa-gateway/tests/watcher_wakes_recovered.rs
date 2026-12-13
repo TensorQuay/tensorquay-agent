@@ -77,8 +77,10 @@ async fn gw_i_426_a_stored_wake_with_no_turn_becomes_one_when_the_runtime_is_bac
     support::run(pool, async |f| {
         let (owner, _cookie) = f.admin().await?;
         let created = f.conversation(owner.id).await?;
-        let mut runtime = f.runtime(&created).await?;
-        // Stored as the link stores it, but its turn never made: the gateway went between the two.
+        let runtime = f.runtime(&created).await?;
+        // Stored as the link stores it, but its turn never made: the gateway went between the two. Stored once the
+        // link is gone, so this registration's own check can't make the turn first.
+        gone(f, &created.id, runtime).await?;
         f.gateway
             .events()
             .append(
@@ -86,14 +88,13 @@ async fn gw_i_426_a_stored_wake_with_no_turn_becomes_one_when_the_runtime_is_bac
                 at(1, woke("w1", &["Alice: is my order shipped?"], None), false)?,
             )
             .await?;
-        assert!(runtime.try_action(QUIET).await?.is_none());
+        tokio::time::sleep(QUIET).await;
         assert_eq!(
             count_turns(f, &created.id).await?,
             0,
             "the wake has no turn yet"
         );
 
-        gone(f, &created.id, runtime).await?;
         let mut runtime = f.runtime(&created).await?;
         let action = tokio::time::timeout(Duration::from_secs(5), runtime.action())
             .await
@@ -133,6 +134,7 @@ async fn gw_i_426_a_stopped_watcher_s_lines_and_an_earlier_sandbox_s_wake_stay_u
         let (owner, _cookie) = f.admin().await?;
         let created = f.conversation(owner.id).await?;
         let runtime = f.runtime(&created).await?;
+        gone(f, &created.id, runtime).await?;
         let events = f.gateway.events();
         // w0's wake is from before this sandbox; w1 printed, then the agent stopped it; w2 exited by itself.
         events
@@ -167,7 +169,6 @@ async fn gw_i_426_a_stopped_watcher_s_lines_and_an_earlier_sandbox_s_wake_stay_u
         };
         events.append(&created.id, at(5, exited, false)?).await?;
 
-        gone(f, &created.id, runtime).await?;
         let mut runtime = f.runtime(&created).await?;
         let action = tokio::time::timeout(Duration::from_secs(5), runtime.action())
             .await

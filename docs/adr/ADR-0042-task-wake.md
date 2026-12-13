@@ -54,7 +54,10 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    a chat message's wake), and one made during a run went at once, so a watcher stopped later in that run still started
    the next run. Journaled, a wake is replayed after an outage like any event, and one still waiting when the agent or
    the person stops its watcher goes with the watcher, never sent; one waiting at the sandbox's end is kept, as it told
-   of something that happened (RT-I-080).
+   of something that happened (RT-I-080). The gateway stores a wake before it makes its turn; one stored whose turn wasn't
+   made (the gateway stopped, or its store answered too late, between the two) goes when the runtime registers again,
+   if it was stored in that sandbox within the last half hour, inside the hour a turn's key is kept at the least; a
+   watcher stopped after its lines leaves them unsaid, while its exit still goes (GW-I-426, the second review round).
 3. **Only its own task.** The gateway makes the wake that conversation's next turn and nothing else; no credential
    enters the sandbox and no other task can be named. The turn's key is the wake's journal sequence, so a wake taken
    twice (an append retried after an uncertain answer) is sent once; clients don't show the wake itself, only its

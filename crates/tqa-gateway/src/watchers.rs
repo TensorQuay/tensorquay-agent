@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use tokio::{sync::mpsc, time::Instant};
-use tqa_types::{ClientFrame, ConversationId, TurnOrigin, WatcherExit};
+use tqa_types::{ClientFrame, ConversationId, ServerFrame, TurnOrigin, WatcherExit};
 
 #[path = "watchers/sentence.rs"]
 mod sentence;
@@ -149,6 +149,81 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
     let (state, id) = (Arc::clone(state), conversation.clone());
     let tasks = state.tasks.clone();
     tasks.spawn(work(state, id, turns));
+}
+
+/// How far back a stored wake may still become a turn: well inside the shortest time a turn's key is kept (an hour,
+/// `[limits] idempotency_hours`), so a wake whose turn was made and its key purged is never made again.
+const RECOVERED_WITHIN_SECS: f64 = 1800.0;
+
+/// At a revision 17 runtime's registration, the task's wakes stored in this sandbox in the last half hour that have no
+/// turn go as woken now, in order: the gateway stores a wake before it makes its turn, so a gateway that stopped, or a
+/// store that answered too late, between the two left it unsaid, and the runtime replays nothing it was told is stored
+/// (review of #270, round 2). A watcher stopped after its lines leaves them unsaid, as its waiting wakes are withdrawn
+/// (GW-I-423); a watcher's exit still says it ended. A wake also replayed now is sent once, by its key.
+pub(crate) async fn recover(state: Arc<State>, conversation: ConversationId) {
+    match unsaid(&state, &conversation).await {
+        Ok(wakes) => {
+            for wake in wakes {
+                woke(&state, &conversation, wake);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(conversation_id = %conversation, code = error.code(), "the task's stored wakes weren't checked for their turns");
+        }
+    }
+}
+
+/// The task's stored wakes [`recover`] sends, oldest first.
+async fn unsaid(state: &State, conversation: &ConversationId) -> Result<Vec<Wake>, GatewayError> {
+    let id = crate::conversations::uuid(conversation)?;
+    let key = format!("watcher-wake:{conversation}:");
+    let rows = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        Ok(sqlx::query!(
+            "SELECT e.seq, e.frame AS \"frame!\" FROM events e \
+             JOIN sandbox_instances s ON s.conversation_id = e.conversation_id \
+             JOIN conversations c ON c.id = e.conversation_id \
+             WHERE e.conversation_id = $1 AND e.frame->'event'->>'type' = 'watcher.woke' \
+             AND e.ts >= s.created_at - interval '30 seconds' \
+             AND e.ts >= CURRENT_TIMESTAMP - make_interval(secs => $3::double precision) \
+             AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.user_id = c.owner_id AND i.key = $2 || e.seq::text) \
+             AND (jsonb_typeof(e.frame->'event'->'exit') = 'object' OR NOT EXISTS (SELECT 1 FROM events d \
+                  WHERE d.conversation_id = e.conversation_id AND d.seq > e.seq \
+                  AND d.frame->'event'->>'type' = 'watcher.ended' \
+                  AND d.frame->'event'->>'watcher' = e.frame->'event'->>'watcher' \
+                  AND d.frame->'event'->>'reason' IN ('stopped_by_agent', 'stopped_by_person'))) \
+             ORDER BY e.seq",
+            id,
+            key,
+            RECOVERED_WITHIN_SECS
+        )
+        .fetch_all(&state.pool)
+        .await?)
+    })
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(
+            |row| match serde_json::from_value::<ServerFrame>(row.frame).ok()? {
+                ServerFrame::Event {
+                    event:
+                        tqa_types::Event::WatcherWoke {
+                            watcher,
+                            lines,
+                            left_out,
+                            exit,
+                        },
+                    ..
+                } => Some(Wake {
+                    watcher,
+                    lines,
+                    left_out,
+                    exit,
+                    seq: u64::try_from(row.seq).ok()?.into(),
+                }),
+                _ => None,
+            },
+        )
+        .collect())
 }
 
 /// Sends a task's wakes in order until none came for a while; it leaves the queue under the queues' lock, so a wake is

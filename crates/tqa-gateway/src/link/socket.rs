@@ -68,6 +68,13 @@ async fn run(
     send(socket, Message::Text(config.into()), state, registration).await?;
     // Notify existing client streams before receiving this registration's durable replay.
     super::session::ready(state, conversation).await?;
+    // A wake stored while its turn wasn't made goes now (review of #270, round 2).
+    if revision >= tqa_types::WATCHERS_REVISION {
+        state.tasks.spawn(crate::watchers::recover(
+            Arc::clone(state),
+            conversation.clone(),
+        ));
+    }
     let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pongs = PongDeadline::new(tokio::time::Instant::now());
