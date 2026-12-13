@@ -110,7 +110,7 @@ struct Running {
     pid: i32,
     started: Instant,
     stop: Option<oneshot::Sender<StoppedBy>>,
-    done: Option<tokio::task::JoinHandle<()>>,
+    done: Option<tokio::task::JoinHandle<End>>,
 }
 
 #[derive(Default)]
@@ -224,7 +224,8 @@ impl Watchers {
     /// Stops watcher `id` with its whole group; answers once it is gone and its event sent.
     ///
     /// # Errors
-    /// [`Refused::NoSuchWatcher`] when none runs with that id.
+    /// [`Refused::NoSuchWatcher`] when none runs with that id; [`Refused::Ended`] when it had exited by itself before
+    /// the stop was taken (its exit wakes the task).
     pub(crate) async fn stop(&self, id: &str, by: StoppedBy) -> Result<(), Refused> {
         let (stop, done) = {
             let mut state = self.state.lock().await;
@@ -238,10 +239,13 @@ impl Watchers {
         if let Some(stop) = stop {
             let _ = stop.send(by);
         }
-        if let Some(done) = done {
-            let _ = done.await;
+        match done {
+            Some(done) => match done.await {
+                Ok(End::Exited(status)) => Err(Refused::Ended(status)),
+                _ => Ok(()),
+            },
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Stops every watcher; answers once all are gone.
@@ -316,7 +320,8 @@ struct Supervised {
 }
 
 impl Supervised {
-    async fn run(mut self) {
+    /// Reads and paces the watcher until it ends; answers how.
+    async fn run(mut self) -> End {
         let mut stdout = self.child.stdout.take();
         let mut stderr = self.child.stderr.take();
         let (mut out, mut err) = (Lines::default(), Lines::default());
@@ -346,10 +351,10 @@ impl Supervised {
             }
             self.paced(&mut pacer, false).await;
         };
-        match end {
+        match &end {
             End::Stopped(by) => {
                 self.stop_group().await;
-                self.send(WatcherEvent::Stopped { by }).await;
+                self.send(WatcherEvent::Stopped { by: *by }).await;
             }
             End::Exited(status) => {
                 // What it printed last is still in its pipes; a child it left behind goes with its group.
@@ -376,13 +381,14 @@ impl Supervised {
                 signal_group(self.pid, Signal::KILL);
                 self.paced(&mut pacer, true).await;
                 self.send(WatcherEvent::Exited {
-                    status,
+                    status: status.clone(),
                     last: last.into_iter().collect(),
                 })
                 .await;
             }
         }
         self.watchers.forget(&self.id, self.pid).await;
+        end
     }
 
     async fn send(&self, event: WatcherEvent) {
