@@ -5,6 +5,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.4.2 (13 December 2026)
+
+A fix release. A Desktop task's messages no longer wait 15 seconds once its agent has started a browser of its own:
+the next message reaches the agent in about 0.2 seconds again, and Send now in under half a second. No database
+migration and no runtime protocol change.
+
 ### Fixed
 
 - **A Desktop task's messages no longer wait 15 seconds after its agent starts a browser of its own (RT-I-071,
@@ -16,6 +22,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   starts, as Sign out everywhere already did, and a start that is handed over fails at once. A sign-in kept with "Keep
   the sign-in for this task" stays. In our test the next message now reaches the agent in about 0.2 seconds, and a
   message sent now in under half a second.
+
+### Upgrade notes
+- **Pull this release's images with your installation's options** (`deploy/pull-images.sh --workstation --desktop`
+  where they are used), then restart as [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)
+  shows. No database migration: going back is pulling 18.4.1's images.
+- **With microVMs, nothing more is needed.** The VM host image's sources are unchanged since 18.4.0, so its image can
+  stay.
 
 ## 18.4.1 (12 December 2026)
 
