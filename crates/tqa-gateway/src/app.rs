@@ -344,6 +344,7 @@ impl Gateway {
         .await?;
         // One publisher for channels, the event store's: a woken run's end is said from there (C-6).
         let channels = events.channels().clone();
+        let (undelivered, undelivered_queue) = tokio::sync::mpsc::unbounded_channel();
         let (manager, own_backend) = Box::pin(build_manager(
             &config,
             backend,
@@ -360,6 +361,7 @@ impl Gateway {
                 tasks: tasks.clone(),
                 idle_clock,
                 channels: channels.clone(),
+                undelivered,
             },
         ))
         .await?;
@@ -404,6 +406,13 @@ impl Gateway {
             tasks,
         });
         let gateway = Self { state };
+        gateway
+            .state
+            .tasks
+            .spawn(crate::task_messages::tell_undelivered(
+                gateway.state.clone(),
+                undelivered_queue,
+            ));
         // Before the gateway listens: a page that reconnects after a restart finds the hand-back already recorded.
         crate::screen::hand_back_at_start(&gateway.state).await;
         start_background(&gateway, own_backend);

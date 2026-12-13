@@ -302,6 +302,82 @@ async fn admit(
     Ok((to, hop))
 }
 
+/// The key prefix of a notice that a task message wasn't delivered: such a notice, withdrawn in turn, is never said
+/// back again, so two tasks the gateway can't reach never pass notices to and fro.
+const UNDELIVERED: &str = "task-undelivered:";
+
+/// Whether `key` is a notice's that a task message wasn't delivered.
+pub(crate) fn is_undelivered(key: &str) -> bool {
+    key.starts_with(UNDELIVERED)
+}
+
+/// A task message withdrawn because its target's runtime can't read it, for its sender to be told.
+#[derive(Debug)]
+pub(crate) struct Undelivered {
+    /// The withdrawn turn's key; the notice's key comes from it, so the notice is stored once.
+    pub key: String,
+    /// The person both tasks belong to.
+    pub person: Uuid,
+    pub sender: ConversationId,
+    pub target: ConversationId,
+    /// The withdrawn message's hop: the notice goes as the next, so the hop limit bounds what follows.
+    pub hop: u16,
+    /// The withdrawn turn's text, as the target would have read it.
+    pub text: String,
+}
+
+/// Tells each withdrawn task message's sender, in a turn from its target, until the gateway stops.
+pub(crate) async fn tell_undelivered(
+    state: Arc<State>,
+    mut queue: tokio::sync::mpsc::UnboundedReceiver<Undelivered>,
+) {
+    loop {
+        let next = tokio::select! {
+            () = state.cancel.cancelled() => return,
+            next = queue.recv() => next,
+        };
+        let Some(undelivered) = next else { return };
+        if let Err(error) = tell(&state, &undelivered).await {
+            tracing::warn!(conversation_id = %undelivered.sender, code = error.code(),
+                "an undelivered task message's sender wasn't told");
+        }
+    }
+}
+
+/// Stores the notice as the sender's next turn, from the target, the hop after the message's. A sender or target
+/// deleted since is told nothing.
+async fn tell(state: &Arc<State>, undelivered: &Undelivered) -> Result<(), GatewayError> {
+    let target = Uuid::parse_str(undelivered.target.as_str()).map_err(|_| GatewayError::Io)?;
+    let Some(to) = task(state, target).await? else {
+        return Ok(());
+    };
+    let person = crate::teams::first_turn::person(state, undelivered.person).await?;
+    let turn = ClientFrame::UserMessage {
+        text: sentence::undelivered(
+            &to.title,
+            &undelivered.target,
+            sentence::message_of(&undelivered.text),
+        ),
+        attachments: Vec::new(),
+        host_keys: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: Some(Box::new(TurnOrigin::Task {
+            task: undelivered.target.clone(),
+            title: to.title,
+            hop: undelivered.hop.saturating_add(1),
+        })),
+    };
+    let key = format!("{UNDELIVERED}{}", undelivered.key);
+    match crate::actions::send_turn(state, &person, &undelivered.sender, (&key, turn), None).await {
+        Ok(_) | Err(GatewayError::NotFound | GatewayError::Conflict("conversation_deleted")) => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Whether the person's turn under `key` is stored already: a call retried after its turn was stored.
 async fn stored(state: &State, person: Uuid, key: &str) -> Result<bool, GatewayError> {
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {

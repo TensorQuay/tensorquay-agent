@@ -679,7 +679,11 @@ async fn gw_i_422_a_send_retried_after_a_lost_answer_places_its_files_once(
             assert_eq!(attachments, ["uploads/notes.txt"]);
             // The answer is lost: the call's record goes, the turn stays.
             let gone = sqlx::query("DELETE FROM idempotency WHERE route = $1")
-                .bind(format!("POST /runtime/tasks/{} as {}", path.trim_start_matches("/runtime/tasks/"), chat.id))
+                .bind(format!(
+                    "POST /runtime/tasks/{} as {}",
+                    path.trim_start_matches("/runtime/tasks/"),
+                    chat.id
+                ))
                 .execute(&f.pool)
                 .await?
                 .rows_affected();
@@ -687,11 +691,7 @@ async fn gw_i_422_a_send_retried_after_a_lost_answer_places_its_files_once(
             let (status, again) =
                 as_task(f, (Method::POST, &path), &token, (Some(body), Some("k-1"))).await?;
             assert_eq!((status, &again), (200, &first), "{again}");
-            assert_eq!(
-                uploads(&to),
-                ["notes.txt"],
-                "the file placed once"
-            );
+            assert_eq!(uploads(&to), ["notes.txt"], "the file placed once");
             assert!(
                 target.try_action(QUIET).await?.is_none(),
                 "the turn sent once"
@@ -805,7 +805,7 @@ async fn replacement(
 /// A task message its target can't read (the target's sandbox, replaced for it, still runs a runtime below 17, which
 /// refuses a turn's `origin`) is withdrawn, as a watcher's turn is, and the sender is told in a turn of its own, from
 /// that task, so it doesn't wait for an answer that can't come (review of #270, F3: it was deleted after "Sent").
-/// That notice is never answered with another.
+/// That notice, withdrawn in turn, is never said back (GW-U-252).
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_424_a_message_its_target_can_t_read_is_said_back_to_its_sender(
@@ -828,9 +828,15 @@ async fn gw_i_424_a_message_its_target_can_t_read_is_said_back_to_its_sender(
         let token = token(f, &chat.id)?;
         let (status, answer) = as_task(
             f,
-            (Method::POST, &format!("/runtime/tasks/{}/messages", sales.id)),
+            (
+                Method::POST,
+                &format!("/runtime/tasks/{}/messages", sales.id),
+            ),
             &token,
-            (Some(json!({"text": "A quote for 3 oak chairs, please."})), Some("k-1")),
+            (
+                Some(json!({"text": "A quote for 3 oak chairs, please."})),
+                Some("k-1"),
+            ),
         )
         .await?;
         assert_eq!(status, 200, "{answer}");
@@ -852,11 +858,68 @@ async fn gw_i_424_a_message_its_target_can_t_read_is_said_back_to_its_sender(
         };
         assert_eq!((task, title.as_str(), *hop), (&sales.id, "Sales quotes", 2));
         assert!(text.contains("wasn't delivered"), "{text}");
-        assert!(text.contains("A quote for 3 oak chairs"), "names the message: {text}");
+        assert!(
+            text.contains("A quote for 3 oak chairs"),
+            "names the message: {text}"
+        );
         assert_eq!(
             f.backend.destroys.load(Ordering::SeqCst),
             destroys + 1,
             "replaced once"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-424
+/// Both tasks can't read task messages: the notice to the sender is withdrawn in turn, and nothing is said back to the
+/// target, whose sandbox is replaced no more (two tasks the gateway can't reach never pass notices to and fro).
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_424_a_notice_nobody_can_read_is_never_said_back(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        use std::sync::atomic::Ordering;
+        let (owner, _) = f.admin().await?;
+        let chat = f
+            .gateway
+            .create_for_user(owner.id, "Shop chat", "local")
+            .await?;
+        let sales = f
+            .gateway
+            .create_for_user(owner.id, "Sales quotes", "local")
+            .await?;
+        let _old_sender = f.runtime_at(&chat.id, 16).await?;
+        let _old_target = f.runtime_at(&sales.id, 16).await?;
+        let destroys = f.backend.destroys.load(Ordering::SeqCst);
+        let token = token(f, &chat.id)?;
+        let (status, answer) = as_task(
+            f,
+            (
+                Method::POST,
+                &format!("/runtime/tasks/{}/messages", sales.id),
+            ),
+            &token,
+            (Some(json!({"text": "A quote, please."})), Some("k-1")),
+        )
+        .await?;
+        assert_eq!(status, 200, "{answer}");
+        let mut target = replacement(f, &sales.id, destroys, 16).await?;
+        // The notice goes to the sender, whose sandbox is older than it: replaced, still 16, so it is withdrawn too.
+        let mut sender = replacement(f, &chat.id, destroys + 1, 16).await?;
+        tokio::time::sleep(QUIET * 2).await;
+        assert_eq!(
+            f.backend.destroys.load(Ordering::SeqCst),
+            destroys + 2,
+            "each sandbox replaced once, the target's no more"
+        );
+        assert!(
+            sender.try_action(QUIET).await?.is_none(),
+            "the sender was handed the notice"
+        );
+        assert!(
+            target.try_action(QUIET).await?.is_none(),
+            "the target was handed something"
         );
         Ok(())
     }))

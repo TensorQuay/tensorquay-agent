@@ -20,7 +20,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit, and
   `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
   release has no watchers and works as before.
-- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-U-249, TOOL-U-167, TOOL-U-168, TK-U-055,
+- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-I-424, GW-U-249, GW-U-252, TOOL-U-167, TOOL-U-168, TK-U-055,
   WEB-U-572, WEB-E2E-161).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
   `send_to_task` sends one of them a message by its id, with workspace files attached as a person's uploads. The
   message becomes that task's next turn, waiting behind a run in progress; it names the task that sent it and says it is

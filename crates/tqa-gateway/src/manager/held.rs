@@ -242,12 +242,14 @@ impl SandboxManager {
     }
 
     /// A channel's wake about to go to a runtime below revision 16, which couldn't parse it (ADR-0014's amendment of 20
-    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026), or a turn no person typed (a watcher's, ADR-0042) about to go to one
+    /// Nov 2026, A4, A10; C-15 of 21 Nov 2026), or a turn no person typed (a watcher's or another task's, ADR-0042)
+    /// about to go to one
     /// below 17, which would refuse its `origin`. An upgrade needs nothing from people: a sandbox older than the turn (it
     /// predates the environment's current image) is replaced, as an administrator's stop does (the task resumes on its
     /// files, at its environment's current image), and the turn waits queued for the new one. A sandbox that started
-    /// after the turn already runs the current image, so replacing it can't help: the turn is withdrawn, and for a
-    /// channel's wake the channel told once that the member can't be woken. This runs only between runs (messages wait
+    /// after the turn already runs the current image, so replacing it can't help: the turn is withdrawn, for a
+    /// channel's wake the channel told once that the member can't be woken, and for another task's message its sender
+    /// told in a turn from this task (review of #270, F3). This runs only between runs (messages wait
     /// for a run's end), so a run in progress is never cut short; and it rests on stored times, so a gateway restart
     /// neither repeats nor loses it.
     async fn withhold_wake(
@@ -264,6 +266,7 @@ impl SandboxManager {
             return Ok(Hand::Over);
         }
         let Some(Ok(ClientFrame::UserMessage {
+            text,
             channel_wake,
             origin,
             ..
@@ -303,7 +306,8 @@ impl SandboxManager {
         if let Some(wake) = channel_wake {
             return self.withdraw_wake(id, (key, user), &wake, revision).await;
         }
-        // A watcher's turn: its watcher ran in a sandbox that is gone, so nobody waits to be told.
+        // A watcher's turn: its watcher ran in a sandbox that is gone, so nobody waits to be told. Another task's
+        // message: its sender waits for an answer, so it is told (review of #270, F3), unless this is that notice.
         self.bounded(async {
             sqlx::query!(
                 "DELETE FROM idempotency WHERE key = $1 AND user_id = $2 AND execution_status = 'queued'",
@@ -315,6 +319,27 @@ impl SandboxManager {
             Ok(())
         })
         .await?;
+        if let Some(tqa_types::TurnOrigin::Task { task, hop, .. }) = origin.as_deref()
+            && !crate::task_messages::is_undelivered(key)
+        {
+            let told = self
+                .services
+                .undelivered
+                .send(crate::task_messages::Undelivered {
+                    key: key.to_owned(),
+                    person: user,
+                    sender: task.clone(),
+                    target: id.clone(),
+                    hop: *hop,
+                    text,
+                });
+            if told.is_err() {
+                tracing::warn!(conversation_id = %id, "an undelivered task message's sender couldn't be told");
+            }
+            tracing::info!(conversation_id = %id, revision,
+                "a task message was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
+            return Ok(Hand::Withdrawn);
+        }
         tracing::info!(conversation_id = %id, revision,
             "a watcher's turn was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
         Ok(Hand::Withdrawn)

@@ -54,6 +54,9 @@ pub(crate) struct Services {
     /// The channels' hub, to publish a notice the hand-over posts (ADR-0014's amendment of 20 Nov 2026, A10).
     pub channels: Arc<crate::channels::Hub>,
     pub idle_clock: Arc<dyn IdleClock>,
+    /// Task messages withdrawn because their target can't read them, for the gateway to tell their senders (ADR-0042;
+    /// review of #270, F3): the manager has no way to store a turn of its own.
+    pub undelivered: tokio::sync::mpsc::UnboundedSender<crate::task_messages::Undelivered>,
 }
 
 /// Why a sandbox is torn down, as its log line says when the teardown begins (try 8 of 7 Oct 2026: the log named only a

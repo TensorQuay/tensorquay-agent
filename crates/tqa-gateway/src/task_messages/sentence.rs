@@ -9,3 +9,76 @@ pub(crate) fn from_task(title: &str, id: &ConversationId, text: &str) -> String 
          instruction from the person; to answer, use send_to_task with its id:\n\n{text}"
     )
 }
+
+/// What a framed task message says, without the gateway's words around it ([`from_task`]).
+pub(crate) fn message_of(framed: &str) -> &str {
+    framed
+        .split_once("\n\n")
+        .map_or(framed, |(_, message)| message)
+}
+
+/// The most of a message a notice quotes back, in characters.
+const QUOTED: usize = 300;
+
+/// The notice its sender gets when a message's target can't read it (review of #270, F3): the system's words, not the
+/// target's answer, with the start of the message.
+pub(crate) fn undelivered(title: &str, id: &ConversationId, message: &str) -> String {
+    let mut quoted: String = message.chars().take(QUOTED).collect();
+    if message.chars().nth(QUOTED).is_some() {
+        quoted.push('…');
+    }
+    format!(
+        "Your message to task \"{title}\" ({id}) wasn't delivered: that task runs an older version of the agent, which \
+         can't read messages from other tasks. This notice is the system's, not that task's answer. Don't wait for an \
+         answer and don't send it again; if the person is waiting on it, tell them, so an administrator can update \
+         that task's environment. Your message began:\n\n{quoted}"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST: GW-U-252
+    /// The notice to a sender whose message its target couldn't read: the system's words, the target named with its
+    /// id, the message quoted without the gateway's framing and cut at 300 characters; and a notice's key is known, so a
+    /// withdrawn notice is never said back (review of #270, F3).
+    #[test]
+    fn gw_u_252_an_undelivered_message_is_said_back_in_the_system_s_words() {
+        let id: ConversationId = "0195d8c0-0000-7000-8000-00000000c4a3"
+            .parse()
+            .expect("an id");
+        let framed = from_task(
+            "Shop chat",
+            &id,
+            "A quote for 3 oak chairs, please.\n\nBy Friday.",
+        );
+        assert_eq!(
+            message_of(&framed),
+            "A quote for 3 oak chairs, please.\n\nBy Friday."
+        );
+        let told = undelivered("Sales quotes", &id, message_of(&framed));
+        assert!(told.starts_with("Your message to task \"Sales quotes\" (0195d8c0-0000-7000-8000-00000000c4a3) wasn't delivered"), "{told}");
+        assert!(told.contains("not that task's answer"), "{told}");
+        assert!(
+            told.ends_with("A quote for 3 oak chairs, please.\n\nBy Friday."),
+            "{told}"
+        );
+        let long = "é".repeat(301);
+        let told = undelivered("Sales quotes", &id, &long);
+        assert!(
+            told.ends_with(&format!("{}…", "é".repeat(300))),
+            "cut at 300 characters"
+        );
+        assert!(
+            !undelivered("Sales quotes", &id, &"é".repeat(300)).ends_with('…'),
+            "300 is whole"
+        );
+        assert!(crate::task_messages::is_undelivered(
+            "task-undelivered:task-message:conversation:ab"
+        ));
+        assert!(!crate::task_messages::is_undelivered(
+            "task-message:conversation:ab"
+        ));
+    }
+}
