@@ -773,3 +773,92 @@ async fn gw_i_422_a_bad_file_refuses_the_whole_send_before_anything_goes(
     ))
     .await
 }
+
+/// Waits until the engine destroyed a sandbox past `destroys`, then connects the task's new sandbox announcing
+/// `revision`.
+async fn replacement(
+    f: &Fixture,
+    id: &ConversationId,
+    destroys: usize,
+    revision: u16,
+) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == destroys {
+        if tokio::time::Instant::now() > deadline {
+            return Err("the old sandbox was not replaced".into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    f.forget_runtime(id)?;
+    loop {
+        match f.runtime_of_sandbox_at(id, revision).await {
+            Ok(runtime) => return Ok(runtime),
+            Err(_) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(error) => return Err(format!("no replacement sandbox: {error}").into()),
+        }
+    }
+}
+
+// TEST: GW-I-424
+/// A task message its target can't read (the target's sandbox, replaced for it, still runs a runtime below 17, which
+/// refuses a turn's `origin`) is withdrawn, as a watcher's turn is, and the sender is told in a turn of its own, from
+/// that task, so it doesn't wait for an answer that can't come (review of #270, F3: it was deleted after "Sent").
+/// That notice is never answered with another.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_424_a_message_its_target_can_t_read_is_said_back_to_its_sender(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        use std::sync::atomic::Ordering;
+        let (owner, _) = f.admin().await?;
+        let chat = f
+            .gateway
+            .create_for_user(owner.id, "Shop chat", "local")
+            .await?;
+        let sales = f
+            .gateway
+            .create_for_user(owner.id, "Sales quotes", "local")
+            .await?;
+        let mut sender = f.runtime(&chat).await?;
+        let _old = f.runtime_at(&sales.id, 16).await?;
+        let destroys = f.backend.destroys.load(Ordering::SeqCst);
+        let token = token(f, &chat.id)?;
+        let (status, answer) = as_task(
+            f,
+            (Method::POST, &format!("/runtime/tasks/{}/messages", sales.id)),
+            &token,
+            (Some(json!({"text": "A quote for 3 oak chairs, please."})), Some("k-1")),
+        )
+        .await?;
+        assert_eq!(status, 200, "{answer}");
+        // The target's sandbox is older than the message: replaced; the new one still runs 16.
+        let mut target = replacement(f, &sales.id, destroys, 16).await?;
+        assert!(
+            target.try_action(QUIET).await?.is_none(),
+            "a runtime below 17 was handed the task's message"
+        );
+        let told = sender
+            .action()
+            .await
+            .map_err(|error| format!("the sender was never told ({error})"))?;
+        let ClientFrame::UserMessage { text, origin, .. } = told else {
+            return Err("expected the sender to be told".into());
+        };
+        let Some(TurnOrigin::Task { task, title, hop }) = origin.as_deref() else {
+            return Err(format!("expected the notice from the target, got {origin:?}").into());
+        };
+        assert_eq!((task, title.as_str(), *hop), (&sales.id, "Sales quotes", 2));
+        assert!(text.contains("wasn't delivered"), "{text}");
+        assert!(text.contains("A quote for 3 oak chairs"), "names the message: {text}");
+        assert_eq!(
+            f.backend.destroys.load(Ordering::SeqCst),
+            destroys + 1,
+            "replaced once"
+        );
+        Ok(())
+    }))
+    .await
+}
