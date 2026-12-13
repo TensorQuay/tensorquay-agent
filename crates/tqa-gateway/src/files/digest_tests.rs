@@ -172,9 +172,13 @@ fn gw_u_232_the_answer_is_the_last_attempts_text_and_a_woken_run_is_no_task_end(
     });
     assert!(!woken(Some(&person)));
     assert!(!woken(None), "an unknown opener counts as the person's");
-    // The gateway's wake of a team reader or of a channel member (ADR-0014's amendment of 20 Nov 2026), and a lead's
-    // brief to a helper, are not a person's words.
+    // The gateway's wake of a team reader or of a channel member (ADR-0014's amendment of 20 Nov 2026), a lead's
+    // brief to a helper, a watcher's wake and another task's message (ADR-0042) are not a person's words.
     for opener in [
+        serde_json::json!({"type":"message.user","text":"Watcher w1 printed: new chat message","attachments":[],
+            "origin":{"kind":"watcher","watcher":"w1"}}),
+        serde_json::json!({"type":"message.user","text":"From task Sales: the price is 40","attachments":[],
+            "origin":{"kind":"task","task":"0195d8c0-0000-7000-8000-00000000c4a3","title":"Sales","hop":1}}),
         serde_json::json!({"type":"message.user","text":"Messages wait.","attachments":[],"team_wake":{"after":3}}),
         serde_json::json!({"type":"message.user","text":"New in channel.","attachments":[],
             "channel_wake":{"channel":"0195d8c0-0000-7000-8000-00000000c4a2","after":3}}),
