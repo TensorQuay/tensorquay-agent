@@ -1529,7 +1529,7 @@ textarea.composer-input {
    still in the transcript's column; none between the two bars (WEB-E2E-162: a cut line of text peeked under it). */
 .conversation-page > .watchers-bar {
   max-width: none;
-  padding-inline: max(0px, calc((100% - var(--transcript-width)) / 2));
+  padding-inline: max(0%, calc((100% - var(--transcript-width)) / 2));
   padding-bottom: var(--space-1);
   border-bottom: var(--border-width) solid transparent;
 }
