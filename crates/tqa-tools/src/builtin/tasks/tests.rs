@@ -20,6 +20,7 @@ const SALES: &str = "0193f000-0000-7000-8000-000000000002";
 struct Fake {
     seen: Mutex<Vec<String>>,
     failure: Option<(&'static str, &'static str)>,
+    details: Option<Value>,
     empty: bool,
 }
 
@@ -30,7 +31,9 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .push(line);
         match self.failure {
-            Some((code, message)) => Err(ChannelFailure::new(code, message)),
+            Some((code, message)) => {
+                Err(ChannelFailure::new(code, message).with_details(self.details.clone()))
+            }
             None => Ok(()),
         }
     }
@@ -296,6 +299,34 @@ async fn tool_u_167_a_refusal_is_said_in_words_with_its_code() -> TestResult {
             .is_err()
     );
     assert!(fake.seen().is_empty(), "{:?}", fake.seen());
+    Ok(())
+}
+
+// TEST: TOOL-U-169
+/// A file the message names that isn't in the workspace is refused `not_found` naming it in `details.path` (GW-I-422);
+/// the agent is told that file is missing and nothing was sent, never "no such task of yours" (SBX-F-043 EDGE-ATT on
+/// cand1850a, 14 Dec 2026: the task it had just listed was said not to exist and the file went unnamed).
+#[tokio::test]
+async fn tool_u_169_a_missing_file_is_named_not_taken_for_a_missing_task() -> TestResult {
+    let (_directory, cx) = context()?;
+    let fake = Arc::new(Fake {
+        failure: Some(("not_found", "notes/missing.txt: record not found")),
+        details: Some(json!({"path": "notes/missing.txt"})),
+        ..Fake::default()
+    });
+    let send = tool(&fake, "send_to_task")?;
+    let args = json!({"task_id": SALES, "text": "Hello", "attachments": ["notes/missing.txt"]});
+    let failed = send
+        .call_prepared(prepared(send.as_ref(), args)?, &cx)
+        .await;
+    let Err(ToolError::Channel { code, detail }) = failed else {
+        return Err(format!("expected a refusal, got {failed:?}").into());
+    };
+    assert_eq!(code, "not_found");
+    assert!(detail.contains("notes/missing.txt"), "{detail:?}");
+    assert!(detail.contains("nothing was sent"), "{detail:?}");
+    assert!(!detail.contains("no such task"), "{detail:?}");
+    assert!(!detail.contains("record not found"), "{detail:?}");
     Ok(())
 }
 
