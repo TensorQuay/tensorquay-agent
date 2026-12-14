@@ -6,12 +6,13 @@ Three disposable installations of deploy/firecracker/stack.py:
   three watchers and a fourth refused, then the person's Stop ends all three and nothing wakes the task after; a command
   that isn't found and a command that exits each wake the task once with its status; the hourly bound's notice, once,
   then no wake; deleting a task with a running watcher leaves no sandbox; a recreated gateway and a watcher that wakes
-  the task after it; a sandbox killed under its watcher (what the person sees, then a new sandbox lists none); a
-  watched sandbox kept past the idle limit and retired after Stop; a two-task exchange stopped at the fourth message
+  the task after it; a sandbox killed under its watcher, and one gone when the gateway starts again, each telling the
+  task, whose agent starts the watcher again (GW-I-428); a watched sandbox kept past the idle limit and retired after
+  Stop; a two-task exchange stopped at the fourth message
   in a row; a file that isn't there refused by name; a message to a busy task waiting, listed as the task's, then read;
   a deleted target refused; the hourly bound on a sender.
-- `lifetime` (Docker beside microVMs, `max_lifetime_seconds` = 120): what the task, its transcript and its header say
-  when the lifetime limit ends a watched sandbox.
+- `lifetime` (Docker beside microVMs, `max_lifetime_seconds` = 120): the lifetime limit ends a watched sandbox; the task
+  is told, and its agent starts the watcher again in the new sandbox (GW-I-428).
 - `vm-target` (microVMs): a message with a file to a microVM task whose sandbox was retired starts it, and the file is
   there.
 
@@ -62,6 +63,7 @@ def script(phrase, *parts):
     return [reply(phrase, part) for part in parts]
 
 
+SLEEPER = "tqa-watch sh -c 'sleep 3600'"
 TICKS = "i=0; while :; do i=$((i+1)); echo tick-$i; sleep 11; done"
 EDGES = {"model": "fixture", "select": "prompt", "responses": (
     script("EDGE-W3", shell("for i in 1 2 3 4; do tqa-watch sh -c 'sleep 3600'; echo \"rc=$?\"; done"),
@@ -73,7 +75,8 @@ EDGES = {"model": "fixture", "select": "prompt", "responses": (
     + script("EDGE-WD", shell("tqa-watch sh -c 'sleep 3600'"), text("Watching."))
     + script("EDGE-WG", shell("tqa-watch sh -c 'sleep 90; echo after-restart'"), text("Watching."),
              text("Woken after the restart."))
-    + script("EDGE-WK", shell("tqa-watch sh -c 'sleep 3600'"), text("Watching."), text("Back."))
+    + script("EDGE-WK", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again."))
+    + script("EDGE-WB", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again."))
     + script("EDGE-WR", shell("tqa-watch sh -c 'sleep 3600'"), text("Watching."))
     # Two tasks pass messages until the fourth in a row is refused.
     + script("EDGE-HA", listing("Edge HB"), send("Edge HB", "ping 1"), text("Asked."),
@@ -91,7 +94,7 @@ EDGES = {"model": "fixture", "select": "prompt", "responses": (
     + script("EDGE-RB", text("Noted."))
 )}
 LIFETIME = {"model": "fixture", "select": "prompt", "responses": (
-    script("EDGE-LT", shell("tqa-watch sh -c 'sleep 3600'"), text("Watching."), text("Something happened.")))}
+    script("EDGE-LT", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again.")))}
 VM_TARGET = {"model": "fixture", "select": "prompt", "responses": (
     script("EDGE-VB", text("Ready."), shell("echo \"the note says: $(cat /workspace/uploads/vm-note.txt)\""),
            text("Read it."))
@@ -260,22 +263,40 @@ def gateway_recreated(stack):
     say("SBX-F-043 EDGE-WG", "a watcher kept running while the gateway was recreated and woke the task once after")
 
 
+def told_and_restarted(stack, conversation, why, seconds):
+    """GW-I-428 on the real stack: the task's next turn is its watcher's, saying its sandbox ended and why; the agent's
+    run starts the watcher again, and the new sandbox lists it."""
+    told = wait_for(lambda: [turn for turn in origin_turns(events(stack, conversation), "watcher")
+                             if "its sandbox" in turn_text(turn)], seconds, "the turn saying the sandbox ended")
+    assert len(told) == 1 and why in turn_text(told[0]) and "sleep 3600" in turn_text(told[0]), told
+    runs(stack, conversation, 2, seconds=300)
+    listed = wait_for(lambda: watchers(stack, conversation), 60, "the watcher started again in the new sandbox")
+    assert len(listed) == 1 and "sleep 3600" in listed[0]["command"], listed
+    return told[0]
+
+
 def sandbox_killed(stack):
     w = task(stack, "Edge WK", "EDGE-WK watch then lose the sandbox")
     started(stack, w, "EDGE-WK")
-    killed = containers(stack, w)
-    compose.command(["docker", "kill"] + killed, stack.env, timeout=60)
-    seen, deadline = [], time.monotonic() + 90
-    while time.monotonic() < deadline:
-        seen.append(len(watchers(stack, w)))
-        time.sleep(5)
-    stored = events(stack, w)
-    say("SBX-F-043 EDGE-WK OBSERVED", "after the kill, the header listed {} watcher(s) over 90 s; ends journaled: {}; "
-        "turns: {}".format(sorted(set(seen)), ended(stored), len(user_turns(stored))))
-    stack.request(POST.format(w), {"text": "Are you still watching?", "attachments": []})
-    runs(stack, w, 2, seconds=240)
-    assert not watchers(stack, w), "a new sandbox lists no watcher of the lost one"
-    say("SBX-F-043 EDGE-WK", "once a new sandbox started, the lost sandbox's watcher was no longer listed")
+    compose.command(["docker", "kill"] + containers(stack, w), stack.env, timeout=60)
+    told_and_restarted(stack, w, "stopped unexpectedly", 120)
+    stop(stack, w)
+    say("SBX-F-043 EDGE-WK", "a killed sandbox's task was told its watcher stopped and why; its agent started it "
+        "again in the new sandbox")
+
+
+def restarted_without_it(stack):
+    """The host restarted: the gateway comes back and the watched sandbox doesn't."""
+    w = task(stack, "Edge WB", "EDGE-WB watch across a host restart")
+    started(stack, w, "EDGE-WB")
+    compose.command(stack.configuration + ["stop", "gateway"], stack.env, timeout=120)
+    compose.command(["docker", "kill"] + containers(stack, w), stack.env, timeout=60)
+    from stack import recreate_gateway
+    recreate_gateway(stack)
+    told_and_restarted(stack, w, "was gone when the gateway started again", 180)
+    stop(stack, w)
+    say("SBX-F-043 EDGE-WB", "after a restart without its sandbox the task was told its watcher stopped; its agent "
+        "started it again")
 
 
 def retired_after_stop(stack):
@@ -358,7 +379,7 @@ def sender_bound(stack):
 
 EDGE_CASES = (three_and_a_fourth, command_not_found, own_exit, hourly_bound, delete_while_watching, retired_after_stop,
               fourth_in_a_row, missing_file, busy_target, deleted_target, sender_bound, sandbox_killed,
-              gateway_recreated)
+              gateway_recreated, restarted_without_it)
 ONLY = []
 
 
@@ -370,17 +391,15 @@ def edges(stack):
 
 
 def lifetime(stack):
-    """What the lifetime limit does to a watched sandbox: observed and printed; only what ADR-0042 defines is checked
-    (the header reads the current sandbox only)."""
+    """GW-I-428 at the lifetime limit: the task is told its watcher stopped and why, and its agent starts it again in
+    the new sandbox."""
     stack.sign_in()
     w = task(stack, "Edge LT", "EDGE-LT watch past the lifetime")
     started(stack, w, "EDGE-LT")
-    first = containers(stack, w)
-    time.sleep(LIFETIME_SECONDS + 90)
-    stored = events(stack, w)
-    say("SBX-F-043 EDGE-LT OBSERVED", "{} s after its start: sandbox {} -> {}; ends journaled: {}; turns after the "
-        "first: {}; header lists: {}".format(LIFETIME_SECONDS + 90, first, containers(stack, w), ended(stored),
-                                            [turn_text(t)[:120] for t in user_turns(stored)[1:]], watchers(stack, w)))
+    told_and_restarted(stack, w, "lifetime limit", LIFETIME_SECONDS + 120)
+    stop(stack, w)
+    say("SBX-F-043 EDGE-LT", "at the lifetime limit the task was told its watcher stopped and why; its agent started "
+        "it again in the new sandbox")
 
 
 def vm_target(stack):
