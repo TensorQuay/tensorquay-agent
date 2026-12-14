@@ -2,7 +2,7 @@
 //! - GW-I-427: Stop watchers holds no database connection while it waits on the runtime's link (review of #270, round
 //!   2, R2-4): a link that takes nothing keeps the stop waiting, and meanwhile none of the gateway's connections sits in
 //!   the stop's keyed transaction. When the link goes, the stop is 409 `sandbox_not_ready` and its key isn't taken: the
-//!   same stop goes once the runtime is back.
+//!   same stop goes once the runtime is back, and once answered, the same stop again sends nothing.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -114,6 +114,20 @@ async fn gw_i_427_stop_watchers_holds_no_connection_while_the_link_is_stalled(
             runtime.action().await?,
             ClientFrame::WatchersStop {}
         ));
+        // Answered under that key now: the same stop again is answered again and sends nothing.
+        let (status, _) = support::call(
+            f,
+            reqwest::Method::POST,
+            &stop,
+            &cookie,
+            (Some(serde_json::json!({})), Some("stop-stalled")),
+        )
+        .await?;
+        assert_eq!(status, 202);
+        assert!(
+            runtime.try_action(Duration::from_secs(1)).await?.is_none(),
+            "a stop answered before was sent again"
+        );
         Ok(())
     }))
     .await

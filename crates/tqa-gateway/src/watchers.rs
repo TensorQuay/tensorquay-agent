@@ -356,10 +356,11 @@ pub(crate) async fn stop(
     )?;
     let conversation = crate::conversations::uuid(&id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        let mut transaction = state.pool.begin().await?;
-        if keyed.begin(&state, &mut transaction).await?.is_some() {
+        if answered(&state, &keyed).await? {
             return Ok(());
         }
+        // Delivered with no connection held, so a stalled link keeps no transaction open (GW-I-427). Two stops under
+        // one key at once may both reach the runtime: the second stops nothing more.
         if !running(&state.pool, conversation).await?.is_empty() {
             match state.links.sandbox(&id) {
                 Some((_, revision)) if revision < tqa_types::WATCHERS_REVISION => {}
@@ -374,6 +375,10 @@ pub(crate) async fn stop(
                 None => return Err(GatewayError::Conflict("sandbox_not_ready")),
             }
         }
+        let mut transaction = state.pool.begin().await?;
+        if keyed.begin(&state, &mut transaction).await?.is_some() {
+            return Ok(());
+        }
         keyed
             .record(
                 &mut transaction,
@@ -386,6 +391,15 @@ pub(crate) async fn stop(
     })
     .await?;
     Ok(StatusCode::ACCEPTED.into_response())
+}
+
+/// Whether a stop was already answered under `keyed`'s key (a reused key with another request is refused). The key's
+/// lock is let go at once, before anything is delivered.
+async fn answered(state: &State, keyed: &Keyed<'_>) -> Result<bool, GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    let cached = keyed.begin(state, &mut transaction).await?.is_some();
+    transaction.rollback().await?;
+    Ok(cached)
 }
 
 /// Sends `turn` as the task's owner's, under its wake's key: it waits behind a run in progress as any message does, and
