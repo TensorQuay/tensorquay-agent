@@ -1536,7 +1536,8 @@ textarea.composer-input {
 .conversation-page[data-scrolled="true"] > .watchers-bar {
   border-bottom-color: var(--line);
 }
-.conversation-page[data-scrolled="true"]:has(> .watchers-bar) .conversation-bar {
+.conversation-page[data-scrolled="true"]:has(> .watchers-bar)
+  .conversation-bar {
   border-bottom-color: transparent;
 }
 .watchers-bar > [role="status"] {

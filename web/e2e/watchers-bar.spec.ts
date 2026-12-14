@@ -40,10 +40,17 @@ test("WEB-E2E-162 the hairline moves under the Watching bar once the transcript 
   await expect.poll(() => style(bar, "border-bottom-color")).not.toBe(NONE);
   expect(await style(bar, "border-bottom-width")).toBe("1px");
   expect(await style(header, "border-bottom-color")).toBe(NONE);
-  const [barBox, headerBox] = [await bar.boundingBox(), await header.boundingBox()];
+  const [barBox, headerBox] = [
+    await bar.boundingBox(),
+    await header.boundingBox(),
+  ];
   expect(barBox && headerBox).toBeTruthy();
-  expect(Math.abs((barBox?.width ?? 0) - (headerBox?.width ?? 0))).toBeLessThanOrEqual(1);
-  expect(Math.abs((barBox?.x ?? 0) - (headerBox?.x ?? 0))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs((barBox?.width ?? 0) - (headerBox?.width ?? 0)),
+  ).toBeLessThanOrEqual(1);
+  expect(Math.abs((barBox?.x ?? 0) - (headerBox?.x ?? 0))).toBeLessThanOrEqual(
+    1,
+  );
   await capture(page, "watchers-bar-scrolled");
   await scroll.evaluate((element) => {
     element.scrollTop = 0;
