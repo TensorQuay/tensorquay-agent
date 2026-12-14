@@ -586,8 +586,21 @@ impl SandboxManager {
     ) -> Option<crate::watchers::Ended> {
         let read = async {
             let conversation = crate::conversations::uuid(id)?;
-            self.bounded(crate::watchers::running(&self.services.pool, conversation))
-                .await
+            let watchers = self
+                .bounded(crate::watchers::running(&self.services.pool, conversation))
+                .await?;
+            // Told now that none runs, they no longer count as running, though the record may stay for the replacement.
+            if !watchers.is_empty()
+                && let Err(error) = self
+                    .bounded(crate::watchers::ended_here(
+                        &self.services.pool,
+                        conversation,
+                    ))
+                    .await
+            {
+                tracing::warn!(conversation_id = %id, code = error.code(), "an ended sandbox's watchers stay listed");
+            }
+            Ok::<_, GatewayError>(watchers)
         };
         match read.await {
             Ok(watchers) if !watchers.is_empty() => Some(crate::watchers::Ended {

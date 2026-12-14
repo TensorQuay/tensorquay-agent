@@ -619,7 +619,10 @@ impl SandboxManager {
             let (gone, stay): (Vec<_>, Vec<_>) = rows
                 .into_iter()
                 .zip(parts)
-                .partition(|(row, part)| stopped_watcher(part, row.created_at, &stops));
+                // A sandbox's end notice is no wake: a later sandbox's watcher of the same id never withdraws it.
+                .partition(|(row, part)| {
+                    !row.key.starts_with(crate::watchers::ENDED_KEY) && stopped_watcher(part, row.created_at, &stops)
+                });
             let withdrawn: (Vec<String>, Vec<uuid::Uuid>) = gone.into_iter().map(|(row, _)| (row.key, row.user_id)).unzip();
             let (kept, parts): (Vec<_>, Vec<_>) = stay.into_iter().unzip();
             if !withdrawn.0.is_empty() {

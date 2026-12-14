@@ -125,6 +125,10 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
     enqueue(state, conversation, key, text, wake.watcher);
 }
 
+/// The start of a sandbox's end notice's turn key: one turn per sandbox, and never withdrawn as a stopped watcher's
+/// wake would be (GW-I-423), since a later sandbox's watchers take the same ids.
+pub(crate) const ENDED_KEY: &str = "watchers-ended:";
+
 /// A sandbox that ended under running watchers, read before its record went (GW-I-428).
 #[derive(Debug)]
 pub(crate) struct Ended {
@@ -172,7 +176,7 @@ fn told_ended(state: &Arc<State>, ended: &Ended) {
         }
     };
     let sandbox: String = ended.sandbox.chars().take(64).collect();
-    let key = format!("watchers-ended:{}:{sandbox}", ended.conversation);
+    let key = format!("{ENDED_KEY}{}:{sandbox}", ended.conversation);
     enqueue(state, &ended.conversation, key, text, first.id.clone());
 }
 
@@ -342,7 +346,7 @@ pub(crate) async fn running(
         "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\", \
          e.frame->'event'->>'command' AS command, e.ts FROM events e \
          JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
-         AND e.ts >= s.created_at - interval '30 seconds' \
+         AND e.ts >= s.created_at - interval '30 seconds' AND e.seq > s.watchers_after \
          AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
         conversation
     )
@@ -360,6 +364,25 @@ pub(crate) async fn running(
         }
     }
     Ok(live)
+}
+
+/// The task's sandbox ended and its task is being told: the watchers its journal shows so far no longer count as
+/// running, though its record may stay for the replacement (`watchers_after`, migration 0113; review of #272).
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn ended_here(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "UPDATE sandbox_instances SET watchers_after = \
+         (SELECT COALESCE(max(seq), 0) FROM events WHERE conversation_id = $1) WHERE conversation_id = $1",
+        conversation
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).
