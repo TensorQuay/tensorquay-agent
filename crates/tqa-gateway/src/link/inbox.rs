@@ -3,7 +3,8 @@
 //! the runtime's probe of the link (a ping after a failed model call) gets its pong however long the append takes
 //! within its budget. Data frames read meanwhile wait here, in order, and are received one after another once it
 //! finishes; the end of the link (a Close, the socket's end or a read error) waits behind them, so a frame in flight,
-//! such as a run's last event, is never dropped by the Close that follows it. A heartbeat's workspace lease renewal
+//! such as a run's last event, is never dropped by the Close that follows it. Any other end (a cancel, a failed send,
+//! a missed pong) still finishes the frame in flight, whose commit may already be in (GW-I-429). A heartbeat's workspace lease renewal
 //! is a store write too, so it runs in the same future, never in the loop.
 //!
 //! Limit: past [`HELD_FRAMES`] frames or [`HELD_BYTES`] bytes waiting, the loop stops reading until the append
@@ -147,6 +148,16 @@ impl<'a> Inbox<'a> {
         None
     }
 
+    /// The link ends here and now (a cancel, a failed send, a missed pong): the frame being journaled is finished,
+    /// not dropped, because its commit may already be in and only its publish tells the open streams (GW-I-429).
+    /// Frames held behind it are not journaled; the runtime replays them on its next link. The append is bounded by
+    /// its own budget, so the link's end waits at most that long.
+    pub async fn settle(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            let _finished = pending.await;
+        }
+    }
+
     /// After a frame was received: starts the next one waiting, or returns the link's end once it is next.
     pub fn advance(&mut self) -> Option<Result<(), GatewayError>> {
         while self.pending.is_none() {
@@ -163,7 +174,7 @@ impl<'a> Inbox<'a> {
 
     fn start(&mut self, bytes: Vec<u8>) {
         let (state, conversation) = (self.state, self.conversation);
-        // `receive` bounds its journal append itself (`StoreBounds`); the link's cancellation drops it early.
+        // `receive` bounds its journal append itself (`StoreBounds`); the link's end waits for it (`settle`).
         let bounds = StoreBounds::new(state.config.io_timeout());
         self.pending = Some(Box::pin(async move {
             let received = super::receive(&state.events, conversation, &bytes, bounds).await;

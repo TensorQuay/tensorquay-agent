@@ -79,38 +79,44 @@ async fn run(
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pongs = PongDeadline::new(tokio::time::Instant::now());
     let mut inbox = super::inbox::Inbox::new(state, conversation);
-    loop {
-        tokio::select! {
-            biased;
-            () = registration.cancel.cancelled() => return Err(GatewayError::Cancelled),
-            _ = heartbeat.tick() => {
-                if pongs.expired(tokio::time::Instant::now()) { return Err(GatewayError::Timeout); }
-                send(socket, Message::Ping(Vec::new().into()), state, registration).await?;
-            }
-            action = registration.actions.recv() => {
-                let action = action.ok_or(GatewayError::Cancelled)?;
-                let text = serde_json::to_string(&action.frame).map_err(|_| GatewayError::Protocol(ErrorCode::Internal))?;
-                send(socket, Message::Text(text.into()), state, registration).await?;
-                let _ = action.sent.send(());
-            }
-            // One frame at a time is received, in order; the socket is still read meanwhile (`Inbox`).
-            result = inbox.received(), if inbox.receiving() => {
-                inbound(socket, state, conversation, registration, result).await?;
-                if let Some(end) = inbox.advance() { return end; }
-            }
-            frame = socket.recv(), if inbox.reading() => {
-                let end = match frame {
-                    Some(Ok(Message::Text(text))) => { inbox.frame(text.as_bytes().to_vec()); None }
-                    Some(Ok(Message::Binary(bytes))) => { inbox.frame(bytes.to_vec()); None }
-                    Some(Ok(Message::Pong(_))) => { pongs.observed(tokio::time::Instant::now()); None }
-                    Some(Ok(Message::Ping(bytes))) => { send(socket, Message::Pong(bytes), state, registration).await?; None }
-                    Some(Ok(Message::Close(_))) | None => inbox.end(Ok(())),
-                    Some(Err(_)) => inbox.end(Err(GatewayError::Io)),
-                };
-                if let Some(end) = end { return end; }
+    // Every way out of the loop leaves through here, so the frame being journaled is finished first (GW-I-429).
+    let end = async {
+        loop {
+            tokio::select! {
+                biased;
+                () = registration.cancel.cancelled() => return Err(GatewayError::Cancelled),
+                _ = heartbeat.tick() => {
+                    if pongs.expired(tokio::time::Instant::now()) { return Err(GatewayError::Timeout); }
+                    send(socket, Message::Ping(Vec::new().into()), state, registration).await?;
+                }
+                action = registration.actions.recv() => {
+                    let action = action.ok_or(GatewayError::Cancelled)?;
+                    let text = serde_json::to_string(&action.frame).map_err(|_| GatewayError::Protocol(ErrorCode::Internal))?;
+                    send(socket, Message::Text(text.into()), state, registration).await?;
+                    let _ = action.sent.send(());
+                }
+                // One frame at a time is received, in order; the socket is still read meanwhile (`Inbox`).
+                result = inbox.received(), if inbox.receiving() => {
+                    inbound(socket, state, conversation, registration, result).await?;
+                    if let Some(end) = inbox.advance() { return end; }
+                }
+                frame = socket.recv(), if inbox.reading() => {
+                    let end = match frame {
+                        Some(Ok(Message::Text(text))) => { inbox.frame(text.as_bytes().to_vec()); None }
+                        Some(Ok(Message::Binary(bytes))) => { inbox.frame(bytes.to_vec()); None }
+                        Some(Ok(Message::Pong(_))) => { pongs.observed(tokio::time::Instant::now()); None }
+                        Some(Ok(Message::Ping(bytes))) => { send(socket, Message::Pong(bytes), state, registration).await?; None }
+                        Some(Ok(Message::Close(_))) | None => inbox.end(Ok(())),
+                        Some(Err(_)) => inbox.end(Err(GatewayError::Io)),
+                    };
+                    if let Some(end) = end { return end; }
+                }
             }
         }
     }
+    .await;
+    inbox.settle().await;
+    end
 }
 
 /// Acts on one received runtime frame's outcome; nothing here waits on the store.

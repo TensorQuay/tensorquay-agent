@@ -82,7 +82,9 @@ async fn until_a_commit_waits(pool: &PgPool) -> TestResult {
 }
 
 /// The next sequenced frame on the stream; a notice is skipped, and an error frame (such as `seq_gap`) fails.
-async fn next_sequence(stream: &mut support::stream::Stream) -> Result<u64, Box<dyn std::error::Error>> {
+async fn next_sequence(
+    stream: &mut support::stream::Stream,
+) -> Result<u64, Box<dyn std::error::Error>> {
     loop {
         match stream.next().await? {
             (Some(sequence), _) => return Ok(sequence.to_string().parse()?),
@@ -133,7 +135,11 @@ async fn gw_i_429_a_link_ended_mid_commit_keeps_every_frame_for_the_open_streams
             .await?;
         fixture.until_sequence(id, 3).await?;
         for stream in [&mut first, &mut second] {
-            assert_eq!(next_sequence(stream).await?, 2, "the committed frame reaches the open stream");
+            assert_eq!(
+                next_sequence(stream).await?,
+                2,
+                "the committed frame reaches the open stream"
+            );
             assert_eq!(next_sequence(stream).await?, 3);
         }
         Ok(())

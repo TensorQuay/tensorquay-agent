@@ -34,6 +34,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   (the fourth is refused until a person's message or a watcher's wake), and `[tasks] task_messages_per_hour` (60 by
   default, 0 turns them off) bounds a task's sends. A profile may list the two tools like any other.
 
+### Fixed
+
+- **A task's open page no longer drops its stream after the sandbox's connection is cut and comes back (GW-I-429).**
+  When the connection between the gateway and a task's sandbox ended while the gateway was storing what the agent had
+  just done, for example after a network cut on a busy host, the gateway could store those steps without passing them
+  to the open pages. The agent's next step then reached each page out of order, and the page had to reconnect to catch
+  up (the app does this silently). Now the gateway finishes passing on what it was storing before it lets the
+  connection go. Found by the 24-hour soak of the 18.5.0 candidate.
+
 ## 18.4.2 (13 December 2026)
 
 A fix release. A Desktop task's messages no longer wait 15 seconds once its agent has started a browser of its own:
