@@ -144,9 +144,10 @@ class Stack:
         # Beside Docker the stack is a Docker one: no pinned address on the sandbox network, no overlay.
         self.configuration = demo.COMPOSE + ([] if beside else OVERLAY)
 
-    def prepare(self, scenario, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA):
+    def prepare(self, scenario, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA, task_settings=""):
         """Writes the installation and the fake model's scenario, then starts the stack. `sandbox_settings` are extra
-        `[sandbox]` lines (for example a short `max_lifetime_seconds`); `appended` adds whole sections."""
+        `[sandbox]` lines (for example a short `max_lifetime_seconds`), `task_settings` extra `[tasks]` lines (the
+        installation already has that section); `appended` adds whole sections."""
         # The images under test, named before anything is claimed or written (the engine is shared).
         for name in ("TQA_GATEWAY_IMAGE", "TQA_WEB_IMAGE", "TQA_FAKE_MODEL_IMAGE"):
             compose.required_image(self.env, name)
@@ -163,7 +164,11 @@ class Stack:
         config = self.directory / "gateway.toml"
         text = (beside_config(config.read_text(), vmm_image, workspace_quota) if self.beside
                 else firecracker_config(config.read_text(), vmm_image, self.gateway_address, workspace_quota))
-        compose.write(config, text.replace("[sandbox]\n", "[sandbox]\n" + sandbox_settings, 1) + appended)
+        text = text.replace("[sandbox]\n", "[sandbox]\n" + sandbox_settings, 1)
+        if task_settings:
+            assert "[tasks]\n" in text, "the installation's gateway.toml has no [tasks] section"
+            text = text.replace("[tasks]\n", "[tasks]\n" + task_settings, 1)
+        compose.write(config, text + appended)
         # Beside Docker the gateway builds the root filesystems itself; only the kernel is put in place.
         artefacts(self.directory / "storage", self.env, runtime, vmm_image, kernel_only=self.beside)
         compose.write(self.directory / "scenario.json", json.dumps(scenario_for(scenario, self.gateway_address)))
@@ -267,7 +272,7 @@ def dump_exited(configuration, env, *, failed, run=compose.command, out=print):
 
 
 def run(case, scenario, check, sandbox_settings="", appended="", workspace_quota=WORKSPACE_QUOTA, *,
-        beside=False):
+        beside=False, task_settings=""):
     """Starts a disposable stack for `scenario`, runs `check(stack)`, and always tears the stack down."""
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
         raise SystemExit("Firecracker stack tests require TQA_DOCKER_TESTS=1 (and a prepared KVM host)")
@@ -281,7 +286,7 @@ def run(case, scenario, check, sandbox_settings="", appended="", workspace_quota
     recording.mkdir()
     recorder = VmHostRecorder(env, recording)
     try:
-        stack.prepare(scenario, sandbox_settings, appended, workspace_quota)
+        stack.prepare(scenario, sandbox_settings, appended, workspace_quota, task_settings)
         prepared = True
         dump_startup_retries(stack.configuration, env, out=lambda text: print(text, flush=True))
         recorder.start()
