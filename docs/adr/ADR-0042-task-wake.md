@@ -79,7 +79,10 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    after SBX-F-043 found such watchers ending silently; GW-I-428): before its record goes the manager reads the
    watchers still running in it and the gateway sends one turn, marked as the first one's ("Your watcher w1 ended: its
    sandbox ..."), naming each with its command, why the sandbox ended and how to start them again; it counts against
-   `watcher_wakes_per_hour`, and its key (the sandbox's id) sends it once. The agent starts again what it still needs:
+   `watcher_wakes_per_hour`, and its key (the sandbox's id) sends it once. Once told, those watchers no longer count
+   as running, even where the record stays for the replacement (a loss, a gateway start): the record's
+   `watchers_after` (migration 0113) moves to the journal's last sequence. A watcher stopped later in a new sandbox
+   under the same id never withdraws this turn (review of #272). The agent starts again what it still needs:
    nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop, a delete and an
    environment switch wake nothing. Still not built: an end notice in the transcript for such a watcher (its start
    stays without an end; the header, the idle check and eviction read only the current sandbox).
