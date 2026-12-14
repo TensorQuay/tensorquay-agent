@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stack  # noqa: E402
+import stack_watchers  # noqa: E402
 
 VMM = "sha256:" + "b" * 64
 RUNTIME = "sha256:" + "a" * 64
@@ -378,6 +379,19 @@ class Overlay(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(missing, result.stderr)
 
+
+
+class Watchers(unittest.TestCase):
+    """SBX-F-042's harness loads without KVM, and its script gives each task its replies (G-13-watchers runs it)."""
+
+    def test_each_task_has_its_replies_and_the_last_of_each_ends_with_text(self):
+        phrases = [stack_watchers.VM_W, stack_watchers.VM_S, stack_watchers.VM_M]
+        replies = stack_watchers.WATCHERS["responses"]
+        self.assertEqual({reply["when"] for reply in replies}, set(phrases))
+        for phrase in phrases:
+            own = [reply["events"][-1] for reply in replies if reply["when"] == phrase]
+            self.assertEqual(own[-1]["type"], "text", phrase)
+        self.assertTrue(callable(stack_watchers.main))
 
 if __name__ == "__main__":
     unittest.main()
