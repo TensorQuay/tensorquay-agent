@@ -9,6 +9,7 @@ import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
 import { DeferredMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
+import { shownText } from "./origin-text";
 import { present } from "./present";
 import { RecordedSummary } from "./RecordedSummary";
 import {
@@ -108,7 +109,13 @@ export function TranscriptTurns({
                       })
                     : t("prompt.fromTask", { title: turn.prompt.origin.title })}
                 </p>
-                <p className="message-text">{turn.prompt.text}</p>
+                <p className="message-text">
+                  {shownText(turn.prompt.text, turn.prompt.origin, {
+                    ended: t("prompt.watcherEnded"),
+                    stderr: t("prompt.watcherStderr"),
+                    limited: (limit) => t("prompt.watchersLimited", { limit }),
+                  })}
+                </p>
                 {turn.prompt.attachments.length > 0 && (
                   <Suspense fallback={null}>
                     <SentAttachments

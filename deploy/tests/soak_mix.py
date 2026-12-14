@@ -9,6 +9,11 @@ stack-wide faults reach them as they reach everything:
   Then the lead is deleted with its helpers;
 - the Desktop lane: a task on the Desktop template whose first message names DESK_PHRASE types an address, waits and
   observes, so the desktop acts and keeps screenshots; its run must complete with pictures kept. Then it is deleted.
+- the watcher lane (ADR-0042; the 18.5.0 hold): an inbox task (INBOX_PHRASE) waits; a watching task (WATCH_PHRASE)
+  starts a watcher that prints a line every WATCH_TICK_SECONDS and sends the inbox a task message with a file; the
+  inbox reads the file and answers. Once the watching task has had WATCH_WAKES wakes and the answer, and the inbox the
+  message (hop 1, answer hop 2), the person's Stop watchers ends the watcher; then both are deleted. Beside Docker its
+  rounds alternate: even ones on Docker, odd ones in microVMs.
 After each delete the lane waits for what that conversation held to go (soak_mix_audit), then the next starts once
 its period has passed. A lane never blocks the soak's loop: it polls the API every POLL_SECONDS."""
 import dataclasses
@@ -19,12 +24,16 @@ import tomllib
 import urllib.error
 
 from soak_audit import require
-from soak_mix_audit import (COUNTS, desktop_leftovers, end_problems, sample_problems,
+from soak_mix_audit import (COUNTS, desktop_leftovers, end_problems, own_sandboxes, sample_problems,
                             team_leftovers)
 import soak_stack
 
 TEAM_PHRASE = "SOAK-TEAM"
 DESK_PHRASE = "SOAK-DESK"
+WATCH_PHRASE, INBOX_PHRASE = "SOAK-WATCHER", "SOAK-INBOX"
+# The lane's two tasks keep their titles: a task message names its target by the title list_tasks shows (TK-U-055).
+WATCH_TITLE, INBOX_TITLE = "Soak watcher", "Soak inbox"
+WATCH_TICK_SECONDS, WATCH_WAKES = 20, 3
 HELPERS = ("soak-analyst", "soak-fixer")
 # The lanes' own scripted model and its route; the fake model's cap on a scenario's replies.
 MIX_SERVICE, MIX_ROUTE, MAX_RESPONSES = "fake-model-mix", "mix", 128
@@ -39,8 +48,8 @@ CONVERSATION_SECONDS = 900
 SETTLE_SECONDS = 300
 # The resources sampled at most this often during the run (each sample lists the storage root from a container).
 SAMPLE_SECONDS = 300
-# A team adds its lead and two helpers; a Desktop task one sandbox.
-TEAM_SANDBOXES, DESKTOP_SANDBOXES = 1 + len(HELPERS), 1
+# A team adds its lead and two helpers; a Desktop task one sandbox; the watcher lane two.
+TEAM_SANDBOXES, DESKTOP_SANDBOXES, WATCH_SANDBOXES = 1 + len(HELPERS), 1, 2
 USAGE = {"prompt_tokens": 40, "completion_tokens": 20}
 
 
@@ -49,6 +58,7 @@ class MixOptions:
     """Minutes between the lanes' conversation starts; None leaves the lane out."""
     teams_every: int = None
     desktops_every: int = None
+    watchers_every: int = None
 
     @property
     def teams(self):
@@ -59,18 +69,23 @@ class MixOptions:
         return self.desktops_every is not None
 
     @property
+    def watchers(self):
+        return self.watchers_every is not None
+
+    @property
     def on(self):
-        return self.teams or self.desktops
+        return self.teams or self.desktops or self.watchers
 
 
 def check_mix(options, backend, model):
-    for name, value in (("--teams-every", options.teams_every), ("--desktops-every", options.desktops_every)):
+    for name, value in (("--teams-every", options.teams_every), ("--desktops-every", options.desktops_every),
+                        ("--watchers-every", options.watchers_every)):
         require(value is None or (type(value) is int and 2 <= value <= 60),
                 "{} takes whole minutes from 2 to 60".format(name))
     if options.on:
-        require(model == "fake", "agent teams and Desktop tasks in the mix are scripted: they need the fake model")
+        require(model == "fake", "the mix's lanes are scripted: they need the fake model")
         # Beside Docker, new workspaces stay in Docker but for the microVM slots' own (soak_stack.create_conversation).
-        require(backend in ("docker", "beside"), "agent teams and Desktop tasks in the mix run on Docker only")
+        require(backend in ("docker", "beside"), "the mix's lanes run on Docker, or beside it")
 
 
 def call(name, arguments, split_into=1):
@@ -125,12 +140,32 @@ def desktop_replies():
     return [reply(DESK_PHRASE, event) for event in events]
 
 
-def lane_scenario(teams, desktops):
+def watch_replies():
+    """The watching task's script, then the inbox's; the last reply of each repeats (every later wake, and the inbox's
+    answer, is a turn of the watching task that ends with text)."""
+    tick = "i=0; while :; do sleep {}; i=$((i+1)); echo tick-$i; done".format(WATCH_TICK_SECONDS)
+    watch = [call("shell", {"command": "printf 'soak note' > /workspace/note.txt && tqa-watch sh -c '{}'; "
+                                       "echo \"tqa-watch exit: $?\"".format(tick)}),
+             call("list_tasks", {"title": INBOX_TITLE}),
+             call("send_to_task", {"task_id": {"task_of": INBOX_TITLE}, "text": "Please read the note.",
+                                   "attachments": ["note.txt"]}),
+             {"type": "text", "text": "Watching, and asked the inbox."}]
+    inbox = [{"type": "text", "text": "Ready for messages."},
+             call("shell", {"command": "echo \"the note says: $(cat /workspace/uploads/note.txt)\""}),
+             call("list_tasks", {"title": WATCH_TITLE}),
+             call("send_to_task", {"task_id": {"task_of": WATCH_TITLE}, "text": "The note was read.",
+                                   "attachments": []}),
+             {"type": "text", "text": "Answered."}]
+    return [reply(WATCH_PHRASE, event) for event in watch] + [reply(INBOX_PHRASE, event) for event in inbox]
+
+
+def lane_scenario(teams, desktops, watchers=False):
     """The lanes' own scripted model's scenario: prompt selection, each lane's replies by its phrase. The slots' model
     and script stay today's: the fake model takes at most MAX_RESPONSES replies, and the slots' script holds 127."""
-    if not teams and not desktops:
+    if not teams and not desktops and not watchers:
         return None
-    replies = (team_replies() if teams else []) + (desktop_replies() if desktops else [])
+    replies = ((team_replies() if teams else []) + (desktop_replies() if desktops else [])
+               + (watch_replies() if watchers else []))
     require(len(replies) <= MAX_RESPONSES, "the lanes' script passes the fake model's reply cap")
     return {"model": "fixture", "select": "prompt", "responses": replies}
 
@@ -166,11 +201,12 @@ def listeners(teams):
     return 1 if teams else 0
 
 
-def max_live(slots, teams, desktops):
-    """Today's room for the slots, plus a team's and a Desktop's sandboxes when they run (20 at 8 slots, within the
-    network pool's 32 subnets)."""
-    live = soak_stack.max_live(slots) + (TEAM_SANDBOXES if teams else 0) + (DESKTOP_SANDBOXES if desktops else 0)
-    if teams or desktops:
+def max_live(slots, teams, desktops, watchers=False):
+    """Today's room for the slots, plus a team's, a Desktop's and the watcher lane's sandboxes when they run (22 at 8
+    slots, within the network pool's 64 subnets)."""
+    live = (soak_stack.max_live(slots) + (TEAM_SANDBOXES if teams else 0) + (DESKTOP_SANDBOXES if desktops else 0)
+            + (WATCH_SANDBOXES if watchers else 0))
+    if teams or desktops or watchers:
         subnets = 2 ** (29 - pool_prefix(MixOptions(teams_every=10)))
         require(2 * live <= subnets, "the mix's pool of {} subnets holds max_live {} at most".format(subnets,
                                                                                               subnets // 2))
@@ -296,7 +332,7 @@ class Lane:
 
     def advance(self, now):
         if self.state == "waiting":
-            self.conversation = self.api.request("/api/v1/conversations", self.create())["id"]
+            self.conversation = self.open()
             self.started, self.deadline, self.state, self.sent = now, now + CONVERSATION_SECONDS, "running", False
             self.resent = set()
             self.opened_at = self.wall()
@@ -311,7 +347,7 @@ class Lane:
             record = self.ended()
             if record is not None:
                 record.update(conversation=self.conversation, number=self.count, seconds=round(now - self.started, 1))
-                self.api.delete(self.delete_path())
+                self.remove()
                 self.record, self.state, self.deadline = record, "settling", now + SETTLE_SECONDS
                 self.log("mix_ended", lane=self.kind, record=record)
         else:
@@ -339,6 +375,14 @@ class Lane:
                 self.log("mix_retry", lane=self.kind, conversation=self.conversation, error=item["reason"])
                 return True
         return False
+
+    def open(self):
+        """A new conversation for the lane; its id."""
+        return self.api.request("/api/v1/conversations", self.create())["id"]
+
+    def remove(self):
+        """Deletes what the lane's conversation made, once it is judged."""
+        self.api.delete(self.delete_path())
 
     def helpers(self):
         return set()
@@ -429,6 +473,92 @@ class DesktopLane(Lane):
         return desktop_leftovers(probe["counts"], probe["sandboxes"], probe["screens"], self.conversation)
 
 
+def origin_turns(events, kind):
+    """The task's turns that came from `kind` (a watcher or another task), each with its origin."""
+    return [item["event"] for item in events if event_kind(item) == "message.user"
+            and ((item.get("event") or {}).get("origin") or {}).get("kind") == kind]
+
+
+class WatchLane(Lane):
+    """ADR-0042 for a day: a watcher that keeps waking its task, a task message with a file and its answer, the person's
+    Stop watchers. Two tasks a round: the watching task (the lane's conversation) and its inbox."""
+    kind = "watcher"
+
+    def __init__(self, api, every_seconds, start, log, backends=("docker",)):
+        super().__init__(api, every_seconds, start, log)
+        self.backends, self.inbox, self.backend, self.stopped = backends, None, None, False
+        # The round whose inbox is made and asked to wait: a fault after either step never makes a second inbox.
+        self.inbox_round, self.inbox_waits = None, False
+
+    def open(self):
+        """The round's inbox, waiting, then its watching task (the lane's conversation), both on the round's backend:
+        the inbox first, so the watching task's list_tasks finds it."""
+        self.backend, self.stopped = self.backends[self.count % len(self.backends)], False
+        if self.inbox_round != self.count:
+            body = {"title": INBOX_TITLE, "model_route": MIX_ROUTE}
+            self.inbox = self.api.create_conversation(body, self.backend)["id"]
+            self.inbox_round, self.inbox_waits = self.count, False
+        if not self.inbox_waits:
+            self.api.request("/api/v1/conversations/{}/messages".format(self.inbox),
+                             {"text": "{} {}: wait for a message.".format(INBOX_PHRASE, self.count), "attachments": []})
+            self.inbox_waits = True
+        return self.api.create_conversation({"title": WATCH_TITLE, "model_route": MIX_ROUTE}, self.backend)["id"]
+
+    def remove(self):
+        """The inbox, then the watching task; an inbox already deleted (a fault met the second delete) is gone."""
+        try:
+            self.api.delete("/api/v1/conversations/" + self.inbox)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+        self.api.delete(self.delete_path())
+
+    def message(self):
+        return "{} {}: watch, and ask the inbox to read a note.".format(WATCH_PHRASE, self.count)
+
+    def events(self, conversation):
+        return [item for page in self.api.stored(conversation) for item in page]
+
+    def ended(self):
+        watch, inbox = self.events(self.conversation), self.events(self.inbox)
+        for name, events in (("watching task", watch), ("inbox", inbox)):
+            require("run.failed" not in [event_kind(item) for item in events],
+                    "the watcher lane's {} failed ({})".format(name, self.conversation))
+        wakes = origin_turns(watch, "watcher")
+        answers = origin_turns(watch, "task")
+        asked = origin_turns(inbox, "task")
+        read = [item["event"] for item in inbox if event_kind(item) == "tool.result"
+                and "the note says: soak note" in (item["event"].get("content") or "")]
+        if len(wakes) < WATCH_WAKES or not answers or not asked or not read:
+            return None
+        where = "the watcher lane's round {} ({})".format(self.count, self.backend)
+        require(asked[0]["origin"]["task"] == self.conversation and asked[0]["origin"]["hop"] == 1,
+                "{}: the inbox's message came from {}".format(where, asked[0]["origin"]))
+        require(answers[0]["origin"]["task"] == self.inbox and answers[0]["origin"]["hop"] == 2,
+                "{}: the answer came from {}".format(where, answers[0]["origin"]))
+        listed = self.api.request(self.path() + "/watchers")["watchers"]
+        if not self.stopped:
+            require(len(listed) == 1, "{}: watchers listed {}".format(where, listed))
+            self.api.request(self.path() + "/watchers/stop", {})
+            self.stopped = True
+            return None
+        ends = [item["event"] for item in watch if event_kind(item) == "watcher.ended"]
+        if not ends or listed:
+            return None
+        require(ends[-1].get("reason") == "stopped_by_person", "{}: the watcher ended {}".format(where, ends[-1]))
+        return {"backend": self.backend, "wakes": len(wakes), "inbox": self.inbox,
+                "watcher": ends[-1].get("watcher"), "ended": ends[-1].get("reason")}
+
+    def overdue(self):
+        if self.state == "running" and self.stopped:
+            return "{} conversation {}: its watcher didn't end within {} s of Stop watchers".format(
+                self.kind, self.conversation, CONVERSATION_SECONDS)
+        return super().overdue()
+
+    def leftovers(self, probe):
+        return own_sandboxes(probe["sandboxes"], {self.conversation, self.inbox})
+
+
 class MixRun:
     """The lanes a run asked for, the audit's samples and its end check."""
 
@@ -452,6 +582,9 @@ class MixRun:
         if self.options.desktops:
             self.lanes.append(DesktopLane(self.api, self.options.desktops_every * 60, now, self.log,
                                           disk_windows=self.disk_windows))
+        if self.options.watchers:
+            backends = ("docker", "firecracker") if getattr(self.api, "backend", "docker") == "beside" else ("docker",)
+            self.lanes.append(WatchLane(self.api, self.options.watchers_every * 60, now, self.log, backends))
         self.log("mix_started", counts=self.start_counts, max_sessions=self.sessions)
 
     def probe(self):
@@ -537,6 +670,6 @@ class MixRun:
         for lane in self.lanes:
             summary[lane.kind + "s"] = {"conversations": len(lane.records), "retries": lane.retries,
                                         "records": lane.records}
-        for name in ("teams", "desktops"):
+        for name in ("teams", "desktops", "watchers"):
             summary.setdefault(name, {"conversations": 0, "retries": 0, "records": []})
         return summary

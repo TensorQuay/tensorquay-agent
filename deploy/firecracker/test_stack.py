@@ -11,6 +11,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stack  # noqa: E402
+import stack_edges  # noqa: E402
+import stack_watchers  # noqa: E402
 
 VMM = "sha256:" + "b" * 64
 RUNTIME = "sha256:" + "a" * 64
@@ -377,6 +379,43 @@ class Overlay(unittest.TestCase):
                 result = self.render(values)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(missing, result.stderr)
+
+
+
+class Watchers(unittest.TestCase):
+    """SBX-F-042's harness loads without KVM, and its script gives each task its replies (G-13-watchers runs it)."""
+
+    def test_each_task_has_its_replies_and_the_last_of_each_ends_with_text(self):
+        phrases = [stack_watchers.VM_W, stack_watchers.VM_S, stack_watchers.VM_M]
+        replies = stack_watchers.WATCHERS["responses"]
+        self.assertEqual({reply["when"] for reply in replies}, set(phrases))
+        for phrase in phrases:
+            own = [reply["events"][-1] for reply in replies if reply["when"] == phrase]
+            self.assertEqual(own[-1]["type"], "text", phrase)
+        self.assertTrue(callable(stack_watchers.main))
+
+class Edges(unittest.TestCase):
+    """SBX-F-043's harness loads without KVM; each task of its three scripts has replies of its own that end in text."""
+
+    def test_each_phrase_is_its_own_and_ends_with_text(self):
+        for scenario in (stack_edges.EDGES, stack_edges.LIFETIME, stack_edges.VM_TARGET):
+            replies = scenario["responses"]
+            phrases = {reply["when"] for reply in replies}
+            self.assertEqual([(a, b) for a in phrases for b in phrases if a != b and a in b], [])
+            for phrase in phrases:
+                own = [reply["events"][-1] for reply in replies if reply["when"] == phrase]
+                self.assertEqual(own[-1]["type"], "text", phrase)
+
+    def test_main_knows_each_group(self):
+        ran = []
+        original = stack_edges.run
+        stack_edges.run = lambda case, *args, **kwargs: ran.append(
+            (case, kwargs.get("beside", False), "watcher_wakes_per_hour=4" in kwargs.get("task_settings", "")))
+        try:
+            stack_edges.main("all")
+        finally:
+            stack_edges.run = original
+        self.assertEqual(ran, [("edges", True, True), ("lifetime", True, False), ("vm-target", False, False)])
 
 
 if __name__ == "__main__":

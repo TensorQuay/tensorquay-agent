@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sandbox_instances SET watchers_after = (SELECT COALESCE(max(seq), 0) FROM events WHERE conversation_id = $1) WHERE conversation_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c484a834585a29dbb2413aad21fc4633a235e7372defa4e7914d62781c24a5b"
+}

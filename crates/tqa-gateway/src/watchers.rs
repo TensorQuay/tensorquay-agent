@@ -1,6 +1,7 @@
 //! Watchers wake their task (ADR-0042), the gateway's side: a runtime's journaled `watcher.woke` becomes the task's
 //! next turn, marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
-//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them.
+//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them. A sandbox
+//! that ends under running watchers without its runtime's word on them wakes the task too (GW-I-428).
 use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
 use axum::{
     Json,
@@ -19,7 +20,7 @@ use tqa_types::{ClientFrame, ConversationId, ServerFrame, TurnOrigin, WatcherExi
 
 #[path = "watchers/sentence.rs"]
 mod sentence;
-pub(crate) use sentence::{exited, limited, printed};
+pub(crate) use sentence::{SandboxEnd, exited, limited, printed, sandbox_ended};
 
 /// The window the per-hour bound counts in.
 const HOUR: Duration = Duration::from_hours(1);
@@ -121,6 +122,72 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
         }
     };
     let key = format!("watcher-wake:{conversation}:{}", wake.seq);
+    enqueue(state, conversation, key, text, wake.watcher);
+}
+
+/// The start of a sandbox's end notice's turn key: one turn per sandbox, and never withdrawn as a stopped watcher's
+/// wake would be (GW-I-423), since a later sandbox's watchers take the same ids.
+pub(crate) const ENDED_KEY: &str = "watchers-ended:";
+
+/// A sandbox that ended under running watchers, read before its record went (GW-I-428).
+#[derive(Debug)]
+pub(crate) struct Ended {
+    pub conversation: ConversationId,
+    /// The sandbox's id: the turn's key, so its end is told once.
+    pub sandbox: String,
+    /// The watchers still running in it, oldest first (never empty).
+    pub watchers: Vec<Running>,
+    pub end: SandboxEnd,
+}
+
+/// Tells each task whose sandbox ended under running watchers, as the sandbox manager reports them (GW-I-428).
+pub(crate) async fn tell_ended(state: Arc<State>, mut queue: mpsc::UnboundedReceiver<Ended>) {
+    loop {
+        let next = tokio::select! {
+            () = state.cancel.cancelled() => return,
+            next = queue.recv() => next,
+        };
+        let Some(ended) = next else { return };
+        told_ended(&state, &ended);
+    }
+}
+
+/// A sandbox's end under running watchers, counted against the bound as a wake: one turn, marked as the first
+/// watcher's, names them all, says why and how to start them again (the owner's decision of 14 Dec 2026: the agent
+/// starts them again itself).
+fn told_ended(state: &Arc<State>, ended: &Ended) {
+    let Some(first) = ended.watchers.first() else {
+        return;
+    };
+    let limit = state.config.tasks.watcher_wakes_per_hour;
+    let text = match admit(&ended.conversation, limit, Instant::now()) {
+        Admit::Wake => {
+            let watchers: Vec<(&str, &str)> = ended
+                .watchers
+                .iter()
+                .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
+                .collect();
+            sandbox_ended(&watchers, ended.end)
+        }
+        Admit::Limit => limited(limit),
+        Admit::Drop => {
+            tracing::info!(conversation_id = %ended.conversation, "a sandbox's end under its watchers wasn't told: wakes are off or at their bound");
+            return;
+        }
+    };
+    let sandbox: String = ended.sandbox.chars().take(64).collect();
+    let key = format!("{ENDED_KEY}{}:{sandbox}", ended.conversation);
+    enqueue(state, &ended.conversation, key, text, first.id.clone());
+}
+
+/// Sends `text` as the task's next turn, marked as `watcher`'s, under `key`, through the task's delivery worker.
+fn enqueue(
+    state: &Arc<State>,
+    conversation: &ConversationId,
+    key: String,
+    text: String,
+    watcher: String,
+) {
     let turn = ClientFrame::UserMessage {
         text,
         attachments: Vec::new(),
@@ -128,9 +195,7 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
-        origin: Some(Box::new(TurnOrigin::Watcher {
-            watcher: wake.watcher,
-        })),
+        origin: Some(Box::new(TurnOrigin::Watcher { watcher })),
     };
     let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
     let turn = match queues.get(conversation) {
@@ -281,7 +346,7 @@ pub(crate) async fn running(
         "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\", \
          e.frame->'event'->>'command' AS command, e.ts FROM events e \
          JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
-         AND e.ts >= s.created_at - interval '30 seconds' \
+         AND e.ts >= s.created_at - interval '30 seconds' AND e.seq > s.watchers_after \
          AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
         conversation
     )
@@ -299,6 +364,25 @@ pub(crate) async fn running(
         }
     }
     Ok(live)
+}
+
+/// The task's sandbox ended and its task is being told: the watchers its journal shows so far no longer count as
+/// running, though its record may stay for the replacement (`watchers_after`, migration 0113; review of #272).
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn ended_here(
+    pool: &sqlx::PgPool,
+    conversation: uuid::Uuid,
+) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "UPDATE sandbox_instances SET watchers_after = \
+         (SELECT COALESCE(max(seq), 0) FROM events WHERE conversation_id = $1) WHERE conversation_id = $1",
+        conversation
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).
@@ -356,10 +440,11 @@ pub(crate) async fn stop(
     )?;
     let conversation = crate::conversations::uuid(&id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        let mut transaction = state.pool.begin().await?;
-        if keyed.begin(&state, &mut transaction).await?.is_some() {
+        if answered(&state, &keyed).await? {
             return Ok(());
         }
+        // Delivered with no connection held, so a stalled link keeps no transaction open (GW-I-427). Two stops under
+        // one key at once may both reach the runtime: the second stops nothing more.
         if !running(&state.pool, conversation).await?.is_empty() {
             match state.links.sandbox(&id) {
                 Some((_, revision)) if revision < tqa_types::WATCHERS_REVISION => {}
@@ -374,6 +459,10 @@ pub(crate) async fn stop(
                 None => return Err(GatewayError::Conflict("sandbox_not_ready")),
             }
         }
+        let mut transaction = state.pool.begin().await?;
+        if keyed.begin(&state, &mut transaction).await?.is_some() {
+            return Ok(());
+        }
         keyed
             .record(
                 &mut transaction,
@@ -386,6 +475,15 @@ pub(crate) async fn stop(
     })
     .await?;
     Ok(StatusCode::ACCEPTED.into_response())
+}
+
+/// Whether a stop was already answered under `keyed`'s key (a reused key with another request is refused). The key's
+/// lock is let go at once, before anything is delivered.
+async fn answered(state: &State, keyed: &Keyed<'_>) -> Result<bool, GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    let cached = keyed.begin(state, &mut transaction).await?.is_some();
+    transaction.rollback().await?;
+    Ok(cached)
 }
 
 /// Sends `turn` as the task's owner's, under its wake's key: it waits behind a run in progress as any message does, and

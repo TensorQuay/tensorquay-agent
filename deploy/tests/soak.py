@@ -872,13 +872,15 @@ def main():
                         help="an agent team every MIN minutes beside the slots (soak_mix); off unless given")
     parser.add_argument("--desktops-every", type=int, metavar="MIN",
                         help="a Desktop task every MIN minutes beside the slots (soak_mix); off unless given")
+    parser.add_argument("--watchers-every", type=int, metavar="MIN",
+                        help="a watcher and a task message every MIN minutes beside the slots (soak_mix); off unless given")
     # Test-only: rotate each conversation after this many responses, to prove the generation path in a rehearsal.
     parser.add_argument("--rotate-after", type=int, help=argparse.SUPPRESS)
     options = parser.parse_args()
     run_seconds(options.hours, options.rehearsal)
     soak_real.check_mode(options.model, options.hours, options.rehearsal, options.conversations)
     check_rotate_after(options.rotate_after, options.rehearsal)
-    options.mix = soak_mix.MixOptions(options.teams_every, options.desktops_every)
+    options.mix = soak_mix.MixOptions(options.teams_every, options.desktops_every, options.watchers_every)
     soak_mix.check_mix(options.mix, options.backend, options.model)
     # The real-model run keeps to reconnect faults and hourly restarts: the GPU slot is not where the engine and the
     # database are also stressed.

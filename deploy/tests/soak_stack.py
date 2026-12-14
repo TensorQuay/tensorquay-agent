@@ -249,7 +249,7 @@ class Stack:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
             compose.prepare(self.directory, self.env, runtime=self.images["runtime"], port=port,
-                            max_live=soak_mix.max_live(slots, self.mix.teams, self.mix.desktops),
+                            max_live=soak_mix.max_live(slots, self.mix.teams, self.mix.desktops, self.mix.watchers),
                             **({"pool_prefix": soak_mix.pool_prefix(self.mix)} if self.mix.on else {}))
         self.origin = "http://127.0.0.1:" + str(port)
         self.env["TQA_DEMO_HOST"] = "127.0.0.1"
@@ -464,7 +464,7 @@ class Stack:
     def configure_mix(self, models):
         """The lanes' own scripted model (soak_mix.lane_service) beside the slots', and its route."""
         source = self.directory / "mix.json"
-        compose.write(source, json.dumps(soak_mix.lane_scenario(self.mix.teams, self.mix.desktops)))
+        compose.write(source, json.dumps(soak_mix.lane_scenario(self.mix.teams, self.mix.desktops, self.mix.watchers)))
         overlay = self.directory.parent / "soak.json"
         services = json.loads(overlay.read_text())
         services["services"][soak_mix.MIX_SERVICE] = soak_mix.lane_service(str(source), self.images["fake-model"],

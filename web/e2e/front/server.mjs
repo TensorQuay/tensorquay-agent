@@ -681,6 +681,11 @@ async function handle(request, response) {
     subscribe(request, response, conversation, url);
     return;
   }
+  // ADR-0042: the watchers running in the task's sandbox, oldest first.
+  if (suffix === "/watchers" && method === "GET") {
+    json(response, 200, { watchers: conversation.watchers ?? [] });
+    return;
+  }
   // ADR-0037: the task's stored key uses, newest first, a page at a time.
   if (suffix === "/key-uses" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);

@@ -1524,6 +1524,22 @@ textarea.composer-input {
   column-gap: var(--space-2);
   min-width: 0;
 }
+/* The transcript scrolls under this bar, not under the conversation bar: the hairline that appears once it scrolls
+   (UI-GUIDELINES, Conversation bar) is under this one, across the main area as the conversation bar's, its contents
+   still in the transcript's column; none between the two bars (WEB-E2E-162: a cut line of text peeked under it). */
+.conversation-page > .watchers-bar {
+  max-width: none;
+  padding-inline: max(0%, calc((100% - var(--transcript-width)) / 2));
+  padding-bottom: var(--space-1);
+  border-bottom: var(--border-width) solid transparent;
+}
+.conversation-page[data-scrolled="true"] > .watchers-bar {
+  border-bottom-color: var(--line);
+}
+.conversation-page[data-scrolled="true"]:has(> .watchers-bar)
+  .conversation-bar {
+  border-bottom-color: transparent;
+}
 .watchers-bar > [role="status"] {
   min-width: 0;
   flex: 1 1 16rem;

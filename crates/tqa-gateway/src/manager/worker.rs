@@ -188,7 +188,10 @@ impl SandboxManager {
             Lifetime::Retire => {
                 if self.mark_closing(id, Some(idle)).await? {
                     self.lifetime_reached(id, "idle");
+                    let end = crate::watchers::SandboxEnd::Lifetime;
+                    let watched = self.watched(id, Some(&handle.id), end).await;
                     self.retire(id, slot, super::Teardown::Lifetime).await?;
+                    self.tell_watched(watched);
                     self.after_retirement(id).await?;
                     return Ok(true);
                 }
@@ -197,7 +200,11 @@ impl SandboxManager {
             Lifetime::RetireBusy => {
                 self.lifetime_reached(id, "busy");
                 self.mark_closing(id, None).await?;
+                let end = crate::watchers::SandboxEnd::Lifetime;
+                let watched = self.watched(id, Some(&handle.id), end).await;
                 let retired = self.retire(id, slot, super::Teardown::LifetimeBusy).await;
+                // Its watchers end with it either way: retired now or retried in the background.
+                self.tell_watched(watched);
                 self.state_notice(id, tqa_types::SandboxState::Destroyed)?;
                 match retired {
                     // The run is still active: a replacement starts now, and its runtime resumes the run from the journal.
