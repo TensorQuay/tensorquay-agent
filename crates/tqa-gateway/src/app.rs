@@ -46,6 +46,20 @@ struct Startup {
     cancel: CancellationToken,
 }
 
+/// A link from [`Gateway::stalled_link_for_test`]. Dropped, it closes: the frames waiting on it fail as a lost link's do.
+#[cfg(feature = "testing")]
+#[must_use]
+pub struct StalledLink(crate::link::Registration);
+
+#[cfg(feature = "testing")]
+impl StalledLink {
+    /// How many frames wait on the link, never taken.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.0.actions.len()
+    }
+}
+
 impl Gateway {
     /// Reads the bounded registry, opens `PostgreSQL` and applies migrations before creating the router.
     ///
@@ -650,6 +664,25 @@ impl Gateway {
             },
         };
         crate::host_keys::refuse(&self.state, &key_use, outcome).await;
+    }
+
+    /// Links `id`'s runtime of `sandbox` at `revision` with a link that takes nothing: while the returned hold lives, a
+    /// frame for the task waits as one for a runtime that stopped reading does (GW-I-427). Only with the `testing`
+    /// feature, never in a release build (REL-U-009).
+    ///
+    /// # Errors
+    /// `429 busy` when the link table is full; the gateway stopping.
+    #[cfg(feature = "testing")]
+    pub fn stalled_link_for_test(
+        &self,
+        id: &tqa_types::ConversationId,
+        sandbox: crate::SandboxId,
+        revision: u16,
+    ) -> Result<StalledLink, GatewayError> {
+        self.state
+            .links
+            .register_at(id.clone(), sandbox, revision)
+            .map(StalledLink)
     }
 
     /// Waits until at least `count` keyed hosts have closed their connection, as the proxy saw it: for tests that must
