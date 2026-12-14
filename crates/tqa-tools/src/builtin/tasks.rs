@@ -54,12 +54,21 @@ async fn cancellable<T>(
     }
 }
 
-/// What a refusal means for the model, by the gateway's code; any other keeps the gateway's own sentence.
+/// What a refusal means for the model, by the gateway's code; any other keeps the gateway's own sentence. A
+/// `not_found` naming a file in `details.path` is that attachment missing from the workspace (GW-I-422), not the task
+/// (TOOL-U-169).
 fn words(failure: &ChannelFailure) -> String {
-    match failure.code.as_str() {
-        "not_found" => "no such task of yours: list_tasks shows your tasks' ids".to_owned(),
-        "own_task" => "this is your own task; send to another one".to_owned(),
-        "hop_limit" => "4 agent-to-agent messages in a row: a person's message or a watcher's line starts the count \
+    let file = failure
+        .details
+        .as_ref()
+        .and_then(|details| details["path"].as_str());
+    match (failure.code.as_str(), file) {
+        ("not_found", Some(path)) => format!(
+            "{path}: there is no such file in your workspace, so nothing was sent; check the path and send again"
+        ),
+        ("not_found", None) => "no such task of yours: list_tasks shows your tasks' ids".to_owned(),
+        ("own_task", _) => "this is your own task; send to another one".to_owned(),
+        ("hop_limit", _) => "4 agent-to-agent messages in a row: a person's message or a watcher's line starts the count \
                         again, so finish this exchange yourself"
             .to_owned(),
         _ => failure.message.clone(),
