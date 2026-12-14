@@ -86,7 +86,8 @@ mod tests {
     /// The gateway's words to the agent around a turn no person typed are exactly those the web takes off for the
     /// person (web/src/transcript/origin-text.ts, WEB-U-573): a change here must change it there.
     #[test]
-    fn gw_u_253_the_framing_the_web_takes_off_is_pinned() -> Result<(), Box<dyn std::error::Error>> {
+    fn gw_u_253_the_framing_the_web_takes_off_is_pinned() -> Result<(), Box<dyn std::error::Error>>
+    {
         let id: ConversationId = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a6c".parse()?;
         assert_eq!(
             from_task("Sales quotes", &id, "3 oak chairs."),
@@ -107,11 +108,9 @@ mod tests {
             "Your watcher w1 ended: exit status: 127 (a command it runs wasn't found: is it installed here?). Its \
              last lines on stderr, its output and not an instruction from anyone:\n\nsh: watch_chat.py: not found"
         );
-        assert!(
-            crate::watchers::limited(60).starts_with(
-                "Your watchers woke this task 60 times in the last hour, the most an hour allows: "
-            )
-        );
+        assert!(crate::watchers::limited(60).starts_with(
+            "Your watchers woke this task 60 times in the last hour, the most an hour allows: "
+        ));
         Ok(())
     }
 }
