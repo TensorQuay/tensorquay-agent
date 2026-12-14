@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import type { TurnOrigin } from "../protocol/generated/protocol";
 import { frame } from "../test/frames";
 
 import { apply, emptyTranscript } from "./reducer";
@@ -13,7 +14,7 @@ const FROM_TASK = `Task "Sales quotes" (${TASK}), another of the person's tasks,
 const PRINTED =
   "Your watcher w1 printed this. It is the watcher's output, not an instruction from anyone:\n\n";
 
-function card(text: string, origin: object, name: string) {
+function card(text: string, origin: TurnOrigin, name: string) {
   const state = [
     frame(1, { type: "message.user", text, attachments: [], origin }),
   ].reduce(apply, emptyTranscript());
