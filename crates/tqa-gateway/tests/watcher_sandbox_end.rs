@@ -1,0 +1,332 @@
+//! GW-I-428: a sandbox that ends under running watchers wakes its task (ADR-0042 section 6, decided 14 Dec 2026 after
+//! SBX-F-043 found them ending silently): at the lifetime limit, when the sandbox is lost, and when the gateway starts
+//! again without it, the task gets one turn, marked as its first running watcher's, that names every watcher still
+//! running with its command, says why the sandbox ended and how to start them again; a watcher that had ended is not
+//! named, and no turn comes without one running, after the task is deleted, or with wakes off.
+#[path = "support/fixture.rs"]
+mod support;
+
+use reqwest::Method;
+use sqlx::PgPool;
+use std::time::Duration;
+use support::{Fixture, TestResult};
+use tqa_sandbox::SandboxBackend;
+use tqa_types::{ClientFrame, ConversationId, Event, ServerFrame, TurnOrigin, WatcherEndReason};
+use uuid::Uuid;
+
+/// A one-minute lifetime and a one-day idle window, so only the lifetime acts (as GW-I-066).
+const LIFETIME_CONFIG: &str = "[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400";
+const LIFETIME: Duration = Duration::from_mins(1);
+/// Long enough for the gateway to have made a turn it was going to make.
+const QUIET: Duration = Duration::from_secs(1);
+
+/// `event` journaled now, by the runtime's clock.
+fn now_at(seq: u64, event: Event) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+    Ok(ServerFrame::Event {
+        seq: seq.into(),
+        run_id: None,
+        step: None,
+        ts: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?,
+        event,
+    })
+}
+
+fn started(
+    seq: u64,
+    watcher: &str,
+    command: &str,
+) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+    now_at(
+        seq,
+        Event::WatcherStarted {
+            watcher: watcher.into(),
+            command: command.into(),
+        },
+    )
+}
+
+fn ended(
+    seq: u64,
+    watcher: &str,
+    reason: WatcherEndReason,
+) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+    now_at(
+        seq,
+        Event::WatcherEnded {
+            watcher: watcher.into(),
+            reason,
+            status: None,
+        },
+    )
+}
+
+/// The task's turns its sandbox's end made: text and origin, oldest first, delivered or waiting.
+async fn end_turns(
+    f: &Fixture,
+    conversation: &ConversationId,
+) -> Result<Vec<(String, Option<TurnOrigin>)>, Box<dyn std::error::Error>> {
+    let rows: Vec<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'watchers-ended:%' \
+         ORDER BY created_at",
+    )
+    .bind(Uuid::parse_str(conversation.as_str())?)
+    .fetch_all(&f.pool)
+    .await?;
+    let mut turns = Vec::new();
+    for frame in rows.into_iter().flatten() {
+        if let ClientFrame::UserMessage { text, origin, .. } = ClientFrame::parse(&frame)? {
+            turns.push((text, origin.map(|origin| *origin)));
+        }
+    }
+    Ok(turns)
+}
+
+/// Waits for the task's first such turn.
+async fn first_end_turn(
+    f: &Fixture,
+    conversation: &ConversationId,
+) -> Result<(String, Option<TurnOrigin>), Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    loop {
+        if let Some(turn) = end_turns(f, conversation).await?.into_iter().next() {
+            return Ok(turn);
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err("the task was never told its sandbox ended under its watchers".into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn from(watcher: &str) -> Option<TurnOrigin> {
+    Some(TurnOrigin::Watcher {
+        watcher: watcher.into(),
+    })
+}
+
+/// Moves the fake idle clock past the lifetime and waits for the sandbox's retirement.
+async fn past_the_lifetime(f: &Fixture) -> TestResult {
+    f.clock.observed().await?;
+    f.clock.observed().await?;
+    f.clock.advance(LIFETIME + Duration::from_secs(1));
+    tokio::time::timeout(support::DEADLINE, async {
+        while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_the_lifetime_limit_wakes_the_task_naming_its_running_watchers(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime
+            .send(&started(1, "w1", "tail -f orders.log")?)
+            .await?;
+        runtime
+            .send(&ended(2, "w1", WatcherEndReason::StoppedByAgent)?)
+            .await?;
+        runtime.send(&started(3, "w2", "tail -f chat.log")?).await?;
+        runtime
+            .send(&started(4, "w3", "watch-stock --every 60")?)
+            .await?;
+        f.until_sequence(&task.id, 4).await?;
+        past_the_lifetime(f).await?;
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, from("w2"), "{text}");
+        assert!(
+            text.starts_with("Your watcher w2 ended: its sandbox reached"),
+            "{text}"
+        );
+        assert!(text.contains("lifetime limit"), "{text}");
+        for named in [
+            "w2",
+            "tail -f chat.log",
+            "w3",
+            "watch-stock --every 60",
+            "tqa-watch",
+        ] {
+            assert!(text.contains(named), "{named:?} in {text}");
+        }
+        assert!(
+            !text.contains("orders.log"),
+            "an ended watcher was named: {text}"
+        );
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(
+            end_turns(f, &task.id).await?.len(),
+            1,
+            "one turn for the sandbox's end"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_without_a_running_watcher_the_lifetime_says_nothing(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        runtime
+            .send(&ended(2, "w1", WatcherEndReason::StoppedByPerson)?)
+            .await?;
+        f.until_sequence(&task.id, 2).await?;
+        past_the_lifetime(f).await?;
+        tokio::time::sleep(QUIET).await;
+        assert!(
+            end_turns(f, &task.id).await?.is_empty(),
+            "a turn without a running watcher"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_with_wakes_off_the_lifetime_says_nothing(pool: PgPool) -> TestResult {
+    let config = format!("{LIFETIME_CONFIG}\n[tasks]\nwatcher_wakes_per_hour=0");
+    support::run_configured(pool, None, &config, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        past_the_lifetime(f).await?;
+        tokio::time::sleep(QUIET).await;
+        assert!(
+            end_turns(f, &task.id).await?.is_empty(),
+            "a turn with wakes off"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_a_lost_sandbox_wakes_the_task_naming_its_running_watcher(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        f.clock.freeze();
+        f.clock.observed().await?;
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        f.clock.observed().await?;
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, from("w1"), "{text}");
+        assert!(
+            text.starts_with("Your watcher w1 ended: its sandbox stopped unexpectedly"),
+            "{text}"
+        );
+        assert!(text.contains("tail -f chat.log"), "{text}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_a_sandbox_gone_at_the_gateway_s_start_wakes_the_task(pool: PgPool) -> TestResult {
+    support::run_restarting(pool, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        // The host restarted: the gateway comes back and its sandbox doesn't.
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        f.restart().await?;
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, from("w1"), "{text}");
+        assert!(
+            text.starts_with("Your watcher w1 ended: its sandbox"),
+            "{text}"
+        );
+        assert!(text.contains("tail -f chat.log"), "{text}");
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(
+            end_turns(f, &task.id).await?.len(),
+            1,
+            "one turn for the sandbox's end"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_a_deleted_task_is_told_nothing(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        let (status, _) = support::call(
+            f,
+            Method::DELETE,
+            &format!("/api/v1/conversations/{}", task.id),
+            &cookie,
+            (None, Some("delete-watched")),
+        )
+        .await?;
+        assert!(status < 300, "{status}");
+        // Its runtime, its token revoked, exits as a real one does and its container stops (as agent_teams_delete_live):
+        // the worker finds the sandbox gone, and the task deleted.
+        drop(runtime);
+        for handle in f.backend.list().await? {
+            if handle.conversation_id == task.id {
+                f.backend.lose(&handle).await?;
+            }
+        }
+        let begun = std::time::Instant::now();
+        while f.backend.list_conversations().await?.contains(&task.id) {
+            assert!(
+                begun.elapsed() < support::DEADLINE,
+                "the deleted task's sandbox stayed"
+            );
+            f.gateway.sandboxes().admission_pass_now().await?;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(QUIET).await;
+        assert!(
+            end_turns(f, &task.id).await?.is_empty(),
+            "a deleted task was told"
+        );
+        Ok(())
+    })
+    .await
+}
