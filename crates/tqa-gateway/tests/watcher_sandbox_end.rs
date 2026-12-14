@@ -99,10 +99,10 @@ async fn first_end_turn(
     }
 }
 
-fn from(watcher: &str) -> Option<TurnOrigin> {
-    Some(TurnOrigin::Watcher {
+fn from(watcher: &str) -> TurnOrigin {
+    TurnOrigin::Watcher {
         watcher: watcher.into(),
-    })
+    }
 }
 
 /// Moves the fake idle clock past the lifetime and waits for the sandbox's retirement.
@@ -143,7 +143,7 @@ async fn gw_i_428_the_lifetime_limit_wakes_the_task_naming_its_running_watchers(
         f.until_sequence(&task.id, 4).await?;
         past_the_lifetime(f).await?;
         let (text, origin) = first_end_turn(f, &task.id).await?;
-        assert_eq!(origin, from("w2"), "{text}");
+        assert_eq!(origin, Some(from("w2")), "{text}");
         assert!(
             text.starts_with("Your watcher w2 ended: its sandbox reached"),
             "{text}"
@@ -240,7 +240,7 @@ async fn gw_i_428_a_lost_sandbox_wakes_the_task_naming_its_running_watcher(
         drop(runtime);
         f.clock.observed().await?;
         let (text, origin) = first_end_turn(f, &task.id).await?;
-        assert_eq!(origin, from("w1"), "{text}");
+        assert_eq!(origin, Some(from("w1")), "{text}");
         assert!(
             text.starts_with("Your watcher w1 ended: its sandbox stopped unexpectedly"),
             "{text}"
@@ -268,7 +268,7 @@ async fn gw_i_428_a_sandbox_gone_at_the_gateway_s_start_wakes_the_task(pool: PgP
         drop(runtime);
         f.restart().await?;
         let (text, origin) = first_end_turn(f, &task.id).await?;
-        assert_eq!(origin, from("w1"), "{text}");
+        assert_eq!(origin, Some(from("w1")), "{text}");
         assert!(
             text.starts_with("Your watcher w1 ended: its sandbox"),
             "{text}"
@@ -325,6 +325,43 @@ async fn gw_i_428_a_deleted_task_is_told_nothing(pool: PgPool) -> TestResult {
         assert!(
             end_turns(f, &task.id).await?.is_empty(),
             "a deleted task was told"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-428
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_428_a_busy_sandbox_retired_at_its_lifetime_wakes_the_task_too(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        runtime
+            .send(&now_at(
+                2,
+                Event::RunStarted {
+                    run_id: "long".parse()?,
+                },
+            )?)
+            .await?;
+        f.until_sequence(&task.id, 2).await?;
+        f.clock.observed().await?;
+        f.clock.observed().await?;
+        // Past the lifetime and the busy sandbox's grace (GW-I-066): retired busy, its run resumes on a new one.
+        f.clock
+            .advance(LIFETIME + Duration::from_mins(2) + Duration::from_secs(1));
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, Some(from("w1")), "{text}");
+        assert!(
+            text.contains("lifetime limit") && text.contains("tail -f chat.log"),
+            "{text}"
         );
         Ok(())
     })

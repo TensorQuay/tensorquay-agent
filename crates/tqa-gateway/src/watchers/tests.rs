@@ -1,4 +1,4 @@
-use super::{Admit, admit, exited, printed};
+use super::{Admit, SandboxEnd, admit, exited, printed, sandbox_ended};
 use std::time::Duration;
 use tokio::time::Instant;
 use tqa_types::WatcherExit;
@@ -76,5 +76,36 @@ fn gw_u_251_an_exit_says_when_the_command_wasn_t_found() {
     assert_eq!(
         ended("exit status: 1270"),
         "Your watcher w1 ended: exit status: 1270."
+    );
+}
+
+// TEST: GW-U-254
+/// A sandbox that ended under running watchers (GW-I-428) is said as a watcher's end, the first watcher's, naming each
+/// watcher with its command (a long one cut at 1 KiB), why the sandbox ended, and how to start them again.
+#[test]
+fn gw_u_254_a_sandbox_s_end_names_its_watchers_and_why() {
+    let said = sandbox_ended(
+        &[("w2", "tail -f chat.log"), ("w3", "watch-stock")],
+        SandboxEnd::Lifetime,
+    );
+    assert_eq!(
+        said,
+        "Your watcher w2 ended: its sandbox reached the installation's lifetime limit for a sandbox, which stopped every \
+         watcher in it (w2 ran `tail -f chat.log`; w3 ran `watch-stock`). None of them is running now: if you still \
+         need one, start it again with tqa-watch."
+    );
+    assert!(
+        sandbox_ended(&[("w1", "x")], SandboxEnd::Lost)
+            .starts_with("Your watcher w1 ended: its sandbox stopped unexpectedly,")
+    );
+    assert!(
+        sandbox_ended(&[("w1", "x")], SandboxEnd::Restart)
+            .contains("was gone when the gateway started again")
+    );
+    let long = "é".repeat(600);
+    let said = sandbox_ended(&[("w1", &long)], SandboxEnd::Lost);
+    assert!(
+        said.contains(&"é".repeat(512)) && !said.contains(&"é".repeat(513)),
+        "a command is cut at 1 KiB"
     );
 }

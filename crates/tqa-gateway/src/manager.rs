@@ -57,6 +57,9 @@ pub(crate) struct Services {
     /// Task messages withdrawn because their target can't read them, for the gateway to tell their senders (ADR-0042;
     /// review of #270, F3): the manager has no way to store a turn of its own.
     pub undelivered: tokio::sync::mpsc::UnboundedSender<crate::task_messages::Undelivered>,
+    /// Sandboxes that ended under running watchers without their runtime's word on them, for the gateway to tell their
+    /// tasks (GW-I-428), the same way.
+    pub watchers_ended: tokio::sync::mpsc::UnboundedSender<crate::watchers::Ended>,
 }
 
 /// Why a sandbox is torn down, as its log line says when the teardown begins (try 8 of 7 Oct 2026: the log named only a
@@ -570,6 +573,53 @@ impl SandboxManager {
             slot.notify.notify_one();
         }
         Ok(())
+    }
+
+    /// The watchers still running in the task's sandbox, read before it ends without its runtime's word on them (the
+    /// lifetime limit, a loss, a gateway start without it), so its task can be told after (GW-I-428). Best effort: a
+    /// store failure is logged, never the teardown's.
+    pub(super) async fn watched(
+        &self,
+        id: &ConversationId,
+        sandbox: Option<&str>,
+        end: crate::watchers::SandboxEnd,
+    ) -> Option<crate::watchers::Ended> {
+        let read = async {
+            let conversation = crate::conversations::uuid(id)?;
+            self.bounded(crate::watchers::running(&self.services.pool, conversation))
+                .await
+        };
+        match read.await {
+            Ok(watchers) if !watchers.is_empty() => Some(crate::watchers::Ended {
+                conversation: id.clone(),
+                sandbox: sandbox.map_or_else(
+                    || {
+                        watchers.first().map_or_else(String::new, |first| {
+                            first.started_at.unix_timestamp().to_string()
+                        })
+                    },
+                    str::to_owned,
+                ),
+                watchers,
+                end,
+            }),
+            Ok(_) => None,
+            Err(error) => {
+                tracing::warn!(conversation_id = %id, code = error.code(), "a sandbox's running watchers weren't read at its end");
+                None
+            }
+        }
+    }
+
+    /// Tells the task its sandbox ended under `watched` (GW-I-428), once the sandbox is going.
+    pub(super) fn tell_watched(&self, watched: Option<crate::watchers::Ended>) {
+        if let Some(ended) = watched
+            && self.services.watchers_ended.send(ended).is_err()
+        {
+            tracing::warn!(
+                "a sandbox's end under its watchers couldn't be told: the gateway is stopping"
+            );
+        }
     }
 
     pub(crate) async fn bounded<T>(

@@ -74,9 +74,15 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
 6. **The person sees and controls them.** The transcript shows each start and end. The task's header says
    "Watching: N" with the commands and **Stop watchers** (`GET` and `POST /api/v1/conversations/{id}/watchers[/stop]`;
    the stop sends `watchers.stop` to the runtime). Deleting the task or switching its environment ends the sandbox, and
-   with it the watchers. Not built: a closing notice written by the gateway for a sandbox lost without its runtime's
-   shutdown; its watcher's start then stays without an end in the transcript, while the header, the idle check and
-   eviction read only the current sandbox.
+   with it the watchers. A sandbox that ends under running watchers without its runtime's word on them (the
+   lifetime limit, a loss, a gateway start without it) wakes the task once (amended 14 Dec 2026, the owner's decision
+   after SBX-F-043 found such watchers ending silently; GW-I-428): before its record goes the manager reads the
+   watchers still running in it and the gateway sends one turn, marked as the first one's ("Your watcher w1 ended: its
+   sandbox ..."), naming each with its command, why the sandbox ended and how to start them again; it counts against
+   `watcher_wakes_per_hour`, and its key (the sandbox's id) sends it once. The agent starts again what it still needs:
+   nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop, a delete and an
+   environment switch wake nothing. Still not built: an end notice in the transcript for such a watcher (its start
+   stays without an end; the header, the idle check and eviction read only the current sandbox).
 
 ### What the agent receives
 

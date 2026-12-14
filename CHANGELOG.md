@@ -7,9 +7,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-081, GW-I-413 to GW-I-418, GW-I-423, GW-I-425 to GW-I-427,
-  GW-U-246 to GW-U-248, GW-U-250, GW-U-251, GW-U-253, TOOL-U-166, PROMPT-U-031, WEB-U-569 to WEB-U-571, WEB-U-573, WEB-E2E-160, WEB-E2E-162,
-  SBX-F-042, SOAK-001).** An agent could wait only inside one run,
+- **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-081, GW-I-413 to GW-I-418, GW-I-423, GW-I-425 to GW-I-428,
+  GW-U-246 to GW-U-248, GW-U-250, GW-U-251, GW-U-253, GW-U-254, TOOL-U-166, PROMPT-U-031, WEB-U-569 to WEB-U-571, WEB-U-573, WEB-E2E-160, WEB-E2E-162,
+  SBX-F-042, SBX-F-043, SOAK-001).** An agent could wait only inside one run,
   and anything it started in the background was stopped when its command returned, so a task couldn't react to
   something new, such as a message in a web chat it looks after, unless someone typed. Now the agent can start a
   watcher with `tqa-watch "<command>"`: the command keeps running after the agent's turn ends, and each line it prints
@@ -19,17 +19,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   agent is given around it; the task's header says "Watching: N", lists the commands and has Stop watchers, and stays
   above the transcript as it scrolls. Wakes that wait behind a run go
   together as one turn, and a watcher the agent or you stopped wakes the task no more. At most 3 run at once in a task. A
-  running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit, and
-  `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
+  running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit; when the
+  sandbox ends while watchers run (that limit, a crash or a restart), the task wakes once, told which stopped and why,
+  so its agent starts again the ones it still needs. `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
   release has no watchers and works as before. Watchers and task messages work in microVM tasks too.
-- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-I-424, GW-U-249, GW-U-252, TOOL-U-167, TOOL-U-168, TK-U-055,
-  WEB-U-572, WEB-U-573, WEB-E2E-161, SBX-F-042).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
+- **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-I-424, GW-U-249, GW-U-252, TOOL-U-167 to TOOL-U-169, TK-U-055,
+  WEB-U-572, WEB-U-573, WEB-E2E-161, SBX-F-042, SBX-F-043).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
   `send_to_task` sends one of them a message by its id, with workspace files attached as a person's uploads. The
   message becomes that task's next turn, waiting behind a run in progress; it names the task that sent it and says it is
   that agent's message, not an instruction from the person, and the transcript shows "From task …" with the message
   as it was sent. Never another
   person's task, a deleted one or an agent team's helper, and a helper can neither list nor send. If one file is missing, too large or
-  outside the workspace, the whole send is refused, naming the file. Tasks can pass 3 messages back and forth in a row
+  outside the workspace, the whole send is refused, and the agent is told which file. Tasks can pass 3 messages back and forth in a row
   (the fourth is refused until a person's message or a watcher's wake), and `[tasks] task_messages_per_hour` (60 by
   default, 0 turns them off) bounds a task's sends. A profile may list the two tools like any other.
 

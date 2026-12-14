@@ -1,6 +1,7 @@
 //! Watchers wake their task (ADR-0042), the gateway's side: a runtime's journaled `watcher.woke` becomes the task's
 //! next turn, marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
-//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them.
+//! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them. A sandbox
+//! that ends under running watchers without its runtime's word on them wakes the task too (GW-I-428).
 use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
 use axum::{
     Json,
@@ -19,7 +20,7 @@ use tqa_types::{ClientFrame, ConversationId, ServerFrame, TurnOrigin, WatcherExi
 
 #[path = "watchers/sentence.rs"]
 mod sentence;
-pub(crate) use sentence::{exited, limited, printed};
+pub(crate) use sentence::{SandboxEnd, exited, limited, printed, sandbox_ended};
 
 /// The window the per-hour bound counts in.
 const HOUR: Duration = Duration::from_hours(1);
@@ -121,6 +122,68 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
         }
     };
     let key = format!("watcher-wake:{conversation}:{}", wake.seq);
+    enqueue(state, conversation, key, text, wake.watcher);
+}
+
+/// A sandbox that ended under running watchers, read before its record went (GW-I-428).
+#[derive(Debug)]
+pub(crate) struct Ended {
+    pub conversation: ConversationId,
+    /// The sandbox's id: the turn's key, so its end is told once.
+    pub sandbox: String,
+    /// The watchers still running in it, oldest first (never empty).
+    pub watchers: Vec<Running>,
+    pub end: SandboxEnd,
+}
+
+/// Tells each task whose sandbox ended under running watchers, as the sandbox manager reports them (GW-I-428).
+pub(crate) async fn tell_ended(state: Arc<State>, mut queue: mpsc::UnboundedReceiver<Ended>) {
+    loop {
+        let next = tokio::select! {
+            () = state.cancel.cancelled() => return,
+            next = queue.recv() => next,
+        };
+        let Some(ended) = next else { return };
+        told_ended(&state, &ended);
+    }
+}
+
+/// A sandbox's end under running watchers, counted against the bound as a wake: one turn, marked as the first
+/// watcher's, names them all, says why and how to start them again (the owner's decision of 14 Dec 2026: the agent
+/// starts them again itself).
+fn told_ended(state: &Arc<State>, ended: &Ended) {
+    let Some(first) = ended.watchers.first() else {
+        return;
+    };
+    let limit = state.config.tasks.watcher_wakes_per_hour;
+    let text = match admit(&ended.conversation, limit, Instant::now()) {
+        Admit::Wake => {
+            let watchers: Vec<(&str, &str)> = ended
+                .watchers
+                .iter()
+                .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
+                .collect();
+            sandbox_ended(&watchers, ended.end)
+        }
+        Admit::Limit => limited(limit),
+        Admit::Drop => {
+            tracing::info!(conversation_id = %ended.conversation, "a sandbox's end under its watchers wasn't told: wakes are off or at their bound");
+            return;
+        }
+    };
+    let sandbox: String = ended.sandbox.chars().take(64).collect();
+    let key = format!("watchers-ended:{}:{sandbox}", ended.conversation);
+    enqueue(state, &ended.conversation, key, text, first.id.clone());
+}
+
+/// Sends `text` as the task's next turn, marked as `watcher`'s, under `key`, through the task's delivery worker.
+fn enqueue(
+    state: &Arc<State>,
+    conversation: &ConversationId,
+    key: String,
+    text: String,
+    watcher: String,
+) {
     let turn = ClientFrame::UserMessage {
         text,
         attachments: Vec::new(),
@@ -128,9 +191,7 @@ pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
-        origin: Some(Box::new(TurnOrigin::Watcher {
-            watcher: wake.watcher,
-        })),
+        origin: Some(Box::new(TurnOrigin::Watcher { watcher })),
     };
     let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
     let turn = match queues.get(conversation) {

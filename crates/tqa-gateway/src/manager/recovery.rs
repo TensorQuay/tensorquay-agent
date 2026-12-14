@@ -63,6 +63,12 @@ impl SandboxManager {
         }
         let lost_now = !idle.losses.pending();
         let next = idle.losses.next(now);
+        if lost_now {
+            // Read before the record is reset for a replacement: its watchers went with it (GW-I-428).
+            let end = crate::watchers::SandboxEnd::Lost;
+            let watched = self.watched(id, Some(&handle.id), end).await;
+            self.tell_watched(watched);
+        }
         if lost_now && let Err(error) = self.clear_lost(slot, handle).await {
             // A failed cleanup is never the task's failure: the removal is retried in the background while the
             // task shows it is starting, and nothing starts beside the old instance until it is gone (GW-I-160).
@@ -394,6 +400,10 @@ impl SandboxManager {
                 })
                 .cloned();
             if handle.is_none() {
+                // Gone across the restart: its running watchers went with it (GW-I-428).
+                let end = crate::watchers::SandboxEnd::Restart;
+                let watched = self.watched(&id, record.sandbox_id.as_deref(), end).await;
+                self.tell_watched(watched);
                 self.revoke_record(record.sandbox_id.as_deref()).await?;
                 self.reset_record(record.conversation_id).await?;
                 self.state_notice(&id, tqa_types::SandboxState::Creating)?;

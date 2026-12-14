@@ -21,6 +21,10 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   wait together go to the agent as one turn, and those of a watcher that was stopped are dropped.
 - A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
   your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
+- When the sandbox ends while watchers run, because it reached the lifetime limit, stopped unexpectedly or was gone
+  after a restart, the task wakes once with a message from the first of them saying which watchers stopped and why.
+  The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop
+  watchers**, a delete or a change of environment nothing wakes the task.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
   told once, and later wakes are dropped until the hour has passed.
 

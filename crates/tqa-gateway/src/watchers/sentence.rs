@@ -75,3 +75,34 @@ pub(crate) fn limited(limit: u32) -> String {
          `tqa-watch --stop <id>`."
     )
 }
+
+/// Why a sandbox ended under its running watchers (GW-I-428).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SandboxEnd {
+    /// It reached the installation's lifetime limit.
+    Lifetime,
+    /// It stopped unexpectedly (a crash, an engine that lost it).
+    Lost,
+    /// The gateway started again and it was gone (a restart of the host or the gateway).
+    Restart,
+}
+
+/// A sandbox that ended under running watchers, each `(id, command)` (the owner's decision of 14 Dec 2026): which ran,
+/// why they stopped and how to start them again. It opens as a watcher's end does, so a client shows it as one.
+pub(crate) fn sandbox_ended(watchers: &[(&str, &str)], end: SandboxEnd) -> String {
+    let why = match end {
+        SandboxEnd::Lifetime => "reached the installation's lifetime limit for a sandbox",
+        SandboxEnd::Lost => "stopped unexpectedly",
+        SandboxEnd::Restart => "was gone when the gateway started again after a restart",
+    };
+    let first = watchers.first().map_or("", |(id, _)| *id);
+    let listed: Vec<String> = watchers
+        .iter()
+        .map(|(id, command)| format!("{id} ran `{}`", cut(command, LINE_BYTES)))
+        .collect();
+    format!(
+        "Your watcher {first} ended: its sandbox {why}, which stopped every watcher in it ({}). None of them is \
+         running now: if you still need one, start it again with tqa-watch.",
+        listed.join("; ")
+    )
+}
