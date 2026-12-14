@@ -336,6 +336,30 @@ function beginRun(conversation, text) {
       emit(conversation, { ...value, seq: offset + value.seq });
     return;
   }
+  // ADR-0042: a watcher starts in the task, journaled outside any run, and runs on (the Watching bar, WEB-E2E-162).
+  if (text === "Start a watcher") {
+    const command = "/workspace/watch-chat.sh";
+    conversation.watchers = [
+      { id: "w1", command, started_at: new Date().toISOString() },
+    ];
+    emit(conversation, {
+      ...frame(conversation.history.length + 1, {
+        type: "message.user",
+        text,
+        attachments: [],
+      }),
+      run_id: null,
+    });
+    emit(conversation, {
+      ...frame(conversation.history.length + 1, {
+        type: "watcher.started",
+        watcher: "w1",
+        command,
+      }),
+      run_id: null,
+    });
+    return;
+  }
   // ADR-0039: a scripted desktop run, its actions and their pictures (WEB-E2E-037's replay), or a run of scripted calls
   // (the suggestion card, the per-run caps, a run left open).
   if (text === DESKTOP_RUN || text === DESKTOP_GAPS_RUN || scriptedRun(text)) {
