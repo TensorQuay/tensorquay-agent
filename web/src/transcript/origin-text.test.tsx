@@ -79,3 +79,17 @@ describe("WEB-U-573 the person sees what was sent or printed, not the agent's fr
     );
   });
 });
+
+describe("WEB-U-573 a watcher wake bound in the person's words", () => {
+  it("says the bound, not how the agent should change its watcher", () => {
+    const shown = card(
+      "Your watchers woke this task 60 times in the last hour, the most an hour allows: their next wakes are dropped until the hour has passed. Make a watcher print only what should wake you, or stop it with `tqa-watch --stop <id>`.",
+      { kind: "watcher", watcher: "w1" },
+      "Watcher w1",
+    );
+    expect(shown).toHaveTextContent(
+      "Watchers woke this task 60 times in the last hour, the most an hour allows; their next wakes are dropped until the hour has passed.",
+    );
+    expect(shown).not.toHaveTextContent("tqa-watch --stop");
+  });
+});
