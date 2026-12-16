@@ -8,9 +8,10 @@ overrides:
   # GHSA-68fv-2mgg-jv7q (high): source-map-js before 1.2.2. Its dependents (@tailwindcss/node 4.3.3, postcss, css-tree,
   # magicast) all ask for ^1.2.1, which 1.2.2 meets; this keeps every copy at 1.2.2 or later until they raise their own.
   "source-map-js@<1.2.2": "^1.2.2"
-  # GHSA-587h-7wmj-h5pm (high): vite 8.3.0 to 8.3.2, reached only as vitest 4.1.11's peer (^6 || ^7 || ^8), which
-  # pnpm update leaves in place. 8.3.3 is the first fixed release and inside that range.
-  "vite@<8.3.3": "8.3.3"
+  # GHSA-587h-7wmj-h5pm (high): vite 8.3.0 to 8.3.2; GHSA-p4f5-76q4-ffq7 (critical; code execution through a development
+  # server open to the network, which nothing here starts): 8.3.0 to 8.3.6. Reached only as vitest 4.1.12's peer (^6 ||
+  # ^7 || ^8), which pnpm update leaves in place. 8.3.7 is the first release that fixes both and inside that range.
+  "vite@<8.3.7": "8.3.7"
   # GHSA-xjj6-f33q-929c, GHSA-4w7w-5xrc-9h26, GHSA-2m5v-pch6-74hx, GHSA-qrxm-fqhp-jwvm (high): undici before 7.30.1,
   # reached only through jsdom 29.1.1 (^7.25.0) in the unit tests. 7.30.1 is the first fixed release and in that range.
   "undici@>=7.0.0 <7.30.1": "7.30.1"
