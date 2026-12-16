@@ -5,6 +5,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.5.0 (16 December 2026)
+
+A feature release. A task can now wait for something and wake itself: the agent starts a watcher, and each new line
+it prints (a customer's chat message, a file arriving, a build finishing) becomes the task's next turn, with nothing
+spent while nothing happens. Tasks can also message each other, with files, so a chat task can ask your sales task for
+a quote and answer with it. One database migration and runtime protocol revision 17; runtimes from earlier releases
+keep working, without watchers.
+
 ### Added
 
 - **A task can wait for something and wake itself (ADR-0042; RT-I-076 to RT-I-081, GW-I-413 to GW-I-418, GW-I-423, GW-I-425 to GW-I-428,
@@ -21,7 +29,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   together as one turn, and a watcher the agent or you stopped wakes the task no more. At most 3 run at once in a task. A
   running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit; when the
   sandbox ends while watchers run (that limit, a crash or a restart), the task wakes once, told which stopped and why,
-  so its agent starts again the ones it still needs. `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns wakes off) bounds a task's wakes. A runtime older than this
+  so its agent starts again the ones it still needs. `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns watchers off) bounds a task's wakes. A runtime older than this
   release has no watchers and works as before. Watchers and task messages work in microVM tasks too.
 - **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-I-424, GW-U-249, GW-U-252, TOOL-U-167 to TOOL-U-169, TK-U-055,
   WEB-U-572, WEB-U-573, WEB-E2E-161, SBX-F-042, SBX-F-043).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
@@ -42,6 +50,25 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   to the open pages. The agent's next step then reached each page out of order, and the page had to reconnect to catch
   up (the app does this silently). Now the gateway finishes passing on what it was storing before it lets the
   connection go. Found by the 24-hour soak of the 18.5.0 candidate.
+
+### Upgrade notes
+
+- **Back up the database first** (step 1 of [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)):
+  this release adds one column. Then pull this release's images with your installation's options
+  (`deploy/pull-images.sh --workstation --desktop` where they are used) and restart as the guide shows. Going back to
+  18.4.2 means restoring that backup, as the guide's way back shows: an 18.4.2 gateway doesn't start on a database
+  this release has migrated.
+- **With microVMs, each environment's root filesystem is built again for the new runtime image.** Where new workspaces
+  run in microVMs, the gateway does that by itself at its start. Where they run in Docker and only some workspaces are in
+  microVMs, open **Settings › Environments** after the upgrade and build them there: until then the tasks in those
+  workspaces don't start. The VM host image is unchanged since 18.4.0 and can stay.
+- **Two new limits in `gateway.toml`, both on by default:** `[tasks] watcher_wakes_per_hour` (60; 0 turns watchers off)
+  and `[tasks] task_messages_per_hour` (60; 0 turns task messages off). Nothing to set unless you want other bounds.
+
+### Good to know
+
+- A watcher lives as long as its sandbox. When the sandbox ends (the lifetime limit, a restart, a crash), the task
+  is told which watchers stopped and why, and its agent usually starts them again; the task's header shows what runs.
 
 ## 18.4.2 (13 December 2026)
 
