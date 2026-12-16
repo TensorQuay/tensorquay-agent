@@ -11,7 +11,7 @@ A feature release. A task can now wait for something and wake itself: the agent 
 it prints (a customer's chat message, a file arriving, a build finishing) becomes the task's next turn, with nothing
 spent while nothing happens. Tasks can also message each other, with files, so a chat task can ask your sales task for
 a quote and answer with it. One database migration and runtime protocol revision 17; runtimes from earlier releases
-keep working, without watchers.
+keep working, without watchers and task messages.
 
 ### Added
 
@@ -21,16 +21,17 @@ keep working, without watchers.
   and anything it started in the background was stopped when its command returned, so a task couldn't react to
   something new, such as a message in a web chat it looks after, unless someone typed. Now the agent can start a
   watcher with `tqa-watch "<command>"`: the command keeps running after the agent's turn ends, and each line it prints
-  wakes the task with that line as its next turn, at most once every 10 seconds. The agent reads what happened, acts
+  wakes the task with that line as its next turn, at most once every 10 seconds (lines in between go together, up to
+  20 at a time, and it is told how many were left out). A watcher that ends by itself wakes the task too. The agent reads what happened, acts
   and goes idle again; nothing is spent while nothing happens. Every agent's instructions say how to wait this way. The
   transcript shows each watcher's start and end, and each wake as the watcher's ("Watcher w1"), never the person's, with what it printed and not the words the
   agent is given around it; the task's header says "Watching: N", lists the commands and has Stop watchers, and stays
   above the transcript as it scrolls. Wakes that wait behind a run go
   together as one turn, and a watcher the agent or you stopped wakes the task no more. At most 3 run at once in a task. A
-  running watcher keeps its sandbox from being retired as idle, within the installation's lifetime limit; when the
-  sandbox ends while watchers run (that limit, a crash or a restart), the task wakes once, told which stopped and why,
+  running watcher keeps its sandbox from being retired as idle or for waiting work, within the installation's lifetime limit; when the
+  sandbox ends while watchers run (that limit, a crash or a restart it didn't survive), the task wakes once, told which stopped and why,
   so its agent starts again the ones it still needs. `[tasks] watcher_wakes_per_hour` (60 by default, 0 turns watchers off) bounds a task's wakes. A runtime older than this
-  release has no watchers and works as before. Watchers and task messages work in microVM tasks too.
+  release has no watchers or task messages and works as before. Watchers and task messages work in microVM tasks too.
 - **Tasks can message each other, with files (ADR-0042; GW-I-419 to GW-I-422, GW-I-424, GW-U-249, GW-U-252, TOOL-U-167 to TOOL-U-169, TK-U-055,
   WEB-U-572, WEB-U-573, WEB-E2E-161, SBX-F-042, SBX-F-043).** Agents have two new tools: `list_tasks` lists the person's own tasks with their ids, and
   `send_to_task` sends one of them a message by its id, with workspace files attached as a person's uploads. The
@@ -38,7 +39,7 @@ keep working, without watchers.
   that agent's message, not an instruction from the person, and the transcript shows "From task …" with the message
   as it was sent. Never another
   person's task, a deleted one or an agent team's helper, and a helper can neither list nor send. If one file is missing, too large or
-  outside the workspace, the whole send is refused, and the agent is told which file. Tasks can pass 3 messages back and forth in a row
+  outside the workspace, the whole send is refused, and the agent is told which file. Tasks can send each other 3 messages in a row
   (the fourth is refused until a person's message or a watcher's wake), and `[tasks] task_messages_per_hour` (60 by
   default, 0 turns them off) bounds a task's sends. A profile may list the two tools like any other.
 
@@ -54,21 +55,36 @@ keep working, without watchers.
 ### Upgrade notes
 
 - **Back up the database first** (step 1 of [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release)):
-  this release adds one column. Then pull this release's images with your installation's options
-  (`deploy/pull-images.sh --workstation --desktop` where they are used) and restart as the guide shows. Going back to
-  18.4.2 means restoring that backup, as the guide's way back shows: an 18.4.2 gateway doesn't start on a database
-  this release has migrated.
+  this release adds one column. Then follow steps 2 to 4 there: pull this release's images with your installation's
+  options (`deploy/pull-images.sh --workstation --desktop` where they are used), point `compose.env` and `gateway.toml`
+  at them, and start it again. Going back to 18.4.2 means restoring that backup, as the guide's way back shows: an
+  18.4.2 gateway doesn't start on a database this release has migrated.
 - **With microVMs, each environment's root filesystem is built again for the new runtime image.** Where new workspaces
-  run in microVMs, the gateway does that by itself at its start. Where they run in Docker and only some workspaces are in
-  microVMs, open **Settings › Environments** after the upgrade and build them there: until then the tasks in those
-  workspaces don't start. The VM host image is unchanged since 18.4.0 and can stay.
+  run in microVMs, the gateway does that by itself at its start, one environment after another, up to a minute each.
+  Where they run in Docker and only some workspaces are in microVMs, open **Settings › Environments** after the upgrade
+  and press **Build them now** under **Where tasks run**. Until an environment is built, its tasks in microVMs don't
+  start: a message sent there comes back as not sent, so send it again afterwards. The page may go on saying "Not ready"
+  until you reload it. The VM host image is unchanged since 18.4.0: leave it as it is.
 - **Two new limits in `gateway.toml`, both on by default:** `[tasks] watcher_wakes_per_hour` (60; 0 turns watchers off)
-  and `[tasks] task_messages_per_hour` (60; 0 turns task messages off). Nothing to set unless you want other bounds.
+  and `[tasks] task_messages_per_hour` (60; 0 turns task messages off). Nothing to set unless you want other bounds; a
+  change needs a restart of the gateway. Each wake is a run on the task's model and counts in Usage: with a paid model,
+  choose the first limit with that in mind.
+- **Who gets the new tools.** A task gets watchers and task messages with its next sandbox. Your own environments get
+  them once you rebuild them from this release's image; until then they work as before. A profile with its own list of
+  tools gets `list_tasks` and `send_to_task` once you add them, under **Your other tasks** in the profile.
+- **API clients:** a `message.user` event with an `origin` wasn't typed by the person; a watcher or another task sent it.
 
 ### Good to know
 
-- A watcher lives as long as its sandbox. When the sandbox ends (the lifetime limit, a restart, a crash), the task
-  is told which watchers stopped and why, and its agent usually starts them again; the task's header shows what runs.
+- A watcher lives as long as its sandbox. When the sandbox ends (the lifetime limit, a crash, or a restart it didn't
+  survive), the task is told which watchers stopped and why, and its agent usually starts them again; the task's header
+  shows what runs.
+- A task with a running watcher keeps its place among the tasks that may run at once (`max_live` under `[sandbox]`, 4
+  by default) until its watchers end, someone stops them, or its sandbox reaches the lifetime limit (8 hours by
+  default). If people wait for a free slot, stop the watchers nobody needs or raise `max_live`.
+- A task that reads what strangers write, such as a shop's chat, may meet someone who tries to instruct its agent. That
+  agent can see the titles of its person's other tasks and write to them. Give such a task a profile without
+  `list_tasks` and `send_to_task` unless it needs them; `task_messages_per_hour = 0` turns the messages off for everyone.
 
 ## 18.4.2 (13 December 2026)
 

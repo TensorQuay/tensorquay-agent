@@ -181,12 +181,13 @@ and validates the file exactly as start-up does, and nothing else: it doesn't co
 engine, so it is safe to run next to the running installation. It prints `configuration ok: <path>` and exits 0, or
 prints the reason start-up would stop with and exits 2. The reason never repeats a value from the file.
 
-With the container images, run the new image's gateway with the file mounted where the installation mounts it:
+With the container images, run the new image's gateway (`TQA_GATEWAY_IMAGE` as `deploy/pull-images.sh` or
+`deploy/build-images.sh` printed it) with the file mounted where the installation mounts it:
 
 ```sh
 docker run --rm --network none \
   -v "$TQA_INSTALL_DIR/gateway.toml:/etc/tqa/gateway.toml:ro" \
-  tqa-gateway:<new version> check /etc/tqa/gateway.toml
+  "$TQA_GATEWAY_IMAGE" check /etc/tqa/gateway.toml
 ```
 
 The gateway itself stops with the same line and exit status when it starts on a file that fails the check; the file's

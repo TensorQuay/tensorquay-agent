@@ -367,8 +367,8 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
    `deploy/install.sh` made from 18.4.1 on has Workstation without the option (unless it was made with
    `--no-workstation`, or as a second installation without `--workstation`): give `--workstation`. Without them, the
-   Workstation, the Desktop and the test model keep the earlier release's images, which stop working once a release
-   changes the runtime protocol.
+   Workstation, the Desktop and the test model keep the earlier release's images, which lack what the new
+   release's runtime adds, and stop working once a release no longer accepts them.
 3. **Point the installation at them:** in `$TQA_INSTALL_DIR/compose.env`, replace the `TQA_GATEWAY_IMAGE` and
    `TQA_WEB_IMAGE` lines with the new values; in `$TQA_INSTALL_DIR/gateway.toml`, set `image` under `[runtime]` to the
    new `TQA_RUNTIME_IMAGE`. Check the file with the new gateway, as the admin guide's
