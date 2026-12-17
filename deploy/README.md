@@ -404,7 +404,8 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    gateway left it. So drop the database and create it again first (the gateway is stopped, so nothing is connected).
    Everything since the backup is undone: tasks, messages, sign-ins and passwords changed since then are gone.
    Workspace files aren't in the backup and stay as they are: those of a task made since then are left in the storage
-   directory without their task, and a workspace deleted since then is back without its files.
+   directory without their task, and a workspace deleted since then is back without its files. Each task's own log
+   isn't in the backup either: step 4 moves it aside.
 
    ```sh
    compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
@@ -415,7 +416,30 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 
    `pg_restore` should end with no errors; any error means the database isn't as it was, so stop and restore again.
 
-4. From the earlier release's checkout (`git checkout v<earlier version>`), start it with step 4's lines.
+4. Move the tasks' own logs aside, so that each task goes on from the backup. Each task keeps a log of its own in the
+   storage directory, and the log of a task used since the backup is ahead of the restored database: left in place, it
+   can make that task refuse every message, or lose one. The folder belongs to the gateway's user, so move it with a
+   container, as when the installation was made:
+
+   ```sh
+   docker run --rm --network none --user 0:0 \
+     --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" \
+     tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+     mv /install/storage/runtime-state /install/storage/runtime-state-before-restore
+   ```
+
+   The gateway makes the folder again when it starts, and a task writes what it needs there when it starts again;
+   besides the logs, only the agents' own screenshots stay behind in the old folder. Once the tasks you need answer
+   again, remove it, so that a later way back finds the name free:
+
+   ```sh
+   docker run --rm --network none --user 0:0 \
+     --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" \
+     tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+     rm -rf /install/storage/runtime-state-before-restore
+   ```
+
+5. From the earlier release's checkout (`git checkout v<earlier version>`), start it with the upgrade's step 4 lines.
 
 ### Two or more installations on one host
 
