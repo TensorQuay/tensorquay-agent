@@ -91,6 +91,9 @@ keep working, without watchers and task messages.
 - If one of a page's files doesn't arrive while it loads, for example when the connection drops for a moment, its
   button can stay greyed out without saying why: Sign in on the sign-in page, Create administrator on the setup page.
   Reload the page. This isn't new in 18.5.0.
+- If the files panel changes width while a long PDF in it is still being drawn, for example when you press Full width
+  or drag its edge, it can say "This PDF couldn't be loaded." instead of the pages. Reload the page to see them. This
+  isn't new in 18.5.0, and 18.5.1 removes it.
 - **After a restart the gateway may not come up when more tasks want to go on than may run at once.** Its log then ends
   with `a start-up step failed` for the step `sandbox reconciliation`, with the cause `gateway capacity is temporarily
   unavailable`. It takes tasks that were interrupted earlier and never went on, together with those running at the
