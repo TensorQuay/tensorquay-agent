@@ -5,7 +5,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
-## 18.5.0 (16 December 2026)
+## 18.5.0 (17 December 2026)
 
 A feature release. A task can now wait for something and wake itself: the agent starts a watcher, and each new line
 it prints (a customer's chat message, a file arriving, a build finishing) becomes the task's next turn, with nothing
@@ -88,6 +88,16 @@ keep working, without watchers and task messages.
 - If a page of an agent team opens in the moment its connection is cut, for example when the computer changes networks,
   it can say "Couldn't load the team." or "The team's messages couldn't be read." until you press Try again or reload the
   page. Nothing is lost. This isn't new in 18.5.0.
+- If one of a page's files doesn't arrive while it loads, for example when the connection drops for a moment, its
+  button can stay greyed out without saying why: Sign in on the sign-in page, Create administrator on the setup page.
+  Reload the page. This isn't new in 18.5.0.
+- **After a restart the gateway may not come up when more tasks want to go on than may run at once.** Its log then ends
+  with `a start-up step failed` for the step `sandbox reconciliation`, with the cause `gateway capacity is temporarily
+  unavailable`. It takes tasks that were interrupted earlier and never went on, together with those running at the
+  restart, to be more than `max_live` under `[sandbox]` in `gateway.toml` (4 unless you changed it); the same happens
+  when `max_live` was lowered below the number of running sandboxes. Raise `max_live` to at least their number and start
+  the gateway again; nothing is lost. If `gateway.toml` also sets `slots` or `per_user` under `[admission]`, raise those
+  too, or the tasks over them stay still until someone writes to them. It is an older fault, and 18.5.1 removes it.
 
 ## 18.4.2 (13 December 2026)
 
