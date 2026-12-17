@@ -271,14 +271,15 @@ It is one stored log per goal, deleted with the goal. It starts with its contrac
 Phase 10 did: E2E-SWARM-009 and E2E-SWARM-017 are its end-to-end rows, and the gateway and tool rows are numbered
 then.
 
-## 4a. Where each phase stands (13 Dec 2026)
+## 4a. Where each phase stands (16 Dec 2026)
 **Release 17.0** (3 Nov 2026) is the initial release and carries Phases 0 to 11. The releases since are 17.1 (7 Nov),
-17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0
-and 18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov), 18.3.0 and 18.3.1 (1 Dec), 18.3.2 and 18.3.3
-(2 Dec), 18.3.4 (4 Dec), 18.4.0 (12 Dec), 18.4.1 (12 Dec) and 18.4.2 (13 Dec); the [CHANGELOG](../CHANGELOG.md) says what each changed
-(§7). The builds before 17.0 were internal, the v1.0 candidate of October among them. A gate counts as reached only
-by its evaluation report in `docs/evals/` ([the list](evals/README.md)); the build names those pages use are
-explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
+17.2 and 17.3 (8 Nov), 17.4.0 (10 Nov), 17.4.1 (12 Nov), 18.0.0 (17 Nov), 18.0.1 (18 Nov), 18.0.2 (19 Nov), 18.1.0 and
+18.1.1 (20 Nov), 18.2.0 (23 Nov), 18.2.1 (27 Nov), 18.2.2 (28 Nov), 18.3.0 and 18.3.1 (1 Dec), 18.3.2 and 18.3.3 (2
+Dec), 18.3.4 (4 Dec), 18.4.0 (12 Dec), 18.4.1 (12 Dec), 18.4.2 (13 Dec) and 18.5.0 (16 Dec); the
+[CHANGELOG](../CHANGELOG.md) says what each changed (§7). The builds before 17.0 were internal, the v1.0 candidate of
+October among them. A gate counts as reached only by its evaluation report in `docs/evals/` ([the
+list](evals/README.md)); the build names those pages use are explained in
+[TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 
 | Phase | Built | Gate |
 |---|---|---|
@@ -296,17 +297,19 @@ explained in [TEST-PLAN](TEST-PLAN.md#build-names-and-ids).
 | 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use ([gate-11.md](evals/gate-11.md)) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (13 Dec 2026)
-**Done since 4 Dec 2026:** 18.4.2 (13 Dec): a Desktop task's messages no longer wait 15 seconds once its agent has
-started a browser of its own. 18.4.1 (12 Dec): a command the agent runs can take 2 minutes, or up to 10 when it asks,
-and keeps what it printed if it is stopped; Workstation by default on a new installation; an install that stops says
-why; previews fill the Files panel; and smaller fixes. 18.4.0 (12 Dec): Send now on a message waiting for the agent;
-microVMs added by one command (`deploy/install.sh --microvms`, or `deploy/microvms.sh` on an installation), with the VM
-host image published by each release; a microVM task's disk about as fast as the host's, so PERF-012's microVM half,
-waived since 11 Oct 2026, is met; an upload to a microVM task never waits for a free slot; a Stop frees its slot at
-once; GW-I-407's automated case; and oxidize-pdf 5.7.0. It was verified end to end on its final build (§7). Before it:
-18.3.1 to 18.3.4 (1 to 4 Dec), the [measurements page](help/measurements.md) and the documentation site, live at
-https://agent.tensorquay.com since 4 Dec. The [CHANGELOG](../CHANGELOG.md) says what each release changed.
+## 4b. What comes next (16 Dec 2026)
+**Done since 4 Dec 2026:** 18.5.0 (16 Dec): a task can wait for something and wake itself (watchers), and a person's
+tasks can message each other, with files (ADR-0042). 18.4.2 (13 Dec): a Desktop task's messages no longer wait 15
+seconds once its agent has started a browser of its own. 18.4.1 (12 Dec): a command the agent runs can take 2 minutes,
+or up to 10 when it asks, and keeps what it printed if it is stopped; Workstation by default on a new installation; an
+install that stops says why; previews fill the Files panel; and smaller fixes. 18.4.0 (12 Dec): Send now on a message
+waiting for the agent; microVMs added by one command (`deploy/install.sh --microvms`, or `deploy/microvms.sh` on an
+installation), with the VM host image published by each release; a microVM task's disk about as fast as the host's, so
+PERF-012's microVM half, waived since 11 Oct 2026, is met; an upload to a microVM task never waits for a free slot; a
+Stop frees its slot at once; GW-I-407's automated case; and oxidize-pdf 5.7.0. It was verified end to end on its final
+build (§7). Before it: 18.3.1 to 18.3.4 (1 to 4 Dec), the [measurements page](help/measurements.md) and the
+documentation site, live at https://agent.tensorquay.com since 4 Dec. The [CHANGELOG](../CHANGELOG.md) says what each
+release changed.
 
 **Dropped (the product owner, 4 Dec 2026):** moving a workspace between Docker and microVMs. A workspace keeps the
 backend it was made with; the choice on Settings › Environments applies to new workspaces

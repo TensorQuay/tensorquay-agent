@@ -76,7 +76,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.4.2 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.5.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -362,13 +362,18 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    ```
 
    `compose.env` holds the database password and the bootstrap token: keep its copy as private as the original.
+
+   The backup holds the database, not the workspaces' files. Make it while no workspace is being copied (by a person, or
+   for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
+   files are removed, even if it finished later. To be sure, once no copy is going, stop the gateway and the web app for
+   the backup with the first command under **To go back**.
 2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
    `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
    (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
    `deploy/install.sh` made from 18.4.1 on has Workstation without the option (unless it was made with
    `--no-workstation`, or as a second installation without `--workstation`): give `--workstation`. Without them, the
-   Workstation, the Desktop and the test model keep the earlier release's images, which stop working once a release
-   changes the runtime protocol.
+   Workstation, the Desktop and the test model keep the earlier release's images, which lack what the new
+   release's runtime adds, and stop working once a release no longer accepts them.
 3. **Point the installation at them:** in `$TQA_INSTALL_DIR/compose.env`, replace the `TQA_GATEWAY_IMAGE` and
    `TQA_WEB_IMAGE` lines with the new values; in `$TQA_INSTALL_DIR/gateway.toml`, set `image` under `[runtime]` to the
    new `TQA_RUNTIME_IMAGE`. Check the file with the new gateway, as the admin guide's
@@ -390,11 +395,17 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    ```
 
 2. Put step 1's copies of `compose.env` and `gateway.toml` back (the image lines and the runtime image together).
+   If `gateway.toml` sets `retention_days` under `[workspaces]`, set it to 0 for now: the restore also takes back when
+   each workspace was last used, so one in use since the backup could be deleted as unused at the first start. Set it
+   again once each workspace you need has been used.
 3. Restore the dump into an empty database. A newer gateway may have stored settings an earlier one can't read, so
    the restore comes before the earlier version starts; and a newer release's migrations add tables the dump doesn't
    know, which a restore over them (`pg_restore --clean`) can't drop, leaving the table they hang from as the newer
    gateway left it. So drop the database and create it again first (the gateway is stopped, so nothing is connected).
    Everything since the backup is undone: tasks, messages, sign-ins and passwords changed since then are gone.
+   Workspace files aren't in the backup and stay as they are: those of a task made since then are left in the storage
+   directory without their task, and a workspace deleted since then is back without its files. Each task's own log
+   isn't in the backup either: step 4 moves it aside.
 
    ```sh
    compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
@@ -405,7 +416,30 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 
    `pg_restore` should end with no errors; any error means the database isn't as it was, so stop and restore again.
 
-4. From the earlier release's checkout (`git checkout v<earlier version>`), start it with step 4's lines.
+4. Move the tasks' own logs aside, so that each task goes on from the backup. Each task keeps a log of its own in the
+   storage directory, and the log of a task used since the backup is ahead of the restored database: left in place, it
+   can make that task refuse every message, or lose one. The folder belongs to the gateway's user, so move it with a
+   container, as when the installation was made:
+
+   ```sh
+   docker run --rm --network none --user 0:0 \
+     --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" \
+     tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+     mv /install/storage/runtime-state /install/storage/runtime-state-before-restore
+   ```
+
+   The gateway makes the folder again when it starts, and a task writes what it needs there when it starts again;
+   besides the logs, only the agents' own screenshots stay behind in the old folder. Once the tasks you need answer
+   again, remove it, so that a later way back finds the name free:
+
+   ```sh
+   docker run --rm --network none --user 0:0 \
+     --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" \
+     tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
+     rm -rf /install/storage/runtime-state-before-restore
+   ```
+
+5. From the earlier release's checkout (`git checkout v<earlier version>`), start it with the upgrade's step 4 lines.
 
 ### Two or more installations on one host
 
