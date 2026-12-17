@@ -4,6 +4,7 @@ use crate::{GatewayConfig, GatewayError, GatewaySecrets};
 use secrecy::ExposeSecret;
 use sqlx::{
     Connection, PgConnection, PgPool,
+    migrate::MigrateError,
     postgres::{PgConnectOptions, PgDatabaseError, PgPoolOptions},
 };
 use std::{
@@ -119,6 +120,21 @@ async fn named<T>(
         .map_err(|error| crate::startup::failed(step, error))
 }
 
+/// Why the migrations failed, without the statement or the address an `sqlx` error may hold. An applied migration past
+/// the newest one here is a newer release's (GW-I-485); any other stays the store's failure.
+fn migration_failure(error: &MigrateError) -> GatewayError {
+    let known = MIGRATOR.iter().map(|migration| migration.version).max();
+    match (error, known) {
+        (MigrateError::VersionMissing(applied), Some(known)) if *applied > known => {
+            GatewayError::NewerDatabase {
+                applied: *applied,
+                known,
+            }
+        }
+        _ => GatewayError::StoreUnavailable,
+    }
+}
+
 pub(crate) async fn migrate(
     config: &GatewayConfig,
     pool: &PgPool,
@@ -128,7 +144,7 @@ pub(crate) async fn migrate(
         MIGRATOR
             .run(pool)
             .await
-            .map_err(|_| GatewayError::StoreUnavailable)?;
+            .map_err(|error| migration_failure(&error))?;
         crate::workspaces::backend::fill(pool, config.backend).await?;
         Ok(())
     })
@@ -146,7 +162,7 @@ async fn migrate_alone(
         MIGRATOR
             .run(&mut connection)
             .await
-            .map_err(|_| GatewayError::StoreUnavailable)?;
+            .map_err(|error| migration_failure(&error))?;
         // Workspaces an earlier release made, that no task used, run where that release ran them (migration 0112).
         crate::workspaces::backend::fill(&mut connection, config.backend).await?;
         connection.close().await.map_err(GatewayError::from)
