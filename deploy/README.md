@@ -365,8 +365,8 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 
    The backup holds the database, not the workspaces' files. Make it while no workspace is being copied (by a person, or
    for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
-   files are removed, even if it finished later. To be sure, stop the gateway and the web app for the backup with the
-   first command under **To go back**.
+   files are removed, even if it finished later. To be sure, once no copy is going, stop the gateway and the web app for
+   the backup with the first command under **To go back**.
 2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
    `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
    (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
@@ -404,7 +404,7 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    gateway left it. So drop the database and create it again first (the gateway is stopped, so nothing is connected).
    Everything since the backup is undone: tasks, messages, sign-ins and passwords changed since then are gone.
    Workspace files aren't in the backup and stay as they are: those of a task made since then are left in the storage
-   directory without their task, and a task deleted since then is back without its files.
+   directory without their task, and a workspace deleted since then is back without its files.
 
    ```sh
    compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
