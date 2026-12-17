@@ -85,6 +85,9 @@ keep working, without watchers and task messages.
 - A task that reads what strangers write, such as a shop's chat, may meet someone who tries to instruct its agent. That
   agent can see the titles of its person's other tasks and write to them. Give such a task a profile without
   `list_tasks` and `send_to_task` unless it needs them; `task_messages_per_hour = 0` turns the messages off for everyone.
+- If a page of an agent team opens in the moment its connection is cut, for example when the computer changes networks,
+  it can say "Couldn't load the team." or "The team's messages couldn't be read." until you press Try again or reload the
+  page. Nothing is lost. This isn't new in 18.5.0.
 
 ## 18.4.2 (13 December 2026)
 
