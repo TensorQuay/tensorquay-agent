@@ -40,6 +40,24 @@ const MICROVM_REASONS: Record<Reason, MessageKey> = {
 
 /** How often the page reads again while a build runs. */
 const BUILD_POLL_MS = 5_000;
+/** And while one waits: after an upgrade the gateway builds them by itself, a moment after it starts (WEB-U-631). */
+const WAITING_POLL_MS = 10_000;
+
+/** When the choice is read again: soon while file systems build, later while one waits for its build, else never. */
+function readAgain(read: SandboxBackend | undefined): number | false {
+  if (!read) return false;
+  if (read.environments.some((item) => item.rootfs === "building"))
+    return BUILD_POLL_MS;
+  return read.firecracker.ready && waitingIn(read).length > 0
+    ? WAITING_POLL_MS
+    : false;
+}
+
+/** The environments whose file system hasn't been built, nor tried in vain. */
+const waitingIn = (read: SandboxBackend) =>
+  read.environments.filter(
+    (item) => !["ready", "building", "failed"].includes(item.rootfs),
+  );
 
 const names = (items: SandboxBackend["environments"]) =>
   items.map((item) => item.display_name).join(", ");
@@ -71,27 +89,37 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
     queryKey: SANDBOX_BACKEND_KEY,
     queryFn: ({ signal }) => api.sandboxBackend(signal),
     retry: false,
-    // While a microVM file system builds, the page reads again until it is ready or failed.
-    refetchInterval: (query) =>
-      query.state.data?.environments.some((item) => item.rootfs === "building")
-        ? BUILD_POLL_MS
-        : false,
+    refetchInterval: (query) => readAgain(query.state.data),
   });
+  // The backend picked and not yet saved, held here with the version it was picked on: a newer choice read (another
+  // administrator's, after a conflict) starts the form again from it.
+  const [picked, setPicked] = useState<{
+    backend: SandboxBackendName;
+    version: number;
+  } | null>(null);
+  const current = read.data?.default;
+  const selected =
+    picked && picked.version === read.data?.version ? picked.backend : current;
+  // A read that fails later doesn't take it away, nor Save's question, which is asked of a changed choice only.
+  const unsaved = selected !== current;
   return (
     <PageSection title={t("environments.where.title")}>
       {read.isPending ? (
         <Skeleton label={t("environments.where.loading")} />
-      ) : read.isError ? (
+      ) : read.isLoadingError || (read.isError && !unsaved) ? (
         <LoadFailure
           message={t("environments.where.failed")}
           onRetry={() => void read.refetch()}
         />
       ) : (
-        // A newer choice read (another administrator's, after a conflict) starts the form again from it.
         <Choice
           key={read.data.version}
           api={api}
           current={read.data}
+          selected={selected ?? read.data.default}
+          onSelect={(backend) =>
+            setPicked({ backend, version: read.data.version })
+          }
           notice={notice}
           onNotice={setNotice}
         />
@@ -103,18 +131,21 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
 function Choice({
   api,
   current,
+  selected,
+  onSelect,
   notice,
   onNotice: setNotice,
 }: {
   api: SandboxBackendApi;
   current: SandboxBackend;
+  selected: SandboxBackendName;
+  onSelect: (backend: SandboxBackendName) => void;
   notice: string | null;
   onNotice: (notice: string | null) => void;
 }) {
   const t = useT();
   const cache = useQueryClient();
   const name = useId();
-  const [selected, setSelected] = useState<SandboxBackendName>(current.default);
   // The backend the open confirm saves; `undefined` while none is open.
   const [asking, setAsking] = useState<SandboxBackendName | undefined>(
     undefined,
@@ -163,9 +194,7 @@ function Choice({
   const failed = current.environments.filter(
     (item) => item.rootfs === "failed",
   );
-  const waiting = current.environments.filter(
-    (item) => !["ready", "building", "failed"].includes(item.rootfs),
-  );
+  const waiting = waitingIn(current);
   async function build() {
     setBuildError(false);
     try {
@@ -190,7 +219,7 @@ function Choice({
             name={name}
             checked={selected === backend}
             onChange={() => {
-              setSelected(backend);
+              onSelect(backend);
               setNotice(null);
             }}
             label={t(LABELS[backend])}

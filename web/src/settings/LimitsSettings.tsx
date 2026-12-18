@@ -33,6 +33,7 @@ import {
 } from "./limit-copy";
 import { LimitForm, limitNoteWords } from "./LimitForm";
 import { LoadFailure } from "./LoadFailure";
+import { useReadFailed } from "./use-read-failed";
 
 const KEY = ["admin-limits"];
 /** Where the link goes in a sentence, whatever the language's word order. */
@@ -58,8 +59,10 @@ function Limits({ api }: { api: LimitsApi }) {
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Open>(null);
+  const [editing, setEditing] = useState<Setting | null>(null);
+  const failed = useReadFailed(list, dialog !== null || editing !== null);
   if (list.isPending) return <Skeleton label={t("limits.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("limits.failed")}
@@ -116,8 +119,11 @@ function Limits({ api }: { api: LimitsApi }) {
           onSaved={(copy) => {
             setNotice(copy);
             void cache.invalidateQueries({ queryKey: TEAM_SETTINGS_KEY });
+            void cache.invalidateQueries({ queryKey: KEY });
           }}
           onOpen={() => setNotice(null)}
+          editing={editing}
+          setEditing={setEditing}
         />
       )}
       {dialog && "edit" in dialog && (
@@ -299,6 +305,8 @@ function Helpers({
   onEdit,
   onSaved,
   onOpen,
+  editing,
+  setEditing,
 }: {
   api: LimitsApi;
   items: Limit[];
@@ -306,10 +314,12 @@ function Helpers({
   onEdit: (item: Limit) => void;
   onSaved: (copy: string) => void;
   onOpen: () => void;
+  /** The helpers' setting whose dialog is open. */
+  editing: Setting | null;
+  setEditing: (setting: Setting | null) => void;
 }) {
   const t = useT();
   const read = useHelperSettings(api);
-  const [editing, setEditing] = useState<Setting | null>(null);
   const note = (item: Limit) => helperNote(item, all, t);
   return (
     <section className="stack" aria-labelledby="limits-helpers">
@@ -337,6 +347,7 @@ function Helpers({
         last={
           <HelperSettingRows
             read={read}
+            editing={editing !== null}
             onEdit={(setting) => {
               onOpen();
               setEditing(setting);

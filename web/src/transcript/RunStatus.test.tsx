@@ -328,3 +328,52 @@ describe("WEB-U-249 an opened task's status before its replay", () => {
     expect(status()).toHaveTextContent(/^Done$/);
   });
 });
+
+// The pictures of 18.5.1: one failed start was told twice, in different words, by the header and by the red text.
+describe("WEB-U-616 a failed start is told once", () => {
+  const sentence = "The environment could not start. Retry your message.";
+  const failed = apply(emptyTranscript(), {
+    ...ready,
+    sandbox: { ...ready.sandbox, state: "failed" },
+  });
+  const error = (code: string) =>
+    apply(failed, {
+      type: "error",
+      code,
+      message: "",
+      retryable: true,
+    } as Parameters<typeof apply>[1]);
+
+  it("keeps the header's sentence while nothing else says it", () => {
+    render(<RunStatus transcript={failed} />);
+    expect(screen.getByText(sentence)).toBeVisible();
+  });
+
+  it.each(["runtime_start_failed", "sandbox_failed"])(
+    "leaves it out while the red text says it (%s)",
+    (code) => {
+      const told = error(code);
+      expect(told.banner).not.toBeNull();
+      render(<RunStatus transcript={told} />);
+      expect(screen.queryByText(sentence)).toBeNull();
+    },
+  );
+
+  it("keeps it beside red text about something else, a full workspace", () => {
+    const told = error("workspace_quota");
+    expect(told.banner).not.toBeNull();
+    render(<RunStatus transcript={told} />);
+    expect(screen.getByText(sentence)).toBeVisible();
+  });
+
+  it("keeps the replacement's countdown beside the red text: it says more", () => {
+    const told = {
+      ...error("sandbox_failed"),
+      recovery: { losses: 5, seconds: null, from: null, at: null },
+    };
+    const { container } = render(<RunStatus transcript={told} />);
+    expect(container.querySelector(".environment-status")).toHaveTextContent(
+      /^Environment stopped 5 times;/,
+    );
+  });
+});

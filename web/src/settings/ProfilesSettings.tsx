@@ -23,6 +23,7 @@ import {
 } from "./profile-queries";
 import type { Profile, ProfilesApi } from "./profiles";
 import { RowMenu } from "./RowMenu";
+import { useReadFailed } from "./use-read-failed";
 
 export type { ChoicesApi } from "./profile-queries";
 
@@ -58,9 +59,11 @@ export function ProfilesSettings({
     setNotice(copy);
     void cache.invalidateQueries({ queryKey: PROFILES_KEY });
   };
+  const listFailed = useReadFailed(list, removing !== null);
+  const optionsFailed = useReadFailed(options, removing !== null);
   if (list.isPending || options.isPending)
     return <Skeleton label={t("profiles.loading")} />;
-  if (list.isError || options.isError)
+  if (list.isLoadingError || listFailed || optionsFailed)
     return (
       <LoadFailure
         message={t("profiles.failed")}

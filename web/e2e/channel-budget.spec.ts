@@ -69,7 +69,7 @@ test("WEB-E2E-148 a used-up daily budget says when agents are woken again", asyn
   await page.getByRole("menuitem", { name: "Wake budget…" }).click();
   const dialog = page.getByRole("dialog", { name: "Wake budget" });
   await expect(dialog).toContainText(
-    "2,000,000 of 2,000,000 tokens used today (100 %)",
+    "2,000,000 of 2,000,000 tokens used today (100%)",
   );
   await expect(dialog).toContainText(`It starts again at 0 on ${local}.`);
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(

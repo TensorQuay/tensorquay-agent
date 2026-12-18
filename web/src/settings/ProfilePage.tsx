@@ -96,7 +96,8 @@ export function ProfilePage({
   const { admin, list, options, offered } = useProfiles(me, api, choices);
   if (list.isPending || options.isPending)
     return <Skeleton label={t("profiles.loading")} />;
-  if (list.isError || options.isError)
+  // Only a first read that failed: what is being filled in stays through a later one (WEB-U-624).
+  if (list.isLoadingError || options.isLoadingError)
     return (
       <LoadFailure
         message={t("profiles.failed")}

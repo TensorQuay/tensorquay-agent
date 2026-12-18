@@ -38,6 +38,7 @@ import {
 } from "./SecretBindings";
 import { SecretReads } from "./SecretReads";
 import { SecretReminder } from "./SecretReminder";
+import { useReadFailed } from "./use-read-failed";
 
 const SOURCES: Readonly<Record<string, MessageKey>> = {
   current: "secrets.fromSeed",
@@ -83,8 +84,15 @@ function Secrets({ api }: { api: AdminApi }) {
     enabled: reading !== null,
     retry: false,
   });
+  const failed = useReadFailed(
+    list,
+    adding ||
+      [replacing, deleting, reminding, reading, binding].some(
+        (item) => item !== null,
+      ),
+  );
   if (list.isPending) return <Skeleton label={t("secrets.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("secrets.failed")}

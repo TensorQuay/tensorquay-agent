@@ -262,7 +262,9 @@ export function runPresentation(
     (working
       ? null
       : // Finding T-d: a sleeping environment isn't news in the header; a failed one is.
-        sandbox === "failed"
+        // Not beside the red text that tells the same failed start (WEB-U-616): one failure, told once.
+        sandbox === "failed" &&
+          !(transcript.banner && "failure" in transcript.banner)
         ? t("run.environmentFailed")
         : null);
   if (working)

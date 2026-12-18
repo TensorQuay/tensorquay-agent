@@ -17,6 +17,7 @@ import { Skeleton } from "../ui/Skeleton";
 import type { LimitsApi, TeamSettings } from "./admin/limits";
 import type { RouteItem } from "./admin/routes";
 import { LoadFailure } from "./LoadFailure";
+import { useReadFailed } from "./use-read-failed";
 
 export const TEAM_SETTINGS_KEY = ["admin-agent-teams"];
 /** The Models page's own cache key, so both pages share one read of the routes. */
@@ -70,13 +71,17 @@ export function useHelperSettings(api: LimitsApi) {
  */
 export function HelperSettingRows({
   read,
+  editing,
   onEdit,
 }: {
   read: ReturnType<typeof useHelperSettings>;
+  /** One of them is open to edit. */
+  editing: boolean;
   onEdit: (setting: Setting) => void;
 }) {
   const t = useT();
   const { settings, routes } = read;
+  const failed = useReadFailed(settings, editing);
   if (settings.isPending)
     return (
       <tr>
@@ -85,7 +90,7 @@ export function HelperSettingRows({
         </td>
       </tr>
     );
-  if (settings.isError)
+  if (settings.isLoadingError || failed)
     return (
       <tr>
         <td colSpan={3}>

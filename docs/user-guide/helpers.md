@@ -31,8 +31,8 @@ number again.
   used, and the time left; hold the pointer on the budget for the exact figures. Choose a helper to open it. With
   more than four helpers, the strip ends in "+2" (or however many more), which opens **All helpers**: every helper
   with its state and its last message, and its menu (the three dots) with **Open** and **Stop helper**. On a phone the
-  strip is one line, such as "3 helpers · Budget 20 % used", which opens the same list. Once the team has ended, the
-  strip says how, for example "Finished · 20 % of the budget used", in place of the budget and the time left.
+  strip is one line, such as "3 helpers · Budget 20% used", which opens the same list. Once the team has ended, the
+  strip says how, for example "Finished · 20% of the budget used", in place of the budget and the time left.
 - Team messages show in the lead task's conversation as quiet lines: what the lead asked, and what each helper
   answered or reported. Choose a line to read all of it.
 - The team's steps read as what was done, like any task's steps: on the lead task, "Started a helper: researcher",

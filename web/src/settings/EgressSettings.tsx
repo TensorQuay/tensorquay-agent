@@ -22,6 +22,7 @@ import { EgressPresets, PRESET_COPY, PRESETS_KEY } from "./EgressPresets";
 import { canonicalIpv6 } from "./host-keys/address";
 import { LoadFailure } from "./LoadFailure";
 import { RuleForm } from "./RuleForm";
+import { useReadFailed } from "./use-read-failed";
 
 const KEY = ["admin-egress"];
 const REFUSALS_KEY = ["admin-egress-refusals"];
@@ -132,8 +133,9 @@ function Egress({ api }: { api: EgressApi }) {
         : { edit: null, start: { host: asked.host, ports: String(asked.port) } }
       : null;
   const shown = dialog ?? askedDialog;
+  const failed = useReadFailed(list, shown !== null);
   if (list.isPending) return <Skeleton label={t("egress.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("egress.failed")}

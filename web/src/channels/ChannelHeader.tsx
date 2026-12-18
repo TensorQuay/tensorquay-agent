@@ -102,7 +102,7 @@ export function ChannelHeader({
         )}
         {used !== null && (
           <span className="muted">
-            {/* From 100 % it is used up, never "137 %" (the live check of 21 Nov 2026). */}
+            {/* From 100 % it is used up, never "137%" (the live check of 21 Nov 2026). */}
             {used >= 100
               ? t("channels.budgetUsedUp")
               : t("channels.budgetUsed", { percent: used })}

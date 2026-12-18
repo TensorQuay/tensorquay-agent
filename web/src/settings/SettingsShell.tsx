@@ -213,7 +213,7 @@ function Shell({
               {title}
             </h2>
           )}
-        {session.isError ? (
+        {session.isLoadingError ? (
           <div className="stack">
             <ErrorMessage error={session.error} />
             <Button

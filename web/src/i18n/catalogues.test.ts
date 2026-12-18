@@ -211,3 +211,66 @@ describe("WEB-U-554 one place in the claimed count", () => {
     ]);
   });
 });
+
+/**
+ * The scripts each language is written in, beside Latin (names, units, kept terms) and what every script shares
+ * (digits, punctuation). A new language adds its own.
+ */
+const SCRIPTS: Readonly<Record<string, readonly string[]>> = {
+  en: [],
+  es: [],
+  fr: [],
+  ja: ["Han", "Hiragana", "Katakana"],
+  ko: ["Hangul"],
+  ms: [],
+  ta: ["Tamil"],
+  th: ["Thai"],
+  vi: [],
+  "zh-Hans": ["Han"],
+};
+
+/** The letters of `text` from a script that isn't one of `code`'s own. */
+function strayLetters(code: string, text: string): string[] {
+  const own = ["Latin", "Common", "Inherited", ...(SCRIPTS[code] ?? [])]
+    .map((script) => `\\p{Script_Extensions=${script}}`)
+    .join("");
+  return text.match(new RegExp(`[^${own}]`, "gu")) ?? [];
+}
+
+const LOCALE_FILES = readdirSync(LOCALES).filter((name) =>
+  name.endsWith(".json"),
+);
+
+// WEB-U-606: a translation holds no letters of another language's script, such as a Russian word in a Thai sentence.
+describe("WEB-U-606 every catalogue keeps to its own script", () => {
+  it.each(LOCALE_FILES)("%s", (name) => {
+    const code = name.replace(/\.json$/, "");
+    expect(SCRIPTS, "each language names its scripts").toHaveProperty(code);
+    const { messages } = JSON.parse(
+      readFileSync(join(LOCALES, name), "utf8"),
+    ) as { messages: Record<string, string> };
+    expect(
+      Object.entries(messages).flatMap(([key, text]) => {
+        const stray = strayLetters(code, text);
+        return stray.length > 0 ? [`${key}: ${stray.join("")}`] : [];
+      }),
+    ).toEqual([]);
+  });
+
+  it("finds another script's letters, but not names, digits or punctuation", () => {
+    expect(strayLetters("th", "งานนี้ принадлежит {owner}").join("")).toBe(
+      "принадлежит",
+    );
+    expect(strayLetters("ko", "여기서你是谁")).toEqual(["你", "是", "谁"]);
+    expect(strayLetters("th", "TensorQuay 18.5 — “งาน” 80 %")).toEqual([]);
+    expect(strayLetters("ja", "データ、ー。漢字ひらがな")).toEqual([]);
+  });
+
+  // The script is right and the word wrong: it said "ask the teacher who owns it".
+  it("asks a task's owner in Thai, not a teacher", () => {
+    const thai = JSON.parse(readFileSync(join(LOCALES, "th.json"), "utf8")) as {
+      messages: Record<string, string>;
+    };
+    expect(thai.messages["refuse.forbiddenNext"]).not.toContain("อาจารย์");
+  });
+});

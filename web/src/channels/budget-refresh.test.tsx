@@ -77,7 +77,7 @@ describe("WEB-U-535 the channel's budget stays current, and refusals say why", (
     });
     show(fake.api, pricing.id);
     await vi.waitFor(() =>
-      expect(bar()).toHaveTextContent("Budget 38 % used today"),
+      expect(bar()).toHaveTextContent("Budget 38% used today"),
     );
     await vi.waitFor(() => expect(fake.streams).toHaveLength(1));
     fake.api.channel = () =>
@@ -124,7 +124,7 @@ describe("WEB-U-535 the channel's budget stays current, and refusals say why", (
   });
 
   it.each([
-    [99_800, "Budget 99 % used today"],
+    [99_800, "Budget 99% used today"],
     [100_000, "Budget used up today"],
   ])("floors the share: %i of 100,000 reads “%s”", (spent, words) => {
     header({ wake_budget: 100_000, spent_tokens: spent });

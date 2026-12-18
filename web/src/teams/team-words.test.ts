@@ -55,29 +55,29 @@ describe("WEB-U-221 a helper's state and the team's budget, in words", () => {
         new Date(iso),
       );
     expect(line(400_000, "2026-10-02T11:12:00Z")).toEqual({
-      short: "Budget 20 % used · 1 h 12 min left",
+      short: "Budget 20% used · 1 h 12 min left",
       percent: 20,
       // The share to one decimal and the end's clock time (§13b: "tokens" never appears).
-      exact: `20 % of the team's budget used · Ends at ${ends("2026-10-02T11:12:00Z")}`,
+      exact: `20% of the team's budget used · Ends at ${ends("2026-10-02T11:12:00Z")}`,
     });
-    // Rounded down: 99.97 % is not yet "100 %", in the line or the figures.
+    // Rounded down: 99.97 % is not yet "100%", in the line or the figures.
     expect(line(1_999_400, null)).toEqual({
-      short: "Budget 99 % used",
+      short: "Budget 99% used",
       percent: 99,
-      exact: "99.9 % of the team's budget used",
+      exact: "99.9% of the team's budget used",
     });
     // Under an hour, minutes alone; past the deadline, none left; no deadline, no time.
     expect(line(0, "2026-10-02T10:09:30Z").short).toBe(
-      "Budget 0 % used · 9 min left",
+      "Budget 0% used · 9 min left",
     );
     // Spent may pass the budget by the calls in flight (ADR-0034's S6 contract): the line stops at 100 %, the figures
     // don't.
     expect(line(2_100_000, "2026-10-02T09:00:00Z")).toMatchObject({
-      short: "Budget 100 % used · No time left",
+      short: "Budget 100% used · No time left",
       percent: 100,
     });
-    expect(line(2_100_000, null).exact).toBe("105 % of the team's budget used");
-    expect(line(1_000_000, null).short).toBe("Budget 50 % used");
+    expect(line(2_100_000, null).exact).toBe("105% of the team's budget used");
+    expect(line(1_000_000, null).short).toBe("Budget 50% used");
     for (const spent of [0, 400_000, 2_100_000])
       expect(line(spent, "2026-10-02T11:12:00Z").exact).not.toMatch(/token/i);
   });
@@ -121,19 +121,19 @@ describe("WEB-U-310 an ended team reads as ended", () => {
   ) => endedLine({ state, stopReason, budget }, english);
 
   it("says how it ended and the share it used, never a time left", () => {
-    expect(ended("done")?.short).toBe("Finished · 2 % of the budget used");
+    expect(ended("done")?.short).toBe("Finished · 2% of the budget used");
     expect(ended("deadline")?.short).toBe(
-      "Out of time · 2 % of the budget used",
+      "Out of time · 2% of the budget used",
     );
     expect(ended("idle")?.short).toBe(
-      "Stopped: nothing was happening · 2 % of the budget used",
+      "Stopped: nothing was happening · 2% of the budget used",
     );
     for (const reason of ["stopped", "lead_deleted", "person_disabled", null])
-      expect(ended(reason)?.short).toBe("Stopped · 2 % of the budget used");
+      expect(ended(reason)?.short).toBe("Stopped · 2% of the budget used");
     expect(ended("budget")?.short).toBe("Used its whole budget");
     expect(ended("stopping", "stopping")?.short).toBe("Stopping…");
     // The exact share floors to one decimal, as the running strip's tooltip does: 2.05 % reads 2 %.
-    expect(ended("done")?.exact).toBe("2 % of the team's budget used");
+    expect(ended("done")?.exact).toBe("2% of the team's budget used");
     expect(ended("done")?.short).not.toMatch(/left|token/);
   });
 

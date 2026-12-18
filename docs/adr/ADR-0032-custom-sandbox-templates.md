@@ -104,7 +104,8 @@ manifest.
    (`template_digest`) when it is created or switches environment. Before each new sandbox for it, the gateway moves it to the
    template's current image when its latest run is finished and the template is offered, and records the template version it came
    from (logged at INFO). A security fix, or an upgrade of the built-in templates, so reaches bound conversations without a switch.
-   - A run in progress (running or parked) keeps the image it started with, so a resumed run never changes environment mid-run.
+   - A run in progress keeps the image it started with, also when it goes on in a new sandbox after an interruption, so it never
+     changes environment mid-run. (Runs used to park for an approval as well; none has since ADR-0035.)
    - A template that is not offered keeps the old pin, and a disabled or refused template stays usable by the conversations bound to it.
    - A pin the runtime floor refuses (an upgrade with no offered image to move to) is retired with an `unsupported_protocol` error
      that tells the owner to switch the environment or ask an administrator, never a silently failed sandbox (GW-I-087).

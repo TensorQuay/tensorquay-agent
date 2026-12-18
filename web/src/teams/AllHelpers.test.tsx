@@ -48,14 +48,14 @@ describe("WEB-U-221 All helpers", () => {
     render(
       <AllHelpers
         helpers={helpers}
-        budget="20 % of the team's budget used · Ends at 11:12"
+        budget="20% of the team's budget used · Ends at 11:12"
         onClose={vi.fn()}
         onStop={vi.fn()}
       />,
     );
     const sheet = screen.getByRole("dialog", { name: "All helpers" });
     expect(
-      within(sheet).getByText("20 % of the team's budget used · Ends at 11:12"),
+      within(sheet).getByText("20% of the team's budget used · Ends at 11:12"),
     ).toBeVisible();
   });
 
@@ -206,7 +206,7 @@ describe("WEB-U-221 what each helper is doing", () => {
     expect(row).not.toHaveTextContent("Running a command");
     expect(row).toHaveTextContent(/Reported · /);
     expect(row).toHaveTextContent("North: 4.1 M");
-    expect(row).toHaveTextContent("25 % of the team's work so far");
+    expect(row).toHaveTextContent("25% of the team's work so far");
     expect(row).not.toHaveTextContent(/tokens/);
   });
 
@@ -225,7 +225,7 @@ describe("WEB-U-221 what each helper is doing", () => {
       1200,
     );
     expect(row).toHaveTextContent(
-      "About 25 % of the team's work so far; part of it is estimated",
+      "About 25% of the team's work so far; part of it is estimated",
     );
     expect(row).not.toHaveTextContent(/tokens/);
   });

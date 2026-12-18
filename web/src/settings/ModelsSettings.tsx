@@ -31,6 +31,7 @@ import {
 } from "./RoutePage";
 import { RowMenu } from "./RowMenu";
 import { keyName } from "./secret-copy";
+import { useReadFailed } from "./use-read-failed";
 
 const KEY = ROUTES_KEY;
 const LIST = "/settings/models";
@@ -115,8 +116,9 @@ function Models({ api }: { api: RoutesApi }) {
       : undefined;
   const shown: Open =
     dialog ?? (askedItem ? { check: askedItem, autoRun: true } : null);
+  const failed = useReadFailed(list, shown !== null);
   if (list.isPending) return <Skeleton label={t("models.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("models.failed")}

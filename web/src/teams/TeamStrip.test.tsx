@@ -41,13 +41,11 @@ describe("WEB-U-221 the team strip", () => {
     expect(
       within(strip).getByRole("link", { name: "Reviewer: Stuck" }),
     ).toHaveAttribute("data-tone", "danger");
-    const budget = within(strip).getByText(
-      "Budget 20 % used · 1 h 12 min left",
-    );
+    const budget = within(strip).getByText("Budget 20% used · 1 h 12 min left");
     // The exact figures: the share and the end's clock time, never tokens (§13b).
     expect(budget.closest("[title]")).toHaveAttribute(
       "title",
-      expect.stringMatching(/^20 % of the team's budget used · Ends at /),
+      expect.stringMatching(/^20% of the team's budget used · Ends at /),
     );
     expect(strip).not.toHaveTextContent(/token/i);
     expect(
@@ -106,7 +104,7 @@ describe("WEB-U-221 the team strip", () => {
       />,
     );
     const narrow = screen.getByRole("button", {
-      name: "3 helpers · Budget 20 % used",
+      name: "3 helpers · Budget 20% used",
     });
     expect(narrow.closest(".helpers-strip-narrow")).not.toBeNull();
     fireEvent.click(narrow);
@@ -143,13 +141,13 @@ describe("WEB-U-310 an ended team's strip", () => {
     );
     const strip = screen.getByRole("region", { name: "Helpers" });
     expect(
-      within(strip).getByText("Finished · 20 % of the budget used"),
+      within(strip).getByText("Finished · 20% of the budget used"),
     ).toBeVisible();
     expect(within(strip).queryByRole("meter")).toBeNull();
     expect(strip).not.toHaveTextContent(/left|Ends at/);
     expect(within(strip).getAllByRole("link")).toHaveLength(2);
     expect(strip).toHaveTextContent(
-      "2 helpers · Finished · 20 % of the budget used",
+      "2 helpers · Finished · 20% of the budget used",
     );
   });
 });

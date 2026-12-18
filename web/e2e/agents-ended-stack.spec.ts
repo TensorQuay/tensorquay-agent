@@ -75,12 +75,12 @@ test("WEB-E2E-062 an ended team reads as ended: the strip says how, the count is
   // The lead's strip says how it ended and what share it used, with no meter and no time left.
   await page.goto(`/c/${encodeURIComponent(leadId)}`);
   await expect(strip.locator(".helpers-budget")).toHaveText(
-    /^Stopped · \d+ % of the budget used$/,
+    /^Stopped · \d+% of the budget used$/,
     { timeout: afterStart(30_000) },
   );
   await expect(strip.locator(".helpers-budget")).toHaveAttribute(
     "title",
-    /^[\d.]+ % of the team's budget used$/,
+    /^[\d.]+% of the team's budget used$/,
   );
   await expect(strip.getByRole("meter")).toHaveCount(0);
   await expect(strip).not.toContainText("Ends at");

@@ -43,7 +43,7 @@ describe("WEB-U-222 the team's end note", () => {
     ).toBeVisible();
     expect(card).toHaveTextContent(
       // Shares of the team's use, never the word tokens (PRD §12 item 11): the lead task's is what the helpers didn't use.
-      "Share of the work: Researcher 48 %, Reviewer 12 %, the lead task 40 %",
+      "Share of the work: Researcher 48%, Reviewer 12%, the lead task 40%",
     );
     // Each helper's count in words, by the language's plural rule.
     expect(card).toHaveTextContent(
@@ -165,7 +165,7 @@ describe("WEB-U-394 a budget end and the budget notices say what happens next", 
         english,
       );
     expect(line("budget_80")).toBe(
-      "The team has used 80 % of its budget. Each helper was asked to report what it has.",
+      "The team has used 80% of its budget. Each helper was asked to report what it has.",
     );
     expect(line("budget_helpers_stopped")).toBe(
       "The helpers stop at their next step: the rest of the budget is the lead's, to write up.",

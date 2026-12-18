@@ -100,7 +100,7 @@ describe("WEB-U-222 team messages as quiet lines", () => {
       { kind: "member_queued", member: "Reviewer", position: 1 },
       "Reviewer is waiting for a slot (next).",
     ],
-    [{ kind: "budget_80" }, "The team has used 80 % of its budget."],
+    [{ kind: "budget_80" }, "The team has used 80% of its budget."],
     [{ kind: "deadline_near" }, "The team's time is nearly up."],
     [{ kind: "something_new" }, "The team has news for the lead."],
   ])("words a notice of kind %j", (notice, words) => {

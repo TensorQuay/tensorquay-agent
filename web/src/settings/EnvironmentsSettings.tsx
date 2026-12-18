@@ -38,6 +38,7 @@ import { EnvironmentRootfsMissing } from "./EnvironmentRootfsMissing";
 import { LoadFailure } from "./LoadFailure";
 import { RowMenu } from "./RowMenu";
 import { hasScanLimit, SecretFiles, secretFilesWords } from "./SecretFiles";
+import { useReadFailed } from "./use-read-failed";
 import { WhereTasksRun } from "./WhereTasksRun";
 
 const KEY = ENVIRONMENTS_KEY;
@@ -124,8 +125,9 @@ function Environments({ api }: { api: TemplatesApi }) {
     pendingSince.current = null;
     void cache.invalidateQueries({ queryKey: KEY });
   };
+  const failed = useReadFailed(list, dialog !== null);
   if (list.isPending) return <Skeleton label={t("environments.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("environments.failed")}

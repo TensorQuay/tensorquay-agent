@@ -18,6 +18,7 @@ import {
   message,
 } from "../test/channels";
 import { settleLazy } from "../test/lazy";
+import { readAgain } from "../test/read-again";
 
 import { ChannelPage } from "./ChannelPage";
 import type { ChannelsApi } from "./contract";
@@ -492,7 +493,7 @@ describe("WEB-U-063 the channel page", () => {
       [500, "internal"],
     ] as const) {
       read.mockRejectedValueOnce(new ApiError(status, code, "x"));
-      await act(() => cache.refetchQueries({ queryKey: key }));
+      await readAgain(cache, key);
       expect(cache.getQueryState(key)?.status).toBe("error");
       expect(screen.getByLabelText("Your message")).toBe(box);
       expect(box).toHaveValue("Not sent yet");
@@ -504,12 +505,12 @@ describe("WEB-U-063 the channel page", () => {
       [403, "forbidden"],
     ] as const) {
       read.mockRejectedValueOnce(new ApiError(status, code, "x"));
-      await act(() => cache.refetchQueries({ queryKey: key }));
+      await readAgain(cache, key);
       expect(
         await screen.findByRole("link", { name: "Go to channels" }),
       ).toBeVisible();
       expect(screen.queryByLabelText("Your message")).toBeNull();
-      await act(() => cache.refetchQueries({ queryKey: key }));
+      await readAgain(cache, key);
       expect(await screen.findByLabelText("Your message")).toBeVisible();
     }
   });

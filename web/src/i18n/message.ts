@@ -19,7 +19,7 @@ type Node =
  * UI-GUIDELINES §10: numbers group thousands with U+202F NARROW NO-BREAK SPACE in every language: as narrow as a thin
  * space, but a line never breaks inside a number (WEB-U-354).
  */
-const GROUP_SPACE = "\u202f";
+export const GROUP_SPACE = "\u202f";
 const MAX_PATTERN_LENGTH = 2000;
 
 class Parser {

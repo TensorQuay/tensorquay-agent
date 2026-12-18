@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/error";
@@ -64,6 +64,19 @@ function show(api: SandboxBackendApi) {
       <WhereTasksRun api={api} />
     </QueryClientProvider>,
   );
+  return cache;
+}
+/** The page reads the choice again, and it can't be read. */
+async function unreachable(cache: QueryClient, api: ReturnType<typeof fake>) {
+  api.sandboxBackend.mockClear();
+  api.sandboxBackend.mockRejectedValueOnce(
+    new ApiError(502, "invalid_response", "x"),
+  );
+  await act(async () => {
+    await cache.refetchQueries();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(api.sandboxBackend).toHaveBeenCalledOnce();
 }
 
 const save = () => screen.getByRole("button", { name: "Save" });
@@ -200,6 +213,78 @@ describe("WEB-U-555 where tasks run", () => {
     expect(screen.queryByRole("button", { name: "Build them now" })).toBeNull();
   });
 
+  // WEB-U-631: after an upgrade the gateway builds the file systems by itself as it starts. A page opened a moment
+  // before that went on saying "Not ready" for as long as it stayed open, and offered to build what was built.
+  it("says by itself that an environment is ready once the gateway has built it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const at = (rootfs: "missing" | "building" | "ready") =>
+        backend({
+          firecracker: READY,
+          environments: [{ name: "minimal", display_name: "Minimal", rootfs }],
+        });
+      const api = fake(at("missing"));
+      show(api);
+      const waiting = await screen.findByText(
+        /^Not ready for microVMs yet: Minimal\./,
+      );
+      api.sandboxBackend.mockResolvedValue(at("building"));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(waiting).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/^Building the microVM file system for: Minimal\./),
+      ).toBeVisible();
+      api.sandboxBackend.mockResolvedValue(at("ready"));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(screen.queryByText(/Minimal/)).toBeNull();
+      // All ready: the page asks no more.
+      const asked = api.sandboxBackend.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(api.sandboxBackend).toHaveBeenCalledTimes(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on asking after a build that failed only if another one waits", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = fake(
+        backend({
+          firecracker: READY,
+          environments: [
+            { name: "data", display_name: "Data", rootfs: "failed" },
+          ],
+        }),
+      );
+      show(api);
+      await screen.findByText(/^The last build failed for: Data\./);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(api.sandboxBackend).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks once on a computer that can't run microVMs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = fake(
+        backend({
+          environments: [
+            { name: "minimal", display_name: "Minimal", rootfs: "missing" },
+          ],
+        }),
+      );
+      show(api);
+      await screen.findByRole("radio", { name: "Docker containers" });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(api.sandboxBackend).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clears a saved choice when the backend the file names is picked, after a confirm; there is no third option", async () => {
     const api = fake(
       backend({
@@ -262,5 +347,69 @@ describe("WEB-U-555 where tasks run", () => {
       { default: "firecracker", version: 3 },
       expect.any(String),
     );
+  });
+});
+
+// Found in review on 16 Dec 2026: the page reads the choice again every few seconds while an environment waits or builds,
+// and one failed read, as while the gateway restarts, took the choice just made and its question away.
+describe("WEB-U-633 a choice not yet saved", () => {
+  const FAILED = "Couldn't read where tasks run.";
+  it("stays with its question while the choice can't be read again, and is saved then", async () => {
+    const api = fake(backend({ version: 3, firecracker: READY }));
+    const cache = show(api);
+    const microvms = await screen.findByRole("radio", {
+      name: "microVMs (Firecracker)",
+    });
+    fireEvent.click(microvms);
+    await unreachable(cache, api);
+    expect(screen.getByRole("radio", { name: "microVMs (Firecracker)" })).toBe(
+      microvms,
+    );
+    expect(microvms).toBeChecked();
+    expect(screen.queryByText(FAILED)).toBeNull();
+    fireEvent.click(save());
+    const dialog = screen.getByRole("dialog");
+    await unreachable(cache, api);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(api.putSandboxBackend).toHaveBeenCalledWith(
+      { default: "firecracker", version: 3 },
+      expect.any(String),
+    );
+    expect(
+      screen.getByRole("radio", { name: "microVMs (Firecracker)" }),
+    ).toBeChecked();
+    expect(save()).toBeDisabled();
+  });
+
+  it("with nothing chosen, the section says that it couldn't be read, and Try again reads it", async () => {
+    const api = fake(backend({ firecracker: READY }));
+    const cache = show(api);
+    await screen.findByRole("radio", { name: "Docker containers" });
+    await unreachable(cache, api);
+    expect(screen.getByText(FAILED)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("radio", { name: "Docker containers" }),
+    ).toBeChecked();
+  });
+
+  it("gives way to a newer choice that somebody else saved", async () => {
+    const api = fake(backend({ version: 3, firecracker: READY }));
+    const cache = show(api);
+    fireEvent.click(
+      await screen.findByRole("radio", { name: "microVMs (Firecracker)" }),
+    );
+    await api.putSandboxBackend({ default: null, version: 3 }, "theirs");
+    await act(async () => {
+      await cache.refetchQueries();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(
+      screen.getByRole("radio", { name: "Docker containers" }),
+    ).toBeChecked();
   });
 });

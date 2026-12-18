@@ -67,7 +67,8 @@ function Route({ api, name }: { api: RoutesApi; name: string | null }) {
     cache.removeQueries({ queryKey: ROUTE_OPEN_KEY, exact: true });
   }, [cache]);
   if (list.isPending) return <Skeleton label={t("models.loading")} />;
-  if (list.isError)
+  // Only a first read that failed: what is being filled in stays through a later one (WEB-U-624).
+  if (list.isLoadingError)
     return (
       <LoadFailure
         message={t("models.failed")}

@@ -2,6 +2,10 @@
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+/* The usual gap between the red text and what it stands between, and its left edge on the transcript's (WEB-E2E-178). */
+.conversation-page > .error-message {
+  padding: var(--space-2) var(--space-1);
+}
 .page-heading {
   display: flex;
   flex-wrap: wrap;
@@ -977,6 +981,19 @@ textarea.composer-input {
 }
 .conversation-status .environment-status > span::before {
   content: "· ";
+}
+/* A finished run's status shows no word (WEB-U-495): then it keeps no room, and the clause needs no dot before it. */
+.conversation-status
+  > [role="group"]:not([data-short]):has(+ .environment-status):has(
+    > .sr-only
+  ) {
+  min-width: 0;
+}
+.conversation-status
+  > [role="group"]:not([data-short]):has(> .sr-only)
+  + .environment-status
+  > span::before {
+  content: none;
 }
 .conversation-status [data-tone="info"] {
   color: var(--info);
