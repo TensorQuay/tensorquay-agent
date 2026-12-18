@@ -756,7 +756,11 @@ Rules:
   on the conversation's client stream, at most once per host and port per minute; the web writes its own copy from the
   code and target.
 - **Reaper and reconciliation:** a periodic task applies the rules in §4.4; on start-up it lists backend sandboxes,
-  reconciles with the table, and destroys orphans.
+  reconciles with the table, and destroys orphans. The gateway starts however many it finds: a sandbox that runs keeps
+  its place even above `max_live`, and an open run without one waits in the admission queue with the messages, by the
+  queue's order: the person with the fewest running sandboxes first, then whoever began to wait first (GW-I-478). On a
+  shared workspace only stored messages count as waiting before another, so a task there that always has a turn queued
+  can keep such a run waiting.
 - **Metrics:** Prometheus counters and histograms for runs, events, relay latency, provider errors, sandbox states.
 
 ## 11. Web UI (`web/`)

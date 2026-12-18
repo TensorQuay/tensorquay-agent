@@ -146,7 +146,7 @@ impl SandboxManager {
             if state != "active" {
                 return Err(GatewayError::Conflict("conversation_deleted"));
             }
-            if needs_work && !Self::still_waiting(&mut tx, id).await? {
+            if needs_work && !self.still_waiting(&mut tx, id).await? {
                 return Ok(false);
             }
             // A new instance cannot start until the retiring owner has released the record, or while the work
@@ -160,21 +160,27 @@ impl SandboxManager {
         .await
     }
 
-    /// Whether the conversation still has queued work, under the admission lock: the conversation's lock, then the
-    /// admission lock, as `mark_closing` takes them (`admit` takes the admission lock again, which a transaction
-    /// already holding it passes).
+    /// Whether the conversation still has queued work, or an open run in the line (GW-I-478), under the admission lock:
+    /// the conversation's lock, then the admission lock, as `mark_closing` takes them (`admit` takes the admission lock
+    /// again, which a transaction already holding it passes).
     async fn still_waiting(
+        &self,
         tx: &mut Transaction<'_, Postgres>,
         id: Uuid,
     ) -> Result<bool, GatewayError> {
         crate::db::queue(tx, crate::db::Queue::Key(74_271_012)).await?;
-        Ok(sqlx::query_scalar!(
+        let queued = sqlx::query_scalar!(
             "SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')",
             id
         )
         .fetch_one(&mut **tx)
         .await?
-        .unwrap_or(false))
+        .unwrap_or(false);
+        Ok(queued
+            || (self.in_line(id)
+                && crate::events::run_activity(&mut **tx, id)
+                    .await?
+                    .unfinished()))
     }
 
     pub(super) async fn mark_closing(

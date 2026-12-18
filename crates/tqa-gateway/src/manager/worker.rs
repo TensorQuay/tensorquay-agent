@@ -40,10 +40,13 @@ impl SandboxManager {
     }
 
     async fn supervise(self: Arc<Self>, id: ConversationId, slot: Arc<Slot>) {
+        let since = self.leaves_the_line(&id);
         let outcome = self.run(&id, &slot).await;
-        if matches!(outcome, Err(GatewayError::Busy)) {
-            // Waiting for a slot, or for the retiring owner to leave: the work stays queued.
-            self.nudge_admission();
+        let waits = matches!(outcome, Err(GatewayError::Busy));
+        if waits {
+            // Waiting for a slot, or for the retiring owner to leave: its messages stay queued, and a run of its own
+            // that is still open waits in the same line (GW-I-478), where it stood before if it stood there.
+            self.stands_in_line(&id, since);
         } else if let Err(error) = outcome
             && !self.services.cancel.is_cancelled()
             && self.failed(&id, &slot, &error).await.is_err()
@@ -57,6 +60,10 @@ impl SandboxManager {
             self.retire_later(id.clone(), slot.clone(), super::teardown::Then::Idle);
         }
         slot.running.store(false, Ordering::Release);
+        if waits {
+            // Only now: a pass that found the worker still marked as running would start none.
+            self.nudge_admission();
+        }
     }
 
     async fn run(

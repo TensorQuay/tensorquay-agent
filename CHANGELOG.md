@@ -5,6 +5,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Fixed
+
+- **The gateway always starts, however many tasks want to go on (GW-I-478, GW-U-264, GW-U-265).** When more tasks had
+  an unfinished run than `[sandbox] max_live` has places, or `max_live` had been lowered below the number of running
+  sandboxes, the gateway stopped at its start with "gateway capacity is temporarily unavailable", and at every start
+  after that, until `max_live` was raised. Now every sandbox that runs keeps its place, and the other tasks wait for one
+  and go on by themselves, in the same queue as messages: the person with the fewest running sandboxes first, then
+  whoever began to wait first. The same holds for a task over its person's `per_user`, and for one whose sandbox reached
+  its lifetime while somebody else took the place: both used to stand still until someone wrote to them. Known limit:
+  where tasks share a workspace, one that always has its next turn queued can keep another's unfinished run waiting.
+
 ## 18.5.0 (17 December 2026)
 
 A feature release. A task can now wait for something and wake itself: the agent starts a watcher, and each new line
