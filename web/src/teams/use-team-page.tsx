@@ -99,7 +99,8 @@ export function useTeamPage({
       setReconnects((count) => count + 1);
     was.current = connection;
   }, [connection]);
-  const { team, messages } = useTeam(conversation.id, lead, live, reconnects);
+  const { team, messages, teamUnread, messagesUnread, tryTeam, tryMessages } =
+    useTeam(conversation.id, lead, live, reconnects);
   // A helper waiting its turn on the lead's files names the task using them (WEB-U-419): the files' lease, read again
   // when the team changes, as the next task takes them.
   const files = useQuery({
@@ -127,8 +128,7 @@ export function useTeamPage({
     : team.data.state !== "running"
       ? null
       : team.data.waiting_for_you?.seq;
-  const { refetch: rereadLog } = messages;
-  const unreadable = lead && messages.isError;
+  const unreadable = lead && messagesUnread;
   const state = team.data?.state;
   // A message to a lead while its team runs goes at its next check of the team (WEB-U-402, GW-I-307); kept while
   // nothing it depends on changes, so the page's store isn't set on every render.
@@ -136,10 +136,19 @@ export function useTeamPage({
     () => heldForLead({ lead, state, runOver }, t),
     [lead, state, runOver, t],
   );
+  // The messages the page holds stay while a later read fails (WEB-U-640).
+  const held = useMemo(
+    () =>
+      lead && messages.data
+        ? teamLines(messages.data, viewer, open, state, team.data?.helpers)
+        : NO_LINES,
+    [lead, messages.data, viewer, open, state, team.data?.helpers],
+  );
   const lines = useMemo(
     () =>
       unreadable
         ? [
+            ...held,
             {
               // After every turn, where the log would end: a log that can't be read is said, never left out.
               key: "team-unreadable",
@@ -151,7 +160,7 @@ export function useTeamPage({
                   <Button
                     variant="ghost"
                     className="team-log-retry"
-                    onClick={() => void rereadLog()}
+                    onClick={() => void tryMessages()}
                   >
                     {t("common.tryAgain")}
                   </Button>
@@ -159,20 +168,8 @@ export function useTeamPage({
               ),
             },
           ]
-        : lead && messages.data
-          ? teamLines(messages.data, viewer, open, state, team.data?.helpers)
-          : NO_LINES,
-    [
-      unreadable,
-      lead,
-      messages.data,
-      viewer,
-      open,
-      state,
-      team.data?.helpers,
-      t,
-      rereadLog,
-    ],
+        : held,
+    [unreadable, held, t, tryMessages],
   );
   const [problem, setProblem] = useState<MessageKey | null>(null);
   // A stopping or ended team waits for no one: the message box is the lead's own again (ADR-0034 S6).
@@ -287,13 +284,13 @@ export function useTeamPage({
         onStopTeam={() => setStopping(true)}
       />
     );
-  else if (lead && team.isError)
+  else if (lead && teamUnread)
     bar = (
       // §13b: in the strip's place, with Try again.
       <p className="type-small muted">
         {t("team.loadFailed")}
         {sentenceGap(t.locale)}
-        <Button variant="ghost" onClick={() => void team.refetch()}>
+        <Button variant="ghost" onClick={() => void tryTeam()}>
           {t("common.tryAgain")}
         </Button>
       </p>

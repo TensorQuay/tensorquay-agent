@@ -23,7 +23,7 @@ import time
 import tomllib
 import urllib.error
 
-from soak_audit import require
+from soak_audit import AuditError, require, timestamp_seconds
 from soak_mix_audit import (COUNTS, desktop_leftovers, end_problems, own_sandboxes, sample_problems,
                             team_leftovers)
 import soak_stack
@@ -279,12 +279,34 @@ def event_kind(item):
     return event.get("type", item.get("type"))
 
 
+def outage_record(events, windows):
+    """The product's own record in a task's events that a database outage cut its work short, or None: a run that ended
+    run.failed once its model calls had spent their retries on 503 store_unavailable (GW-E-020, as the slots' audit
+    allows), or a tool call that ended so after a minute of them. Its own time must lie in an outage's window, and no
+    run of the task may still be going: an outage never excuses a run that hangs."""
+    going, found = set(), None
+    for item in events:
+        event, kind = item.get("event") or {}, event_kind(item)
+        run = item.get("run_id") or event.get("run_id")
+        if kind == "run.started":
+            going.add(run)
+        elif kind in ("run.completed", "run.failed", "run.cancelled"):
+            going.discard(run)
+        text = (event.get("reason") if kind == "run.failed" and event.get("code") == "provider_error"
+                else event.get("content") if kind == "tool.result" and event.get("status") == "error" else None) or ""
+        if (text.startswith(("gateway.store_unavailable ", "store_unavailable:"))
+                and any(start <= timestamp_seconds(item["ts"]) <= end for start, end in windows)):
+            found = found or {"type": kind, "run_id": run, "ts": item["ts"], "text": text[:200]}
+    return None if going else found
+
+
 class Lane:
     """One conversation at a time: waiting for its start, running until it ends and is judged, then settling after its
     delete. Times are the soak's seconds since the chaos started."""
     kind = None
 
-    def __init__(self, api, every_seconds, start, log, disk_windows=lambda: (), wall=time.time):
+    def __init__(self, api, every_seconds, start, log, disk_windows=lambda: (), wall=time.time,
+                 database_windows=lambda: ()):
         self.api, self.every, self.log = api, every_seconds, log
         self.state, self.next_start, self.next_poll = "waiting", start + FIRST_START_SECONDS, start
         self.count, self.records, self.retries = 0, [], 0
@@ -292,6 +314,8 @@ class Lane:
         self.resent = set()
         # The soak's disk-full windows (wall-clock) and the clock that places a conversation among them.
         self.disk_windows, self.wall, self.opened_at = disk_windows, wall, None
+        # The soak's database outages (wall-clock), and the rounds one cut short, which never count as done.
+        self.database_windows, self.cut, self.counted = database_windows, [], True
 
     def idle(self):
         return self.state == "waiting"
@@ -304,7 +328,7 @@ class Lane:
             if draining or paused or now < self.next_start:
                 return
         elif paused or now < self.next_poll:
-            self.check_deadline(now)
+            self.check_deadline(now, paused)
             return
         self.next_poll = now + POLL_SECONDS
         try:
@@ -317,11 +341,50 @@ class Lane:
         if self.state != "waiting":
             self.check_deadline(now)
 
-    def check_deadline(self, now):
+    def check_deadline(self, now, paused=False):
         """Past its bound the lane fails; only then is the message built (a settling lane's names what is left, which
-        takes a probe)."""
-        if now >= self.deadline:
-            require(False, self.overdue())
+        takes a probe). A running round is judged once the database can be read, within SETTLE_SECONDS more: one that
+        an outage cut short is set aside."""
+        if now < self.deadline:
+            return
+        if self.state == "running":
+            if paused:
+                return
+            try:
+                if self.set_aside(now):
+                    return
+            except Exception as error:
+                if not transient(error):
+                    raise
+                if now < self.deadline + SETTLE_SECONDS:
+                    return
+        require(False, self.overdue())
+
+    def tasks(self):
+        """The conversations of the round."""
+        return [self.conversation]
+
+    def set_aside(self, now):
+        """Whether a database outage cut this round short by the product's own record (`outage_record`): it is then
+        deleted and must settle as any round, is listed in the report, and the lane goes on with its next."""
+        windows = self.database_windows()
+        if not windows:
+            return False
+        records = [outage_record([item for page in self.api.stored(task) for item in page], windows)
+                   for task in self.tasks()]
+        record = next((record for record in records if record is not None), None)
+        if record is None:
+            return False
+        self.remove()
+        cut = {"conversation": self.conversation, "number": self.count, "seconds": round(now - self.started, 1),
+               "record": record}
+        self.cut.append(cut)
+        self.settle(now, cut, counted=False)
+        self.log("mix_cut", lane=self.kind, record=cut)
+        return True
+
+    def settle(self, now, record, counted=True):
+        self.record, self.counted, self.state, self.deadline = record, counted, "settling", now + SETTLE_SECONDS
 
     def overdue(self):
         if self.state == "running":
@@ -344,17 +407,23 @@ class Lane:
         elif self.state == "running":
             if self.resend_dropped():
                 return
-            record = self.ended()
+            try:
+                record = self.ended()
+            except AuditError:
+                if self.set_aside(now):
+                    return
+                raise
             if record is not None:
                 record.update(conversation=self.conversation, number=self.count, seconds=round(now - self.started, 1))
                 self.remove()
-                self.record, self.state, self.deadline = record, "settling", now + SETTLE_SECONDS
+                self.settle(now, record)
                 self.log("mix_ended", lane=self.kind, record=record)
         else:
             problems = self.leftovers(self.api.mix_probe(self.helpers()))
             if not problems:
                 self.record["settle_seconds"] = round(now - self.started - self.record["seconds"], 1)
-                self.records.append(self.record)
+                if self.counted:
+                    self.records.append(self.record)
                 self.log("mix_settled", lane=self.kind, conversation=self.conversation)
                 self.state, self.count = "waiting", self.count + 1
                 self.next_start = max(self.started + self.every, now)
@@ -366,13 +435,18 @@ class Lane:
         run's verdict (`ended` judges it), and a slow start is waited for within the conversation's bound: no timer and
         no reading of the sandbox's state sends anything (the 24 h run of 14 Nov 2026 ended on a first start that
         failed under an engine stall, with nothing sent again)."""
-        for item in self.api.request(self.path() + "/messages/queued")["items"]:
+        return self.resend_from(self.conversation, self.message())
+
+    def resend_from(self, conversation, text):
+        """Sends `text` to `conversation` again for the first dropped record of a start failure not sent again yet."""
+        path = "/api/v1/conversations/" + conversation
+        for item in self.api.request(path + "/messages/queued")["items"]:
             if (item.get("state") == "dropped" and item.get("reason") in START_FAILED_REASONS
                     and item["id"] not in self.resent):
                 self.resent.add(item["id"])
-                self.api.request(self.path() + "/messages", {"text": self.message(), "attachments": []})
+                self.api.request(path + "/messages", {"text": text, "attachments": []})
                 self.retries += 1
-                self.log("mix_retry", lane=self.kind, conversation=self.conversation, error=item["reason"])
+                self.log("mix_retry", lane=self.kind, conversation=conversation, error=item["reason"])
                 return True
         return False
 
@@ -394,8 +468,8 @@ class Lane:
 class TeamLane(Lane):
     kind = "team"
 
-    def __init__(self, api, every_seconds, start, log):
-        super().__init__(api, every_seconds, start, log)
+    def __init__(self, api, every_seconds, start, log, **faults):
+        super().__init__(api, every_seconds, start, log, **faults)
         self.seen = {}  # every helper conversation seen, by the lead it served
 
     def create(self):
@@ -403,6 +477,9 @@ class TeamLane(Lane):
 
     def message(self):
         return "{} {}: two helpers each write and report a file, then end the team.".format(TEAM_PHRASE, self.count)
+
+    def tasks(self):
+        return [self.conversation] + sorted(self.seen.get(self.conversation, set()))
 
     def helpers(self):
         return {conversation for members in self.seen.values() for conversation in members}
@@ -484,8 +561,8 @@ class WatchLane(Lane):
     Stop watchers. Two tasks a round: the watching task (the lane's conversation) and its inbox."""
     kind = "watcher"
 
-    def __init__(self, api, every_seconds, start, log, backends=("docker",)):
-        super().__init__(api, every_seconds, start, log)
+    def __init__(self, api, every_seconds, start, log, backends=("docker",), **faults):
+        super().__init__(api, every_seconds, start, log, **faults)
         self.backends, self.inbox, self.backend, self.stopped = backends, None, None, False
         # The round whose inbox is made and asked to wait: a fault after either step never makes a second inbox.
         self.inbox_round, self.inbox_waits = None, False
@@ -500,9 +577,22 @@ class WatchLane(Lane):
             self.inbox_round, self.inbox_waits = self.count, False
         if not self.inbox_waits:
             self.api.request("/api/v1/conversations/{}/messages".format(self.inbox),
-                             {"text": "{} {}: wait for a message.".format(INBOX_PHRASE, self.count), "attachments": []})
+                             {"text": self.wait(), "attachments": []})
             self.inbox_waits = True
         return self.api.create_conversation({"title": WATCH_TITLE, "model_route": MIX_ROUTE}, self.backend)["id"]
+
+    def wait(self):
+        return "{} {}: wait for a message.".format(INBOX_PHRASE, self.count)
+
+    def resend_dropped(self):
+        """The inbox's wait as well as the watching task's message: a start failure that drops the wait leaves the inbox
+        without its phrase, its first turn becomes the watching task's message, and the fake model has no reply for a
+        task whose first message names none (the 24 h run of 15 Dec 2026 ended so at 5 h 18 min, under an engine
+        stall). A person sends a message "Not sent, because the environment couldn't start" again."""
+        return self.resend_from(self.inbox, self.wait()) or super().resend_dropped()
+
+    def tasks(self):
+        return [self.conversation, self.inbox]
 
     def remove(self):
         """The inbox, then the watching task; an inbox already deleted (a fault met the second delete) is gone."""
@@ -562,9 +652,10 @@ class WatchLane(Lane):
 class MixRun:
     """The lanes a run asked for, the audit's samples and its end check."""
 
-    def __init__(self, options, api, log, clock=time.monotonic, sleep=time.sleep, disk_windows=lambda: ()):
+    def __init__(self, options, api, log, clock=time.monotonic, sleep=time.sleep, disk_windows=lambda: (),
+                 database_windows=lambda: ()):
         self.options, self.api, self.log, self.clock, self.sleep = options, api, log, clock, sleep
-        self.disk_windows = disk_windows
+        self.disk_windows, self.faults = disk_windows, {"database_windows": database_windows}
         self.lanes, self.samples, self.next_sample, self.missed_samples = [], 0, 0.0, 0
         self.start_counts = self.high_water = self.sessions = None
         self.thread, self.failure, self.stopping = None, None, threading.Event()
@@ -578,13 +669,14 @@ class MixRun:
         require(not problems, "the mix's counts before the first lane conversation: " + "; ".join(problems))
         self.high_water = dict(self.start_counts)
         if self.options.teams:
-            self.lanes.append(TeamLane(self.api, self.options.teams_every * 60, now, self.log))
+            self.lanes.append(TeamLane(self.api, self.options.teams_every * 60, now, self.log, **self.faults))
         if self.options.desktops:
             self.lanes.append(DesktopLane(self.api, self.options.desktops_every * 60, now, self.log,
-                                          disk_windows=self.disk_windows))
+                                          disk_windows=self.disk_windows, **self.faults))
         if self.options.watchers:
             backends = ("docker", "firecracker") if getattr(self.api, "backend", "docker") == "beside" else ("docker",)
-            self.lanes.append(WatchLane(self.api, self.options.watchers_every * 60, now, self.log, backends))
+            self.lanes.append(WatchLane(self.api, self.options.watchers_every * 60, now, self.log, backends,
+                                        **self.faults))
         self.log("mix_started", counts=self.start_counts, max_sessions=self.sessions)
 
     def probe(self):
@@ -669,7 +761,7 @@ class MixRun:
                    "missed_samples": self.missed_samples, "max_sessions": self.sessions}
         for lane in self.lanes:
             summary[lane.kind + "s"] = {"conversations": len(lane.records), "retries": lane.retries,
-                                        "records": lane.records}
+                                        "records": lane.records, "cut": lane.cut}
         for name in ("teams", "desktops", "watchers"):
-            summary.setdefault(name, {"conversations": 0, "retries": 0, "records": []})
+            summary.setdefault(name, {"conversations": 0, "retries": 0, "records": [], "cut": []})
         return summary

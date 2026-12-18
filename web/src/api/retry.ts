@@ -13,3 +13,23 @@ export function retryCutRead(failures: number, error: Error): boolean {
 export function cutReadDelay(attempt: number): number {
   return 250 * 2 ** attempt;
 }
+
+/**
+ * Whether a read that nothing else would repeat is tried again by itself (WEB-U-640, WEB-U-641), four times at most:
+ * only after a fault that passes, which is a cut connection, no answer in time, or a server's own error (5xx). A
+ * refusal and an answer that can't be read stay as they are: asking again changes neither.
+ */
+export function retryPassing(failures: number, error: Error): boolean {
+  return (
+    failures < 4 &&
+    error instanceof ApiError &&
+    (error.status >= 500 ||
+      error.code === "network" ||
+      error.code === "timeout")
+  );
+}
+
+/** The wait before such a read is tried again: 1, 2, 4, then 8 s. */
+export function passingDelay(attempt: number): number {
+  return 1_000 * 2 ** attempt;
+}

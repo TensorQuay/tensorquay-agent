@@ -613,5 +613,44 @@ class StartupLogTests(unittest.TestCase):
             self.assertFalse((Path(out) / "startup.log").exists())
 
 
+class EmptyAnswerTests(unittest.TestCase):
+    """The person's Stop watchers answers 202 with no body (openapi.json); 18.5.0's first soak read it as JSON and the
+    whole run stopped 2 min in ("Expecting value: line 1 column 1"). The watcher lane's fake had answered {}."""
+
+    def serve(self, status, body):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        stack = soak_stack.Stack.__new__(soak_stack.Stack)
+        stack.origin = "http://127.0.0.1:{}".format(server.server_address[1])
+        stack.client = soak_stack.urllib.request.build_opener()
+        stack.cookie, stack.account = None, None
+        return stack
+
+    def test_an_accepted_answer_with_no_body_is_read_as_empty(self):
+        stack = self.serve(202, b"")
+        self.assertEqual(stack.request("/api/v1/conversations/c/watchers/stop", {}), {})
+
+    def test_an_ok_answer_with_no_body_still_fails(self):
+        stack = self.serve(200, b"")
+        with self.assertRaises(ValueError):
+            stack.request("/api/v1/conversations/c/messages", {"text": "x"})
+
+
 if __name__ == "__main__":
     unittest.main()

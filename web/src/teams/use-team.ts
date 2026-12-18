@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { api } from "../api/client";
+import { passingDelay, retryPassing } from "../api/retry";
 import type { TeamMessage } from "../protocol/generated/api";
 
 import { readTeam, readTeamMessages } from "./requests";
@@ -27,7 +28,8 @@ async function readAfter(id: string, after: number, signal: AbortSignal) {
 /**
  * A task's agent team and its message log (ADR-0034 S6, WEB-U-229), while the task is in one and teams are on. Read
  * once when the page opens; then `live` (the stream's latest team.changed) says what moved: a higher version reads the
- * team again, a higher last seq reads only the messages after the ones held. A reconnect reads both once.
+ * team again, a higher last seq reads only the messages after the ones held. A reconnect reads both once. A read that
+ * fails in passing is tried again (WEB-U-640).
  */
 export function useTeam(
   id: string,
@@ -40,7 +42,8 @@ export function useTeam(
     queryKey: teamKey(id),
     queryFn: ({ signal }) => readTeam(api, id, signal),
     enabled,
-    retry: false,
+    retry: retryPassing,
+    retryDelay: passingDelay,
   });
   const messages = useQuery({
     queryKey: teamMessagesKey(id),
@@ -55,21 +58,31 @@ export function useTeam(
       return fresh.length ? [...held, ...fresh] : held;
     },
     enabled,
-    retry: false,
+    retry: retryPassing,
+    retryDelay: passingDelay,
   });
   const version = team.data?.version;
   const held = messages.data?.at(-1)?.seq ?? 0;
   const { refetch: rereadTeam } = team;
   const { refetch: rereadMessages } = messages;
+  const changed = live ? `${live.version}:${live.lastSeq}` : null;
+  // The change a failed log was last read again for, by what it said: the object may be new at every render.
+  const answered = useRef<string | null>(null);
+  const liveVersion = live?.version;
+  const liveSeq = live?.lastSeq;
   useEffect(() => {
-    if (!enabled || !live) return;
-    if (version !== undefined && live.version > version) void rereadTeam();
-    // After a read that failed, any change reads the log again; it's never left unread.
-    if ((messages.isSuccess && live.lastSeq > held) || messages.isError)
-      void rereadMessages();
+    if (!enabled || liveVersion === undefined || liveSeq === undefined) return;
+    if (version !== undefined && liveVersion > version) void rereadTeam();
+    // After a read that failed, any change reads the log again, once: without end, it was read without a pause for as
+    // long as it failed (WEB-U-640).
+    const again = messages.isError && answered.current !== changed;
+    if (again) answered.current = changed;
+    if ((messages.isSuccess && liveSeq > held) || again) void rereadMessages();
   }, [
     enabled,
-    live,
+    liveVersion,
+    liveSeq,
+    changed,
     version,
     held,
     messages.isSuccess,
@@ -83,5 +96,24 @@ export function useTeam(
     void rereadTeam();
     void rereadMessages();
   }, [enabled, reconnected, rereadTeam, rereadMessages]);
-  return { team, messages };
+  // Try again reads at once: a plain refetch would only join the wait before the next try.
+  const tryTeam = useCallback(async () => {
+    await cache.cancelQueries({ queryKey: teamKey(id) });
+    await rereadTeam();
+  }, [cache, id, rereadTeam]);
+  const tryMessages = useCallback(async () => {
+    await cache.cancelQueries({ queryKey: teamMessagesKey(id) });
+    await rereadMessages();
+  }, [cache, id, rereadMessages]);
+  // Said from the second failure on, while it goes on trying: one short fault isn't worth a word.
+  const unread = (read: { isError: boolean; failureCount: number }) =>
+    read.isError || read.failureCount > 1;
+  return {
+    team,
+    messages,
+    teamUnread: unread(team),
+    messagesUnread: unread(messages),
+    tryTeam,
+    tryMessages,
+  };
 }

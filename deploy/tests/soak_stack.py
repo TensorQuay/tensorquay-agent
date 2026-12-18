@@ -20,6 +20,7 @@ import soak_mix
 from soak_mix_audit import MixProbe
 from soak_orphans import parse_rows
 import soak_real
+import soak_vm_logs
 import demo
 from soak_audit import require, timestamp_seconds
 from soak_chaos import (DATABASE_QUERY, PROCESS_HELPER, database_sample, observer_arguments, process_sample,
@@ -170,6 +171,7 @@ class Stack:
         # TQA_SOAK_SESSION_TTL shortened it (the renewal rehearsal): the run is then never gate evidence.
         self.session_override = False
         self.images, self.runtimes, self.paused, self.cuts = {}, {}, {}, {}
+        self.vm_logs = soak_vm_logs.VmLogs(self.env, self.output, self.live_log)  # microVM runtime logs, followed live
         self.database_stopped = False
         # The harness's slow engine commands (measurements); the driver logs each as it happens.
         self.slow_commands, self.on_slow = [], None
@@ -529,6 +531,10 @@ class Stack:
         with self.client.open(request, timeout=15) as response:
             data = response.read(1048577)
             require(len(data) <= 1048576, "HTTP response exceeded its cap")
+            # An accepted call may answer with no body (the person's Stop watchers: 202); any other empty answer is
+            # still a JSON error.
+            if not data and response.status in (202, 204):
+                return {}
             return json.loads(data)
 
     def stored(self, conversation):
@@ -573,6 +579,7 @@ class Stack:
         require(record["State"]["Running"], "runtime is no longer running")
         prior = self.runtimes.setdefault(conversation, record["Id"])
         require(record["Id"] == prior, "a healthy runtime was replaced")
+        self.vm_logs.follow(conversation, record)
         return record
 
     def pause(self, conversation):
@@ -643,6 +650,7 @@ class Stack:
         if record["Id"] == killed or not record["State"]["Running"]:
             return None
         self.runtimes[conversation] = record["Id"]
+        self.vm_logs.follow(conversation, record)
         return record["Id"]
 
     def cut_link(self, conversation):
@@ -772,15 +780,24 @@ class Stack:
 
     def save_logs(self):
         """The logs of every container still there; a runtime already removed (rotated, evicted or killed) is skipped,
-        since its logs went with it and that is not a cleanup failure."""
+        since its logs went with it and that is not a cleanup failure. A microVM task's runtime log was followed live
+        from its VM host's start (soak_vm_logs), so it is kept even when the VM host is gone."""
         identities = {"gateway": getattr(self, "gateway", None), "fake-model": getattr(self, "model", None),
                       soak_mix.MIX_SERVICE: getattr(self, "mix_model", None)}
-        identities.update({"runtime-" + key: value for key, value in self.runtimes.items()})
+        vm_logs = getattr(self, "vm_logs", None)
+        followed = set() if vm_logs is None else vm_logs.conversations()
+        identities.update({"runtime-" + key: value for key, value in self.runtimes.items() if key not in followed})
         actions = [lambda name=name, identity=identity: compose.write(self.output / (name + ".log"), self.logs(identity))
                    for name, identity in identities.items() if identity is not None and self.exists(identity)]
+        if vm_logs is not None:
+            actions.append(vm_logs.save)
         failure = cleanup_actions(actions, None)
         if failure is not None:
             raise failure
+
+    def live_log(self, identity):
+        """A container's own log while it still exists, else None (soak_vm_logs adds it where a follow fell short)."""
+        return self.logs(identity) if self.exists(identity) else None
 
     def verify_model(self):
         records = [json.loads(line) for line in self.logs(self.model).splitlines() if line.startswith("{")]

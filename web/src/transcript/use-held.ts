@@ -1,11 +1,12 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api/client";
+import { passingDelay, retryPassing } from "../api/retry";
 import type { MessageKey } from "../i18n/translate";
-import type { QueuedMessage } from "../protocol/generated/api";
+import type { QueuedMessage, QueuedMessages } from "../protocol/generated/api";
 
 /**
  * Whether a listed message is the gateway's own turn for an agent team's reader, not a person's message: a team's wake
@@ -33,29 +34,32 @@ export function useHeldMessages(
   const query = useQuery({
     queryKey: ["held", conversationId],
     queryFn: ({ signal }) => api.queuedMessages(conversationId, signal),
-    retry: false,
+    // WEB-U-641: a fault that passes doesn't keep them out of the page until something changes again.
+    retry: retryPassing,
+    retryDelay: passingDelay,
   });
+  /** Reads it at once: while it waits for its next try, a plain refetch of a list never read would only join the wait. */
+  const refresh = useCallback(async () => {
+    const queryKey = ["held", conversationId];
+    await client.cancelQueries({ queryKey });
+    await client.invalidateQueries({ queryKey });
+  }, [client, conversationId]);
   useEffect(() => {
-    if (version > 0)
-      void client.invalidateQueries({ queryKey: ["held", conversationId] });
-  }, [client, conversationId, version]);
+    if (version > 0) void refresh();
+  }, [refresh, version]);
   // A stream that dropped (a network blip, a sleeping laptop) missed changes made meanwhile (GW-I-129).
   const wasLive = useRef(live);
   useEffect(() => {
-    if (live && !wasLive.current)
-      void client.invalidateQueries({ queryKey: ["held", conversationId] });
+    if (live && !wasLive.current) void refresh();
     wasLive.current = live;
-  }, [client, conversationId, live]);
+  }, [refresh, live]);
   // A task that starts waiting sends no message.queue: its waiting message, which every viewer can cancel, is read then.
   const wasWaiting = useRef(waitingForSlot);
   useEffect(() => {
-    if (waitingForSlot && !wasWaiting.current)
-      void client.invalidateQueries({ queryKey: ["held", conversationId] });
+    if (waitingForSlot && !wasWaiting.current) void refresh();
     wasWaiting.current = waitingForSlot;
-  }, [client, conversationId, waitingForSlot]);
+  }, [refresh, waitingForSlot]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
-  const refresh = () =>
-    client.invalidateQueries({ queryKey: ["held", conversationId] });
   const items = query.data?.items ?? [];
   const people = items.filter((message) => !gatewayTurn(message));
   const gatewayWaiting = (marked: (message: QueuedMessage) => boolean) =>
@@ -64,21 +68,39 @@ export function useHeldMessages(
     );
   /**
    * Cancels a held message or one waiting for a slot, or dismisses a dropped one; one already claimed for a turn went
-   * out (409): a held one was sent, a waiting one had started.
+   * out (409): a held one was sent, a waiting one had started. Done once the gateway has answered: the page's list says
+   * so at once, as reading it again can take several tries (WEB-U-641).
    */
   async function remove(id: string) {
     setNotice(null);
     const waited =
       items.find((message) => message.id === id)?.state === "waiting_for_slot";
+    let sent = false;
     try {
       await api.cancelQueuedMessage(conversationId, id);
     } catch (error) {
-      if (error instanceof ApiError && error.code === "message_sent")
+      sent = error instanceof ApiError && error.code === "message_sent";
+      if (sent)
         setNotice(waited ? "composer.alreadyStarted" : "composer.alreadySent");
-      else if (!(error instanceof ApiError && error.status === 404))
+      else if (!(error instanceof ApiError && error.status === 404)) {
         setNotice("composer.heldFailed");
+        void refresh();
+        return;
+      }
     }
-    await refresh();
+    // One that went out is still the gateway's, as sent: out of the list it would be a cancelled one (WEB-U-167).
+    client.setQueryData<QueuedMessages>(
+      ["held", conversationId],
+      (list) =>
+        list && {
+          items: sent
+            ? list.items.map((item) =>
+                item.id === id ? { ...item, state: "sent" } : item,
+              )
+            : list.items.filter((item) => item.id !== id),
+        },
+    );
+    void refresh();
   }
   return {
     /** The gateway's list once read (null before): one gone from it was cancelled, here or in another tab. */

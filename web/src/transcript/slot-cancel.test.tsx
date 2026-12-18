@@ -206,6 +206,27 @@ describe("WEB-U-167 a message waiting for a slot can be cancelled", () => {
     expect(bubbles()).toHaveLength(1);
   });
 
+  // TEST: WEB-U-641
+  // It is on its way, not cancelled: it stays on the screen, without Cancel, also while the list can't be read.
+  it("takes only its Cancel away when it had already started and the list can't be read", async () => {
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [waiting] });
+    vi.spyOn(api, "cancelQueuedMessage").mockRejectedValue(
+      new ApiError(409, "message_sent", "Sent"),
+    );
+    page(TEXT);
+    await waitFor(() => expect(cancel()).toBeVisible());
+    list.mockRejectedValue(new ApiError(503, "store_unavailable", "refused"));
+    fireEvent.click(cancel());
+    expect(await screen.findByText("It had already started.")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Cancel this message" }),
+    ).toBeNull();
+    expect(bubbles()).toHaveLength(1);
+    expect(bubbles()[0]).toHaveTextContent(TEXT);
+  });
+
   // The list is read when the task starts waiting; once its message went out, the transcript has it, not the list.
   it("shows no waiting message once the task no longer waits", async () => {
     stream({ ...queued, sandbox: "ready", queue: null });
