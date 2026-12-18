@@ -24,6 +24,8 @@ class FakeWatchApi(FakeApi):
         super().__init__()
         self.made, self.stored_events, self.watchers, self.stops = [], {INBOX: [], WATCHING: []}, [], 0
         self.missing = set()
+        # Each task's waiting list of its own (the base fake has one for every task).
+        self.queued_by = {INBOX: [], WATCHING: []}
 
     def create_conversation(self, body, backend):
         if self.failure is not None:
@@ -34,6 +36,8 @@ class FakeWatchApi(FakeApi):
         return {"id": identity, "backend": backend}
 
     def request(self, path, body=None):
+        if path.endswith("/messages/queued"):
+            return {"items": list(self.queued_by[path.split("/")[4]])}
         if path.endswith("/watchers/stop"):
             self.stops += 1
             return {}
@@ -198,6 +202,44 @@ class WatchLaneTests(unittest.TestCase):
         self.assertEqual([title for title, _ in api.made], [soak_mix.INBOX_TITLE, soak_mix.WATCH_TITLE])
         self.assertEqual(len([path for path, _ in api.messages if INBOX in path]), 1, "the inbox told to wait once")
         self.assertEqual(lane.retries, 1)
+
+    @staticmethod
+    def dropped(identity, reason, text):
+        return {"id": identity, "text": text, "attachments": [], "state": "dropped", "reason": reason,
+                "author": {"id": "u1", "email": "soak@example.invalid"}, "created_at": "2026-12-15T02:43:24Z"}
+
+    def test_a_wait_the_inbox_dropped_because_it_could_not_start_is_sent_again_once(self):
+        """The 24 h run of 15 Dec 2026 (10:44): an engine stall dropped the inbox's wait message, nothing sent it again,
+        and the inbox's first turn became the watching task's message, which names no phrase: the fake model had no
+        reply (422) and the inbox's run failed."""
+        lane, api = self.lane()
+        log = []
+        lane.log = lambda kind, **fields: log.append((kind, fields))
+        self.drive(lane, [60])
+        wait = api.messages[0][1]["text"]
+        api.queued_by[INBOX] = [self.dropped("7", "sandbox_failed", wait)]
+        self.drive(lane, [65])
+        inbox = [body["text"] for path, body in api.messages if INBOX in path]
+        self.assertEqual(inbox, [wait, wait])
+        self.assertEqual(lane.retries, 1)
+        self.assertIn(("mix_retry", {"lane": "watcher", "conversation": INBOX, "error": "sandbox_failed"}), log)
+        # Once per dropped record; a new drop is sent again in turn, and the watching task's own drops still are.
+        self.drive(lane, [70, 75])
+        self.assertEqual(len([path for path, _ in api.messages if INBOX in path]), 2)
+        api.queued_by[INBOX].append(self.dropped("8", "runtime_start_failed", wait))
+        api.queued_by[WATCHING] = [self.dropped("9", "sandbox_failed", lane.message())]
+        self.drive(lane, [80, 85])
+        self.assertEqual(len([path for path, _ in api.messages if INBOX in path]), 3)
+        self.assertEqual(len([path for path, _ in api.messages if WATCHING in path]), 2)
+        self.assertEqual(lane.retries, 3)
+
+    def test_a_wait_a_failed_run_dropped_is_not_sent_again(self):
+        lane, api = self.lane()
+        self.drive(lane, [60])
+        api.queued_by[INBOX] = [self.dropped("7", "run_failed", api.messages[0][1]["text"])]
+        self.drive(lane, [65])
+        self.assertEqual(len([path for path, _ in api.messages if INBOX in path]), 1)
+        self.assertEqual(lane.retries, 0)
 
     def test_an_inbox_already_deleted_is_gone(self):
         lane, api = self.lane()

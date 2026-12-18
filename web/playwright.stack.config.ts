@@ -12,6 +12,14 @@ function stackBrowser() {
   return browser;
 }
 
+/**
+ * The suites that measure the page itself: its worst stall, its samples of each frame, its delays. A trace's snapshots
+ * and pictures are taken inside the page, and every `page.evaluate` would first wait for a snapshot of each frame, a
+ * preview kept busy for 8 s included, so these suites' traces go without. (Playwright then keeps no requests either.)
+ */
+const MEASURED = ["desktop", "previews", "ux"];
+const measured = MEASURED.includes(process.env.TQA_STACK_SUITE ?? "");
+
 /** WEB-E2E-004 owns no page server; the driver supplies a real gateway stack. */
 export default defineConfig({
   testDir: "./e2e",
@@ -159,6 +167,19 @@ export default defineConfig({
     viewport: { width: 1440, height: 1000 },
     reducedMotion: "reduce",
     browserName: stackBrowser(),
+    // A failed test keeps its trace in `outputDir`, which the workflow uploads with the suite's evidence: two failures
+    // on main (17 Dec 2026) left nothing that said which step stood still or which request failed. It holds what the
+    // driver made up for this one stack (its accounts, passwords and setup token), and the stack is gone by then.
+    trace: {
+      mode: "retain-on-failure",
+      snapshots: !measured,
+      screenshots: !measured,
+    },
+    // No click, fill or page load waits for ever: one that does fails by its own name and keeps its trace, before the
+    // driver ends the whole run (10 minutes for most suites). The longest whole test so far
+    // took 4.4 minutes, so no step that passes comes near it.
+    actionTimeout: 300_000,
+    navigationTimeout: 300_000,
     // Chrome on a desktop keeps a sandboxed frame off the page's thread (IsolateSandboxedIframes, site-per-process,
     // both on by default there); Playwright's headless shell leaves them off, so a preview page busy for 8 s stalled
     // the app's thread in the suite as it never does in Chrome (WEB-E2E-122, the finding of 12 Nov 2026). The suite

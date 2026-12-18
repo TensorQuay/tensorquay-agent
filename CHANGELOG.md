@@ -15,6 +15,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   whoever began to wait first. The same holds for a task over its person's `per_user`, and for one whose sandbox reached
   its lifetime while somebody else took the place: both used to stand still until someone wrote to them. Known limit:
   where tasks share a workspace, one that always has its next turn queued can keep another's unfinished run waiting.
+- **An agent team's messages are read again after a short fault (WEB-U-640).** The lead's page read its team and the
+  team's messages once. If that one read failed, for example because the connection dropped for a moment, an ended
+  team's page said "The team's messages couldn't be read." until someone pressed Try again. While a team still ran, a
+  read that kept failing was sent again and again without a pause. Now the page tries up to four times more, waiting a
+  little longer each time, and says so from the second failure on. Try again reads at once.
+  Messages that are already there stay while a later read fails; they were all taken away before.
+- **Running watchers and waiting messages don't go missing after a short fault (WEB-U-641).** If the page couldn't read
+  them once, it showed none until something changed again, without a word. The Watching line, with Stop watchers, could
+  go away while the watchers ran on. Now the page tries up to four times more, and keeps showing what it last read.
 
 ## 18.5.0 (17 December 2026)
 
