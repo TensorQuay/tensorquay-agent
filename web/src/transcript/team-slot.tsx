@@ -2,7 +2,6 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  lazy,
   type ReactNode,
   Suspense,
   useEffect,
@@ -14,6 +13,8 @@ import {
 import { api } from "../api/client";
 import type { Conversation } from "../protocol/generated/api";
 import type { MenuAction } from "../ui/ActionMenu";
+import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 
 /**
  * What an agent team adds to a task's page (ADR-0034 S6), as the page's own parts read it. The team's code, copy and
@@ -120,10 +121,8 @@ function createTeamStore(): TeamStore {
   };
 }
 
-const TeamLayer = lazy(() =>
-  import("../teams/TeamLayer").then(({ TeamLayer }) => ({
-    default: TeamLayer,
-  })),
+const TeamLayer = part(() =>
+  import("../teams/TeamLayer").then(({ TeamLayer }) => TeamLayer),
 );
 
 /**
@@ -210,19 +209,21 @@ export function useTeamSlot({
     void cache.invalidateQueries({ queryKey: ["conversations"] });
   }, [framed, version, lastSeq, cache, conversation.id]);
   const layer = wanted ? (
-    <Suspense fallback={null}>
-      <TeamLayer
-        conversation={conversation}
-        live={live}
-        connection={connection}
-        viewer={viewer}
-        bar={bar}
-        store={store}
-        leadStopped={leadStopped}
-        runOver={runOver}
-        filesWait={filesWait}
-      />
-    </Suspense>
+    <PanelBoundary>
+      <Suspense fallback={null}>
+        <TeamLayer
+          conversation={conversation}
+          live={live}
+          connection={connection}
+          viewer={viewer}
+          bar={bar}
+          store={store}
+          leadStopped={leadStopped}
+          runOver={runOver}
+          filesWait={filesWait}
+        />
+      </Suspense>
+    </PanelBoundary>
   ) : null;
   return {
     outputs: wanted ? outputs : NO_TEAM,

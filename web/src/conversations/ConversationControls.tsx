@@ -1,14 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Action } from "../api/action";
 import { api, ApiError } from "../api/client";
@@ -27,6 +20,8 @@ import type { Transcript } from "../transcript/types";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
+import { OpenedBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { useWorkspaces } from "../workspaces/use-workspaces";
 import { workspaceName } from "../workspaces/workspace-state";
 
@@ -34,10 +29,8 @@ import { ConversationBar } from "./ConversationBar";
 import { taskTitle } from "./task-title";
 
 // Loaded when the header's Delete task is chosen (WEB-U-014's budget); a deleted task's page leaves for New task.
-const DeleteFromHeader = lazy(() =>
-  import("./DeleteFromHeader").then(({ DeleteFromHeader }) => ({
-    default: DeleteFromHeader,
-  })),
+const DeleteFromHeader = part(() =>
+  import("./DeleteFromHeader").then(({ DeleteFromHeader }) => DeleteFromHeader),
 );
 
 /** Updates owned metadata through one immutable action, retaining uncertain deliveries for explicit retry. */
@@ -226,12 +219,17 @@ export function ConversationControls({
         }
       />
       {deleting && (
-        <Suspense fallback={null}>
-          <DeleteFromHeader
-            conversation={current.data}
-            onClose={() => setDeleting(false)}
-          />
-        </Suspense>
+        <OpenedBoundary
+          onClose={() => setDeleting(false)}
+          onRetry={() => setDeleting(true)}
+        >
+          <Suspense fallback={null}>
+            <DeleteFromHeader
+              conversation={current.data}
+              onClose={() => setDeleting(false)}
+            />
+          </Suspense>
+        </OpenedBoundary>
       )}
       <ErrorMessage error={request.error} />
       {request.error && (

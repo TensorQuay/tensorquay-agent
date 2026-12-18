@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 
 import { AccountMenu } from "../auth/AccountMenu";
 import { TaskSearchHost } from "../conversations/TaskSearchHost";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
+import { OpenedBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { useNavTip } from "./nav-tip";
@@ -14,10 +16,8 @@ import { Navigation } from "./Navigation";
 import { ShellContext } from "./shell-context";
 import { SidebarToggle } from "./SidebarToggle";
 
-const NavigationDrawer = lazy(() =>
-  import("./NavigationDrawer").then(({ NavigationDrawer }) => ({
-    default: NavigationDrawer,
-  })),
+const NavigationDrawer = part(() =>
+  import("./NavigationDrawer").then(({ NavigationDrawer }) => NavigationDrawer),
 );
 
 /** The app shell without a global header (UI-GUIDELINES §6): a sidebar or rail, and the content column. */
@@ -58,11 +58,16 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* The one task search and its Ctrl/Cmd K; a match opened closes the drawer too. */}
         <TaskSearchHost onNavigate={() => setNavigationOpen(false)} />
         {navigationOpen && (
-          <Suspense
-            fallback={<Skeleton label={t("shell.openingNavigation")} />}
+          <OpenedBoundary
+            onClose={() => setNavigationOpen(false)}
+            onRetry={() => setNavigationOpen(true)}
           >
-            <NavigationDrawer onClose={() => setNavigationOpen(false)} />
-          </Suspense>
+            <Suspense
+              fallback={<Skeleton label={t("shell.openingNavigation")} />}
+            >
+              <NavigationDrawer onClose={() => setNavigationOpen(false)} />
+            </Suspense>
+          </OpenedBoundary>
         )}
       </div>
     </ShellContext.Provider>

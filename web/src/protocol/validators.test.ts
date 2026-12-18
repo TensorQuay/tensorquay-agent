@@ -10,6 +10,7 @@ import {
   compact,
   FORMAT_SHAPES,
   sharedErrors,
+  verdictsOnly,
 } from "../../scripts/validators.mjs";
 import { transcriptFrames } from "../test/frames";
 import { messagesFrames } from "../test/messages";
@@ -320,4 +321,38 @@ describe("WEB-U-014 one shared error object in the generated validators", () => 
       expect(text).not.toContain("{instancePath");
     },
   );
+});
+
+// WEB-U-621: the lists of errors are gone too, as nothing reads them. The count of failures stays, since a choice of
+// branches is decided by it; the agreement with the full library above proves every verdict.
+describe("WEB-U-621 the generated validators keep no lists of errors", () => {
+  it("drops the lists, keeps the count, and counts a nested failure", () => {
+    const listed = [
+      "function validate2(data, sharedError={}){let vErrors = null;let errors = 0;const _errs1 = errors;",
+      "if(data !== null){const err0 = sharedError;if(vErrors === null){vErrors = [err0];}else {vErrors.push(err0);}errors++;}",
+      "if(!(validate1(data.a[0], sharedError))){vErrors = vErrors === null ? validate1.errors : vErrors.concat(validate1.errors);errors = vErrors.length;}",
+      "errors = _errs1;if(vErrors !== null){if(_errs1){vErrors.length = _errs1;}else {vErrors = null;}}",
+      "if(!data){validate2.errors = [sharedError];return false;}validate2.errors = vErrors;return errors === 0;}",
+    ].join("");
+    expect(verdictsOnly(listed)).toBe(
+      "function validate2(data){let errors = 0;const _errs1 = errors;if(data !== null){errors++;}" +
+        "if(!(validate1(data.a[0]))){errors++;}errors = _errs1;if(!data){return false;}return errors === 0;}",
+    );
+  });
+
+  it.each([
+    "if(vErrors.length > 2){return false;}",
+    "const first = validate3.errors[0];",
+    "report(sharedError);",
+  ])("refuses code it does not know: %s", (code) => {
+    expect(() => verdictsOnly(code)).toThrow("Unknown error code");
+  });
+
+  it.each(Object.keys(MODULES))("leaves no list in the %s module", (name) => {
+    const text = readFileSync(
+      new URL(`./generated/validators.${name}.js`, import.meta.url),
+      "utf8",
+    );
+    expect(text).not.toMatch(/vErrors|sharedError|\.errors\b/);
+  });
 });

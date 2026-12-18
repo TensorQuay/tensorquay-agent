@@ -65,7 +65,8 @@ pub(crate) async fn environment(
 }
 
 /// `GET /conversations/{id}`: the task as the list shows it, its run status included, so a page opened on it knows
-/// whether it ran before its history replays (GW-I-120).
+/// whether it ran before its history replays (GW-I-120), and the run that goes, so its Stop doesn't wait for that
+/// history (GW-I-466).
 pub(crate) async fn get(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
@@ -79,11 +80,17 @@ pub(crate) async fn get(
         .await?
         .remove(&super::uuid(&id)?)
         .unwrap_or(crate::channels::store::RunStatus::Idle);
+    let run_id = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        crate::teams::store::current_run(&mut connection, super::uuid(&id)?).await
+    })
+    .await?;
     let [conversation] = conversation;
     let screen_notices = Some(crate::screen::any_notices(&state, super::uuid(&id)?).await?);
     Ok(Json(Listed {
         conversation,
         run_status,
+        run_id,
         screen_notices,
     }))
 }
@@ -155,6 +162,9 @@ pub(crate) struct Listed {
     #[serde(flatten)]
     conversation: Conversation,
     run_status: crate::channels::store::RunStatus,
+    /// The run that goes, for Stop (GW-I-466); on one task's own read only, and only while one goes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<String>,
     /// Whether the task has notices to read (GW-U-218); on one task's own read only, absent from the list's rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     screen_notices: Option<bool>,
@@ -223,6 +233,7 @@ pub(crate) async fn list(
             Listed {
                 conversation,
                 run_status,
+                run_id: None,
                 screen_notices: None,
             }
         })

@@ -3,6 +3,8 @@ import { Fragment, lazy, Suspense } from "react";
 import type { SentAttachments as SentList } from "../files/SentAttachments";
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
+import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ActivityGroup } from "./ActivityGroup";
@@ -10,7 +12,7 @@ import { KeyUseLine } from "./ActivityLine";
 import { DeferredMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
 import { shownText } from "./origin-text";
-import { present } from "./present";
+import { present, type TurnView } from "./present";
 import { RecordedSummary } from "./RecordedSummary";
 import {
   type Line,
@@ -23,10 +25,8 @@ import "./turns-catalogue";
 
 // A helper's brief from its lead (ADR-0034, WEB-U-223): only a helper's first turn has one, so its card and copy load
 // with it, off every other task page's first load (WEB-U-014).
-const BriefCard = lazy(() =>
-  import("../teams/BriefCard").then(({ BriefCard }) => ({
-    default: BriefCard,
-  })),
+const BriefCard = part(() =>
+  import("../teams/BriefCard").then(({ BriefCard }) => BriefCard),
 );
 // A message's files and pictures (WEB-U-464): only a message that has files loads them, off the first load of every
 // task page (WEB-U-014). Where their code can't load (a tab older than an upgrade, a dropped connection), the message
@@ -77,9 +77,13 @@ export function TranscriptTurns({
             aria-label={t("turn.label")}
           >
             {turn.prompt?.brief && (
-              <Suspense fallback={<Skeleton label={t("team.briefLoading")} />}>
-                <BriefCard brief={turn.prompt.brief} />
-              </Suspense>
+              <PanelBoundary>
+                <Suspense
+                  fallback={<Skeleton label={t("team.briefLoading")} />}
+                >
+                  <BriefCard brief={turn.prompt.brief} />
+                </Suspense>
+              </PanelBoundary>
             )}
             {turn.prompt?.wake && (
               <p className="transcript-notice type-small muted">
@@ -155,22 +159,10 @@ export function TranscriptTurns({
               turn.status === "running") && (
               <ActivityGroup turn={turn} viewer={viewer} />
             )}
-            {turn.notices.map((notice) => (
-              <p className="transcript-notice type-small muted" key={notice.id}>
-                {notice.template
-                  ? t("notice.switched", {
-                      template:
-                        templateNames[notice.template] ?? notice.template,
-                    })
-                  : noticeText(notice.copy, t)}
-                {notice.provider && (
-                  <ProviderWords
-                    text={notice.provider}
-                    label={t("notice.providerSaid")}
-                  />
-                )}
-              </p>
-            ))}
+            <Notices
+              notices={turn.notices.filter(({ late }) => !late)}
+              templateNames={templateNames}
+            />
             {turn.answer.map((answer) => (
               <div
                 key={answer.id}
@@ -292,6 +284,10 @@ export function TranscriptTurns({
                   )}
                 </div>
               )}
+            <Notices
+              notices={turn.notices.filter(({ late }) => late)}
+              templateNames={templateNames}
+            />
           </article>
         </Fragment>
       ))}
@@ -312,6 +308,32 @@ export function TranscriptTurns({
       )}
     </div>
   );
+}
+
+/** The task's own lines in a turn: those on the way to its answer above it, those that came after it below. */
+function Notices({
+  notices,
+  templateNames,
+}: {
+  notices: TurnView["notices"];
+  templateNames: Readonly<Record<string, string>>;
+}) {
+  const t = useT();
+  return notices.map((notice) => (
+    <p className="transcript-notice type-small muted" key={notice.id}>
+      {notice.template
+        ? t("notice.switched", {
+            template: templateNames[notice.template] ?? notice.template,
+          })
+        : noticeText(notice.copy, t)}
+      {notice.provider && (
+        <ProviderWords
+          text={notice.provider}
+          label={t("notice.providerSaid")}
+        />
+      )}
+    </p>
+  ));
 }
 
 /**

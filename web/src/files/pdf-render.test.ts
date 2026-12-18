@@ -37,6 +37,7 @@ vi.mock("pdfjs-dist", () => ({
 
 const workers: unknown[] = [];
 class FakeWorker {
+  readonly terminate = vi.fn();
   constructor(
     readonly url: URL,
     readonly options: WorkerOptions,
@@ -232,10 +233,14 @@ describe("WEB-U-091 pdf-render", () => {
     const { renderPdf } = await import("./pdf-render");
     const { drawn } = documentOf(5);
     const stop = new AbortController();
-    stop.abort();
     const into = document.createElement("div");
-    await renderPdf(new ArrayBuffer(4), into, 300, label, stop.signal);
-    expect(drawn).toEqual([]);
+    // The view closes as the second page begins.
+    const closing = (page: number) => {
+      if (page === 2) stop.abort();
+      return label(page);
+    };
+    await renderPdf(new ArrayBuffer(4), into, 300, closing, stop.signal);
+    expect(drawn).toEqual([1, 2]);
     expect(destroy).toHaveBeenCalled();
   });
 
@@ -258,5 +263,336 @@ describe("WEB-U-091 pdf-render", () => {
       ),
     ).rejects.toBe(failure);
     expect(destroy).toHaveBeenCalled();
+  });
+});
+
+// WEB-U-639: Expand, the divider or a view opened again draws a PDF while the one before still draws or is being let
+// go. All documents share one worker, and pdf.js refuses a new one until the last destroy() has settled; a destroy()
+// that settles also takes the worker from any other document. The stand-in here does as pdf.js 6.3.289 does.
+describe("WEB-U-639 pdf-render draws one document at a time", () => {
+  interface Opened {
+    /** The width its pages were drawn at, page by page. */
+    widths: number[];
+    /** Lets its held first page finish. */
+    draw: () => void;
+    /** Settles its destroy(), which pdf.js does only once its worker has answered. */
+    gone: () => void;
+    /** Fails its destroy(). */
+    stuck: () => void;
+  }
+  let opened: Opened[];
+  /** The workers with a document being let go; pdf.js remembers it per worker. */
+  let leaving: Set<unknown>;
+  let open: number;
+  let mostOpen: number;
+  let renderPdf: (typeof import("./pdf-render"))["renderPdf"];
+
+  beforeEach(async () => {
+    opened = [];
+    leaving = new Set();
+    open = mostOpen = 0;
+    workers.length = 0;
+    // A new module for each case: one that leaves a document behind can't fail the next.
+    vi.resetModules();
+    ({ renderPdf } = await import("./pdf-render"));
+    getDocument.mockImplementation(() => pdfjs());
+  });
+
+  /** A document of 2 pages whose first page is held; with `failure`, one that can't be opened; `dead`, one whose worker
+   *  never answers. */
+  function pdfjs(failure?: Error, dead = false) {
+    const port = GlobalWorkerOptions.workerPort;
+    if (leaving.has(port))
+      throw new Error("PDFWorker.create - the worker is being destroyed.");
+    const held = Promise.withResolvers<void>();
+    const left = Promise.withResolvers<void>();
+    held.promise.catch(() => undefined);
+    const widths: number[] = [];
+    let destroyed = false;
+    open++;
+    mostOpen = Math.max(mostOpen, open);
+    const settle = (then: () => void) => () => {
+      leaving.delete(port);
+      open--;
+      then();
+    };
+    opened.push({
+      widths,
+      draw: held.resolve,
+      gone: settle(left.resolve),
+      stuck: settle(() => left.reject(new Error("the worker didn't answer"))),
+    });
+    return {
+      promise: dead
+        ? new Promise<never>(() => undefined)
+        : failure
+          ? Promise.reject(failure)
+          : Promise.resolve({
+              numPages: 2,
+              getPage: (number: number) =>
+                Promise.resolve({
+                  getViewport: ({ scale }: { scale: number }) => ({
+                    width: 600 * scale,
+                    height: 800 * scale,
+                  }),
+                  render: ({ viewport }: { viewport: { width: number } }) => {
+                    widths.push(viewport.width / 2);
+                    return {
+                      promise: number === 1 ? held.promise : Promise.resolve(),
+                    };
+                  },
+                  cleanup: () => undefined,
+                  streamTextContent: () => "text",
+                }),
+            }),
+      destroy: () => {
+        if (!destroyed) {
+          destroyed = true;
+          leaving.add(port);
+          held.reject(new Error("Rendering cancelled"));
+        }
+        return left.promise;
+      },
+    };
+  }
+
+  /** A drawing as the preview asks for it, its end kept so that a refusal is never unhandled. */
+  function view(width: number) {
+    const stop = new AbortController();
+    const into = document.createElement("div");
+    const end = renderPdf(
+      new ArrayBuffer(4),
+      into,
+      width,
+      label,
+      stop.signal,
+    ).then(
+      (done) => done,
+      (error: unknown) => error,
+    );
+    return { end, into, stop: () => stop.abort() };
+  }
+  const turns = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const done = { pages: 2, shown: 2 };
+
+  it("draws again when the width changes during the drawing", async () => {
+    const first = view(300);
+    await turns();
+    expect(opened).toHaveLength(1);
+    first.stop();
+    const second = view(600);
+    await turns();
+    opened[0]!.gone();
+    await turns();
+    opened[1]?.draw();
+    expect(await second.end).toEqual(done);
+    expect(second.into.querySelectorAll(".file-pdf-page")).toHaveLength(2);
+    expect(opened[1]!.widths).toEqual([600, 600]);
+  });
+
+  it("draws again just after the drawing has ended, which says so without waiting for its document to go", async () => {
+    const first = view(300);
+    await turns();
+    opened[0]!.draw();
+    // Its destroy() hasn't settled: the pages stand, so the view says so at once.
+    expect(await first.end).toEqual(done);
+    expect(leaving.size).toBe(1);
+    first.stop();
+    const second = view(600);
+    await turns();
+    opened[0]!.gone();
+    await turns();
+    opened[1]?.draw();
+    expect(await second.end).toEqual(done);
+  });
+
+  it("draws only the last of three widths in a row", async () => {
+    const first = view(300);
+    await turns();
+    first.stop();
+    const second = view(400);
+    second.stop();
+    const third = view(500);
+    await turns();
+    opened[0]!.gone();
+    await turns();
+    opened[1]?.draw();
+    expect(await third.end).toEqual(done);
+    expect(opened.map((each) => each.widths)).toEqual([[300], [500, 500]]);
+    expect(second.into.childElementCount).toBe(0);
+  });
+
+  it("asks for no document when it is stopped while it waits", async () => {
+    const first = view(300);
+    await turns();
+    const second = view(400);
+    await turns();
+    second.stop();
+    opened[0]!.draw();
+    expect(await first.end).toEqual(done);
+    opened[0]!.gone();
+    await second.end;
+    await turns();
+    expect(getDocument).toHaveBeenCalledOnce();
+    // And it holds nobody up.
+    const third = view(500);
+    await turns();
+    opened[1]?.draw();
+    expect(await third.end).toEqual(done);
+  });
+
+  it("keeps a second preview's document until the first one has gone", async () => {
+    const first = view(300);
+    const second = view(400);
+    await turns();
+    opened[0]!.draw();
+    expect(await first.end).toEqual(done);
+    opened[0]!.gone();
+    await turns();
+    opened[1]!.draw();
+    expect(await second.end).toEqual(done);
+    expect(mostOpen).toBe(1);
+  });
+
+  it("draws the next one when a destroy() fails", async () => {
+    const first = view(300);
+    await turns();
+    opened[0]!.draw();
+    await first.end;
+    const second = view(400);
+    await turns();
+    opened[0]!.stuck();
+    await turns();
+    opened[1]?.draw();
+    expect(await second.end).toEqual(done);
+  });
+
+  it("still says that a PDF is damaged, at once, and draws the next one", async () => {
+    const damaged = Object.assign(new Error("bad"), {
+      name: "InvalidPDFException",
+    });
+    getDocument.mockImplementationOnce(() => pdfjs(damaged));
+    const first = view(300);
+    expect(await first.end).toBe(damaged);
+    const second = view(400);
+    await turns();
+    opened[0]!.gone();
+    await turns();
+    opened[1]?.draw();
+    expect(await second.end).toEqual(done);
+  });
+
+  it("draws the next one when pdf.js refuses to open a document at all", async () => {
+    const refused = new Error("no worker");
+    getDocument.mockImplementationOnce(() => {
+      throw refused;
+    });
+    const first = view(300);
+    expect(await first.end).toBe(refused);
+    const second = view(400);
+    await turns();
+    opened[0]?.draw();
+    expect(await second.end).toEqual(done);
+  });
+
+  // A worker that has died or hangs answers nothing, so its document's destroy() never settles.
+  describe("gives letting go five seconds, then takes a new worker", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const terminated = () =>
+      (workers as FakeWorker[]).map((each) => each.terminate.mock.calls.length);
+
+    it("after a drawing's end", async () => {
+      const first = view(300);
+      await pass(0);
+      opened[0]!.draw();
+      expect(await first.end).toEqual(done);
+      const second = view(400);
+      await pass(4_999);
+      expect(opened).toHaveLength(1);
+      expect(terminated()).toEqual([0]);
+      await pass(1);
+      expect(opened).toHaveLength(2);
+      expect(terminated()).toEqual([1, 0]);
+      expect(GlobalWorkerOptions.workerPort).toBe(workers[1]);
+      opened[1]!.draw();
+      expect(await second.end).toEqual(done);
+    });
+
+    it("after a drawing is stopped while its document loads and never ends", async () => {
+      getDocument.mockImplementationOnce(() => pdfjs(undefined, true));
+      const first = view(300);
+      await pass(0);
+      first.stop();
+      const second = view(400);
+      await pass(5_000);
+      expect(opened).toHaveLength(2);
+      expect(terminated()).toEqual([1, 0]);
+      opened[1]!.draw();
+      expect(await second.end).toEqual(done);
+    });
+
+    it("once, from the stop, when the drawing ends after it", async () => {
+      const first = view(300);
+      await pass(0);
+      first.stop();
+      await first.end;
+      const second = view(400);
+      await pass(5_000);
+      expect(opened).toHaveLength(2);
+      opened[1]!.draw();
+      expect(await second.end).toEqual(done);
+      opened[1]!.gone();
+      await pass(60_000);
+      expect(terminated()).toEqual([1, 0]);
+    });
+
+    it("but keeps the worker when it lets go just in time", async () => {
+      const first = view(300);
+      await pass(0);
+      opened[0]!.draw();
+      await first.end;
+      const second = view(400);
+      await pass(4_999);
+      opened[0]!.gone();
+      await pass(0);
+      expect(opened).toHaveLength(2);
+      await pass(60_000);
+      opened[1]!.draw();
+      expect(await second.end).toEqual(done);
+      expect(terminated()).toEqual([0]);
+    });
+
+    it("and the old one answering late changes nothing for the new one", async () => {
+      const first = view(300);
+      await pass(0);
+      opened[0]!.draw();
+      await first.end;
+      const second = view(400);
+      await pass(5_000);
+      opened[0]!.gone();
+      await pass(0);
+      opened[1]!.draw();
+      expect(await second.end).toEqual(done);
+      opened[1]!.gone();
+      const third = view(500);
+      await pass(0);
+      opened[2]!.draw();
+      expect(await third.end).toEqual(done);
+      expect(terminated()).toEqual([1, 0]);
+    });
+
+    it("but never limits the drawing itself", async () => {
+      const first = view(300);
+      await pass(600_000);
+      opened[0]!.draw();
+      expect(await first.end).toEqual(done);
+      expect(terminated()).toEqual([0]);
+    });
   });
 });

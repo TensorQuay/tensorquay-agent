@@ -1,12 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n/translate";
 import type { Conversation } from "../protocol/generated/api";
+import { OpenedBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { toastStore } from "../ui/toast-store";
 import { useWorkspaces } from "../workspaces/use-workspaces";
 import { workspaceName } from "../workspaces/workspace-state";
@@ -14,8 +16,8 @@ import { workspaceName } from "../workspaces/workspace-state";
 import { onMac, taskSearch, useTaskSearchState } from "./task-search";
 import { TaskRow } from "./TaskRow";
 
-const TaskSearch = lazy(() =>
-  import("./TaskSearch").then(({ TaskSearch }) => ({ default: TaskSearch })),
+const TaskSearch = part(() =>
+  import("./TaskSearch").then(({ TaskSearch }) => TaskSearch),
 );
 
 /** A press of the shortcut, once the lists have said: the search, or one quiet line on why there is none. */
@@ -105,8 +107,10 @@ export function TaskSearchHost({
     />
   );
   return (
-    <Suspense fallback={null}>
-      <TaskSearch onClose={taskSearch.close} row={row} />
-    </Suspense>
+    <OpenedBoundary onClose={taskSearch.close} onRetry={taskSearch.open}>
+      <Suspense fallback={null}>
+        <TaskSearch onClose={taskSearch.close} row={row} />
+      </Suspense>
+    </OpenedBoundary>
   );
 }

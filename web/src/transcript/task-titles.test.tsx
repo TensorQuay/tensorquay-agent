@@ -180,3 +180,77 @@ describe("WEB-U-081 short task titles", () => {
     ).toBeVisible();
   });
 });
+
+// WEB-U-580: the page opens a task again from the record it kept, and holds the replay of one that ran. A task made in
+// this tab was recorded before its first run, as idle.
+describe("WEB-U-580 leaving the page puts the task's latest run in its record", () => {
+  const started = "2026-01-01T00:01:00Z";
+  const ended = "2026-01-01T00:02:00Z";
+  const run = (
+    status: "running" | "completed" | "failed" | "cancelled",
+  ): Transcript => ({
+    ...emptyTranscript(),
+    sandbox: "ready",
+    lastSeq: 2,
+    run: { id: "r-1", status },
+    runs: {
+      "r-1": {
+        status,
+        startedAt: started,
+        finishedAt: status === "running" ? null : ended,
+        reason: null,
+        code: null,
+        providerMessage: null,
+        promptTokens: 0,
+        completionTokens: 0,
+      },
+    },
+  });
+  const kept = (transcript: Transcript, task: Partial<Conversation>) => {
+    const opened = { ...conversation, ...task };
+    const { cache, view } = page(transcript, opened);
+    const record = () =>
+      cache.getQueryData<Conversation>(["conversation", conversationId]);
+    // The open page reads a run's state by the record it was opened with (WEB-U-414): a run stamped before the end of
+    // the one before it, by a sandbox whose clock is behind, would lose its Stop.
+    expect(record()).toEqual(opened);
+    view.unmount();
+    return [record()?.run_status, record()?.last_activity_at];
+  };
+
+  it.each(["completed", "failed", "cancelled"] as const)(
+    "records a run that %s in a task read before it",
+    (status) => {
+      expect(kept(run(status), { run_status: "idle" })).toEqual([
+        status,
+        ended,
+      ]);
+    },
+  );
+
+  it("records a run under way, whatever the task's clock says of an idle record", () => {
+    expect(kept(run("running"), { run_status: "idle" })).toEqual([
+      "running",
+      started,
+    ]);
+    expect(
+      kept(run("running"), { run_status: "idle", last_activity_at: ended }),
+    ).toEqual(["running", started]);
+    expect(kept(run("running"), { run_status: "completed" })).toEqual([
+      "running",
+      started,
+    ]);
+  });
+
+  it("leaves a record newer than the run as it is: the stream may still replay old runs", () => {
+    const later = "2026-01-01T00:05:00Z";
+    for (const status of ["completed", "running"] as const)
+      expect(
+        kept(run("failed"), { run_status: status, last_activity_at: later }),
+      ).toEqual([status, later]);
+    expect(kept({ ...emptyTranscript() }, { run_status: "idle" })).toEqual([
+      "idle",
+      conversation.last_activity_at,
+    ]);
+  });
+});

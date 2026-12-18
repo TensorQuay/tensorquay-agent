@@ -789,6 +789,12 @@ Rules:
   or scrolling back to the bottom resumes following. Sending a message always resumes following. Scrolling respects
   `prefers-reduced-motion`.
 - Reconnect: `EventSource` reconnects by itself and sends `Last-Event-ID` (the last `seq`); the store dedupes by `seq`.
+  After a drop in the middle of an event, WebKit (Safari) keeps that half and glues the next stream's first event onto
+  it; text that can't be read as JSON therefore opens a new stream from the last `seq`, in a task and in a channel
+  (WEB-U-620). Every browser gives a stream up for good at any answer but a stream, such as a proxy's 502 while the
+  gateway restarts: the page then asks for the task's record every 8 s, and opens the stream again once that can
+  be read; only a stream that is refused while the record can be read waits longer each time, up to 60 s (WEB-U-622). A
+  read that fails never takes an open task or channel away; only 404 and 403 do.
 
 ### 11.1 How a run reaches the screen
 1. **Core → runtime, in process:** `tqa-core` emits typed Rust events (`enum Event`, `#[serde(tag = "type")]`) into

@@ -108,13 +108,15 @@ export function NewConversation({
     undefined,
     session.data?.limits.upload_bytes,
   );
+  // What was read once stays good when a later read fails: only what never came is said.
+  const unread = [session, models, templates].find((q) => q.isLoadingError);
   const error =
-    session.error ??
-    models.error ??
-    (templates.isError ? t("controls.environmentsFailed") : null);
+    unread === templates
+      ? t("controls.environmentsFailed")
+      : (unread?.error ?? null);
   const copying = chosen?.state === "forking";
   const ready = Boolean(route && template) && !copying;
-  const failed = session.isError || models.isError || templates.isError;
+  const failed = unread !== undefined;
   const loading = !failed && !(models.data && templates.data);
   // A prompt sent before both catalogues arrive is held visibly and sent once they do.
   const [held, setHeld] = useState<string | null>(null);
@@ -194,7 +196,7 @@ export function NewConversation({
                 onChange={setSelected}
                 disabled={action.pending || Boolean(profile?.model_route)}
                 disabledReason={profile?.model_route ? setBy : undefined}
-                unavailable={models.isError}
+                unavailable={models.isLoadingError}
               />
             </span>
             <span className="choice-row">
@@ -227,17 +229,8 @@ export function NewConversation({
           </div>
         )}
         <ErrorMessage error={error} />
-        {(session.isError || models.isError || templates.isError) && (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void (session.isError
-                ? session.refetch()
-                : models.isError
-                  ? models.refetch()
-                  : templates.refetch());
-            }}
-          >
+        {unread && (
+          <Button variant="secondary" onClick={() => void unread.refetch()}>
             {t("common.tryAgain")}
           </Button>
         )}

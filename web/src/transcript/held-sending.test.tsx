@@ -1,12 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { api } from "../api/client";
+import type { Conversation } from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
 
 import { emptyTranscript } from "./reducer";
 import { useActions } from "./use-actions";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -105,4 +108,36 @@ describe("WEB-U-563 Send now asks once, for the running run", () => {
     await act(() => quiet.current.sendNow());
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+// WEB-U-617, found by the review of its first version: Send now always starts the next run, and Stop stayed busy for it
+// until the long history was in (27 s on a slow line).
+it("WEB-U-617 Send now while the history loads asks for the run that goes, and leaves Stop free for the next", async () => {
+  answer(false);
+  vi.spyOn(api, "conversation").mockResolvedValue({
+    run_status: "running",
+    run_id: "run-9",
+  } as Conversation);
+  const old = {
+    ...emptyTranscript(),
+    run: { id: "run-1", status: "running" as const },
+  };
+  const opening = {
+    ...emptyTranscript(),
+    sandbox: "busy" as const,
+    run: { id: null, status: "running" as const },
+  };
+  const { result } = renderHook(() =>
+    useActions(conversationId, old, null, opening),
+  );
+  await act(() => result.current.sendNow());
+  const asked = vi
+    .mocked(fetch)
+    .mock.calls.map(([url]) =>
+      url instanceof Request ? url.url : String(url),
+    );
+  expect(asked).toEqual([expect.stringMatching(/\/runs\/run-9\/send-now$/)]);
+  expect(result.current.cancelling).toBe(false);
+  await act(() => result.current.stop());
+  expect(result.current.cancelling).toBe(true);
 });

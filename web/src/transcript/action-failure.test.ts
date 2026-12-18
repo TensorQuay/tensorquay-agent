@@ -122,4 +122,18 @@ describe("WEB-U-236 every error a person can meet in its own words", () => {
       );
     }
   });
+
+  // WEB-U-622: a proxy answers for a gateway that restarts. The gateway refused nothing, and the message may have arrived.
+  it("words a proxy's answer as a lost connection, never as the gateway's refusal", () => {
+    const words = (status: number, code: string) =>
+      requestFailureMessage(new ApiError(status, code, "x"));
+    const lost = words(0, "network");
+    expect(lost).toBe(
+      "The connection was lost. Retry to check whether your message arrived.",
+    );
+    for (const status of [500, 502, 503, 504])
+      expect(words(status, "invalid_response")).toBe(lost);
+    expect(words(200, "invalid_response")).not.toBe(lost);
+    expect(words(503, "sandbox_failed")).not.toBe(lost);
+  });
 });

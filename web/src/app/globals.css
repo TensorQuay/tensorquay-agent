@@ -871,6 +871,17 @@ textarea.form-control {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* On a phone the words wrap, and the buttons go under them where they don't fit beside (WEB-E2E-181). */
+@media (max-width: 767px) {
+  .toast {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .toast-message {
+    flex-basis: 12rem;
+    white-space: normal;
+  }
+}
 .toast-preview {
   position: static;
   max-width: 100%;

@@ -276,6 +276,7 @@ function notice(
   copy: Copy,
   template?: string,
   provider?: string,
+  late = false,
 ): Transcript {
   return {
     ...state,
@@ -287,6 +288,7 @@ function notice(
         copy,
         ...(template ? { template } : {}),
         ...(provider ? { provider } : {}),
+        ...(late ? { late } : {}),
       },
     ],
   };
@@ -573,6 +575,11 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
       return notice(
         { ...state, watcherEvents: state.watcherEvents + 1 },
         watcherEnded(event.watcher, event.reason, event.status),
+        undefined,
+        undefined,
+        // The agent stops one in its run, whose notices come only once it is over; any other end is where it came.
+        event.reason !== "stopped_by_agent" &&
+          ["completed", "failed", "cancelled"].includes(state.run.status),
       );
     // A watcher's wake: the gateway makes the task's next turn of it, shown as the watcher's (ADR-0042).
     case "watcher.woke":

@@ -16,7 +16,7 @@ import { userConnectorRoute } from "./connectors.mjs";
 import { contractProblem, driftLog } from "./contract.mjs";
 import { switchEnvironment } from "./environments.mjs";
 import { changesRoute, filesRoute, missingAttachment } from "./files.mjs";
-import { models, templates, user } from "./fixtures.mjs";
+import { frame, models, templates, user } from "./fixtures.mjs";
 import { hostKeysRoute, keyOfUse } from "./host-keys.mjs";
 import { page } from "./pages.mjs";
 import { profileRoute, taskProfile } from "./profiles.mjs";
@@ -36,7 +36,7 @@ import {
   claimWaiting,
   withdrawWaiting,
   loseSandbox,
-  begin,
+  beginNext,
   holdMessage,
   publishHeld,
   cancel,
@@ -46,6 +46,7 @@ import {
   resume,
   subscribe,
   notify,
+  emit,
 } from "./stream.mjs";
 import {
   deleteTeamTask,
@@ -653,9 +654,11 @@ async function handle(request, response) {
     return;
   }
   if (!suffix && method === "GET") {
-    // As the gateway: only a task's own read says whether it has notices to read.
+    // As the gateway: only a task's own read says which run goes (GW-I-466), and whether it has notices to read.
+    const task = metadata(conversation);
     json(response, 200, {
-      ...metadata(conversation),
+      ...task,
+      ...(task.run_status === "running" ? { run_id: conversation.run } : {}),
       screen_notices: hasScreenNotices(conversation.id),
     });
     return;
@@ -684,6 +687,22 @@ async function handle(request, response) {
   // ADR-0042: the watchers running in the task's sandbox, oldest first.
   if (suffix === "/watchers" && method === "GET") {
     json(response, 200, { watchers: conversation.watchers ?? [] });
+    return;
+  }
+  // Stop watchers: accepted with no body, and each watcher's end comes as its notice, outside any run (WEB-E2E-189).
+  if (suffix === "/watchers/stop" && method === "POST") {
+    const stopped = conversation.watchers ?? [];
+    conversation.watchers = [];
+    response.writeHead(202).end();
+    for (const { id } of stopped)
+      emit(conversation, {
+        ...frame(conversation.history.length + 1, {
+          type: "watcher.ended",
+          watcher: id,
+          reason: "stopped_by_person",
+        }),
+        run_id: null,
+      });
     return;
   }
   // ADR-0037: the task's stored key uses, newest first, a page at a time.
@@ -739,7 +758,7 @@ async function handle(request, response) {
   }
   if (
     method === "POST" &&
-    (suffix === "/messages" || suffix === `/runs/${conversation.run}/cancel`)
+    (suffix === "/messages" || /^\/runs\/[^/]+\/cancel$/.test(suffix))
   ) {
     const input = await body(request);
     const key = request.headers["idempotency-key"];
@@ -778,8 +797,14 @@ async function handle(request, response) {
       ids.set(key, String(ids.size + 1));
     if (!previous) {
       conversation.actions.set(key, fingerprint);
-      if (suffix !== "/messages") cancel(conversation);
-      else if (
+      // As the gateway and the runtime: a cancel for a run that isn't going is accepted and changes nothing.
+      if (suffix !== "/messages") {
+        if (
+          conversation.running &&
+          suffix === `/runs/${conversation.run}/cancel`
+        )
+          cancel(conversation);
+      } else if (
         holdMessage(
           conversation,
           ids.get(key),
@@ -800,7 +825,7 @@ async function handle(request, response) {
         conversation.holdSteps = /(?:^|;\s*)fixture_hold=steps(?:;|$)/.test(
           request.headers.cookie ?? "",
         );
-        begin(conversation, input.text, input.attachments ?? [], {
+        beginNext(conversation, input.text, input.attachments ?? [], {
           id: ids.get(key),
           author: { id: user.id, email: user.email },
         });

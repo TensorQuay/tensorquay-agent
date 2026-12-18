@@ -2,9 +2,10 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
+import { isGone } from "../api/error";
 import { cutReadDelay, retryCutRead } from "../api/retry";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
@@ -15,13 +16,14 @@ import { LiveConversation } from "../transcript/LiveConversation";
 import { StepStateProvider } from "../transcript/step-state";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ConversationBar } from "./ConversationBar";
 
 /** An administrator's view of another person's task: rare here, so its code loads when shown (WEB-U-177). */
-const PrivateTask = lazy(() =>
-  import("./PrivateTask").then(({ PrivateTask }) => ({ default: PrivateTask })),
+const PrivateTask = part(() =>
+  import("./PrivateTask").then(({ PrivateTask }) => PrivateTask),
 );
 
 /** Authorizes metadata before opening the event stream; no private fetch runs during server rendering. */
@@ -37,12 +39,13 @@ export function ConversationPage({ id }: { id: string }) {
     retry: retryCutRead,
     retryDelay: cutReadDelay,
   });
-  const error = session.error ?? conversation.error;
+  const failed = session.error ?? conversation.error;
   const t = useT();
   // A task that doesn't exist, or isn't the viewer's (a 403, as a shared workspace's task is to a member), says so in
   // the same words, never hinting that it exists; trying again would not help.
-  const gone =
-    error instanceof ApiError && (error.status === 404 || error.status === 403);
+  const gone = isGone(failed);
+  // A task that is open stays as it is, with what the person typed, when a later read of it fails (WEB-U-622).
+  const error = gone || !conversation.data ? failed : null;
   const shell = useShell();
   // The header stays, and the transcript's place says one sentence with a normal-size Try again.
   if (error)

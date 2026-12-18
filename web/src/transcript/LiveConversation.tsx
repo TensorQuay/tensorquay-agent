@@ -58,7 +58,7 @@ import { FollowControl } from "./FollowControl";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
-import { isWorking, runEnded } from "./run-status";
+import { isWorking, recordedRun, runEnded } from "./run-status";
 import { startedTeam } from "./started-team";
 import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
@@ -88,10 +88,12 @@ export function LiveConversation({
   conversation: Conversation;
   initialMessage?: string | null;
 }) {
-  const { transcript, connection } = useTranscript(
+  const { transcript, connection, opening } = useTranscript(
     conversation.id,
     conversation,
   );
+  // What goes on now, for the header, the box and Stop: never an old run that only passes by as the history loads.
+  const now = opening ?? transcript;
   // ADR-0037: the task's stored key uses, on their steps or once for their run (a page opened later).
   const keyUses = useKeyUses(conversation.id);
   const placed = useMemo(
@@ -114,6 +116,24 @@ export function LiveConversation({
     });
     void cache.invalidateQueries({ queryKey: ["conversations"] });
   }, [named, cache, conversation]);
+  // Leaving the page puts the task's latest run in its record, so coming back opens the task at its end (WEB-U-580).
+  // Not before: the open page tells a new run from a replayed one by the record it was opened with (WEB-U-414).
+  const latest = useRef(transcript);
+  useEffect(() => {
+    latest.current = transcript;
+  }, [transcript]);
+  useEffect(
+    () => () => {
+      const key = ["conversation", conversation.id];
+      // A task that is gone took this page away: written now, its old record would bring it back (WEB-U-622).
+      if (cache.getQueryState(key)?.status === "success")
+        cache.setQueryData<Conversation>(
+          key,
+          (record) => record && recordedRun(record, latest.current),
+        );
+    },
+    [cache, conversation.id],
+  );
   // The name is live only, never replayed: coming back from a dropped stream, the task is read again.
   const was = useRef(connection);
   useEffect(() => {
@@ -136,7 +156,12 @@ export function LiveConversation({
     () => ({ conversation }),
     [conversation],
   );
-  const actions = useActions(conversation.id, transcript, initialMessage);
+  const actions = useActions(
+    conversation.id,
+    transcript,
+    initialMessage,
+    opening,
+  );
   const attachments = useAttachments(
     conversation.id,
     undefined,
@@ -199,7 +224,7 @@ export function LiveConversation({
     panel,
   });
   // GW-I-129: a message sent while the agent works is held by the gateway until the run ends.
-  const slotWait = ["queued", "creating"].includes(transcript.sandbox);
+  const slotWait = ["queued", "creating"].includes(now.sandbox);
   const held = useHeldMessages(
     conversation.id,
     transcript.heldVersion,
@@ -216,8 +241,8 @@ export function LiveConversation({
   // ended gets the team's words in its first moments, never Done (WEB-U-405, E2E-AGENTS-032 on 16r).
   // A run the record says ended reads so while the stream replays it, never Working (WEB-U-414).
   const storedAt = conversation.last_activity_at;
-  const ended = runEnded(transcript, conversation.run_status, storedAt);
-  const working = isWorking(transcript, conversation.run_status, storedAt);
+  const ended = runEnded(now, conversation.run_status, storedAt);
+  const working = isWorking(now, conversation.run_status, storedAt);
   const team = useTeamSlot({
     conversation,
     teamsOn: session?.features.agent_teams ?? false,
@@ -232,7 +257,7 @@ export function LiveConversation({
     // Its last run's ok start_member: a sign of its team before the team's first frame (WEB-U-416).
     startedTeam: startedTeam(transcript),
     // Waiting for the workspace: a helper then names the task using the lead's files (WEB-U-419).
-    filesWait: transcript.queue?.reason === "workspace",
+    filesWait: now.queue?.reason === "workspace",
   });
   const teamLines = team.outputs.lines;
   // A wait for the workspace in a team is a turn on the lead's files, in the team's words (WEB-U-410).
@@ -367,7 +392,7 @@ export function LiveConversation({
       >
         <ConversationControls
           conversation={conversation}
-          transcript={transcript}
+          transcript={now}
           sending={actions.sending}
           failure={actions.prompt?.failure ?? null}
           panel={
@@ -394,7 +419,7 @@ export function LiveConversation({
           choices={
             <TaskChoices
               conversation={conversation}
-              transcript={transcript}
+              transcript={now}
               sending={actions.sending}
               onSwitching={setSwitching}
             />
@@ -465,11 +490,11 @@ export function LiveConversation({
                   failedNext={carriesOnNext(
                     team.outputs.leadCarriesOn,
                     composerReason(
-                      transcript.run,
-                      transcript.sandbox,
+                      now.run,
+                      now.sandbox,
                       false,
                       t,
-                      transcript.queue,
+                      now.queue,
                       teamWait,
                     ) !== null,
                   )}
@@ -480,9 +505,7 @@ export function LiveConversation({
                   {index === held.gatewayAt && notices}
                   <OptimisticMessage
                     text={message.text}
-                    status={
-                      transcript.sandbox === "creating" ? "starting" : "queued"
-                    }
+                    status={now.sandbox === "creating" ? "starting" : "queued"}
                     {...(canCancel(message)
                       ? { onCancel: () => void held.remove(message.id) }
                       : {})}
@@ -528,10 +551,10 @@ export function LiveConversation({
         )}
         <PanelBoundary>
           <Composer
-            run={transcript.run}
-            ended={!working && transcript.run.status === "running"}
-            sandbox={transcript.sandbox}
-            queue={transcript.queue}
+            run={now.run}
+            ended={!working && now.run.status === "running"}
+            sandbox={now.sandbox}
+            queue={now.queue}
             teamWait={teamWait}
             sending={actions.sending}
             cancelling={actions.cancelling}
@@ -571,8 +594,8 @@ export function LiveConversation({
             docks={docks}
             conversationId={conversation.id}
             target={panel.target}
-            running={transcript.run.status === "running"}
-            version={`${transcript.run.id ?? ""}:${transcript.run.status}`}
+            running={now.run.status === "running"}
+            version={`${now.run.id ?? ""}:${now.run.status}`}
             context={contextState(transcript)}
             runs={transcript.items.flatMap((item) =>
               item.kind === "user" && item.runId

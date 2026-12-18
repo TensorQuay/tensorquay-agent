@@ -55,6 +55,55 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **An agent that has sent its task messages for the hour is told when it may send again (TOOL-U-170, RT-I-082).** Past
   `[tasks] task_messages_per_hour`, `send_to_task` was refused without saying how long the limit lasts. Now the agent
   is told that nothing was sent and in about how many minutes to try again.
+- **A channel you were taken out of says so (WEB-U-635, WEB-E2E-190).** Its open page went on looking as if it were
+  live, and tried to follow it again every 5 seconds without a word. Now it says that the channel isn't there for you,
+  and follows it again if you are added back. While the gateway can't be reached, the page and what you are writing
+  stay.
+- **The desktop panel leads to sign-in when your session has ended (WEB-U-636).** It said it was reconnecting until
+  another part of the page noticed.
+- **An existing task opens at its end, without its history scrolling by (WEB-U-580, WEB-E2E-167).** A task page
+  receives a task's history a part at a time, and it showed each part as it came, so opening a long task ran its
+  content from the beginning to the end; touching the scroll wheel meanwhile could stop it part-way, with "Jump to
+  latest · 99+". The page now shows its loading placeholder until the whole history has arrived, then opens at its
+  end. A task that never ran opens at once, and a very long history on a slow link that takes more than 10 seconds
+  shows as it comes, as before.
+- **A task opened again still says why its last message wasn't sent (WEB-U-611, WEB-E2E-176).** When a message failed to
+  start, the page said why and what to do. After a reload, or in another tab, those words were gone as soon as the
+  task's history had loaded, and only a small line in the header was left. They now stay until the next message goes.
+- **Stop works while a long task still loads (WEB-U-617, WEB-E2E-180, GW-I-466).** Opened over a slow connection while
+  its agent worked, a long task could take many seconds to load its history. Until then the header and the message box
+  followed old turns as they passed by, and Stop went out for one of those: nothing said so, and the agent worked on.
+  The page now says at once what goes on now, and Stop and Send now stop the turn that is really running, also when the
+  connection drops on the way. For this, one task's own read (`GET /conversations/{id}`) names that run in `run_id`.
+- **An open task or channel stays on the screen while the server can't be reached, and comes back by itself
+  (WEB-U-622, WEB-E2E-183).** Where the installation is behind a proxy, the proxy answers with an error while the
+  gateway restarts. An open task then gave way to "The server had a problem. Please try again.", with the message
+  being written lost, or said "The live connection is closed." until it was reloaded. A channel gave way to "The
+  channel could not be opened." whenever its reader came back to the page while the line was down, as when a laptop
+  wakes. Now both stay as they are, with what was being written. A task says "Reconnecting to the task…" and goes on
+  within seconds of the server's return. A message sent meanwhile says that the connection was lost and to retry, no
+  longer that the gateway refused it. A task or a channel that was deleted, or that the reader may no longer see,
+  still says so.
+- **In Safari, a dropped connection no longer breaks an open task or hides a channel's message (WEB-U-620,
+  WEB-E2E-182).** When the connection dropped while something was arriving, for example as a phone left the Wi-Fi,
+  Safari joined the half it had to the first thing that came after it was back. An open task then said "The transcript
+  contains an invalid event. Reload to retry." and no longer followed its agent, and a channel left out somebody's
+  message until the page was reloaded. The page now fetches what was cut off again, by itself.
+- **A stopped watcher is said where it happened (WEB-U-630, WEB-E2E-189).** After an answer, "Watcher w1 was stopped
+  with Stop watchers." stood above that answer, as if it had come before it. It now stands below it, as does a watcher
+  that ended by itself once the answer was there.
+- **A PDF opened wide while it still draws no longer says that it couldn't be loaded (WEB-U-639, WEB-E2E-194).** Expand,
+  Full width or the divider draws a PDF's pages again at the new width. When that came while the pages were still being
+  drawn, or just after, the Files panel could show "This PDF couldn't be loaded. Download it to open it." until the file
+  was opened again, although nothing was wrong with it. Now the new drawing waits for the one before to let go,
+  at most 5 seconds.
+- **A part of the app that couldn't load comes back when you try again (WEB-U-618, WEB-U-619, WEB-E2E-181).** If the
+  connection dropped just as a part of the app was loading, that part stayed away until you reloaded the page: Try
+  again showed "This panel could not be displayed." however often you pressed it. On a phone, pressing the menu at
+  such a moment took the whole page away, and the text you had typed with it. Now Try again really asks again, and a
+  menu or a question that can't open says so in a notice and leaves the page, and your text, as they were. A message
+  that couldn't be sent no longer reads "Not sent. ." for a moment. On a phone, a notice's words are no longer cut
+  short.
 
 ## 18.5.0 (17 December 2026)
 

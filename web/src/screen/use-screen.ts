@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
+import { api } from "../api/client";
 import { pathFor } from "../api/operations";
 import { openScreenSocket } from "../api/stream";
 
@@ -41,7 +42,9 @@ export type ScreenConnection = {
  * A task's viewer socket and its state (ADR-0039 §5 and §6; the design note §2): opened while `open`, closed on leave,
  * tried again by itself after a drop or while the screen isn't reachable, never after a refusal. A desktop that wasn't
  * running is tried again when the task starts `working`, since its run starts the desktop (WEB-U-261). Take over and
- * Hand back are asked on the socket; the gateway's control frames say who holds the screen.
+ * Hand back are asked on the socket; the gateway's control frames say who holds the screen. A socket that never opened may
+ * have been refused, and the browser doesn't say so: the page asks for its session, and one that ended leads to sign-in
+ * (WEB-U-636).
  */
 export function useScreen(
   conversationId: string,
@@ -72,10 +75,12 @@ export function useScreen(
     );
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ended = false;
+    let answered = false;
     const opened = new ScreenChannel(socket, (holder, grant) =>
       dispatch({ type: "control", holder, ...grant }),
     );
     socket.addEventListener("open", () => {
+      answered = true;
       setChannel(opened);
       waited.current = 0;
       dispatch({ type: "open" });
@@ -84,14 +89,15 @@ export function useScreen(
       if (ended) return;
       setChannel(null);
       dispatch({ type: "close", code: event.code, reason: event.reason });
-      if (retries(closedState(event.reason))) {
-        const wait = Math.min(
-          LONGEST_WAIT_MS,
-          FIRST_WAIT_MS * 2 ** waited.current,
-        );
-        waited.current += 1;
-        timer = setTimeout(nextAttempt, wait * (0.8 + Math.random() * 0.4));
-      }
+      if (!retries(closedState(event.reason))) return;
+      if (!answered || event.reason === "unauthorized")
+        void api.me().catch(() => undefined);
+      const wait = Math.min(
+        LONGEST_WAIT_MS,
+        FIRST_WAIT_MS * 2 ** waited.current,
+      );
+      waited.current += 1;
+      timer = setTimeout(nextAttempt, wait * (0.8 + Math.random() * 0.4));
     });
     return () => {
       ended = true;

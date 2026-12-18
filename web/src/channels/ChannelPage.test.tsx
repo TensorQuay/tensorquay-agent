@@ -58,6 +58,7 @@ function show(
       <ChannelPage id={id} api={api} />
     </QueryClientProvider>,
   );
+  return cache;
 }
 
 // ADR-0014: one channel's page: its bar, its log in order and the composer; posting adds to the log (WEB-U-063).
@@ -396,6 +397,121 @@ describe("WEB-U-063 the channel page", () => {
     expect(screen.getByRole("list", { name: "Members" })).toHaveTextContent(
       "alice's agent",
     );
+  });
+
+  // Safari's engine keeps the half of an event that a dropped line cut, and glues the next stream's first event onto it
+  // (found on 16 Dec 2026): the page passed over it, and somebody's message never showed.
+  it("WEB-U-620 opens the stream again when an event came glued onto the half of one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeChannels({
+        channels: [RELEASE],
+        members: { [RELEASE.id]: [CODER, ME] },
+        messages: {
+          [RELEASE.id]: [
+            message(1, CODER, { type: "text", text: "Starting." }),
+          ],
+        },
+      });
+      show(fake.api);
+      await screen.findByRole("article", { name: "#1 Coder · alice" });
+      await vi.waitFor(() => expect(fake.streams).toHaveLength(1));
+      const stream = fake.streams[0] as FakeStream;
+      const two = {
+        type: "channel.message",
+        // Posted somewhere else: the page only hears of it from the stream.
+        ...(await fake.api.post(
+          RELEASE.id,
+          { body: { type: "text", text: "Not lost." } },
+          "elsewhere",
+        )),
+      };
+      const text = JSON.stringify(two);
+      const glued = new MessageEvent("message", {
+        data: `${text.slice(0, 20)}id: 2\n${text}`,
+      });
+      act(() => stream.onmessage?.(glued));
+      expect(stream.readyState).toBe(2);
+      const form = screen.getByRole("form", { name: "Post to the channel" });
+      fireEvent.change(within(form).getByLabelText("Your message"), {
+        target: { value: "Good morning." },
+      });
+      fireEvent.click(within(form).getByRole("button", { name: "Send" }));
+      await screen.findByText("Good morning.");
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(fake.streams).toHaveLength(2);
+      // From the last message the stream brought: what this person posted meanwhile came after the one that was cut.
+      const next = fake.streams[1] as FakeStream;
+      expect(next.after).toBe(1);
+      act(() => next.send(two));
+      expect(
+        screen
+          .getAllByRole("article")
+          .map(
+            (row) =>
+              /Starting|Not lost|Good morning/.exec(row.textContent)?.[0],
+          ),
+      ).toEqual(["Starting", "Not lost", "Good morning"]);
+      // A stream that closes later goes on from what this one brought.
+      act(() => next.fail());
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(fake.streams).toHaveLength(3);
+      const third = fake.streams[2] as FakeStream;
+      expect(third.after).toBe(2);
+      // One broken event opens one stream, and a page that was left opens none.
+      act(() => third.onmessage?.(glued));
+      cleanup();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(fake.streams).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Found on 16 Dec 2026: coming back to the page while the line was down, as when a laptop wakes, put "The channel could
+  // not be opened." in the open channel's place, with the post being written lost.
+  it("WEB-U-622 keeps an open channel when a later read fails, and takes it away when it is gone", async () => {
+    const fake = fakeChannels({
+      channels: [RELEASE],
+      members: { [RELEASE.id]: [CODER, ME] },
+      messages: {
+        [RELEASE.id]: [message(1, CODER, { type: "text", text: "Starting." })],
+      },
+    });
+    const cache = show(fake.api);
+    const form = await screen.findByRole("form", {
+      name: "Post to the channel",
+    });
+    const box = within(form).getByLabelText("Your message");
+    fireEvent.change(box, { target: { value: "Not sent yet" } });
+    const read = vi.spyOn(fake.api, "channel");
+    const key = ["channel", RELEASE.id];
+    for (const [status, code] of [
+      [0, "network"],
+      [502, "invalid_response"],
+      [500, "internal"],
+    ] as const) {
+      read.mockRejectedValueOnce(new ApiError(status, code, "x"));
+      await act(() => cache.refetchQueries({ queryKey: key }));
+      expect(cache.getQueryState(key)?.status).toBe("error");
+      expect(screen.getByLabelText("Your message")).toBe(box);
+      expect(box).toHaveValue("Not sent yet");
+      expect(screen.getByText("Starting.")).toBeVisible();
+      expect(screen.queryByText("The channel could not be opened.")).toBeNull();
+    }
+    for (const [status, code] of [
+      [404, "not_found"],
+      [403, "forbidden"],
+    ] as const) {
+      read.mockRejectedValueOnce(new ApiError(status, code, "x"));
+      await act(() => cache.refetchQueries({ queryKey: key }));
+      expect(
+        await screen.findByRole("link", { name: "Go to channels" }),
+      ).toBeVisible();
+      expect(screen.queryByLabelText("Your message")).toBeNull();
+      await act(() => cache.refetchQueries({ queryKey: key }));
+      expect(await screen.findByLabelText("Your message")).toBeVisible();
+    }
   });
 
   it("follows the channel live from where the log ends, and reads only once it ends (G8)", async () => {

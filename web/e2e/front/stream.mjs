@@ -197,6 +197,16 @@ export function publishHeld(conversation, sent) {
   for (const response of conversation.streams) write(response, value);
 }
 
+/**
+ * Starts a run once the finished run's player has stopped: it may still have frames to play after run.completed, and its
+ * last tick would stop the new run's player (WEB-E2E-179). The task counts as running meanwhile, so what comes is held.
+ */
+export function beginNext(conversation, ...run) {
+  if (!conversation.timer) return begin(conversation, ...run);
+  conversation.running = true;
+  setTimeout(() => beginNext(conversation, ...run), 20);
+}
+
 /** A run that completed sends every held message as one turn; a failed or stopped one drops them. */
 function releaseHeld(conversation, ended) {
   const waiting = (conversation.held ?? []).filter((m) => m.state === "held");
@@ -216,17 +226,14 @@ function releaseHeld(conversation, ended) {
     conversation,
     waiting.map((m) => m.id),
   );
-  // As the gateway starts the joined turn as a new run, once the finished run's player has stopped: it may still have
-  // frames to play after run.completed, and its last tick would stop the new run's player.
-  const start = () =>
-    conversation.timer
-      ? setTimeout(start, 20)
-      : begin(
-          conversation,
-          waiting.map((m) => m.text).join("\n\n"),
-          waiting.flatMap((m) => m.attachments),
-        );
-  setTimeout(start);
+  // As the gateway starts the joined turn as a new run.
+  setTimeout(() =>
+    beginNext(
+      conversation,
+      waiting.map((m) => m.text).join("\n\n"),
+      waiting.flatMap((m) => m.attachments),
+    ),
+  );
 }
 
 /** Fake-only: a sandbox loss as the gateway's worker reports it (WEB-U-068), on every open stream. */
@@ -334,30 +341,33 @@ function beginRun(conversation, text) {
     const offset = conversation.history.length;
     for (const value of longTranscriptFrames())
       emit(conversation, { ...value, seq: offset + value.seq });
+    // Its runs are run-1 to run-100: the next one is a new run.
+    conversation.runs = 100;
     return;
   }
-  // ADR-0042: a watcher starts in the task, journaled outside any run, and runs on (the Watching bar, WEB-E2E-162).
+  // ADR-0042: the agent starts a watcher and answers; the watcher's start is journaled once that run is over, outside
+  // any run, and it runs on (the Watching bar, WEB-E2E-162; Stop watchers, WEB-E2E-189).
   if (text === "Start a watcher") {
     const command = "/workspace/watch-chat.sh";
     conversation.watchers = [
       { id: "w1", command, started_at: new Date().toISOString() },
     ];
-    emit(conversation, {
-      ...frame(conversation.history.length + 1, {
-        type: "message.user",
-        text,
-        attachments: [],
-      }),
-      run_id: null,
-    });
-    emit(conversation, {
-      ...frame(conversation.history.length + 1, {
-        type: "watcher.started",
-        watcher: "w1",
-        command,
-      }),
-      run_id: null,
-    });
+    const run = conversation.run;
+    const step = (event) => [event, { run_id: run, step: 1 }];
+    const task = (event, run_id = run) => [event, { run_id, step: null }];
+    for (const [event, where] of [
+      task({ type: "message.user", text, attachments: [] }, null),
+      task({ type: "run.started", run_id: run }),
+      step({ type: "step.started", step: 1, attempt: 1 }),
+      step({ type: "text.delta", text: "I watch the chat now." }),
+      step({ type: "step.completed", step: 1, duration_ms: 10 }),
+      task({ type: "run.completed", run_id: run }),
+      task({ type: "watcher.started", watcher: "w1", command }, null),
+    ])
+      emit(conversation, {
+        ...frame(conversation.history.length + 1, event),
+        ...where,
+      });
     return;
   }
   // ADR-0039: a scripted desktop run, its actions and their pictures (WEB-E2E-037's replay), or a run of scripted calls
@@ -435,6 +445,20 @@ function beginRun(conversation, text) {
               status: "error",
               content: `${failedSave[1]}: the push tool's own detail`,
             });
+        }
+        // WEB-U-399: the run's first tool call is a helper's start, refused in the runtime's line ("Fail the helper with
+        // member_limit: …"), for the step's plain words.
+        const failedHelper = /^Fail the helper with (.+)$/.exec(text);
+        if (failedHelper && event.call_id === firstCall(frames)) {
+          if (event.type === "tool.call")
+            Object.assign(event, {
+              name: "start_member",
+              arguments: { role: "researcher", profile: "figures" },
+            });
+          if (event.type === "tool.end") event.status = "error";
+          if (event.type === "tool.output") event.data = failedHelper[1];
+          if (event.type === "tool.result")
+            Object.assign(event, { status: "error", content: failedHelper[1] });
         }
         // WEB-U-327: the run's first call is the lead's read of its team, answered with the runtime's marked block
         // for the model (a person's step-in), as tqa-tools writes it; the page says how many messages, never the block.
@@ -600,7 +624,7 @@ function beginRun(conversation, text) {
   // A bounded real interval exercises browser rendering while the response is still streaming.
   let index = 0;
   const play = () => {
-    conversation.timer = setInterval(
+    const timer = setInterval(
       () => {
         const value = values[index++];
         if (value) emit(conversation, value);
@@ -612,8 +636,7 @@ function beginRun(conversation, text) {
           value?.event.type === "text.delta" &&
           value.event.text.startsWith("I’ll check")
         ) {
-          clearInterval(conversation.timer);
-          conversation.timer = null;
+          stopPlayer(conversation, timer);
           conversation.holdNarration = false;
           conversation.resume = play;
           return;
@@ -627,12 +650,12 @@ function beginRun(conversation, text) {
           (text === "Wait for cancellation" && index === 5) ||
           (text === "Hold activity" && index === 8)
         ) {
-          clearInterval(conversation.timer);
-          conversation.timer = null;
+          stopPlayer(conversation, timer);
         }
       },
       markdown ? 25 : 80,
     );
+    conversation.timer = timer;
   };
   play();
 }
@@ -646,7 +669,7 @@ function playSlowRun(conversation, text) {
   const events = slowRunEvents(text, conversation.run);
   let index = 0;
   const play = () => {
-    conversation.timer = setInterval(() => {
+    const timer = setInterval(() => {
       const entry = events[index++];
       if (entry) {
         const [event, step, hold] = entry;
@@ -659,19 +682,24 @@ function playSlowRun(conversation, text) {
           event,
         });
         if (hold && conversation.holdSteps && index < events.length) {
-          clearInterval(conversation.timer);
-          conversation.timer = null;
+          stopPlayer(conversation, timer);
           conversation.resume = play;
           return;
         }
       }
       if (index >= events.length) {
-        clearInterval(conversation.timer);
-        conversation.timer = null;
+        stopPlayer(conversation, timer);
       }
     }, SLOW_TICK_MS);
+    conversation.timer = timer;
   };
   play();
+}
+
+/** Ends one player: its own timer, and the task's only while that is still the same one. */
+function stopPlayer(conversation, timer) {
+  clearInterval(timer);
+  if (conversation.timer === timer) conversation.timer = null;
 }
 
 /** Continues a run held after its narration (HOLD); a run that is not held is left alone. */

@@ -2,11 +2,13 @@
 
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import Link from "next/link";
-import { lazy, Suspense, useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { Icon } from "../ui/Icon";
+import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { connectorName, connectorRefusal } from "./connector-call";
@@ -26,9 +28,7 @@ import { toolTitle } from "./tool-summary";
 import type { KeyUseView } from "./types";
 import "./turns-catalogue";
 
-const LazyToolCard = lazy(() =>
-  preloadToolCard().then((card) => ({ default: card })),
-);
+const LazyToolCard = part(preloadToolCard);
 
 const marks = {
   // The same words as the run status, in every language, so the one message serves both.
@@ -153,11 +153,13 @@ export function ActivityLine({
           (Loaded ? (
             <Loaded tool={tool} initiallyOpen embedded />
           ) : (
-            <Suspense
-              fallback={<Skeleton label={t("activity.loadingDetails")} />}
-            >
-              <LazyToolCard tool={tool} initiallyOpen embedded />
-            </Suspense>
+            <PanelBoundary>
+              <Suspense
+                fallback={<Skeleton label={t("activity.loadingDetails")} />}
+              >
+                <LazyToolCard tool={tool} initiallyOpen embedded />
+              </Suspense>
+            </PanelBoundary>
           ))}
       </div>
     </li>
