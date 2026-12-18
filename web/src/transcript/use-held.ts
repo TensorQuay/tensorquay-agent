@@ -1,6 +1,10 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api/client";
@@ -15,6 +19,30 @@ import type { QueuedMessage, QueuedMessages } from "../protocol/generated/api";
  */
 export const gatewayTurn = (message: QueuedMessage) =>
   Boolean(message.team_wake || message.lead_brief || message.channel_wake);
+
+/**
+ * Lists a message the gateway has just answered as held, then reads the gateway's own list. The message.queue frame that
+ * says so comes only after the stream's replay, seconds later on a page still loading; meanwhile the page showed the
+ * message nowhere, also when the read was slow or failed (WEB-U-610).
+ */
+export function listHeld(
+  client: QueryClient,
+  conversationId: string,
+  message: Pick<QueuedMessage, "id" | "text" | "attachments" | "author">,
+) {
+  const queryKey = ["held", conversationId];
+  client.setQueryData<QueuedMessages>(queryKey, (list) =>
+    list?.items.some((item) => item.id === message.id)
+      ? list
+      : {
+          items: [
+            ...(list?.items ?? []),
+            { ...message, created_at: new Date().toISOString(), state: "held" },
+          ],
+        },
+  );
+  void client.invalidateQueries({ queryKey });
+}
 
 /**
  * The task's messages waiting for its run (GW-I-129), or for a slot (GW-I-173), as the gateway keeps them: read again
@@ -134,6 +162,8 @@ export function useHeldMessages(
     })(),
     held: people.filter((message) => message.state === "held"),
     dropped: people.filter((message) => message.state === "dropped"),
+    /** The last read of it failed, also while it is tried again: until one succeeds, it can't show a message. */
+    unreadable: query.failureCount > 0,
     notice,
     remove,
     refresh,

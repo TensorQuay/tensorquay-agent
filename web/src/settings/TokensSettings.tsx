@@ -65,8 +65,8 @@ export function TokensSettings({
       form.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
       return;
     }
-    const result = await create.run((signal) =>
-      settingsApi.createToken({ name, expires_in_days: days }, signal),
+    const result = await create.run(() =>
+      settingsApi.createToken({ name, expires_in_days: days }),
     );
     if (!result.ok) return;
     form.reset();
@@ -75,9 +75,7 @@ export function TokensSettings({
   }
 
   async function confirmRevoke(token: ApiToken) {
-    const result = await revoke.run((signal) =>
-      settingsApi.revokeToken(token.id, signal),
-    );
+    const result = await revoke.run(() => settingsApi.revokeToken(token.id));
     if (!result.ok) return;
     setRevoking(null);
     await cache.invalidateQueries({ queryKey: ["tokens"] });

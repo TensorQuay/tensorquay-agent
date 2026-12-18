@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
+import { ApiError } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 
 import {
@@ -9,6 +10,7 @@ import {
   failureSentence,
   requestFailureMessage,
 } from "./action-failure";
+import { notStarted } from "./not-started";
 import type { Transcript } from "./types";
 
 type Prompt = {
@@ -17,6 +19,8 @@ type Prompt = {
   users: number;
   failure: number;
   accepted: boolean;
+  /** Sent again from its card, which stays its place: never put back in the box (WEB-U-637). */
+  again: boolean;
 };
 
 /** Tracks an unconfirmed prompt through HTTP acceptance, stream acknowledgement and definitive failure. */
@@ -24,6 +28,8 @@ export function usePrompt(
   transcript: Transcript,
   request: { pending: boolean; error: Error | null },
   initial: string | null,
+  /** The gateway's list of messages can't be read, so it can't show one whose environment didn't start. */
+  unlisted = false,
 ) {
   // The gateway's wake is a turn, but not the person's: it never confirms a message they sent (revision 13).
   const users = transcript.items.filter(
@@ -33,7 +39,14 @@ export function usePrompt(
   const [draft, setDraft] = useState("");
   const [prompt, setPrompt] = useState<Prompt | null>(() =>
     initial
-      ? { id: 1, text: initial, users: 0, failure: 0, accepted: true }
+      ? {
+          id: 1,
+          text: initial,
+          users: 0,
+          failure: 0,
+          accepted: true,
+          again: false,
+        }
       : null,
   );
   const [restored, setRestored] = useState<number | null>(null);
@@ -62,20 +75,32 @@ export function usePrompt(
           ? ("starting" as const)
           : null
       : null;
+  // The gateway keeps a message whose environment didn't start, and lists it: its card is its place, not the box.
+  const kept = notStarted(
+    frameFailure?.code ??
+      (request.error instanceof ApiError ? request.error.code : undefined),
+  );
   // A failed prompt restores once, so later typing is never replaced by the old text.
-  if (unconfirmed && failure && restored !== prompt.id) {
+  if (
+    unconfirmed &&
+    failure &&
+    !prompt.again &&
+    (!kept || unlisted) &&
+    restored !== prompt.id
+  ) {
     setRestored(prompt.id);
     setDraft(prompt.text);
   }
-  function begin(text: string): Prompt {
+  function begin(text: string, again = false): Prompt {
     const next = {
       id: (prompt?.id ?? 0) + 1,
       text,
       users,
       failure: transcript.actionFailure?.generation ?? 0,
       accepted: false,
+      again,
     };
-    setDraft("");
+    if (!again) setDraft("");
     setPrompt(next);
     return next;
   }
@@ -88,10 +113,10 @@ export function usePrompt(
   const withdraw = useCallback(() => setPrompt(null), []);
   function accepted(next: Prompt): boolean {
     setPrompt({ ...next, accepted: true });
-    const sent =
-      (latest.current.actionFailure?.generation ?? 0) <= next.failure;
-    if (sent) setDraft("");
-    return sent;
+    const failed = latest.current.actionFailure;
+    const sent = (failed?.generation ?? 0) <= next.failure;
+    if (sent && !next.again) setDraft("");
+    return sent || notStarted(failed?.code);
   }
   return {
     draft,

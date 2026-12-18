@@ -57,6 +57,21 @@ fn start(raw: Option<&str>, headers: &HeaderMap) -> Result<u64, GatewayError> {
         ))
 }
 
+/// A message's event, its `id:` line before its `data:` line. The order matters: after a drop in the middle of an event,
+/// `WebKit` (Safari) glues the next stream's first event onto the half it has. With the id first, whatever the place of
+/// the cut, that event comes whole or unreadable, and the page asks again; with the data first, a cut inside the word
+/// `data` would lose it without a sign (WEB-U-620).
+fn event(message: &ChannelMessage) -> Option<Event> {
+    let mut data = serde_json::to_value(message).ok()?;
+    data.as_object_mut()?
+        .insert("type".into(), "channel.message".into());
+    Some(
+        Event::default()
+            .id(message.seq.to_string())
+            .data(data.to_string()),
+    )
+}
+
 /// Where a stream is: what to send next, how far it has read, and whether it has said the channel ended.
 struct Cursor {
     state: Arc<State>,
@@ -74,14 +89,7 @@ impl Cursor {
     async fn next(&mut self) -> Option<Event> {
         loop {
             if let Some(message) = self.pending.pop_front() {
-                let mut data = serde_json::to_value(&message).ok()?;
-                data.as_object_mut()?
-                    .insert("type".into(), "channel.message".into());
-                return Some(
-                    Event::default()
-                        .id(message.seq.to_string())
-                        .data(data.to_string()),
-                );
+                return event(&message);
             }
             let (ended, page) = self.refill().await.ok()?;
             if !page.is_empty() {
@@ -172,3 +180,7 @@ pub(crate) async fn events(
         .insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(response)
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

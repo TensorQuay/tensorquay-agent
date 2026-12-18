@@ -12,11 +12,13 @@ import { passwordProblem, type FieldProblem } from "../auth/field-problems";
 import { PasswordField } from "../auth/PasswordField";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
+import { unanswered } from "../transcript/unanswered";
 import { BrandLockup } from "../ui/BrandLockup";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Input } from "../ui/Input";
 import { Skeleton } from "../ui/Skeleton";
+import { sweepUnsent } from "../unsent/store";
 
 import { lookupInvitation } from "./lookup";
 
@@ -51,14 +53,17 @@ export function JoinForm({ token }: { token: string }) {
         ?.focus();
       return;
     }
-    const result = await request.run((signal) =>
-      api.acceptInvitation({ token, password }, signal),
+    const result = await request.run(() =>
+      api.acceptInvitation({ token, password }),
     );
     if (!result.ok) return;
     setPassword("");
+    // Another person's unsent text goes before any page opens.
+    sweepUnsent(result.value.id);
     cache.clear();
+    unanswered.clear();
     cache.setQueryData(["session"], result.value);
-    router.replace("/");
+    if (!request.left()) router.replace("/");
   }
   const invalid = unusable(invitee.error) || unusable(request.error);
   return (

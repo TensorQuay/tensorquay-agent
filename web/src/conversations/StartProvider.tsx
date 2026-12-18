@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 
+import { unsent } from "../unsent/boxes";
+
 type Start = { version: number; workspace?: string | undefined };
 const StartContext = createContext<
   (Start & { start: (workspace?: string) => void }) | null
@@ -17,11 +19,15 @@ export function StartProvider({ children }: { children: ReactNode }) {
     <StartContext.Provider
       value={{
         ...state,
-        start: (workspace) =>
+        start: (workspace) => {
+          // On New task itself its text is given up (WEB-U-623); from another page it is back.
+          for (const box of unsent.boxes)
+            if (box.name === "new") box.left = box.text;
           setState((current) => ({
             version: current.version + 1,
             workspace,
-          })),
+          }));
+        },
       }}
     >
       {children}

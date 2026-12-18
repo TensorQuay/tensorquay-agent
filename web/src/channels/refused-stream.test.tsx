@@ -46,12 +46,16 @@ async function following() {
         : fake.api.channel(id, signal);
     },
   };
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  cache.setQueryData(["session"], {
+    id: "0195d8c0-0000-7000-8000-000000000001",
+    email: "ana@example.invalid",
+    role: "member",
+  });
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={cache}>
       <ChannelPage id={RELEASE.id} api={api} />
     </QueryClientProvider>,
   );
@@ -104,6 +108,23 @@ describe("WEB-U-635 a channel's stream that is refused", () => {
     expect(await screen.findByText("Starting.")).toBeVisible();
     await vi.waitFor(() => expect(fake.streams).toHaveLength(2));
     expect(fake.streams[1]?.after).toBe(1);
+  });
+
+  it("gives back what was being written, once they are back in it", async () => {
+    const { gateway, stream } = await following();
+    const box = () => screen.getByRole("textbox", { name: /message/i });
+    fireEvent.change(box(), { target: { value: "Half a thought" } });
+    gateway.refusal = new ApiError(404, "not_found", "refused");
+    act(() => stream.fail());
+    await screen.findByText(MISSING);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    gateway.refusal = null;
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await screen.findByText("Starting.");
+    await vi.waitFor(() => expect(box()).toHaveValue("Half a thought"));
   });
 
   it("keeps the page and what is being written while the gateway is away, and opens the stream again", async () => {

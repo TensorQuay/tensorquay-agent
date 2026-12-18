@@ -1,16 +1,19 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { I18nProvider } from "../i18n/I18nProvider";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
+import { wakeUnsent } from "../unsent/boxes";
 
 export default function Providers({
   children,
 }: Readonly<{ children: ReactNode }>) {
   const [queryClient] = useState(() => new QueryClient());
+  // A text kept for a message box goes after 12 hours, also in a tab left on sign-in.
+  useEffect(() => wakeUnsent(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

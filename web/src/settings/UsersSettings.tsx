@@ -107,8 +107,8 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
       form.querySelector<HTMLInputElement>('input[name="email"]')?.focus();
       return;
     }
-    const result = await invite.run((signal) =>
-      settingsApi.createInvitation({ email, role }, signal),
+    const result = await invite.run(() =>
+      settingsApi.createInvitation({ email, role }),
     );
     if (!result.ok) return;
     form.reset();
@@ -119,15 +119,15 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
     account: Account,
     body: { role: Account["role"] } | { disabled: boolean },
   ) {
-    const result = await change.run((signal) =>
-      settingsApi.changeUser(account.id, body, signal),
+    const result = await change.run(() =>
+      settingsApi.changeUser(account.id, body),
     );
     await cache.invalidateQueries({ queryKey: ["users"] });
     return result.ok;
   }
   async function confirmRevoke(invitation: Invitation) {
-    const result = await revoke.run((signal) =>
-      settingsApi.revokeInvitation(invitation.id, signal),
+    const result = await revoke.run(() =>
+      settingsApi.revokeInvitation(invitation.id),
     );
     await cache.invalidateQueries({ queryKey: ["invitations"] });
     if (result.ok) setRevoking(null);

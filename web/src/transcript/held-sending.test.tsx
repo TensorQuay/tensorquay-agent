@@ -128,7 +128,7 @@ it("WEB-U-617 Send now while the history loads asks for the run that goes, and l
     run: { id: null, status: "running" as const },
   };
   const { result } = renderHook(() =>
-    useActions(conversationId, old, null, opening),
+    useActions(conversationId, old, null, undefined, opening),
   );
   await act(() => result.current.sendNow());
   const asked = vi

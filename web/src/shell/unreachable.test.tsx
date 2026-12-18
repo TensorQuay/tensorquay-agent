@@ -1,0 +1,201 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "../api/client";
+import { LIMITS } from "../test/user";
+import { Toast } from "../ui/Toast";
+import { toastStore } from "../ui/toast-store";
+
+import { Unreachable } from "./Unreachable";
+
+const me = {
+  id: "0195d8c0-0000-7000-8000-000000000001",
+  email: "admin@example.invalid",
+  role: "admin",
+  internet: "none",
+  limits: LIMITS,
+  features: { agent_teams: false },
+};
+const TASK = "0195d8c0-0000-7000-8000-0000000000a1";
+const SAID =
+  "The server hasn’t answered for a while. If this goes on, reload the page: your browser then shows what is wrong.";
+
+/** What the server does: an HTTP status, or no answer at all, as with a certificate the browser no longer accepts. */
+let answer: number | "nothing" | "silence";
+const fetched = vi.fn((_: RequestInfo | URL, init?: RequestInit) => {
+  if (init?.signal?.aborted)
+    return Promise.reject(new DOMException("aborted", "AbortError"));
+  if (answer === "nothing")
+    return Promise.reject(new TypeError("Failed to fetch"));
+  // Cables pulled behind a switch: the request stays open until the page gives up on it.
+  if (answer === "silence")
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () =>
+        reject(new DOMException("aborted", "AbortError")),
+      );
+    });
+  return Promise.resolve(
+    Response.json(
+      answer === 200 ? me : { error: { code: "internal", message: "x" } },
+      { status: answer },
+    ),
+  );
+});
+const reload = vi.fn();
+
+const seconds = (count: number) =>
+  act(() => vi.advanceTimersByTimeAsync(count * 1000));
+/** A page's own request, as a list or a task's page sends it; its failure is that page's to show. */
+const asks = (signal?: AbortSignal) =>
+  act(() =>
+    api.conversation(TASK, signal).then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+const notices = () => screen.queryAllByRole("alert");
+
+function open() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Unreachable />
+      <Toast />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", fetched);
+  const { href, origin, pathname, search } = window.location;
+  vi.stubGlobal("location", { href, origin, pathname, search, reload });
+  answer = 200;
+});
+afterEach(async () => {
+  // The next test begins with a server that answers.
+  answer = 200;
+  await asks();
+  cleanup();
+  for (const { id } of toastStore.snapshot()) toastStore.dismiss(id);
+  // What its queries still had to say is said on this test's clock.
+  await vi.advanceTimersByTimeAsync(1000);
+  fetched.mockClear();
+  reload.mockClear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+// WEB-U-629: the Product Owner's screen of 16 Dec 2026: "The server could not be reached", and Try again did nothing,
+// however often. A browser that stops trusting a replaced certificate fails every request of an open page and shows why
+// only when the page itself is loaded.
+describe("WEB-U-629 a server that no longer answers", () => {
+  it("is said once, with a reload, after a while without any answer", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(6);
+    expect(notices()).toHaveLength(0);
+    await seconds(6);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toHaveTextContent(SAID);
+    await asks();
+    await seconds(30);
+    expect(notices()).toHaveLength(1);
+    act(() => screen.getByRole("button", { name: "Reload the page" }).click());
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not said for a cut that is over, nor while the server answers with an error", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(5);
+    answer = 500;
+    await seconds(60);
+    expect(notices()).toHaveLength(0);
+    // A cut later on starts the time again.
+    answer = "nothing";
+    await asks();
+    await seconds(5);
+    expect(notices()).toHaveLength(0);
+  });
+
+  it.each([200, 401, 500])(
+    "is taken back at the first answer (%i), whoever asked",
+    async (status) => {
+      open();
+      answer = "nothing";
+      await asks();
+      await seconds(12);
+      expect(notices()).toHaveLength(1);
+      answer = status;
+      await asks();
+      expect(notices()).toHaveLength(0);
+    },
+  );
+
+  it("stays away once dismissed, until the server has answered in between", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(12);
+    act(() => screen.getByRole("button", { name: /^Dismiss/ }).click());
+    await seconds(30);
+    expect(notices()).toHaveLength(0);
+    answer = 200;
+    await seconds(5);
+    answer = "nothing";
+    await asks();
+    await seconds(12);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("isn't said while the browser itself is offline, nor for a request the page took back", async () => {
+    open();
+    answer = "nothing";
+    const left = new AbortController();
+    left.abort();
+    await asks(left.signal);
+    await seconds(30);
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    await asks();
+    act(() => void window.dispatchEvent(new Event("offline")));
+    await seconds(30);
+    expect(notices()).toHaveLength(0);
+    act(() => void window.dispatchEvent(new Event("online")));
+    await seconds(12);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("goes while the browser is offline and comes back with it", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(12);
+    expect(notices()).toHaveLength(1);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    expect(notices()).toHaveLength(0);
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("is said when requests are left without a word until they time out", async () => {
+    open();
+    answer = "silence";
+    const asked = api.conversation(TASK).catch(() => undefined);
+    await seconds(11);
+    expect(notices()).toHaveLength(0);
+    await seconds(11);
+    await asked;
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("asks nothing while the server answers", async () => {
+    open();
+    await asks();
+    await seconds(120);
+    expect(fetched).toHaveBeenCalledTimes(1);
+  });
+});

@@ -40,7 +40,7 @@ export function useEnvironmentSwitch(
   } | null>(null);
   async function confirm() {
     if (busy || selected === conversation.template) return false;
-    const result = await request.run(async (signal) => {
+    const result = await request.run(async () => {
       if (action.current?.template !== selected)
         action.current = {
           template: selected,
@@ -49,7 +49,7 @@ export function useEnvironmentSwitch(
           }),
         };
       try {
-        return await action.current.request.execute(signal);
+        return await action.current.request.execute();
       } catch (error) {
         // The list has changed under the picker: refresh it so the gone choice leaves (ADR-0032).
         if (error instanceof ApiError && error.code === "template_unavailable")

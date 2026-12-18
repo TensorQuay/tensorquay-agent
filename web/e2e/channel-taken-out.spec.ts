@@ -60,6 +60,7 @@ for (const width of [390, 1280] as const)
       window.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(log).toBeVisible();
-    await box.fill("And the other half");
-    await expect(box).toHaveValue("And the other half");
+    await expect(box).toHaveValue("Half a thought");
+    await box.fill("Half a thought, and the other half");
+    await expect(box).toHaveValue("Half a thought, and the other half");
   });

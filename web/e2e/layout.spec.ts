@@ -97,6 +97,13 @@ for (const width of [1024, 1440])
         );
         await capture(page, `${sidebar}-${width}-${colorScheme}`);
 
+        // The message box keeps the focus after a send (WEB-U-579): there the key is a letter like any other.
+        const message = page.getByLabel("Message", { exact: true });
+        await expect(message).toBeFocused();
+        await page.keyboard.press("[");
+        await expect(message).toHaveValue("[");
+        await message.fill("");
+        await message.blur();
         await page.locator("body").press("[");
         expect((await box(page, ".app-sidebar")).width).toBe(
           sidebar === "rail" ? 260 : 56,

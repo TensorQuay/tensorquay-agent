@@ -24,9 +24,11 @@ import { api } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useLanguage, useT } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n/translate";
+import { unanswered } from "../transcript/unanswered";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
+import { forgetUnsent } from "../unsent/store";
 
 import { useSession } from "./use-session";
 import "./account-catalogue";
@@ -73,9 +75,12 @@ export function AccountActions({
   const languageName =
     languages.find((entry) => entry.code === language)?.name ?? language;
   async function logout() {
-    const result = await request.run((signal) => api.logout(signal));
+    // Before the request, so it goes also when signing out fails.
+    forgetUnsent();
+    const result = await request.run(() => api.logout());
     if (result.ok) {
       query.clear();
+      unanswered.clear();
       onNavigate();
       router.replace("/login");
     }

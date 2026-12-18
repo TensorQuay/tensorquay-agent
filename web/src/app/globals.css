@@ -673,6 +673,19 @@ h3 {
 .form-control:disabled {
   opacity: 0.5;
 }
+/* "+", Send now and a chip's remove button keep the focus while unavailable (aria-disabled, WEB-U-273) and look as a
+   disabled button does. */
+.composer-attach .button[aria-disabled="true"],
+.button.composer-send-now[aria-disabled="true"],
+.button.attachment-remove[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* A field that keeps the focus while it is unavailable (aria-disabled, WEB-U-579) looks as a disabled one does. */
+.form-control[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .form-control[aria-invalid="true"] {
   border-color: var(--danger);
 }

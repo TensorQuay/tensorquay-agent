@@ -20,6 +20,8 @@
     "account.language": "Language",
     "account.languagePartial": "(partial)",
     "error.network": "The server could not be reached. Please try again.",
+    "error.serverLost": "The server hasn’t answered for a while. If this goes on, reload the page: your browser then shows what is wrong.",
+    "error.reloadPage": "Reload the page",
     "error.timeout": "The request timed out. Please try again.",
     "error.cancelled": "The request was cancelled.",
     "error.invalid_response": "The server response could not be read. Please try again.",

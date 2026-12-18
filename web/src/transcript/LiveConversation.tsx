@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { useSession } from "../auth/use-session";
 import { contextState } from "../context/context-state";
 import { ConversationControls } from "../conversations/ConversationControls";
@@ -46,7 +46,14 @@ import { ErrorMessage } from "../ui/ErrorMessage";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { Skeleton } from "../ui/Skeleton";
+import { useUnsent } from "../unsent/use-unsent";
 
+import {
+  actionFailure,
+  failureSentence,
+  requestFailureMessage,
+} from "./action-failure";
+import { useArrivedFocus } from "./carried-focus";
 import { Composer } from "./Composer";
 import { DesktopSwitchContext, type DesktopSwitch } from "./desktop-switch";
 import {
@@ -55,6 +62,7 @@ import {
   onDesktopWords,
 } from "./desktop-words-state";
 import { FollowControl } from "./FollowControl";
+import { notStarted, onCards } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
@@ -65,7 +73,7 @@ import { useTeamSlot } from "./team-slot";
 import { TranscriptView } from "./TranscriptView";
 import { useActions } from "./use-actions";
 import { useFollow } from "./use-follow";
-import { gatewayTurn, useHeldMessages } from "./use-held";
+import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
 import { useKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
@@ -101,6 +109,8 @@ export function LiveConversation({
     [transcript, keyUses],
   );
   const cache = useQueryClient();
+  // New task's box carried its focus here (WEB-U-579): the box takes it on arrival, once.
+  const arrival = useArrivedFocus(conversation.id);
   // WEB-U-081: the gateway's short name for the task, live: the header and the tab read the task, the sidebar its list.
   // A title the person chose is theirs; the gateway never sends one then, and a crossing name doesn't replace it.
   const named = transcript.title;
@@ -156,17 +166,48 @@ export function LiveConversation({
     () => ({ conversation }),
     [conversation],
   );
+  // GW-I-129: a message sent while the agent works is held by the gateway until the run ends.
+  const slotWait = ["queued", "creating"].includes(now.sandbox);
+  const held = useHeldMessages(
+    conversation.id,
+    transcript.heldVersion,
+    connection === "live",
+    slotWait,
+  );
   const actions = useActions(
     conversation.id,
     transcript,
     initialMessage,
+    (message) => {
+      if (session)
+        listHeld(cache, conversation.id, {
+          ...message,
+          author: { id: session.id, email: session.email },
+        });
+    },
     opening,
+    held.unreadable,
   );
   const attachments = useAttachments(
     conversation.id,
     undefined,
     session?.limits.upload_bytes,
   );
+  // An answer to a team's lead on its way; it goes by the team's own route.
+  const [answering, setAnswering] = useState<string | null>(null);
+  // The text that came back to the box by itself, until the person writes or it is found on a card (WEB-U-637).
+  const givenBack = useRef<string | null>(null);
+  const filesLost = useUnsent({
+    name: `task:${conversation.id}`,
+    account: session?.id,
+    text: actions.draft,
+    setText: (text) => {
+      givenBack.current = text;
+      actions.setDraft(text);
+    },
+    sending: actions.sending ? (actions.prompt?.text ?? "") : answering,
+    files: attachments.items.length > 0,
+  });
   const changedFiles = useChangedFiles(conversation.id, transcript);
   const layout = useRef<HTMLDivElement>(null);
   const docks = useTaskLayout(layout);
@@ -223,14 +264,6 @@ export function LiveConversation({
     docks,
     panel,
   });
-  // GW-I-129: a message sent while the agent works is held by the gateway until the run ends.
-  const slotWait = ["queued", "creating"].includes(now.sandbox);
-  const held = useHeldMessages(
-    conversation.id,
-    transcript.heldVersion,
-    connection === "live",
-    slotWait,
-  );
   const me = session?.id ?? null;
   // ADR-0034 S6: a lead's strip and log, or a helper's place, from a lazily loaded layer; nothing of it, not even its
   // code, while teams are off or the task is in no team (WEB-U-228, WEB-U-014).
@@ -281,6 +314,47 @@ export function LiveConversation({
     actions.prompt !== null &&
     !actions.prompt.failure &&
     actions.prompt.status !== "sending";
+  // A message whose environment didn't start stands on its card, as the gateway lists it, and nowhere else: not in the
+  // bar, not as this tab's own message, not in the box (WEB-U-637). While it is sent again, this tab's message is its
+  // place.
+  const [resent, setResent] = useState<string | null>(null);
+  // State, not a ref: the render reads it (WEB-U-644). Set only in the two ways of sending, before their first await,
+  // so it lands with the new message in one render.
+  const [sentBefore, setSentBefore] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const unsentCards = onCards(held.dropped, transcript);
+  const cards = unsentCards.filter((message) => message.id !== resent);
+  const listed = (text: string | undefined) =>
+    cards.some(
+      (message) =>
+        message.author.id === me &&
+        message.text === text &&
+        !sentBefore.has(message.id),
+    );
+  // Known in the render, so the card and this tab's own message never stand together, not even for a frame
+  // (WEB-U-644); the effect then takes the message away.
+  const promptListed = listed(actions.prompt?.text);
+  useEffect(() => {
+    const { prompt, draft } = actions;
+    if (promptListed) {
+      if (draft === prompt?.text) actions.setDraft("");
+      actions.withdraw();
+    } else if (givenBack.current !== null && draft) {
+      if (draft !== givenBack.current) givenBack.current = null;
+      else if (listed(draft)) actions.setDraft("");
+    }
+  });
+  const sendAgain = async (message: QueuedMessage) => {
+    if (actions.sending || resent) return;
+    setSentBefore(new Set(unsentCards.map(({ id }) => id)));
+    setResent(message.id);
+    // Sent, or kept by the gateway once more: the new message takes the place of this record.
+    if (await actions.send(message.text, message.attachments, true))
+      await held.remove(message.id);
+    else actions.withdraw();
+    setResent(null);
+  };
   // A message seen waiting that the list no longer has was cancelled, here or in another tab: this tab's own message
   // stops waiting on screen. One listed in another state went out, and the transcript has it.
   const seenWaiting = useRef(new Set<string>());
@@ -306,7 +380,11 @@ export function LiveConversation({
   const send = async (text: string) => {
     resume();
     // While the lead waits for its person, the message box answers it (WEB-U-224).
-    if (team.outputs.asked) return team.actions.answer(text);
+    if (team.outputs.asked) {
+      setAnswering(text);
+      return team.actions.answer(text).finally(() => setAnswering(null));
+    }
+    setSentBefore(new Set(unsentCards.map(({ id }) => id)));
     const sent = await actions.send(text, attachments.paths);
     if (sent) attachments.clear();
     return sent;
@@ -334,6 +412,7 @@ export function LiveConversation({
     transcript.items.length === 0 &&
     // A lead whose team already has messages has begun, whatever its own turns (ADR-0034 S6).
     team.outputs.lines.length === 0 &&
+    unsentCards.length === 0 &&
     !["queued", "creating"].includes(transcript.sandbox) &&
     !actions.prompt;
   // "Your workspace starts empty" only when it is: a task can open on a workspace with files (a screen review
@@ -380,6 +459,14 @@ export function LiveConversation({
       )}
     </>
   );
+  const reasonOf = (message: QueuedMessage) =>
+    failureSentence(actionFailure(message.reason ?? ""), t);
+  const newest = cards.at(-1);
+  const unsentReason = newest ? reasonOf(newest) : null;
+  const refusedAgain =
+    actions.error instanceof ApiError && notStarted(actions.error.code)
+      ? null
+      : actions.error;
   return (
     <div className="conversation-layout" data-panel={panel.open} ref={layout}>
       {/* Its icon buttons' tooltips stay inside the page, never under the Files panel beside it (a first-hour check
@@ -394,7 +481,11 @@ export function LiveConversation({
           conversation={conversation}
           transcript={now}
           sending={actions.sending}
-          failure={actions.prompt?.failure ?? null}
+          failure={
+            actions.prompt || slotWait
+              ? (actions.prompt?.failure ?? null)
+              : unsentReason
+          }
           panel={
             <>
               {desktop && (
@@ -435,9 +526,12 @@ export function LiveConversation({
         {!actions.prompt?.failure && (
           <ErrorMessage
             error={
-              transcript.banner
-                ? noticeText(transcript.banner, t)
-                : actions.error
+              // A card says why its message wasn't sent; here, why it couldn't be sent again.
+              unsentReason
+                ? refusedAgain && requestFailureMessage(refusedAgain, t)
+                : transcript.banner
+                  ? noticeText(transcript.banner, t)
+                  : actions.error
             }
           />
         )}
@@ -513,17 +607,34 @@ export function LiveConversation({
                 </Fragment>
               ))}
               {held.gatewayAt >= waiting.length && notices}
-              {actions.prompt && !(ownWaiting && waiting.length > 0) && (
+              {cards.map((message) => (
                 <OptimisticMessage
-                  text={actions.prompt.text}
-                  status={actions.prompt.status}
-                  failed={Boolean(actions.prompt.failure)}
-                  message={actions.prompt.failure ?? undefined}
-                  onRetry={() => {
-                    if (actions.prompt) void send(actions.prompt.text);
-                  }}
+                  key={message.id}
+                  text={message.text}
+                  files={message.attachments}
+                  failed
+                  message={reasonOf(message)}
+                  onRetry={() => void sendAgain(message)}
+                  onDismiss={
+                    canCancel(message)
+                      ? () => void held.remove(message.id)
+                      : undefined
+                  }
                 />
-              )}
+              ))}
+              {actions.prompt &&
+                !promptListed &&
+                !(ownWaiting && waiting.length > 0) && (
+                  <OptimisticMessage
+                    text={actions.prompt.text}
+                    status={actions.prompt.status}
+                    failed={Boolean(actions.prompt.failure)}
+                    message={actions.prompt.failure ?? undefined}
+                    onRetry={() => {
+                      if (actions.prompt) void send(actions.prompt.text);
+                    }}
+                  />
+                )}
             </PanelBoundary>
           </div>
         </div>
@@ -551,6 +662,8 @@ export function LiveConversation({
         )}
         <PanelBoundary>
           <Composer
+            focusOnArrival={arrival.arrived}
+            onArrived={arrival.used}
             run={now.run}
             ended={!working && now.run.status === "running"}
             sandbox={now.sandbox}
@@ -562,10 +675,13 @@ export function LiveConversation({
             value={actions.draft}
             onChange={actions.setDraft}
             attachments={attachments}
+            filesLost={cards.length > 0 ? null : filesLost}
             filesAlone={!team.outputs.asked}
             held={{
               held: held.held,
-              dropped: held.dropped,
+              dropped: held.dropped.filter(
+                (message) => !unsentCards.includes(message),
+              ),
               me,
               canCancel,
               notice: held.notice ? t(held.notice) : null,

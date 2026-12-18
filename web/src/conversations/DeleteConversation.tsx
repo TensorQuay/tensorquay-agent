@@ -12,6 +12,7 @@ import { teamKey } from "../teams/use-team";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ErrorMessage } from "../ui/ErrorMessage";
+import { forgetBox } from "../unsent/store";
 
 import { taskTitle } from "./task-title";
 import "../i18n/deferred-catalogue";
@@ -41,11 +42,11 @@ export function DeleteConversation({
   });
   const helpers = team.data?.helpers.map((helper) => helper.name) ?? [];
   async function remove() {
-    const result = await request.run(async (signal) => {
+    const result = await request.run(async () => {
       try {
         return await api.deleteConversation(
           conversation.id,
-          signal,
+          undefined,
           helpers.length > 0,
         );
       } catch (error) {
@@ -58,8 +59,9 @@ export function DeleteConversation({
       }
     });
     if (result.ok) {
+      forgetBox(`task:${conversation.id}`);
       await query.invalidateQueries({ queryKey: ["conversations"] });
-      onDeleted?.();
+      if (!request.left()) onDeleted?.();
       onClose();
     }
   }

@@ -15,6 +15,7 @@ import { IconAction } from "../ui/IconAction";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Textarea } from "../ui/Textarea";
+import { useUnsent } from "../unsent/use-unsent";
 
 import type {
   ChannelPost,
@@ -25,6 +26,7 @@ import type {
 } from "./contract";
 
 type Kind = "text" | "proposal" | "task";
+const KINDS: readonly Kind[] = ["text", "proposal", "task"];
 /** The voting windows offered, in seconds (ADR-0014: 10 minutes by default, 1 minute to 24 hours). */
 const WINDOWS: readonly [number, MessageKey][] = [
   [300, "channels.window5m"],
@@ -80,6 +82,8 @@ export function ChannelComposer({
   onUpload,
   onRemoveUpload,
   thread = false,
+  name = "",
+  account,
 }: {
   /** A message to start from (a new channel's first step). */
   initialText?: string;
@@ -96,6 +100,9 @@ export function ChannelComposer({
   onRemoveUpload?: (upload: string) => Promise<void>;
   /** A thread panel's reply box (WEB-U-523): a reply to `replyTo` only, with no other kind of post. */
   thread?: boolean;
+  /** This box's own name and its signed-in person: what is written here outlives an ended session (WEB-E2E-173). */
+  name?: string;
+  account?: string | undefined;
 }) {
   const t = useT();
   const [kind, setKind] = useState<Kind>("text");
@@ -110,6 +117,17 @@ export function ChannelComposer({
   const [pending, setPending] = useState(false);
   const [files, setFiles] = useState<ChannelUpload[]>([]);
   const [uploading, setUploading] = useState(0);
+  const writes = state !== "ended" && role !== null && role !== "observer";
+  const filesLost = useUnsent({
+    name,
+    account: writes ? account : undefined,
+    text,
+    setText,
+    sending: pending ? text : null,
+    files: files.length > 0,
+    mode: kind,
+    setMode: (mode) => setKind(KINDS.find((one) => one === mode) ?? "text"),
+  });
   if (state === "ended")
     return <p className="type-small muted">{t("channels.readOnlyEnded")}</p>;
   if (role === "observer")
@@ -300,6 +318,7 @@ export function ChannelComposer({
           ))}
         </ul>
       )}
+      {filesLost}
       {failure && (
         <p className="type-small" role="alert">
           {t(failure.key, { name: failure.name ?? "" })}

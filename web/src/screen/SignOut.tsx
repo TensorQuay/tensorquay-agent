@@ -30,9 +30,9 @@ export function SignOutDialog({
   const action = useRef<Action<void> | null>(null);
   async function confirm() {
     const sent = (action.current ??= api.screenSignOut(conversationId));
-    const result = await request.run(async (signal) => {
+    const result = await request.run(async () => {
       try {
-        return await sent.execute(signal);
+        return await sent.execute();
       } catch (error) {
         if (error instanceof ApiError && error.code === "run_active")
           throw new Error(t("screen.signOutRunActive"));

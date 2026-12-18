@@ -59,6 +59,7 @@ describe("WEB-U-007 session redirect policy", () => {
       await expect(client.me()).rejects.toMatchObject({ status: 401 });
       expect(redirect).toHaveBeenCalledExactlyOnceWith(
         `/login?next=${encodeURIComponent(path)}`,
+        "me",
       );
     },
   );
@@ -88,6 +89,7 @@ describe("WEB-U-007 session redirect policy", () => {
     await expect(client.models()).rejects.toMatchObject({ status: 401 });
     expect(redirect).toHaveBeenCalledExactlyOnceWith(
       `/login?next=${encodeURIComponent(path)}`,
+      "models",
     );
   });
 
@@ -120,6 +122,7 @@ describe("WEB-U-007 session redirect policy", () => {
       await expect(client.me()).rejects.toMatchObject({ status: 401 });
       expect(redirect).toHaveBeenCalledExactlyOnceWith(
         `/login?next=${encodeURIComponent(path)}`,
+        "me",
       );
     },
   );

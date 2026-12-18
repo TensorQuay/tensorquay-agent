@@ -797,7 +797,8 @@ textarea.composer-input {
   margin-inline-start: auto;
 }
 /* What waits for the agent (WEB-U-079): a row of chips above the text, only while there are any, each its words cut on
-   one line and its own actions. */
+   one line and its own actions. Many of them scroll in their own place, so the page keeps its header and the transcript
+   (WEB-E2E-177). */
 .composer-held {
   display: flex;
   flex-wrap: wrap;
@@ -805,11 +806,15 @@ textarea.composer-input {
   margin: 0 0 var(--space-2);
   padding: 0;
   list-style: none;
+  max-height: 30dvh;
+  overflow-y: auto;
+  container: composer-held / inline-size;
 }
 .composer-queued {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  justify-content: flex-end;
   max-width: 100%;
   min-width: 0;
   padding-inline-start: var(--space-3);
@@ -818,10 +823,71 @@ textarea.composer-input {
   background: var(--surface);
 }
 .composer-queued > span {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The words decide, in any language (WEB-E2E-177): the sentence asks for its lead-in and the message's beginning. Where
+   the buttons don't fit beside that, they go below it; a lead-in with someone's address leaves the message its own line. */
+.composer-queued > .composer-queued-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1ch;
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+  white-space: normal;
+}
+/* The card's width, so the words use all the room and the buttons line up; round as the composer: nearly a pill on
+   one line, and still room for the words at the corners on two. */
+.composer-held > .composer-queued {
+  flex: 1 1 100%;
+  border-radius: var(--composer-radius);
+}
+.composer-queued-text {
+  flex: 1 1 auto;
+  width: 10rem;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-queued-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+/* A phone, a wide files panel: the message's words on lines of their own, cut after two, then the buttons. */
+@container composer-held (max-width: 480px) {
+  .composer-held > .composer-queued {
+    padding: var(--space-2);
+    border-radius: var(--control-radius);
+  }
+  .composer-held > .composer-queued > span {
+    display: block;
+    flex: 1 1 100%;
+    padding: 0 var(--space-1);
+    white-space: normal;
+  }
+  .composer-queued > .composer-queued-line > .composer-queued-text {
+    display: -webkit-box;
+    width: auto;
+    white-space: normal;
+    max-width: none;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .composer-queued-actions > .button {
+    padding-inline: var(--space-2);
+  }
+}
+@media (pointer: coarse) {
+  .composer-queued-actions > .button {
+    min-height: var(--row-height-touch);
+  }
 }
 .composer-card textarea.composer-input {
   flex: 1;

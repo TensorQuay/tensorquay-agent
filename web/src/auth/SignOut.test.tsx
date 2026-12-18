@@ -114,6 +114,7 @@ describe("WEB-U-007 deliberate sign-out", () => {
   it("keeps failed sign-out retryable and restores ordinary expiry redirects", async () => {
     const { client, logout, catalogue, redirect, currentPath, onClose } =
       setup();
+    sessionStorage.setItem("tensorquay-unsent", "{}");
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     await act(async () => {
       logout.respond(
@@ -134,6 +135,8 @@ describe("WEB-U-007 deliberate sign-out", () => {
       "Please try again.",
     );
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeEnabled();
+    // WEB-U-607: the person chose to sign out, so their unsent text is gone even so.
+    expect(sessionStorage.getItem("tensorquay-unsent")).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     const request = client.templates();
@@ -141,6 +144,7 @@ describe("WEB-U-007 deliberate sign-out", () => {
     await expect(request).rejects.toMatchObject({ status: 401 });
     expect(redirect).toHaveBeenCalledExactlyOnceWith(
       `/login?next=${encodeURIComponent(currentPath())}`,
+      "templates",
     );
   });
 });

@@ -90,6 +90,22 @@ describe("WEB-U-007 authentication forms", () => {
       limits: LIMITS,
       features: { agent_teams: false },
     });
+    sessionStorage.setItem(
+      "tensorquay-unsent",
+      JSON.stringify({
+        new: {
+          account: "0195d8c0-0000-7000-8000-0000000000ff",
+          text: "Another person's order",
+          files: false,
+          mode: "",
+          at: Date.now(),
+        },
+      }),
+    );
+    let left: string | null = "";
+    replace.mockImplementationOnce(() => {
+      left = sessionStorage.getItem("tensorquay-unsent");
+    });
     page("setup");
     fireEvent.change(screen.getByLabelText("Setup token"), {
       target: { value: "synthetic-bootstrap" },
@@ -99,6 +115,8 @@ describe("WEB-U-007 authentication forms", () => {
     );
     await screen.findByRole("button", { name: "Create administrator" });
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    // WEB-U-607: another person's unsent text is gone before a page opens.
+    expect(left).toBeNull();
     expect(screen.getByLabelText("Password", { exact: true })).toHaveValue("");
     expect(screen.getByLabelText("Setup token")).toHaveValue("");
     expect(bootstrap.mock.calls[0]?.[0]).toEqual({

@@ -500,7 +500,10 @@ describe("WEB-U-017 composer-first start", () => {
     ).toBeNull();
     expect(screen.queryByText("Sending your message…")).toBeNull();
     expect(push).not.toHaveBeenCalled();
-    fetch.mockRejectedValueOnce(new Error("Connection lost"));
+    // The page asks once more by itself (WEB-U-625).
+    fetch
+      .mockRejectedValueOnce(new Error("Connection lost"))
+      .mockRejectedValueOnce(new Error("Connection lost"));
     await act(() => {
       finish?.(Response.json(record, { status: 201 }));
       return Promise.resolve();
@@ -518,8 +521,9 @@ describe("WEB-U-017 composer-first start", () => {
       "/api/v1/conversations",
       `/api/v1/conversations/${conversationId}/messages`,
       `/api/v1/conversations/${conversationId}/messages`,
+      `/api/v1/conversations/${conversationId}/messages`,
     ]);
-    expect(new Headers(writes[2]?.[1]?.headers).get("idempotency-key")).toBe(
+    expect(new Headers(writes[3]?.[1]?.headers).get("idempotency-key")).toBe(
       new Headers(writes[1]?.[1]?.headers).get("idempotency-key"),
     );
   });

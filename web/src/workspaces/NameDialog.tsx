@@ -27,7 +27,7 @@ export function NameDialog({
   initial?: string;
   confirm: string;
   children?: ReactNode;
-  onSubmit: (name: string, signal: AbortSignal) => Promise<unknown>;
+  onSubmit: (name: string) => Promise<unknown>;
   onClose: () => void;
 }) {
   const t = useT();
@@ -41,7 +41,7 @@ export function NameDialog({
       setInvalid(true);
       return;
     }
-    const result = await request.run((signal) => onSubmit(value, signal));
+    const result = await request.run(() => onSubmit(value));
     if (result.ok) onClose();
   }
   const rejected =

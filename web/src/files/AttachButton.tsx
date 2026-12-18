@@ -7,6 +7,7 @@ import { useT } from "../i18n/I18nProvider";
 import { formatSize } from "../i18n/message";
 import { ActionMenu, type MenuAction } from "../ui/ActionMenu";
 import { IconAction } from "../ui/IconAction";
+import { useKeptFocus } from "../ui/use-kept-focus";
 
 import { MAX_ATTACHMENTS, MAX_FILE_BYTES } from "./use-attachments";
 
@@ -31,6 +32,9 @@ export function AttachButton({
   const input = useRef<HTMLInputElement>(null);
   const limitsId = useId();
   const t = useT();
+  // While it has the focus, unavailable "+" keeps it (aria-disabled) instead of a native disabled that would drop it
+  // to the page, as Send does (WEB-U-273); activating it then opens nothing.
+  const { focused, onFocusChange } = useKeptFocus();
   return (
     <>
       <input
@@ -72,8 +76,12 @@ export function AttachButton({
           name={t("attach.button")}
           tip={t("attach.button")}
           describedBy={limitsId}
-          disabled={disabled}
-          onClick={() => input.current?.click()}
+          disabled={disabled && !focused}
+          ariaDisabled={disabled && focused}
+          onFocusChange={onFocusChange}
+          onClick={() => {
+            if (!disabled) input.current?.click();
+          }}
         />
       )}
       <span hidden id={limitsId}>
