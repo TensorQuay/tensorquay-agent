@@ -1,3 +1,5 @@
+import "./turns-catalogue";
+
 import type { MessageKey, Translate } from "../i18n/translate";
 import type { HostKeyOutcome } from "../protocol/generated/protocol";
 

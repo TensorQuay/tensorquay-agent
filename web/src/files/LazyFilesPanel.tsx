@@ -1,29 +1,28 @@
 "use client";
 
 import { X } from "lucide-react";
-import { lazy, Suspense, type ComponentProps } from "react";
+import { Suspense, type ComponentProps } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { PanelBoundary, PanelFailure } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { FILES_PANEL_ID } from "./use-files-panel";
 
 /** The panel's code, fetched once; the panel starts closed, so it isn't part of the task page's first load (WEB-U-176). */
 const load = () => import("./FilesPanel");
-const lazyPanel = () =>
-  lazy(() => load().then(({ FilesPanel }) => ({ default: FilesPanel })));
-/** React keeps a failed load; Try again starts a new one (offline, then back online). */
-let Panel = lazyPanel();
+const Panel = part(() => load().then(({ FilesPanel }) => FilesPanel));
 
 /**
  * Fetches the panel's code when the person is about to open it (the Files button under the pointer, pressed or
  * focused): it usually arrives before the click, and is never downloaded on a page that doesn't open the panel.
  */
 export function preloadFilesPanel() {
-  void load();
+  // A head start only: a failed one is the panel's to show.
+  load().catch(() => undefined);
 }
 
 /**
@@ -54,12 +53,7 @@ export function LazyFilesPanel(props: ComponentProps<typeof Panel>) {
             </Button>
           </div>
           <div className="files-body files-state">
-            <PanelFailure
-              onRetry={() => {
-                Panel = lazyPanel();
-                retry();
-              }}
-            />
+            <PanelFailure onRetry={retry} />
           </div>
         </aside>
       )}

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { frame } from "../test/frames";
+import { frame, runId } from "../test/frames";
 
 import { eventTreatment } from "./present";
 import { apply, emptyTranscript } from "./reducer";
@@ -57,6 +57,76 @@ describe("WEB-U-569 watchers and task messages in the transcript", () => {
     ]) {
       expect(screen.getByText(said)).toHaveClass("transcript-notice");
     }
+  });
+
+  // WEB-U-630: the notices of a turn stand above its answer, as they say what happened on the way to it. A watcher that
+  // ended once the answer was there says so below it: the person read the answer, then pressed Stop watchers.
+  it("says below the answer that a watcher ended after it", async () => {
+    const answered = [
+      frame(1, {
+        type: "message.user",
+        text: "Watch the chat.",
+        attachments: [],
+      }),
+      frame(2, { type: "run.started", run_id: runId }),
+      frame(3, { type: "step.started", step: 1, attempt: 1 }),
+      frame(4, { type: "text.delta", text: "I answered Anna." }),
+      frame(5, { type: "step.completed", step: 1, duration_ms: 10 }),
+      frame(6, { type: "run.completed", run_id: runId }),
+      // The runtime keeps a run's watcher notices until the run has ended: these two are the agent's own doing.
+      frame(7, {
+        type: "watcher.started",
+        watcher: "w1",
+        command: "python3 watch_chat.py",
+      }),
+      frame(8, {
+        type: "watcher.ended",
+        watcher: "w0",
+        reason: "stopped_by_agent",
+      }),
+      frame(9, {
+        type: "watcher.ended",
+        watcher: "w1",
+        reason: "stopped_by_person",
+      }),
+    ].reduce(apply, emptyTranscript());
+    render(<TranscriptView transcript={answered} />);
+    await screen.findByText("I answered Anna.");
+    const said = [
+      "Watcher w1 started: python3 watch_chat.py",
+      "Watcher w0 was stopped by the agent.",
+      "I answered Anna.",
+      "Watcher w1 was stopped with Stop watchers.",
+    ].map((text) => screen.getByText(text));
+    said.slice(1).forEach((line, index) => {
+      expect(
+        said[index]?.compareDocumentPosition(line),
+        `${said[index]?.textContent} before ${line.textContent}`,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(screen.getAllByText(/^Watcher w1 was stopped/)).toHaveLength(1);
+  });
+
+  it("says in its place that a watcher ended while the agent worked", async () => {
+    const going = [
+      frame(1, {
+        type: "message.user",
+        text: "Watch the chat.",
+        attachments: [],
+      }),
+      frame(2, { type: "run.started", run_id: runId }),
+      frame(3, { type: "watcher.ended", watcher: "w1", reason: "exited" }),
+      frame(4, { type: "step.started", step: 1, attempt: 1 }),
+      frame(5, { type: "text.delta", text: "I answered Anna." }),
+      frame(6, { type: "step.completed", step: 1, duration_ms: 10 }),
+      frame(7, { type: "run.completed", run_id: runId }),
+    ].reduce(apply, emptyTranscript());
+    render(<TranscriptView transcript={going} />);
+    expect(
+      screen
+        .getByText(/^Watcher w1 exited/)
+        .compareDocumentPosition(await screen.findByText("I answered Anna.")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("shows a watcher's wake as the watcher's, never as the person's message", () => {

@@ -6,7 +6,6 @@ import "./changes-catalogue";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, X } from "lucide-react";
 import {
-  lazy,
   Suspense,
   useEffect,
   useMemo,
@@ -29,6 +28,7 @@ import { toolSummary } from "../transcript/tool-summary";
 import type { ScreenNoticeView, Transcript } from "../transcript/types";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 import { tabPanelIds } from "../ui/Tabs";
 
@@ -51,21 +51,17 @@ import { workspacePath } from "./workspace-path";
 
 // The context and changes views, and a file's preview, load when first shown, outside the conversation page's first
 // scripts (WEB-U-014).
-const ScreenPanel = lazy(() =>
-  import("../screen/ScreenPanel").then(({ ScreenPanel }) => ({
-    default: ScreenPanel,
-  })),
+const ScreenPanel = part(() =>
+  import("../screen/ScreenPanel").then(({ ScreenPanel }) => ScreenPanel),
 );
-const ContextView = lazy(() =>
-  import("../context/ContextView").then(({ ContextView }) => ({
-    default: ContextView,
-  })),
+const ContextView = part(() =>
+  import("../context/ContextView").then(({ ContextView }) => ContextView),
 );
-const ChangesView = lazy(() =>
-  import("./ChangesView").then(({ ChangesView }) => ({ default: ChangesView })),
+const ChangesView = part(() =>
+  import("./ChangesView").then(({ ChangesView }) => ChangesView),
 );
-const FilePreview = lazy(() =>
-  import("./FilePreview").then(({ FilePreview }) => ({ default: FilePreview })),
+const FilePreview = part(() =>
+  import("./FilePreview").then(({ FilePreview }) => FilePreview),
 );
 
 /**

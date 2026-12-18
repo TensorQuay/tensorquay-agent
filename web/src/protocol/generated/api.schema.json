@@ -401,6 +401,9 @@
             "cancelled"
           ]
         },
+        "run_id": {
+          "type": "string"
+        },
         "screen_notices": {
           "type": "boolean"
         },

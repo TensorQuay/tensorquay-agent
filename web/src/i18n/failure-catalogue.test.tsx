@@ -70,6 +70,30 @@ describe("WEB-U-392 run-failure copy loads on its first use", () => {
     stop();
   });
 
+  // Found on 16 Dec 2026 on a slow line: a failed start read "Not sent. ." until its reason had loaded, and after Retry
+  // a line with only "." stood at the top; with the connection gone they would have stayed.
+  it("says what to do while a failure's own words are on their way, never a lone full stop (WEB-U-619)", async () => {
+    vi.resetModules();
+    const { english, onReference } = await import("./translate");
+    const { actionFailure, failureSentence, notSentMessage } =
+      await import("../transcript/action-failure");
+    const { noticeText } = await import("../transcript/notice-copy");
+    const arrived = vi.fn();
+    const stop = onReference(arrived);
+    const failure = actionFailure("runtime_start_failed");
+    const retry = reference["failure.retry"] ?? "";
+    expect(failureSentence(failure, english)).toBe(retry);
+    expect(noticeText({ failure }, english)).toBe(retry);
+    expect(notSentMessage(failureSentence(failure, english), english)).toBe(
+      `Not sent. ${retry}`,
+    );
+    await vi.waitFor(() => expect(arrived).toHaveBeenCalledOnce());
+    expect(failureSentence(failure, english)).toBe(
+      `${reference[failure.reason] ?? ""}. ${reference[failure.next] ?? ""}`,
+    );
+    stop();
+  });
+
   it("re-renders the page's words once the copy arrives", async () => {
     vi.resetModules();
     const { I18nProvider, useT } = await import("./I18nProvider");

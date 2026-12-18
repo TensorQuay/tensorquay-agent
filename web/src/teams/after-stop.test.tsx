@@ -140,9 +140,17 @@ async function show(conversation: Conversation, frames: unknown[]) {
     ),
   });
   const stream = Stream.opened[0];
+  // The gateway closes a replay that had events with the task's current state (WEB-U-580).
+  const replayed = frames.some(
+    (value) => (value as { type?: string }).type === "event",
+  );
+  const closing = frames.find(
+    (value) => (value as { type?: string }).type === "session.ready",
+  );
   await act(async () => {
     stream?.open();
     for (const value of frames) stream?.send(value);
+    if (replayed && closing) stream?.send({ ...closing, resumed: true });
     await Promise.resolve();
   });
 }

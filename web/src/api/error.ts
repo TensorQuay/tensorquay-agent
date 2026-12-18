@@ -64,3 +64,13 @@ export async function failure(
     inUse,
   );
 }
+
+/**
+ * Whether the gateway said that this isn't there or isn't this person's to see (404, 403), which trying again doesn't
+ * change. Anything else is only a read that failed: what is on the screen stays (WEB-U-622).
+ */
+export function isGone(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.status === 404 || error.status === 403)
+  );
+}

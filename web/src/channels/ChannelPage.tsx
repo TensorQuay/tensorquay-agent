@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
+import { isGone } from "../api/error";
 import { pathFor } from "../api/operations";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
@@ -40,45 +41,37 @@ import "../protocol/generated/validators.channels";
 /** A closed stream (the browser gave up reconnecting) is opened again after this long, from the last seq. */
 const REOPEN_MS = 5000;
 
+type Frame = { type?: unknown; state?: unknown } | null;
+
 /** A stream frame's message, or null for any other frame. */
-function streamed(data: unknown): ChannelMessage | null {
+function streamed(frame: Frame): ChannelMessage | null {
+  if (frame?.type !== "channel.message") return null;
+  // The frame is a ChannelMessage with its `type` added: validate it without that key.
+  const rest: Record<string, unknown> = { ...frame };
+  delete rest.type;
   try {
-    const frame: unknown = JSON.parse(String(data));
-    if (
-      !frame ||
-      typeof frame !== "object" ||
-      (frame as { type?: unknown }).type !== "channel.message"
-    )
-      return null;
-    // The frame is a ChannelMessage with its `type` added: validate it without that key.
-    const rest: Record<string, unknown> = { ...frame };
-    delete rest.type;
     return parseApi(rest, "ChannelMessage");
   } catch {
     return null;
   }
 }
-const ended = (data: unknown) => {
-  try {
-    const frame = JSON.parse(String(data)) as {
-      type?: unknown;
-      state?: unknown;
-    };
-    return frame.type === "channel.state" && frame.state === "ended";
-  } catch {
-    return false;
-  }
-};
 
 /**
  * A channel's log: read page by page from the start, then followed on the channel's stream from the last seq (ADR-0014
  * point 11). A reconnect replays from the last event id, and a message the page already has is not added
- * twice; a post the page made joins at once.
+ * twice; a post the page made joins at once. A stream the browser gave up was refused or cut, and it can't say which:
+ * `onClosed` asks, and while the channel is `gone` nothing is followed (WEB-U-635).
  */
-function useChannelLog(api: ChannelsApi, id: string, onEnded: () => void) {
+function useChannelLog(
+  api: ChannelsApi,
+  id: string,
+  gone: boolean,
+  on: { ended: () => void; closed: () => void },
+) {
   const [messages, setMessages] = useState<ChannelMessage[]>([]);
   /** Whether the first reading has finished, so an empty log is known to be empty. */
   const [loaded, setLoaded] = useState(false);
+  /** The last message read or streamed. Not one that this page posted: others may have come just before it. */
   const last = useRef(0);
   const add = useCallback((more: readonly ChannelMessage[]) => {
     if (more.length === 0) return;
@@ -88,13 +81,13 @@ function useChannelLog(api: ChannelsApi, id: string, onEnded: () => void) {
         ...current,
         ...more.filter((item) => !known.has(item.seq)),
       ].sort((a, b) => a.seq - b.seq);
-      last.current = merged.at(-1)?.seq ?? 0;
       return merged;
     });
   }, []);
-  const ending = useRef(onEnded);
-  ending.current = onEnded;
+  const told = useRef(on);
+  told.current = on;
   useEffect(() => {
+    if (gone) return;
     const abort = new AbortController();
     let source: ChannelStream | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -102,13 +95,28 @@ function useChannelLog(api: ChannelsApi, id: string, onEnded: () => void) {
       if (abort.signal.aborted) return;
       source = api.stream(id, last.current);
       source.onmessage = (event) => {
-        const message = streamed(event.data);
-        if (message) add([message]);
-        else if (ended(event.data)) ending.current();
+        let frame: Frame;
+        try {
+          frame = JSON.parse(String(event.data)) as Frame;
+        } catch {
+          // After a drop, WebKit (Safari) glues the next stream's first event onto the half of one that it had: a new
+          // stream brings both (WEB-U-620).
+          source?.close();
+          timer = setTimeout(follow, REOPEN_MS);
+          return;
+        }
+        const message = streamed(frame);
+        if (message) {
+          last.current = Math.max(last.current, message.seq);
+          add([message]);
+        } else if (frame?.type === "channel.state" && frame.state === "ended")
+          told.current.ended();
       };
       source.onerror = () => {
         // The browser reconnects on its own, replaying from the last event id; only a closed stream is reopened.
-        if (source?.readyState === 2) timer = setTimeout(follow, REOPEN_MS);
+        if (source?.readyState !== 2) return;
+        timer = setTimeout(follow, REOPEN_MS);
+        told.current.closed();
       };
     };
     async function read() {
@@ -131,7 +139,7 @@ function useChannelLog(api: ChannelsApi, id: string, onEnded: () => void) {
       source?.close();
       clearTimeout(timer);
     };
-  }, [api, id, add]);
+  }, [api, id, add, gone]);
   return { messages, add, loaded };
 }
 
@@ -174,9 +182,12 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
     lastRuns.current = runs;
   }, [runs, members.isSuccess, cache]);
   // An ended channel reads only: its state comes again from the gateway (the stream's channel.state).
-  const log = useChannelLog(api, id, () => {
+  const again = () =>
     void cache.invalidateQueries({ queryKey: ["channel", id] });
-  });
+  // Only the gateway's word that it isn't there, or isn't theirs, takes the page away: while it can't answer, the log
+  // and what the person is writing stay (WEB-U-622, WEB-U-635).
+  const gone = isGone(channel.error);
+  const log = useChannelLog(api, id, gone, { ended: again, closed: again });
   // The page opens at the newest message and follows new ones while the reader is at the bottom (WEB-U-541).
   const pageRef = useRef<HTMLDivElement>(null);
   const toNewest = useChannelFollow(
@@ -243,7 +254,7 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
       void cache.invalidateQueries({ queryKey: ["channel", id] });
   }, [listedRole, channelRole, cache, id]);
   if (channel.isPending) return <Skeleton label={t("channels.opening")} />;
-  if (channel.isError)
+  if (gone || !channel.data)
     return (
       <ChannelMissing
         error={channel.error}

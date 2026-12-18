@@ -276,6 +276,37 @@ export function sharedErrors(code) {
   return `const ${NAME} = Object.freeze({});\n${out}${code.slice(from)}`;
 }
 
+/**
+ * The same code without the lists of errors (WEB-U-014): after sharedErrors they hold nothing to read, and the page
+ * reads only true or false. What decides stays: `errors` still counts up at every failure and is still set back when
+ * another branch fits. The library takes the count from its list's length; here a nested failure counts as one, which
+ * decides the same, as a count is only ever compared with an earlier value of itself. Code it doesn't know throws.
+ * @param {string} code
+ */
+export function verdictsOnly(code) {
+  const out = code
+    .replace(
+      /const err\d+ = (?:sharedError|\{\});if\(vErrors === null\)\{vErrors = \[err\d+\];\}else \{vErrors\.push\(err\d+\);\}/g,
+      "",
+    )
+    .replace(
+      /vErrors = vErrors === null \? (validate\d+)\.errors : vErrors\.concat\(\1\.errors\);errors = vErrors\.length;/g,
+      "errors++;",
+    )
+    .replace(
+      /if\(vErrors !== null\)\{if\((_errs\d+)\)\{vErrors\.length = \1;\}else \{vErrors = null;\}\}/g,
+      "",
+    )
+    .replace(/validate\d+\.errors = (?:vErrors|\[(?:sharedError|\{\})\]);/g, "")
+    .replace(/let vErrors = null;/g, "")
+    .replace(/\(data, sharedError=\{\}\)/g, "(data)")
+    .replace(/(validate\d+\([^(),]+), sharedError\)/g, "$1)")
+    .replace(/const sharedError = Object\.freeze\(\{\}\);\n/, "");
+  const left = /.{0,60}(?:vErrors|sharedError|\.errors\b).{0,60}/.exec(out);
+  if (left) throw new Error(`Unknown error code in a validator: ${left[0]}`);
+  return out;
+}
+
 function moduleCode(ajv, refs) {
   if (Object.keys(refs).length === 0)
     return `${HEADER}import { formats } from "../formats";\nvoid formats;\n`;
@@ -299,7 +330,7 @@ function moduleCode(ajv, refs) {
     throw new Error("Generated validator still requires a module");
   if (/\bnew Function\b|\beval\(/.test(code))
     throw new Error("Generated validator evaluates code");
-  code = sharedErrors(code);
+  code = verdictsOnly(sharedErrors(code));
   return `${HEADER}${imports.join("\n")}\n${code}\n`;
 }
 

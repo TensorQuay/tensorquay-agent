@@ -95,7 +95,7 @@ const WEATHER = `<!doctype html>
 `;
 
 /** A PDF of `objects` (1 is the catalogue) with correct cross-reference offsets. */
-function pdfOf(objects) {
+export function pdfOf(objects) {
   let body = "%PDF-1.7\n";
   const offsets = objects.map((object, index) => {
     const at = body.length;

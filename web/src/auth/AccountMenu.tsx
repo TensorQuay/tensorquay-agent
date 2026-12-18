@@ -1,19 +1,18 @@
 "use client";
 
-import { lazy, Suspense, useId, useRef, useState } from "react";
+import { Suspense, useId, useRef, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import { useNavTip } from "../shell/nav-tip";
 import { prefetchMenus, useMenus } from "../ui/lazy-menus";
 import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 
 import { initials } from "./initials";
 import { useSession } from "./use-session";
 
-const AccountActions = lazy(() =>
-  import("./AccountActions").then(({ AccountActions }) => ({
-    default: AccountActions,
-  })),
+const AccountActions = part(() =>
+  import("./AccountActions").then(({ AccountActions }) => AccountActions),
 );
 
 /**

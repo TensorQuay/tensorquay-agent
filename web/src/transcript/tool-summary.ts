@@ -1,3 +1,5 @@
+import "./turns-catalogue";
+
 import { workspacePath } from "../files/workspace-path";
 import { english, type Translate } from "../i18n/translate";
 

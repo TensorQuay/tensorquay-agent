@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../api/error";
 import { conversationId, frame, transcriptFrames } from "../test/frames";
+import { setup, Source } from "../test/stream-store";
 
 import { noticeText } from "./notice-copy";
 import {
@@ -11,42 +13,7 @@ import {
   TranscriptStore,
 } from "./store";
 
-class Source extends EventTarget {
-  readyState = 1;
-  close = vi.fn(() => {
-    this.readyState = 2;
-  });
-  send(data: unknown) {
-    this.dispatchEvent(
-      new MessageEvent("message", { data: JSON.stringify(data) }),
-    );
-  }
-}
-
-function setup(now: () => number = () => 0) {
-  const sources: Source[] = [];
-  const urls: string[] = [];
-  const scheduled: FrameRequestCallback[] = [];
-  const store = new TranscriptStore({
-    open: (url) => {
-      const source = new Source();
-      sources.push(source);
-      urls.push(url);
-      return source;
-    },
-    schedule: (callback) => {
-      scheduled.push(callback);
-      return scheduled.length;
-    },
-    cancel: vi.fn(),
-    now,
-    // No real timers: these tests don't concern the wait for a stream to open (WEB-U-160 does).
-    wait: () => 0,
-    stopWaiting: () => undefined,
-  });
-  store.connect(conversationId);
-  return { store, sources, urls, scheduled };
-}
+const ran = "2026-01-01T00:00:10Z";
 
 describe("WEB-U-001 animation frame batching", () => {
   it("applies deltas immediately but only notifies once per animation frame", () => {
@@ -155,6 +122,45 @@ describe("WEB-U-002 reconnect and disposal", () => {
   });
 });
 
+// Found on 16 Dec 2026 in Safari's engine (WebKit): after a drop in the middle of an event it keeps that half, and hands
+// over the next stream's first event glued onto it. The page gave up: "invalid event. Reload to retry."
+describe("WEB-U-620 an event that came glued onto the half of one", () => {
+  const half = JSON.stringify(frame(2, { type: "text.delta", text: "x" }));
+  const first = JSON.stringify({ type: "session.ready" });
+  const raw = (source: Source | undefined, data: string) =>
+    source?.dispatchEvent(new MessageEvent("message", { data }));
+
+  it.each([
+    ["in the middle of its text", `${half.slice(0, 30)}id: 3\n${first}`],
+    [
+      "in the middle, the next one without an id",
+      `${half.slice(0, 30)}${first}`,
+    ],
+    ["behind its text", `${half}\n${first}`],
+  ])("opens the stream again from the last event: cut %s", (_, data) => {
+    const { store, sources, urls } = setup();
+    sources[0]?.send(frame(1, { type: "run.started", run_id: "run-1" }));
+    raw(sources[0], data);
+    expect(sources[0]?.close).toHaveBeenCalledOnce();
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain("after=1");
+    expect(store.getSnapshot()).toMatchObject({ connection: "reconnecting" });
+    expect(store.getSnapshot().transcript.banner).toBeNull();
+    sources[1]?.send(frame(2, { type: "text.delta", text: "whole" }));
+    expect(store.getSnapshot().transcript.lastSeq).toBe(2);
+    store.dispose();
+  });
+
+  it("gives up in words when nothing readable ever comes", () => {
+    const { store, sources } = setup();
+    for (let i = 0; i < 6; i += 1) raw(sources[i], half.slice(0, 30));
+    expect(sources).toHaveLength(6);
+    expect(store.getSnapshot().connection).toBe("closed");
+    const banner = store.getSnapshot().transcript.banner;
+    expect(banner && noticeText(banner)).toContain("reconnect");
+  });
+});
+
 describe("WEB-U-002 unknown kinds in the live stream", () => {
   it("keeps the stream open without a banner and renders the next known event", () => {
     const { store, sources } = setup();
@@ -224,7 +230,13 @@ describe("WEB-U-158 a store reconnected after dispose still notifies its subscri
 });
 
 /** A store whose streams never open by themselves, on a fake clock: each wait is recorded, and fires on request. */
-function silent(random = () => 0.5) {
+function silent(
+  random = () => 0.5,
+  more: {
+    readRecord?: () => Promise<unknown>;
+    onClosed?: () => void;
+  } = {},
+) {
   const sources: Source[] = [];
   const urls: string[] = [];
   const waits: { run: () => void; ms: number; stopped: boolean }[] = [];
@@ -247,6 +259,7 @@ function silent(random = () => 0.5) {
       if (wait) wait.stopped = true;
     },
     random,
+    ...more,
   });
   store.connect(conversationId);
   /** Runs the latest wait still pending, as its time coming would. */
@@ -356,6 +369,123 @@ function framed() {
 // TEST-PLAN §19a (WEB-U-278): snapshots are published once per animation frame, but a page that gets no frame (a
 // starved host, an occluded window) still shows what arrived within a quarter of a second, and a frame that never
 // comes can't hold every later update back.
+// Found on 16 Dec 2026: a company's own proxy answers 502 while the gateway restarts, and every browser gives an event
+// stream up for good at any such answer. Each open task then only offered Reload, which took away what was typed.
+describe("WEB-U-622 a stream that was refused is opened again", () => {
+  const settled = async () => {
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+  };
+  function refused(
+    readRecord?: () => Promise<{ last_activity_at: string }>,
+    onClosed?: () => void,
+  ) {
+    const h = silent(() => 0.5, {
+      ...(readRecord && { readRecord }),
+      ...(onClosed && { onClosed }),
+    });
+    const refuse = (n: number) => {
+      const source = h.sources[n];
+      if (source) source.readyState = 2;
+      source?.dispatchEvent(new Event("error"));
+    };
+    h.sources[0]?.dispatchEvent(new Event("open"));
+    h.sources[0]?.send(frame(1, { type: "run.started", run_id: "run-1" }));
+    refuse(0);
+    return { ...h, refuse, says: () => h.store.getSnapshot().connection };
+  }
+
+  it("asks the task's record every 8 s, and opens once that is there", async () => {
+    const record = vi
+      .fn<() => Promise<{ last_activity_at: string }>>()
+      .mockRejectedValueOnce(new ApiError(502, "internal", "x"))
+      .mockRejectedValueOnce(new TypeError("no line"))
+      .mockResolvedValue({ last_activity_at: ran });
+    const closed = vi.fn();
+    const h = refused(record, closed);
+    expect(h.says()).toBe("reconnecting");
+    // Whether the person is still signed in is asked at once, as before.
+    expect(closed).toHaveBeenCalledOnce();
+    // Never longer: the person would go on reading "Reconnecting" long after the server is back.
+    for (let i = 0; i < 3; i += 1) {
+      expect(h.waits.at(-1)?.ms).toBe(STREAM_OPEN_WAIT_MS);
+      // It is the only thing the page waits for.
+      expect(h.waits.filter((wait) => !wait.stopped)).toHaveLength(1);
+      expect(h.sources).toHaveLength(1);
+      h.elapse();
+      await settled();
+      expect(h.says()).toBe("reconnecting");
+    }
+    expect(record).toHaveBeenCalledTimes(3);
+    expect(h.sources).toHaveLength(2);
+    expect(h.urls[1]).toContain("after=1");
+    // Only the stream is refused, though the server answers: that wait grows until a stream opens.
+    for (const [n, factor] of [
+      [1, 2],
+      [2, 4],
+      [3, 7.5],
+    ] as const) {
+      h.refuse(n);
+      expect(h.waits.at(-1)?.ms).toBe(STREAM_OPEN_WAIT_MS * factor);
+      h.elapse();
+      await settled();
+    }
+    h.sources[4]?.dispatchEvent(new Event("open"));
+    expect(h.says()).toBe("live");
+    h.refuse(4);
+    expect(h.waits.at(-1)?.ms).toBe(STREAM_OPEN_WAIT_MS);
+    h.store.dispose();
+  });
+
+  it.each([401, 403, 404])(
+    "says that it is closed when the task isn't this person's to read any more (%i)",
+    async (status) => {
+      const closed = vi.fn();
+      const h = refused(
+        () => Promise.reject(new ApiError(status, "x", "x")),
+        closed,
+      );
+      const waits = h.waits.length;
+      h.elapse();
+      await settled();
+      expect(h.says()).toBe("closed");
+      expect(h.waits).toHaveLength(waits);
+      expect(h.sources).toHaveLength(1);
+      // The page asks what it may show: the record it has may be a deleted task's.
+      expect(closed).toHaveBeenCalledTimes(2);
+      h.store.dispose();
+    },
+  );
+
+  it("asks nothing after the page was left, and opens nothing for an answer that comes then", async () => {
+    let answer: (record: { last_activity_at: string }) => void = () =>
+      undefined;
+    const record = vi.fn(
+      () =>
+        new Promise<{ last_activity_at: string }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const h = refused(record);
+    h.elapse();
+    h.store.dispose();
+    answer({ last_activity_at: ran });
+    await settled();
+    expect(h.sources).toHaveLength(1);
+    const failing = refused(() => Promise.reject(new TypeError("no line")));
+    failing.elapse();
+    failing.store.dispose();
+    await settled();
+    const gone = refused(record);
+    gone.store.dispose();
+    for (const { waits } of [h, failing, gone])
+      expect(waits.filter((wait) => !wait.stopped)).toEqual([]);
+  });
+
+  it("says that it is closed at once where no record can be read", () => {
+    expect(refused().says()).toBe("closed");
+  });
+});
+
 describe("WEB-U-278 publishing without waiting for a frame forever", () => {
   it("publishes on the timer when no frame comes, and the next update is scheduled again", () => {
     const { sources, frames, cancelled, timers, notified } = framed();

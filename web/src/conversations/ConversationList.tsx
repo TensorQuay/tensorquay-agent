@@ -2,7 +2,7 @@
 
 import { Search, X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
@@ -12,6 +12,8 @@ import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { useFocusAfterRemoval } from "../ui/focus-after-removal";
 import { Icon } from "../ui/Icon";
+import { OpenedBoundary, PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 import { useTaskFilter, taskFilter } from "../workspaces/task-filter";
 import { useWorkspaces } from "../workspaces/use-workspaces";
@@ -29,15 +31,15 @@ import { TaskRow, type TaskAction } from "./TaskRow";
 import { useConversationList } from "./use-conversation-list";
 
 // A lead's helpers, loaded when the person opens its row (ADR-0034 S6; WEB-U-014: the task page's first load has none).
-const SidebarHelpers = lazy(() =>
-  import("../teams/SidebarHelpers").then(({ SidebarHelpers }) => ({
-    default: SidebarHelpers,
-  })),
+const SidebarHelpers = part(() =>
+  import("../teams/SidebarHelpers").then(
+    ({ SidebarHelpers }) => SidebarHelpers,
+  ),
 );
-const DeleteConversation = lazy(() =>
-  import("./DeleteConversation").then(({ DeleteConversation }) => ({
-    default: DeleteConversation,
-  })),
+const DeleteConversation = part(() =>
+  import("./DeleteConversation").then(
+    ({ DeleteConversation }) => DeleteConversation,
+  ),
 );
 
 /** The list stops paging here; a search finds anything beyond. */
@@ -146,20 +148,22 @@ export function ConversationList({
           : setOpen({ action, task: conversation })
       }
     >
-      <Suspense
-        fallback={
-          <div className="task-helpers-note">
-            <Skeleton label={t("list.helpersLoading")} />
-          </div>
-        }
-      >
-        <SidebarHelpers
-          leadId={conversation.id}
-          pathname={pathname}
-          onNavigate={onNavigate}
-          signal={teamSignal(conversation)}
-        />
-      </Suspense>
+      <PanelBoundary>
+        <Suspense
+          fallback={
+            <div className="task-helpers-note">
+              <Skeleton label={t("list.helpersLoading")} />
+            </div>
+          }
+        >
+          <SidebarHelpers
+            leadId={conversation.id}
+            pathname={pathname}
+            onNavigate={onNavigate}
+            signal={teamSignal(conversation)}
+          />
+        </Suspense>
+      </PanelBoundary>
     </TaskRow>
   );
   const now = new Date();
@@ -277,13 +281,20 @@ export function ConversationList({
         })}
       </>
       {open && (
-        <Suspense fallback={<Skeleton label={t("list.openingConfirmation")} />}>
-          <DeleteConversation
-            conversation={open.task}
-            onClose={() => setOpen(null)}
-            onDeleted={() => removedTask(open.task.id)}
-          />
-        </Suspense>
+        <OpenedBoundary
+          onClose={() => setOpen(null)}
+          onRetry={() => setOpen(open)}
+        >
+          <Suspense
+            fallback={<Skeleton label={t("list.openingConfirmation")} />}
+          >
+            <DeleteConversation
+              conversation={open.task}
+              onClose={() => setOpen(null)}
+              onDeleted={() => removedTask(open.task.id)}
+            />
+          </Suspense>
+        </OpenedBoundary>
       )}
     </section>
   );

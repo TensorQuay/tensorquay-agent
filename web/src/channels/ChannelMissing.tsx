@@ -3,7 +3,7 @@
 import "./catalogue";
 import Link from "next/link";
 
-import { ApiError } from "../api/error";
+import { isGone } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
 import { NavigationButton } from "../shell/NavigationButton";
@@ -25,8 +25,7 @@ export function ChannelMissing({
   retry: () => void;
 }) {
   const t = useT();
-  const gone =
-    error instanceof ApiError && (error.status === 404 || error.status === 403);
+  const gone = isGone(error);
   return (
     <div className="channel-missing">
       <TabTitle>{t("channels.tab", { product: APP_NAME })}</TabTitle>

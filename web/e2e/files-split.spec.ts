@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { axeViolations } from "./a11y";
 import { openFilesPanel } from "./files-panel";
+import { pdfOf } from "./front/files.mjs";
 import { settled } from "./motion";
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
@@ -286,4 +287,79 @@ test("WEB-E2E-158 a wide CSV at full width keeps the panel and its header on scr
   await capture(page, "full-wide-csv");
   await panel.getByRole("button", { name: "Show chat" }).click();
   await expect(panel).toHaveAttribute("data-split", "split");
+});
+
+/** Twenty pages of 3,000 small squares each, so that they take longer to draw than a new width takes to settle. */
+function slowPdf() {
+  const pages = Array.from({ length: 20 }, (_, index) => index);
+  const squares = Array.from(
+    { length: 12000 },
+    (_, index) =>
+      `0.${index % 10} 0.4 0.6 rg ${36 + (index % 60) * 9} ${40 + (Math.floor(index / 60) % 50) * 14} 7 7 re f`,
+  ).join("\n");
+  return pdfOf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((index) => `${index + 4} 0 R`).join(" ")}] /Count 20 >>`,
+    `<< /Length ${squares.length} >>\nstream\n${squares}\nendstream`,
+    ...pages.map(
+      () =>
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R >>",
+    ),
+  ]);
+}
+
+// WEB-E2E-194 (backs WEB-U-639): Expand and the divider while a PDF still draws. pdf.js opens no document on a worker
+// that is letting the last one go, so the view said "This PDF couldn't be loaded" and stayed so.
+test("WEB-E2E-194 a PDF drawn again while it still draws shows every page (1440)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/files/download?*long.pdf*", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: slowPdf() }),
+  );
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  const panel = await openFile(page, /^long\.pdf/);
+  const first = panel.getByRole("group", { name: "Page 1", exact: true });
+  const pages = panel.getByRole("region", { name: "Pages of long.pdf" });
+  await expect(first).toBeAttached();
+  // How many pages stood each time the view was emptied to be drawn again.
+  await pages.evaluate((element) => {
+    const emptied: number[] = [];
+    (window as Window & { emptied?: number[] }).emptied = emptied;
+    new MutationObserver((records) => {
+      for (const record of records)
+        if (record.removedNodes.length)
+          emptied.push(record.removedNodes.length);
+    }).observe(element, { childList: true });
+  });
+  const emptied = () =>
+    page.evaluate(
+      () => (window as Window & { emptied?: number[] }).emptied ?? [],
+    );
+  await panel.getByRole("button", { name: "Expand" }).click();
+  await expect(panel).toHaveAttribute("data-split", "split");
+  // Drawn again at the split's width, and the divider moved as soon as its first page stands.
+  await expect.poll(async () => (await emptied()).length).toBe(1);
+  await expect(
+    first.or(panel.getByText("This PDF couldn't be loaded")),
+  ).toBeAttached();
+  await expect(panel.getByText("This PDF couldn't be loaded")).toHaveCount(0);
+  const divider = panel.getByRole("separator", {
+    name: "Resize the file beside the chat",
+  });
+  await divider.focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => (await emptied()).length).toBe(2);
+
+  for (let number = 1; number <= 20; number++)
+    await expect(
+      panel.getByRole("group", { name: `Page ${number}`, exact: true }),
+    ).toBeAttached();
+  await expect(panel.locator(".file-pdf-page")).toHaveCount(20);
+  await expect(panel.getByText("This PDF couldn't be loaded")).toHaveCount(0);
+  // The test says something only if both came during a drawing, not after it.
+  for (const standing of await emptied()) expect(standing).toBeLessThan(20);
+  await capture(page, "pdf-redrawn-1440");
 });

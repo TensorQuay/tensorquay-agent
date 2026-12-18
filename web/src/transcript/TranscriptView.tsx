@@ -1,6 +1,7 @@
-import { lazy, memo, type ReactNode, Suspense } from "react";
+import { memo, type ReactNode, Suspense } from "react";
 
 import { useT } from "../i18n/I18nProvider";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { loadedTurns, preloadTurns } from "./turns-loader";
@@ -52,8 +53,8 @@ export const TranscriptView = memo(function TranscriptView(
     </Suspense>
   );
 });
-const LazyTurns = lazy(() =>
-  preloadTurns().then((module) => ({ default: module.TranscriptTurns })),
+const LazyTurns = part(() =>
+  preloadTurns().then((module) => module.TranscriptTurns),
 );
 
 export type Line = { key: string; at: string; node: ReactNode };

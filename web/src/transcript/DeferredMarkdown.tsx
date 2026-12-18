@@ -1,14 +1,15 @@
 "use client";
 
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 
 import { useT } from "../i18n/I18nProvider";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
-const Markdown = lazy(() =>
-  import("./AssistantMarkdown").then(({ AssistantMarkdown }) => ({
-    default: AssistantMarkdown,
-  })),
+const Markdown = part(() =>
+  import("./AssistantMarkdown").then(
+    ({ AssistantMarkdown }) => AssistantMarkdown,
+  ),
 );
 
 /** Loads the parser only when recorded text needs it; pending text stays in the transcript store. */

@@ -144,6 +144,23 @@ export type StoredRunStatus =
   "idle" | "running" | "completed" | "failed" | "cancelled";
 
 /**
+ * The task's record with the stream's latest run in it, when that run is newer than the record (an idle record is older
+ * than any run); else the record as it is. A page that is left keeps it, so that a task opened again from the cache is
+ * known to have run (WEB-U-580).
+ */
+export function recordedRun<
+  T extends { run_status?: StoredRunStatus; last_activity_at: string },
+>(stored: T, { run, runs }: Transcript): T {
+  const latest = run.id ? runs[run.id] : undefined;
+  if (!latest || latest.status === "queued") return stored;
+  const at = latest.finishedAt ?? latest.startedAt;
+  return (stored.run_status ?? "idle") === "idle" ||
+    Date.parse(at) > Date.parse(stored.last_activity_at)
+    ? { ...stored, run_status: latest.status, last_activity_at: at }
+    : stored;
+}
+
+/**
  * How the task's last run ended as the page shows it: before the stream replays a frame, the stored status (WEB-U-249),
  * for the header and the team's words alike (WEB-U-404, WEB-U-405); then the stream's.
  */

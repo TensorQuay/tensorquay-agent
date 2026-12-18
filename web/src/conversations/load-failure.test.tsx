@@ -1,12 +1,31 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Conversation } from "../protocol/generated/api";
 import { LIMITS } from "../test/user";
 
 import { ConversationPage } from "./ConversationPage";
 
 const id = "0195d8c0-0000-7000-8000-0000000000aa";
+const conversation: Conversation = {
+  id,
+  owner_id: "0195d8c0-0000-7000-8000-000000000001",
+  title: "Workspace review",
+  model_route: "local",
+  template: "workstation",
+  pinned: false,
+  title_source: "message",
+  backend: "docker",
+  state: "active",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  last_activity_at: "2026-01-01T00:00:00Z",
+  workspace_id: "0195d8c0-0000-7000-8000-0000000000ff",
+  mcp_servers: [],
+  connectors: [],
+  team: null,
+};
 const fetch = vi.fn<typeof globalThis.fetch>();
 beforeEach(() => {
   fetch.mockReset();
@@ -87,6 +106,78 @@ describe("WEB-U-017 a task that could not load", () => {
       ).toBeVisible();
     },
   );
+
+  // Found on 16 Dec 2026: while the gateway restarted behind a company's own proxy, one check in the background failed,
+  // and the whole open task gave way to "The server had a problem.", with what the person had typed.
+  it("WEB-U-622 keeps an open task when a later read fails, and takes it away when the task is gone", async () => {
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        readyState = 0;
+        close = () => undefined;
+      },
+    );
+    let refuse: number | null = null;
+    let only = "";
+    fetch.mockImplementation((input) => {
+      const url = typeof input === "string" ? input : (input as Request).url;
+      if (refuse !== null && url.includes(only))
+        return Promise.resolve(
+          refuse === 404
+            ? Response.json(
+                { code: "not_found", message: "x", retryable: false },
+                { status: 404 },
+              )
+            : new Response("<h1>502 Bad Gateway</h1>", { status: refuse }),
+        );
+      if (url === "/api/v1/auth/me")
+        return Promise.resolve(
+          Response.json({
+            id: conversation.owner_id,
+            email: "member@example.invalid",
+            role: "member",
+            internet: "none",
+            limits: LIMITS,
+            features: { agent_teams: false },
+          }),
+        );
+      return Promise.resolve(
+        url === `/api/v1/conversations/${conversation.id}`
+          ? Response.json(conversation)
+          : Response.json({ items: [], next_cursor: null }),
+      );
+    });
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={cache}>
+        <ConversationPage id={conversation.id} />
+      </QueryClientProvider>,
+    );
+    const box = await screen.findByRole("textbox", { name: "Message" });
+    fireEvent.change(box, { target: { value: "Not sent yet" } });
+    refuse = 502;
+    for (const key of [["conversation", conversation.id], ["session"]]) {
+      await act(() => cache.refetchQueries({ queryKey: key }));
+      expect(cache.getQueryState(key)?.status).toBe("error");
+      expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
+      expect(box).toHaveValue("Not sent yet");
+    }
+    refuse = 404;
+    only = "/conversations/";
+    await act(() => cache.refetchQueries({ queryKey: ["session"] }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
+    await act(() =>
+      cache.refetchQueries({ queryKey: ["conversation", conversation.id] }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This task doesn't exist, or you can't open it.",
+    );
+    // And it doesn't come back from what the page kept of it.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  });
 
   it("keeps the task header and says so in the transcript's place, with Try again", async () => {
     render(

@@ -15,6 +15,9 @@ import {
 /** The pages a preview draws; the note says how many there are. */
 export const MAX_PAGES = 20;
 
+/** How long a document may take to let the worker go; one that has died or hangs never answers. */
+const LET_GO_MS = 5_000;
+
 let worker: Worker | undefined;
 function workerPort(): Worker {
   worker ??= new Worker(
@@ -24,9 +27,33 @@ function workerPort(): Worker {
   return worker;
 }
 
+/** Lets a document go: settles when the worker is free again, or when it was given up for a new one. */
+function release(task: { destroy: () => Promise<void> }): Promise<void> {
+  return new Promise((resolve) => {
+    const limit = setTimeout(() => {
+      worker?.terminate();
+      worker = undefined;
+      resolve();
+    }, LET_GO_MS);
+    void task
+      .destroy()
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(limit);
+        resolve();
+      });
+  });
+}
+
+/** Settles once the drawing before has ended or was stopped, and its document has let the worker go. */
+let before: Promise<unknown> = Promise.resolve();
+
 /**
  * Draws the first pages of `bytes` into `into`, each `width` CSS pixels wide, and says how many pages there are.
  * `signal` stops it (the view closed or the file changed).
+ *
+ * One document at a time (WEB-U-639): they share one worker, pdf.js opens none on it while the last one is being let
+ * go, and letting one go would take the worker from any other.
  */
 export async function renderPdf(
   bytes: ArrayBuffer,
@@ -34,6 +61,29 @@ export async function renderPdf(
   width: number,
   label: (page: number) => string,
   signal: AbortSignal,
+): Promise<{ pages: number; shown: number }> {
+  const turn = before;
+  const { promise, resolve: pass } = Promise.withResolvers<unknown>();
+  before = promise;
+  try {
+    await turn;
+    // Stopped while it waited: there is nothing to draw.
+    signal.throwIfAborted();
+    return await draw(bytes, into, width, label, signal, pass);
+  } finally {
+    // For a drawing that opened no document; the others have passed the turn on themselves.
+    pass(undefined);
+  }
+}
+
+/** One drawing, whose turn it is; `pass` gets what the next one has to wait for. */
+async function draw(
+  bytes: ArrayBuffer,
+  into: HTMLElement,
+  width: number,
+  label: (page: number) => string,
+  signal: AbortSignal,
+  pass: (gone: Promise<unknown>) => void,
 ): Promise<{ pages: number; shown: number }> {
   GlobalWorkerOptions.workerPort = workerPort();
   const task = getDocument({
@@ -46,8 +96,10 @@ export async function renderPdf(
     cMapUrl: `${window.location.origin}/pdfjs/${version}/cmaps/`,
     cMapPacked: true,
   });
-  const stop = () => void task.destroy();
-  signal.addEventListener("abort", stop);
+  let gone: Promise<void> | undefined;
+  const letGo = () => pass((gone ??= release(task)));
+  // A stopped drawing passes its turn on from here: on a worker that has died it never reaches its end.
+  signal.addEventListener("abort", letGo);
   try {
     const document = await task.promise;
     const shown = Math.min(document.numPages, MAX_PAGES);
@@ -93,8 +145,8 @@ export async function renderPdf(
     }
     return { pages: document.numPages, shown };
   } finally {
-    signal.removeEventListener("abort", stop);
-    // The pages stay drawn; the document, its worker port and memory go.
-    void task.destroy();
+    signal.removeEventListener("abort", letGo);
+    // The pages stay drawn; the document, its worker port and memory go, and then the next drawing begins.
+    letGo();
   }
 }

@@ -9,7 +9,7 @@ import { openFilesPanel } from "./files-panel";
 import { markdownAnswer } from "./front/markdown.mjs";
 import { ADD_TEST, EDIT_TEST } from "./front/stream.mjs";
 import { createConversation, signIn } from "./session";
-import { expect, test, type Page } from "./test";
+import { expect, test, type Page, type Request } from "./test";
 import { followingBottom } from "./ux/follow-up";
 
 const address = Object.values(networkInterfaces())
@@ -25,6 +25,46 @@ async function open(page: Page) {
   await signIn(page);
   await page.goto(await createConversation(page));
   await expect(page.getByLabel("Message", { exact: true })).toBeEnabled();
+}
+/** How long no script may be asked for or still on its way before the page's scripts count as all here. */
+const SCRIPTS_QUIET_MS = 1_000;
+
+/**
+ * Opens a task's page and answers its scripts' encoded bytes once no more arrive. A script the page asks for just after
+ * it opened isn't in the browser's list until it has arrived, so a sum taken as the composer showed could miss it.
+ */
+async function openAndWeigh(page: Page): Promise<number> {
+  const pending = new Set<Request>();
+  let changed = Date.now();
+  const script = (request: Request) =>
+    new URL(request.url()).pathname.endsWith(".js");
+  const ended = (request: Request) => {
+    if (pending.delete(request)) changed = Date.now();
+  };
+  page.on("request", (request) => {
+    if (!script(request)) return;
+    pending.add(request);
+    changed = Date.now();
+  });
+  page.on("requestfinished", ended);
+  page.on("requestfailed", ended);
+  await open(page);
+  await expect
+    .poll(() => (pending.size === 0 ? Date.now() - changed : 0), {
+      message: "the page's scripts have all arrived",
+      timeout: 20_000,
+    })
+    .toBeGreaterThan(SCRIPTS_QUIET_MS);
+  return page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+      .reduce(
+        (total, entry) =>
+          total + (entry as PerformanceResourceTiming).encodedBodySize,
+        0,
+      ),
+  );
 }
 async function send(page: Page) {
   await page
@@ -117,18 +157,8 @@ async function evidence(page: Page, name: string) {
 test("WEB-U-014/WEB-U-015 follows a long Markdown stream and copies code on HTTP", async ({
   page,
 }) => {
-  await open(page);
+  const scriptBytes = await openAndWeigh(page);
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
-  const scriptBytes = await page.evaluate(() =>
-    performance
-      .getEntriesByType("resource")
-      .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
-      .reduce(
-        (total, entry) =>
-          total + (entry as PerformanceResourceTiming).encodedBodySize,
-        0,
-      ),
-  );
   await noAdminSchema(page);
   expect(Buffer.byteLength(markdownAnswer)).toBeGreaterThanOrEqual(20 * 1024);
   const measurement = page.evaluate(async () => {

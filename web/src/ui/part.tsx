@@ -1,0 +1,39 @@
+import { lazy, type ComponentType } from "react";
+
+/** The parts whose code failed to load since the last failure was shown. */
+const failed = new Set<() => void>();
+
+/**
+ * A part of the app whose code loads when it is first drawn (React's `lazy`). React keeps a failed load for good, so
+ * one dropped connection hid the part until the page was reloaded (WEB-U-618). Here the part is the one current as it
+ * is drawn, and the boundary that shows the failure has the failed ones forgotten: the next drawing (Try again, or
+ * opening it again) asks for the code again. Not sooner: React draws a failed part once more before it gives up, and a
+ * fresh one there would ask for ever.
+ */
+export function part<Props extends object>(
+  load: () => Promise<ComponentType<Props>>,
+): ComponentType<Props> {
+  const fresh = () =>
+    lazy(() =>
+      load().then(
+        (component) => ({ default: component }),
+        (error: unknown) => {
+          failed.add(again);
+          throw error;
+        },
+      ),
+    ) as unknown as ComponentType<Props>;
+  let Current = fresh();
+  const again = () => {
+    Current = fresh();
+  };
+  return function Part(props: Props) {
+    return <Current {...props} />;
+  };
+}
+
+/** Forgets the failed loads, so each part is asked for again when it is next drawn (PanelBoundary). */
+export function forgetFailedParts() {
+  for (const again of failed) again();
+  failed.clear();
+}

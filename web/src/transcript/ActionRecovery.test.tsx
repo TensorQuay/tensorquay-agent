@@ -110,9 +110,11 @@ function page(initialMessage: string | null = null) {
     ],
   });
   let transcript: Transcript = { ...emptyTranscript(), sandbox: "ready" };
+  let opening: Transcript | undefined;
   vi.mocked(useTranscript).mockImplementation(() => ({
     transcript,
     connection: "live",
+    ...(opening && { opening }),
   }));
   const element = () => (
     <QueryClientProvider client={cache}>
@@ -123,8 +125,9 @@ function page(initialMessage: string | null = null) {
     </QueryClientProvider>
   );
   const view = render(element());
-  return (next: Transcript) => {
+  return (next: Transcript, now?: Transcript) => {
     transcript = next;
+    opening = now;
     view.rerender(element());
   };
 }
@@ -394,5 +397,107 @@ describe("WEB-U-001 accepted action failure recovery", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
       "A first message",
     );
+  });
+});
+
+// WEB-U-617 (18.5.1): the history of a long task still loads, and the transcript's last run is an old one passing by.
+describe("WEB-U-617 Stop while a task's history loads", () => {
+  const going = "r-900";
+  const old = apply(
+    apply(emptyTranscript(), ready),
+    frame(1, { type: "run.started", run_id: runId }),
+  );
+  const now: Transcript = {
+    ...emptyTranscript(),
+    sandbox: "busy",
+    run: { id: null, status: "running" },
+  };
+  const stopped = () =>
+    fetch.mock.calls
+      .map(([url]) => (url instanceof Request ? url.url : url.toString()))
+      .filter((url) => url.endsWith("/cancel"));
+  const opened = (record: Partial<Conversation>) => {
+    const read = vi
+      .spyOn(api, "conversation")
+      .mockResolvedValue({ ...conversation, ...record });
+    const update = page();
+    update(old, now);
+    return { update, read };
+  };
+  const stop = () => screen.getByRole("button", { name: "Stop" });
+
+  it("stops the run that the task's record names, never the one passing by, and says so until the history is in", async () => {
+    const { update } = opened({ run_status: "running", run_id: going });
+    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^Working…$/);
+    fireEvent.click(stop());
+    await waitFor(() => {
+      expect(stopped()).toEqual([expect.stringContaining(`/runs/${going}/`)]);
+    });
+    await waitFor(() => expect(stop()).toHaveAttribute("aria-busy", "true"));
+    expect(stop()).toBeDisabled();
+    // The history is in, with the next run already going: that one can be stopped.
+    update(old);
+    expect(stop()).toBeEnabled();
+  });
+
+  it("has Stop and the same words whichever way an old run ended", () => {
+    const { update } = opened({});
+    for (const type of ["run.completed", "run.cancelled"] as const) {
+      update(apply(old, frame(2, { type, run_id: runId })), now);
+      expect(stop()).toBeEnabled();
+      expect(screen.getByLabelText("Run status")).toHaveTextContent(
+        /^Working…$/,
+      );
+    }
+  });
+
+  it("stops nothing when no run goes any more", async () => {
+    const { read } = opened({ run_status: "completed" });
+    fireEvent.click(stop());
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    await waitFor(() => expect(stop()).toBeEnabled());
+    expect(stopped()).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Found by the review of this fix: the run ended while Stop was on its way, and a waiting message started the next.
+  it("can be pressed for the next run while the history still loads", async () => {
+    const { update, read } = opened({ run_status: "running", run_id: going });
+    fireEvent.click(stop());
+    await waitFor(() => expect(stop()).toBeDisabled());
+    await waitFor(() => expect(stopped()).toHaveLength(1));
+    update(old, { ...now, run: { id: going, status: "running" } });
+    expect(stop()).toBeDisabled();
+    update(old, { ...now, run: { id: "r-901", status: "running" } });
+    expect(stop()).toBeEnabled();
+    read.mockResolvedValue({
+      ...conversation,
+      run_status: "running",
+      run_id: "r-901",
+    });
+    fireEvent.click(stop());
+    await waitFor(() => expect(stopped()).toHaveLength(2));
+    expect(stopped()[1]).toContain("/runs/r-901/");
+  });
+
+  it("says why when the record can't be read, and can be pressed again", async () => {
+    const { read } = opened({});
+    read.mockRejectedValueOnce(new Error("The gateway could not be reached."));
+    fireEvent.click(stop());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The gateway could not be reached.",
+    );
+    expect(stop()).toBeEnabled();
+    expect(stopped()).toEqual([]);
+  });
+
+  it("asks nothing of the record once the history is in", async () => {
+    const { update, read } = opened({ run_status: "running", run_id: going });
+    update(old);
+    fireEvent.click(stop());
+    await waitFor(() => {
+      expect(stopped()).toEqual([expect.stringContaining(`/runs/${runId}/`)]);
+    });
+    expect(read).not.toHaveBeenCalled();
   });
 });

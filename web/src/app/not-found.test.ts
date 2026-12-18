@@ -17,7 +17,7 @@ describe("the root not-found", () => {
     // Only the loader, which rides in the providers' script every page loads already (no script of its own).
     expect(statics).toEqual(["./providers"]);
     expect(providers).toMatch(
-      /lazy\(\(\) =>\s*import\("\.\.\/shell\/NotFoundPage"\)/,
+      /part\(\(\) =>\s*import\("\.\.\/shell\/NotFoundPage"\)/,
     );
     expect(providers).not.toMatch(/^import[^;]*NotFoundPage/m);
   });

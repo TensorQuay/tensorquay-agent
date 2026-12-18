@@ -2,24 +2,19 @@
 
 import "../i18n/deferred-catalogue";
 
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import type { Conversation } from "../protocol/generated/api";
 import { Dialog } from "../ui/Dialog";
+import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
-const TaskSearchResults = lazy(() =>
-  import("./TaskSearchResults").then(({ TaskSearchResults }) => ({
-    default: TaskSearchResults,
-  })),
+const TaskSearchResults = part(() =>
+  import("./TaskSearchResults").then(
+    ({ TaskSearchResults }) => TaskSearchResults,
+  ),
 );
 
 /** Typing settles this long before the search is sent. */
@@ -112,12 +107,16 @@ export function TaskSearch({
       />
       <div ref={results} className="task-search-results stack">
         {query && (
-          <Suspense fallback={<Skeleton label={t("list.searching")} />}>
-            <TaskSearchResults
-              query={query}
-              row={(conversation, shared) => row(conversation, shared, onClose)}
-            />
-          </Suspense>
+          <PanelBoundary>
+            <Suspense fallback={<Skeleton label={t("list.searching")} />}>
+              <TaskSearchResults
+                query={query}
+                row={(conversation, shared) =>
+                  row(conversation, shared, onClose)
+                }
+              />
+            </Suspense>
+          </PanelBoundary>
         )}
       </div>
     </Dialog>

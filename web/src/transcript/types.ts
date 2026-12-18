@@ -115,6 +115,8 @@ export type Item =
       id: string;
       copy: Copy;
       template?: string;
+      /** It came once its turn's run had ended, so it stands below the answer (WEB-U-630). */
+      late?: boolean;
       /** The provider's own words on a retry, as the runtime sanitised them (WEB-U-055); never translated. */
       provider?: string;
     };

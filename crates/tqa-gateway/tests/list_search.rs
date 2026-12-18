@@ -1,5 +1,6 @@
 //! The sidebar's and the Workspaces page's lists: each task's run status, and a search on both lists.
 //! - GW-I-120: each item in the task list carries its run status, from the channels' lifecycle projection.
+//! - GW-I-466: a task's own read names the run that goes, and only while one goes.
 //! - GW-I-121: `q` on the task list matches the title case-insensitively, as literal text, and pages.
 //! - GW-I-122: `q` on the workspaces list matches the name as literal text, with sort, filter and paging; a cursor
 //!   belongs to its `q`.
@@ -160,6 +161,67 @@ async fn gw_i_120_each_listed_task_carries_its_run_status(pool: PgPool) -> TestR
             assert_eq!(code, 200, "{read}");
             assert_eq!(read["run_status"], json!(status), "{read}");
         }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-466
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_466_a_tasks_own_read_names_the_run_that_goes(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        f.admin().await?;
+        let (member, cookie) = f.member("member@example.invalid").await?;
+        let id = task(f, member.id, "A long task", 1).await?;
+        let path = format!("/api/v1/conversations/{id}");
+        // Each event of a run, and the run the task's own read then names.
+        let steps = [
+            (None, None),
+            (Some(("r-1", "run.started")), Some("r-1")),
+            (Some(("r-1", "run.completed")), None),
+            // The next run, never the one before it.
+            (Some(("r-9", "run.started")), Some("r-9")),
+            (Some(("r-9", "run.resumed")), Some("r-9")),
+            (Some(("r-9", "run.cancelled")), None),
+            (Some(("r-12", "run.started")), Some("r-12")),
+            (Some(("r-12", "run.failed")), None),
+            (Some(("r-20", "run.started")), Some("r-20")),
+        ];
+        for (seq, (event, goes)) in (1_i64..).zip(steps) {
+            if let Some((run, kind)) = event {
+                sqlx::query(
+                    "INSERT INTO events (conversation_id, seq, run_id, ts, frame, lifecycle) \
+                     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, '{}'::jsonb, $4)",
+                )
+                .bind(id)
+                .bind(seq)
+                .bind(run)
+                .bind(kind)
+                .execute(&f.pool)
+                .await?;
+            }
+            let (code, read) = get(f, &cookie, &path).await?;
+            assert_eq!(code, 200, "{read}");
+            assert_eq!(
+                read.get("run_id").and_then(Value::as_str),
+                goes,
+                "{event:?}: {read}"
+            );
+            assert_eq!(
+                read["run_status"] == json!("running"),
+                goes.is_some(),
+                "{read}"
+            );
+        }
+        // The list's rows don't carry it, as they don't carry the task's other own-read fields.
+        let (_, listed) = get(f, &cookie, "/api/v1/conversations").await?;
+        let items = listed["items"].as_array().ok_or("items")?;
+        assert_eq!(items.len(), 1);
+        assert!(
+            items.iter().all(|item| item.get("run_id").is_none()),
+            "{listed}"
+        );
         Ok(())
     })
     .await

@@ -1,5 +1,6 @@
 import { pathFor } from "../api/operations";
 import { openEventStream } from "../api/stream";
+import type { Conversation } from "../protocol/generated/api";
 import { parseFrame } from "../protocol/validate";
 
 import { message, type Copy } from "./notice-copy";
@@ -25,6 +26,13 @@ const STREAM_OPEN_JITTER = 0.2;
  * end back, so the header read Done while the transcript stayed on "Working…" with Stop and nothing gave Send back.
  */
 export const CATCH_UP_WAIT_MS = 3_000;
+/**
+ * How long a task page's first load may hold its history back (WEB-U-580). The stream replays a task's history a page
+ * at a time, and the page showed each part as it came, its view running down the task to the end (the Product Owner's
+ * report, 15 Dec 2026; docs/design/open-at-end.md). The history now shows when the replay ends; a replay still going after
+ * this long shows as it comes, as before, so a slow link never looks at an empty page for long.
+ */
+export const REPLAY_HOLD_MAX_MS = 10_000;
 
 /** A page of the task's stored events, as the events route answers without `stream=1`. */
 type EventPage = { items: unknown[]; next_after: number | null };
@@ -34,7 +42,10 @@ type Dependencies = {
   open: (url: string) => Source;
   schedule: typeof requestAnimationFrame;
   cancel: typeof cancelAnimationFrame;
+  /** The stream or the task was refused: the page asks who is signed in and whether the task is still theirs. */
   onClosed?: () => void;
+  /** The gateway answers again after it refused the stream. */
+  onBack?: () => void;
   /** Wall-clock milliseconds for live-only limits; defaults to Date.now. */
   now?: () => number;
   /** Runs `run` after `ms` (a timer); defaults to the browser's. */
@@ -49,19 +60,30 @@ type Dependencies = {
   read?: (after: number) => Promise<unknown>;
   /** Reads the task's record again, when an open stream goes silent during a run. */
   readRecord?: () => Promise<unknown>;
+  /** How long a first load may hold its replayed history back (WEB-U-580); without it, frames show as they come. */
+  hold?: number;
 };
+type Applied = Pick<Snapshot, "transcript" | "connection">;
 type Snapshot = {
   transcript: Transcript;
   connection: "connecting" | "live" | "reconnecting" | "closed";
+  /**
+   * The task as its stream's opening frame said it stands, only while the first load's history still replays. Until its
+   * end `transcript.run` is whichever old run is passing by, so what goes on now (the header, the box, Stop) is read
+   * here (WEB-U-617).
+   */
+  opening?: Transcript;
 };
 
 /** Applies every frame immediately while publishing at most once per browser animation frame. */
 export class TranscriptStore {
-  private snapshot: Snapshot = {
+  private snapshot: Applied = {
     transcript: emptyTranscript(),
     connection: "connecting",
   };
-  private readonly initial = this.snapshot;
+  private readonly initial: Snapshot = this.snapshot;
+  /** What the page reads, and was last told of. */
+  private shown: Snapshot = this.initial;
   private readonly listeners = new Set<() => void>();
   private source: Source | null = null;
   private detach: (() => void) | null = null;
@@ -80,6 +102,21 @@ export class TranscriptStore {
   private quiet: number | null = null;
   private silences = 0;
   private reading = false;
+  /**
+   * What the page reads while a first load's replay is held (WEB-U-580): the store as it was when the load began. The
+   * store applies every frame meanwhile (the catch-up and quiet checks read it); only the page waits.
+   */
+  private held: Applied | null = null;
+  /** A first load's history hasn't all come, across a dropped stream too, and how the task stood as it opened. */
+  private replaying = false;
+  private opening: Transcript | undefined;
+  /** How many frames the current stream has brought: its first is a session frame, and the next of those closes its replay. */
+  private frames = 0;
+  /** What the stream said of the latest message as it opened, before the history that clears those words (WEB-U-611). */
+  private said: Pick<Transcript, "banner" | "bannerEndsOnReconnect"> | null =
+    null;
+  /** The hold's bound. */
+  private holding: number | null = null;
 
   constructor(
     private readonly dependencies: Dependencies = {
@@ -89,7 +126,7 @@ export class TranscriptStore {
     },
   ) {}
 
-  getSnapshot = (): Snapshot => this.snapshot;
+  getSnapshot = (): Snapshot => this.shown;
   getServerSnapshot = (): Snapshot => this.initial;
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -106,9 +143,104 @@ export class TranscriptStore {
         connection: "connecting",
       };
       this.restarts = 0;
+      this.held = null;
+      this.replayed();
+      this.shown = this.snapshot;
     }
     this.conversation = conversation;
+    // A page that shows nothing of the task yet holds its replay; one that does already shows the task.
+    if (this.held !== null || this.snapshot.transcript.lastSeq === 0)
+      this.hold();
     this.open(false);
+  }
+
+  /** Holds what the page reads until the replay ends, within the bound (WEB-U-580). */
+  private hold(): void {
+    const bound = this.dependencies.hold;
+    if (bound === undefined) return;
+    this.held ??= this.snapshot;
+    this.replaying = true;
+    this.stopHold();
+    const wait =
+      this.dependencies.wait ?? ((run, ms) => window.setTimeout(run, ms));
+    this.holding = wait(() => {
+      this.holding = null;
+      this.release();
+    }, bound);
+  }
+
+  /** Shows the task as the store has it, and from now on each frame as it comes. */
+  private release(): void {
+    this.stopHold();
+    if (this.held === null) return;
+    this.held = null;
+    this.update(this.snapshot);
+  }
+
+  /**
+   * How the task stands while its history loads: as the stream's opening says and then, since a slow line can take long
+   * and runs end and start meanwhile, as its record says every 3 s. The gateway closes a replay, but not an empty one: a
+   * stream that opens again after a drop may have nothing left to replay. Then the history is in when the transcript has
+   * come to the run that goes or, if none goes, when nothing has come since the last question.
+   */
+  private begin(opening: Transcript): void {
+    this.opening = opening;
+    const { readRecord } = this.dependencies;
+    if (!readRecord) return;
+    const wait =
+      this.dependencies.wait ?? ((run, ms) => window.setTimeout(run, ms));
+    let now = opening;
+    let last = opening.lastSeq;
+    const ask = () =>
+      wait(() => {
+        if (this.disposed || this.opening !== now) return;
+        void readRecord()
+          .then((record) => {
+            if (this.opening !== now) return;
+            const { run_id, run_status = "idle" } = record as Conversation;
+            const { run, lastSeq } = this.snapshot.transcript;
+            const goes = run_status === "running";
+            if (
+              this.snapshot.connection === "live" &&
+              opening.lastSeq > 0 &&
+              (run_id ? run.id === run_id : lastSeq === last)
+            )
+              this.replayed();
+            else {
+              last = lastSeq;
+              this.opening = now = {
+                ...now,
+                // The page's own record is older than this one: the header reads this (runPresentation).
+                lastSeq: 1,
+                sandbox: goes
+                  ? "busy"
+                  : now.sandbox === "busy"
+                    ? "ready"
+                    : now.sandbox,
+                run: { id: run_id ?? null, status: run_status },
+              };
+              ask();
+            }
+            this.update(this.snapshot);
+          })
+          .catch(ask);
+      }, CATCH_UP_WAIT_MS);
+    ask();
+  }
+
+  /** The history is in: from now on the transcript's last run is the one that goes, or the last that went. */
+  private replayed(): void {
+    this.replaying = false;
+    this.opening = undefined;
+  }
+
+  private stopHold(): void {
+    if (this.holding === null) return;
+    const stop =
+      this.dependencies.stopWaiting ??
+      ((handle) => window.clearTimeout(handle));
+    stop(this.holding);
+    this.holding = null;
   }
 
   /**
@@ -118,17 +250,27 @@ export class TranscriptStore {
    */
   record(status: string | undefined, at: string): void {
     this.stored = { run_status: status, last_activity_at: at };
+    // A task that never ran has next to nothing to replay, and the gateway closes an empty replay with nothing: it shows
+    // as it comes (WEB-U-580).
+    if (!status || status === "idle") {
+      this.replayed();
+      this.release();
+    }
     this.judge();
   }
 
   private judge(): void {
     if (this.disposed || this.catchingUp !== null || this.reading) return;
     if (!this.behind()) return;
+    const { lastSeq } = this.snapshot.transcript;
     const wait =
       this.dependencies.wait ?? ((run, ms) => window.setTimeout(run, ms));
     this.catchingUp = wait(() => {
       this.catchingUp = null;
-      if (this.behind()) void this.catchUp();
+      // A held replay that still moves is on its way to that end (WEB-U-580).
+      if (this.held !== null && this.snapshot.transcript.lastSeq > lastSeq)
+        this.judge();
+      else if (this.behind()) void this.catchUp();
     }, CATCH_UP_WAIT_MS);
   }
 
@@ -153,6 +295,7 @@ export class TranscriptStore {
   private async catchUp(): Promise<void> {
     const read = this.dependencies.read;
     if (!read || this.reading || this.disposed) return;
+    this.release();
     this.reading = true;
     this.stopCatchUp();
     this.stopQuiet();
@@ -167,6 +310,7 @@ export class TranscriptStore {
         if (page.next_after === null || page.next_after <= after) break;
         after = page.next_after;
       }
+      this.replayed();
     } catch {
       failed = true;
     } finally {
@@ -244,6 +388,8 @@ export class TranscriptStore {
   dispose(): void {
     this.disposed = true;
     this.close();
+    // A hold stays: the same store connected again (an effect run again) goes on holding, within a new bound.
+    this.stopHold();
     this.stopCatchUp();
     this.stopQuiet();
     this.stopPublishing();
@@ -267,6 +413,8 @@ export class TranscriptStore {
     const url = pathFor("events", { id: this.conversation }, query);
     const source = this.dependencies.open(url);
     this.source = source;
+    this.frames = 0;
+    this.said = null;
     const message = (event: Event) => {
       if (
         !(event instanceof MessageEvent) ||
@@ -296,12 +444,16 @@ export class TranscriptStore {
       this.watchQuiet();
     };
     const failed = () => {
-      const closed = source.readyState === 2;
-      this.update({
-        ...this.snapshot,
-        connection: closed ? "closed" : "reconnecting",
-      });
-      if (closed) this.dependencies.onClosed?.();
+      this.release();
+      // The browser opens the same source again, and that stream begins anew.
+      this.frames = 0;
+      this.said = null;
+      this.update({ ...this.snapshot, connection: "reconnecting" });
+      if (source.readyState !== 2) return;
+      this.dependencies.onClosed?.();
+      this.stopWait();
+      this.stopQuiet();
+      this.refused(source, this.backOff(this.silences++));
     };
     source.addEventListener("message", message);
     source.addEventListener("open", opened);
@@ -312,6 +464,41 @@ export class TranscriptStore {
       source.removeEventListener("error", failed);
     };
     this.awaitOpen(source);
+  }
+
+  /**
+   * A browser gives a stream up for good at any answer but a stream, such as a proxy's 502 while the gateway restarts
+   * (WEB-U-622). It is opened again once the task's record can be read, unless the answer is that this person may not
+   * read it. The waits for that stay short, so a page is back soon after a long outage; only a stream that is refused
+   * while the record can be read waits longer each time.
+   */
+  private refused(source: Source, ms: number): void {
+    const { readRecord } = this.dependencies;
+    if (!readRecord) {
+      this.update({ ...this.snapshot, connection: "closed" });
+      return;
+    }
+    const wait =
+      this.dependencies.wait ?? ((run, ms) => window.setTimeout(run, ms));
+    this.waiting = wait(() => {
+      this.waiting = null;
+      const here = () => !this.disposed && this.source === source;
+      readRecord().then(
+        () => {
+          if (!here()) return;
+          this.dependencies.onBack?.();
+          this.open(true);
+        },
+        (error: unknown) => {
+          if (!here()) return;
+          const { status = 0 } = error as { status?: number };
+          if (status >= 401 && status <= 404) {
+            this.update({ ...this.snapshot, connection: "closed" });
+            this.dependencies.onClosed?.();
+          } else this.refused(source, this.backOff(0));
+        },
+      );
+    }, ms);
   }
 
   /** Opens the stream again if it neither opens nor fails in time, waiting longer after each restart. */
@@ -343,13 +530,39 @@ export class TranscriptStore {
       if (typeof data !== "string") throw new Error("Invalid event"); // copy-lint: not user copy
       const frame = parseFrame(data);
       const previous = this.snapshot.transcript;
-      const transcript = applyAt(
+      let transcript = applyAt(
         previous,
         frame,
         (this.dependencies.now ?? Date.now)(),
       );
+      this.frames += 1;
+      // The gateway says why the latest message failed right after the stream's first frame, and the runs replayed
+      // behind it clear that: it is said again after them, if the task still stands so (WEB-U-611).
+      if (frame.type === "error" && this.frames === 2) {
+        const { banner, bannerEndsOnReconnect } = transcript;
+        this.said = { banner, bannerEndsOnReconnect };
+      } else if (frame.type === "session.ready" && this.said) {
+        if (frame.sandbox.state === "failed")
+          transcript = { ...transcript, ...this.said };
+        this.said = null;
+      }
       if (transcript.lastSeq > previous.lastSeq) this.restarts = 0;
+      // The stream opens with how the task stands, and why its latest message failed; the replay comes behind that.
+      if (frame.type === "session.ready" && this.frames > 1) this.replayed();
+      else if (this.replaying && this.frames <= 2 && frame.type !== "event")
+        // Busy is a run, whose id comes with the history.
+        this.begin({
+          ...transcript,
+          run: {
+            id: null,
+            status: transcript.sandbox === "busy" ? "running" : "idle",
+          },
+        });
       this.update({ transcript, connection: "live" });
+      // A held replay ends with the task's current state, the stream's second session frame (WEB-U-580). An error frame
+      // doesn't end it: the gateway says that the latest message failed before it replays the history, and an error
+      // that ends the stream closes it, which does.
+      if (frame.type === "session.ready" && this.frames > 1) this.release();
       if (transcript.run.status !== "running") this.stopCatchUp();
       if (!this.reading) {
         this.silences = 0;
@@ -357,12 +570,16 @@ export class TranscriptStore {
       }
       if (frame.type === "error" && frame.code === "seq_gap") this.recover();
     } catch (error) {
-      if (error instanceof SequenceGap) this.recover();
+      // Text that can't be read at all is a half event: after a drop, WebKit (Safari) glues the next stream's first
+      // event onto the half that it had (WEB-U-620).
+      if (error instanceof SequenceGap || error instanceof SyntaxError)
+        this.recover();
       else this.fail(message("stream.invalid"));
     }
   }
 
   private recover(): void {
+    this.release();
     if (++this.restarts > 5) {
       this.fail(message("stream.reconnectFailed"));
       return;
@@ -372,6 +589,7 @@ export class TranscriptStore {
   }
 
   private fail(copy: Copy): void {
+    this.release();
     this.close();
     this.update({
       transcript: {
@@ -383,8 +601,13 @@ export class TranscriptStore {
     });
   }
 
-  private update(snapshot: Snapshot): void {
+  private update(snapshot: Applied): void {
     this.snapshot = snapshot;
+    const { transcript, connection } = this.held ?? snapshot;
+    const { opening, shown } = this;
+    // While the history is held back only the opening can change what the page reads.
+    if (this.held && shown.opening === opening) return;
+    this.shown = { transcript, connection, ...(opening && { opening }) };
     if (this.pending !== null || this.fallback !== null || this.disposed)
       return;
     const later =

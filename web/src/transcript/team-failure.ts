@@ -1,3 +1,5 @@
+import "./turns-catalogue";
+
 import type { MessageKey } from "../i18n/translate";
 
 import { argument } from "./tool-results";

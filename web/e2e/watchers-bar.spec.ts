@@ -60,3 +60,40 @@ test("WEB-E2E-162 the hairline moves under the Watching bar once the transcript 
   await expect.poll(() => style(bar, "border-bottom-color")).toBe(NONE);
   expect(await style(header, "border-bottom-color")).toBe(NONE);
 });
+
+// WEB-E2E-189 (backs WEB-U-630): the person reads an answer, then presses Stop watchers: the line that says so stands
+// below that answer, where it happened, live and after a reload.
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const)
+  test(`WEB-E2E-189 a watcher stopped after an answer is said below it ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    await page.goto(await createConversation(page));
+    const input = page.getByLabel("Message", { exact: true });
+    await input.fill("Start a watcher");
+    await input.press("Enter");
+    await expect(page.getByText(/^Watcher w1 started/)).toBeVisible();
+    const turn = page.getByRole("article", { name: "Turn" }).last();
+    const answer = turn.locator(".markdown-answer");
+    await expect(answer).toHaveText("I watch the chat now.");
+
+    await page.getByRole("button", { name: "Stop watchers" }).click();
+    const below = async () => {
+      const said = turn.getByText("Watcher w1 was stopped with Stop watchers.");
+      await expect(said).toBeVisible();
+      const [line, words] = [
+        await said.boundingBox(),
+        await answer.boundingBox(),
+      ];
+      if (!line || !words) throw new Error("nothing to measure");
+      expect(line.y).toBeGreaterThanOrEqual(words.y + words.height);
+    };
+    await below();
+    await capture(page, `watcher-stopped-${width}`);
+    await page.reload();
+    await below();
+  });

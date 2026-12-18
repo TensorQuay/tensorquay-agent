@@ -152,8 +152,7 @@ export function Composer({
   const helpId = useId();
   const noticeId = useId();
   const t = useT();
-  const active =
-    !sending && run.status === "running" && run.id !== null && !ended;
+  const active = !sending && run.status === "running" && !ended;
   // With held messages, a working agent doesn't lock the box: the gateway holds a message until the run ends.
   const holds = Boolean(held) && active;
   const reason =

@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import { openEventStream } from "../api/stream";
 
-import { TranscriptStore } from "./store";
+import { REPLAY_HOLD_MAX_MS, TranscriptStore } from "./store";
 
 /**
  * Owns the native stream for one mounted conversation and exposes animation-frame snapshots. The task's record, as the
@@ -25,9 +25,18 @@ export function useTranscript(
         cancel: (handle) => cancelAnimationFrame(handle),
         onClosed: () => {
           void query.invalidateQueries({ queryKey: ["session"] });
+          void query.invalidateQueries({ queryKey: ["conversation", id] });
+        },
+        // What failed to load meanwhile, here and in the sidebar, is asked for again.
+        onBack: () => {
+          void query.refetchQueries({
+            predicate: ({ state }) => state.status === "error",
+          });
         },
         read: (after) => api.events(id, after),
         readRecord: () => api.conversation(id),
+        // Only a page that knows whether its task ran holds the task's replay (WEB-U-580).
+        ...(record ? { hold: REPLAY_HOLD_MAX_MS } : {}),
       }),
   );
   useEffect(() => {

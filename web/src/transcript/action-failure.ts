@@ -11,10 +11,10 @@ export function failureSentence(
   failure: Failure,
   t: Translate = english,
 ): string {
-  return t("failure.sentence", {
-    reason: t(failure.reason),
-    next: t(failure.next),
-  });
+  const reason = t(failure.reason);
+  // Its copy is still on its way (translate.ts): what to do, never two empty words around a full stop (WEB-U-619).
+  if (!reason) return t("failure.retry");
+  return t("failure.sentence", { reason, next: t(failure.next) });
 }
 
 /** Uses the same recovery wording in the prompt and the conversation bar. */
@@ -95,11 +95,21 @@ export function quotaKey(code: string, retryable: boolean): MessageKey | null {
   return code === "state_quota" ? "quota.stateStopped" : null;
 }
 
-/** The reason a request failed, in the reader's language; local errors keep their own (already web-owned) copy. */
+/**
+ * The reason a request failed, in the reader's language; local errors keep their own (already web-owned) copy. A server
+ * error that isn't the gateway's own, such as a proxy's while the gateway restarts, refused nothing: the message may
+ * have arrived, as after a lost connection (WEB-U-622).
+ */
 export function requestFailureMessage(
   error: Error,
   t: Translate = english,
 ): string {
   if (!(error instanceof ApiError)) return error.message;
-  return failureSentence(actionFailure(error.code), t);
+  const { status, code } = error;
+  return failureSentence(
+    actionFailure(
+      status >= 500 && code === "invalid_response" ? "network" : code,
+    ),
+    t,
+  );
 }

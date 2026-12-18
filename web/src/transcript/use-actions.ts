@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import type { Action, MessageResult } from "../api/action";
 import { api, ApiError } from "../api/client";
@@ -14,6 +14,7 @@ export function useActions(
   id: string,
   transcript: Transcript,
   initialMessage: string | null = null,
+  opening?: Transcript,
 ) {
   const message = useRequest();
   const cancel = useRequest();
@@ -24,6 +25,9 @@ export function useActions(
   } | null>(null);
   const cancelAction = useRef<{ run: string; action: Action } | null>(null);
   const nowAction = useRef<{ run: string; action: Action } | null>(null);
+  // The run that Stop went out for while the history still loads: its end comes behind that history, so the button says
+  // so till then, or until another run goes.
+  const [stopped, setStopped] = useState<string | null>(null);
   const prompt = usePrompt(transcript, message, initialMessage);
   /** A retry of the same text and files reuses the action's key; anything else is a new intent. */
   async function send(
@@ -64,25 +68,32 @@ export function useActions(
     }
     return prompt.accepted(next);
   }
-  async function stop(): Promise<void> {
-    const run = transcript.run.id;
-    if (!run || transcript.run.status !== "running") return;
-    await cancel.run((signal) => {
-      if (cancelAction.current?.run !== run)
-        cancelAction.current = { run, action: api.cancel(id, run) };
-      return cancelAction.current.action.execute(signal);
+  /**
+   * Stops the run that goes. While a task's history still loads, the transcript's run is an old one passing by, and a
+   * cancel for that does nothing: the task's record names the one that goes (WEB-U-617).
+   */
+  async function end(
+    request: typeof cancel,
+    last: typeof cancelAction,
+    action: (run: string) => Action,
+  ): Promise<void> {
+    const { run } = transcript;
+    if (!opening && (!run.id || run.status !== "running")) return;
+    await request.run(async (signal) => {
+      const goes = opening
+        ? (await api.conversation(id, signal)).run_id
+        : run.id;
+      if (!goes) return;
+      if (last.current?.run !== goes)
+        last.current = { run: goes, action: action(goes) };
+      await last.current.action.execute(signal);
+      // Send now starts the next run, which can be stopped at once.
+      if (request === cancel) setStopped(goes);
     });
   }
+  const stop = () => end(cancel, cancelAction, (run) => api.cancel(id, run));
   /** Send now: the run stops, and the messages waiting behind it go out as the next turn. */
-  async function sendNow(): Promise<void> {
-    const run = transcript.run.id;
-    if (!run || transcript.run.status !== "running") return;
-    await now.run((signal) => {
-      if (nowAction.current?.run !== run)
-        nowAction.current = { run, action: api.sendNow(id, run) };
-      return nowAction.current.action.execute(signal);
-    });
-  }
+  const sendNow = () => end(now, nowAction, (run) => api.sendNow(id, run));
   return {
     send,
     stop,
@@ -92,7 +103,12 @@ export function useActions(
     prompt: prompt.visible,
     withdraw: prompt.withdraw,
     sending: message.pending || prompt.waiting,
-    cancelling: cancel.pending || now.pending,
+    cancelling:
+      cancel.pending ||
+      now.pending ||
+      (opening !== undefined &&
+        stopped !== null &&
+        (opening.run.id ?? stopped) === stopped),
     error: message.error ?? cancel.error ?? now.error,
   };
 }
