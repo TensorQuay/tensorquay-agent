@@ -14,12 +14,15 @@ A quiet time under each turn, in the reader's own time zone and language:
 
 - **Under each message the person sent:** the time the agent got it ("10:42").
 - **Under each answer, at its end:** the time the run ended, with how it ended: "Answered 10:47", "Stopped 10:45" or
-  "Failed 10:45". A run still going shows no end time (its live line says it works).
+  "Failed 10:45". It leads the answer's summary line ("Answered 10:47 · Worked for 5 min · updated 1 file"), and
+  that line never breaks after a dot. A run still going shows no end time (its live line says it works).
 - **The day, when it isn't today:** "17 Dec, 22:10"; another year: "17 Dec 2025, 22:10". The locale's own order and
   clock (12 or 24 hours) through `Intl.DateTimeFormat`.
 - **The full moment on hover and on keyboard focus:** weekday, date, time and time zone ("Friday, 18 December 2026,
   10:42 GMT+8"), and it is what a screen reader reads.
-- **On a phone** the same line, one line under the bubble or the answer, never wrapping its own words.
+- **On a phone** the message's time is the same one line under the bubble. The answer's end time has a line of its
+  own, above the summary, with no dot ("Answered 17 Dec, 22:14", then "Worked for 4 min · …"). Neither wraps its own
+  words.
 
 A message that waited (behind a run, or for a place) and went with others as one turn shows the time it went, the time
 the agent got it, once for the turn. The time it was typed is not shown (see Decided, below).
