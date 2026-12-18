@@ -663,10 +663,11 @@ async fn deliver(state: &State, due: &Due, hop: i16) -> Result<bool, GatewayErro
 }
 
 /// Sends every wake that is due (A3): in `only`'s channel, or in all, one pass at a time. Each member with an unread
-/// message that wakes it gets one turn unless [`held_back`]; a member of two channels gets one turn a pass.
+/// message that wakes it gets one turn unless [`held_back`]; a member of two channels gets one turn a pass. One that
+/// can't be woken now keeps no other asleep (GW-I-470).
 ///
 /// # Errors
-/// Storage failure, or the message route's refusals.
+/// Storage failure, or the gateway stopping.
 pub(crate) async fn send(state: &State, only: Option<Uuid>) -> Result<(), GatewayError> {
     if state.channels.held() {
         return Ok(());
@@ -677,10 +678,24 @@ pub(crate) async fn send(state: &State, only: Option<Uuid>) -> Result<(), Gatewa
         if woken.contains(&due.member) {
             continue;
         }
-        if let Some(hop) = held_back(state, &due).await?
-            && deliver(state, &due, hop).await?
-        {
-            woken.push(due.member);
+        // The database away ends the pass here, at the next member's read.
+        let Some(hop) = held_back(state, &due).await? else {
+            continue;
+        };
+        match deliver(state, &due, hop).await {
+            Ok(true) => woken.push(due.member),
+            Ok(false) => {}
+            Err(GatewayError::Cancelled) => return Err(GatewayError::Cancelled),
+            // Refused as a person's message to it would be (its workspace is full, say). That is this member's own: the
+            // others are woken, and it is once it can be (GW-I-470). Said once a message, not at each sweep.
+            Err(error) if only.is_some() => {
+                tracing::warn!(channel_id = %due.channel, conversation_id = %due.member, code = error.code(),
+                    "a channel's agent wasn't woken");
+            }
+            Err(error) => {
+                tracing::debug!(channel_id = %due.channel, conversation_id = %due.member, code = error.code(),
+                    "a channel's agent still can't be woken");
+            }
         }
     }
     Ok(())

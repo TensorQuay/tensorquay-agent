@@ -10,6 +10,8 @@ pub(crate) use runs::{RunActivity, run_activity};
 use crate::{GatewayConfig, GatewayError, storage::Storage, telemetry::Telemetry};
 use async_trait::async_trait;
 pub use gate::{OpenPoint, StreamOpenHold};
+#[cfg(feature = "testing")]
+pub use hub::AppendHold;
 pub(crate) use hub::Subscription;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -182,6 +184,36 @@ impl EventStore {
         &self.open_gate
     }
 
+    /// Holds `conversation`'s appends at their admission until the returned hold drops (for tests).
+    #[cfg(feature = "testing")]
+    pub(crate) async fn hold_appends(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<AppendHold, GatewayError> {
+        hub::AppendHold::take(self.hub.node(conversation)?).await
+    }
+
+    /// Journals `frames` as a runtime link journals a batch it received, retries and redial resends included
+    /// (GW-U-117, GW-I-430); for tests.
+    ///
+    /// # Errors
+    /// As the link's batch: a refused or unstored part.
+    #[cfg(feature = "testing")]
+    pub async fn receive_batch_for_test(
+        &self,
+        conversation: &ConversationId,
+        frames: Vec<ServerFrame>,
+    ) -> Result<(), GatewayError> {
+        crate::link::receive_batch(
+            self,
+            conversation,
+            frames,
+            crate::link::StoreBounds::new(self.timeout),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// Ends the deleted task `conversation`'s open streams (the purge design, delete time).
     pub(crate) fn close(&self, conversation: &ConversationId) {
         self.hub.close(conversation);
@@ -242,6 +274,47 @@ impl crate::link::FrameSink for EventStore {
         self.telemetry.event(frame);
         self.control(conversation, frame.clone())?;
         Ok(true)
+    }
+    async fn already_stored(
+        &self,
+        conversation: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError> {
+        let Some(first) = part.first() else {
+            return Ok(0);
+        };
+        // Counted only up to what this gateway has published: a frame stored but not yet published (an append whose
+        // answer was lost, or one stored before this gateway started) keeps the refusal, so nothing reaches a stream
+        // out of order. Read once: a stale value is lower, and refuses.
+        let published = self.hub.node(conversation)?.published();
+        let sequence = crate::wire::sequence(first).ok_or(GatewayError::StoreUnavailable)?;
+        let previous = crate::wire::db_sequence(sequence)?
+            .checked_sub(1)
+            .ok_or(GatewayError::StoreUnavailable)?;
+        // At most a page (`[limits] page_size`, which may be smaller than a batch): the link goes on from the first
+        // frame not counted, with a part of its own, so a longer resend is counted a page at a time.
+        let take = part
+            .len()
+            .min(usize::try_from(self.page_cap).unwrap_or(usize::MAX));
+        let limit = u32::try_from(take).map_err(|_| GatewayError::StoreUnavailable)?;
+        let stored = self
+            .read(
+                conversation,
+                crate::wire::from_db_sequence(previous)?,
+                limit,
+            )
+            .await?;
+        // Only frames stored exactly as sent and already published count; nothing is published here.
+        Ok(stored
+            .iter()
+            .zip(part)
+            .take_while(|(stored, sent)| {
+                stored == sent
+                    && crate::wire::sequence(stored)
+                        .and_then(|seq| crate::wire::db_sequence(seq).ok())
+                        .is_some_and(|seq| seq <= published)
+            })
+            .count())
     }
     async fn append_batch(
         &self,

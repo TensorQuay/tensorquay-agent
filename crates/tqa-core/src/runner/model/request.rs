@@ -516,12 +516,16 @@ pub(super) fn build(
         capacity: budget.input_capacity(),
     })
 }
-/// The system slot, with the text-protocol instructions on routes without native tool calls.
+/// The call's system slot: the run's prompt, the text protocol on a route without native tools, and last the called
+/// route's model and name (CORE-U-098), so a fallback call names its own. Last, and the same for every call on a route,
+/// so a run on one route keeps its cached prefix.
 fn system(execution: &Execution<'_>) -> String {
     let prompt = &execution.runner.prompt.system;
-    match tqa_prompt::fallback_instructions(execution.route().native_tools) {
-        Some(instructions) => format!("{prompt}\n\n{instructions}"),
-        None => prompt.clone(),
+    let route = execution.route();
+    let identity = tqa_prompt::model_identity(&route.model, &route.name);
+    match tqa_prompt::fallback_instructions(route.native_tools) {
+        Some(instructions) => format!("{prompt}\n\n{instructions}\n\n{identity}"),
+        None => format!("{prompt}\n\n{identity}"),
     }
 }
 /// System prompt, instruction files and tool definitions (an empty slot on native-tool routes) precede the history.

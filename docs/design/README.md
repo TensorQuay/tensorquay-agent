@@ -7,6 +7,7 @@ the reason.
 
 | Note | Question | State |
 |---|---|---|
+| [The agent knows which model it runs on](model-identity.md) | What should the agent say when asked which model it is, and how does it know? | Decided by the Product Owner, 15 Dec 2026: each call's system slot names its route's model, for 18.5.1 |
 | [Take over and the agent's last page](take-over-last-page.md) | Should Take over bring back the page the agent stopped on, signed out? | Closed, 10 Dec 2026: since 18.4.0 a run's end keeps the browser, so Take over finds the agent's page (ADR-0039 §6) |
 | [Turns on the lead's files](my-files-turns.md) | When one `my_files` helper holds the lead's files for a long run, should it yield, or should the lead be told? | Proposed, 18 Oct 2026 |
 | [Refs from an earlier run](stale-refs-across-runs.md) | How should a run stop the model reusing element refs from an earlier run's snapshots? | Proposed, 18 Oct 2026 |

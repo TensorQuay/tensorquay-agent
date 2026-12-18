@@ -115,6 +115,16 @@ impl FrameSink for Journal {
         self.attempt(frames).await
     }
 
+    async fn already_stored(
+        &self,
+        _: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError> {
+        Ok(super::leading_stored(
+            &self.stored.lock().map_err(|_| GatewayError::Io)?,
+            part,
+        ))
+    }
     async fn recover_committed(
         &self,
         conversation: &ConversationId,
@@ -265,6 +275,81 @@ async fn gw_u_117_a_gap_anywhere_in_a_batch_refuses_all_of_it() -> TestResult {
         deltas(1..=4),
         "neither 5 nor 6 was stored"
     );
+    assert!(journal.published()?.is_empty());
+    Ok(())
+}
+
+// TEST: GW-I-430
+#[tokio::test(start_paused = true)]
+async fn gw_i_430_a_resend_whose_first_frame_is_stored_as_sent_appends_only_the_rest() -> TestResult
+{
+    // A redial's resend: frame 2 was stored (and published) by the old link's append meanwhile.
+    let journal = Journal::new(Speed::SlowAbove(usize::MAX), deltas(1..=2));
+    send(&journal, deltas(2..=3)).await?;
+    assert_eq!(
+        journal.attempts()?,
+        [2, 1],
+        "the part, then what follows its stored frame"
+    );
+    assert_eq!(journal.stored()?, deltas(1..=3));
+    assert_eq!(
+        journal.published()?,
+        deltas(3..=3),
+        "the stored frame isn't published a second time"
+    );
+    Ok(())
+}
+
+// TEST: GW-I-430
+#[tokio::test(start_paused = true)]
+async fn gw_i_430_a_resend_of_one_frame_stored_as_sent_is_answered_as_stored() -> TestResult {
+    let journal = Journal::new(Speed::SlowAbove(usize::MAX), deltas(1..=2));
+    send(&journal, deltas(2..=2)).await?;
+    assert_eq!(journal.attempts()?, [1]);
+    assert_eq!(journal.stored()?, deltas(1..=2));
+    assert!(journal.published()?.is_empty(), "nothing published again");
+    Ok(())
+}
+
+// TEST: GW-I-430
+#[tokio::test(start_paused = true)]
+async fn gw_i_430_a_resend_is_stored_only_as_far_as_it_matches_then_refused() -> TestResult {
+    // Frame 2 is stored as sent, but a different frame 3 is stored under 3.
+    let journal = Journal::new(
+        Speed::SlowAbove(usize::MAX),
+        vec![delta(1, "x"), delta(2, "x"), delta(3, "other")],
+    );
+    assert_eq!(
+        send(&journal, deltas(2..=3)).await,
+        Err(GatewayError::Protocol(ErrorCode::SeqGap))
+    );
+    assert_eq!(
+        journal.attempts()?,
+        [2, 1],
+        "frame 2 counted, then frame 3 refused"
+    );
+    assert_eq!(
+        journal.stored()?,
+        [delta(1, "x"), delta(2, "x"), delta(3, "other")]
+    );
+    assert!(journal.published()?.is_empty());
+    Ok(())
+}
+
+// TEST: GW-I-430
+#[tokio::test(start_paused = true)]
+async fn gw_i_430_a_different_frame_under_a_stored_sequence_is_refused() -> TestResult {
+    let journal = Journal::new(
+        Speed::SlowAbove(usize::MAX),
+        vec![delta(1, "x"), delta(2, "other")],
+    );
+    for resend in [deltas(2..=2), deltas(2..=3)] {
+        assert_eq!(
+            send(&journal, resend).await,
+            Err(GatewayError::Protocol(ErrorCode::SeqGap))
+        );
+    }
+    assert_eq!(journal.stored()?, [delta(1, "x"), delta(2, "other")]);
     assert!(journal.published()?.is_empty());
     Ok(())
 }

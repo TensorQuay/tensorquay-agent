@@ -208,7 +208,9 @@ The section says:
   then restarts the gateway." The [microVM guide](../../deploy/firecracker/README.md) has every step; on an installation
   made by `deploy/install.sh`, `deploy/microvms.sh` does all of them but the root one;
 - each environment that can't start in a microVM yet because its file system isn't built, and **Build them now**. The
-  gateway builds them itself after a restart; each takes up to a minute;
+  gateway builds them itself after a restart, and so after an upgrade, where new workspaces run in microVMs or at least
+  one workspace still does; each takes up to a minute. Until then a task there says that its environment couldn't be
+  started, and its message can be sent again;
 - how many workspaces run in Docker containers and how many in microVMs.
 
 **Save** appears for a change to a choice that is ready, and asks first ("Run new workspaces in microVMs

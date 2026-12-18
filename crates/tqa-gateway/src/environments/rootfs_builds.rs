@@ -1,5 +1,5 @@
 //! The microVM root filesystems the gateway builds (ADR-0006's amendment of 29 Nov 2026): an administrator asks on
-//! Settings › Environments, or microVMs are where new workspaces run (at the gateway's start, after an environment is
+//! Settings › Environments, or tasks start in microVMs here (read at the gateway's start, after an environment is
 //! written), and every enabled environment whose root filesystem isn't ready is built in the background, one at a time
 //! (each one exports and packs a whole image), through the microVM backend's own builder.
 //! What is building, and what failed, is held here for the page; what is ready is read from the builds themselves.
@@ -133,33 +133,34 @@ impl Drop for Finishing {
     }
 }
 
-/// When microVMs are where new workspaces run, builds what their environments lack, in the background: at the
+/// Where tasks start in microVMs ([`microvms_used`]), builds what their environments lack, in the background: at the
 /// gateway's start (a VM host image upgrade makes every build outdated) and after an environment is written.
-pub(crate) fn when_microvms_are_the_default(state: &Arc<State>) {
+///
+/// [`microvms_used`]: crate::workspaces::backend::microvms_used
+pub(crate) fn when_microvms_are_used(state: &Arc<State>) {
     if state.manager.microvm_backend().is_none() {
         return;
     }
     let owned = Arc::clone(state);
     state.tasks.spawn(async move {
-        let chosen = crate::io::bounded(owned.config.io_timeout(), &owned.cancel, async {
+        let used = crate::io::bounded(owned.config.io_timeout(), &owned.cancel, async {
             let mut connection = owned.pool.acquire().await?;
-            crate::workspaces::backend::chosen(&mut connection).await
+            crate::workspaces::backend::microvms_used(&mut connection, owned.config.backend).await
         })
         .await;
-        let default = match chosen {
-            Ok(chosen) => chosen.unwrap_or(owned.config.backend),
+        match used {
+            Ok(true) => {
+                let started = start_missing(&owned).await;
+                if started > 0 {
+                    tracing::info!(started, "microVM root filesystems are being built");
+                }
+            }
+            Ok(false) => {}
             Err(error) => {
                 tracing::warn!(
                     code = error.code(),
-                    "where new workspaces run couldn't be read"
+                    "whether tasks start in microVMs couldn't be read"
                 );
-                return;
-            }
-        };
-        if default == tqa_types::SandboxBackend::Firecracker {
-            let started = start_missing(&owned).await;
-            if started > 0 {
-                tracing::info!(started, "microVM root filesystems are being built");
             }
         }
     });

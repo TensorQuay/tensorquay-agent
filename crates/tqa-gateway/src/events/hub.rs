@@ -1,7 +1,10 @@
 use crate::GatewayError;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI64, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::{Semaphore, broadcast};
@@ -17,12 +20,57 @@ pub(super) struct Node {
     sender: broadcast::Sender<Arc<ServerFrame>>,
     /// Cancelled when the task is deleted: its open streams end, and their receivers drop the frames they hold.
     closed: CancellationToken,
+    /// The highest journal sequence this node has sent to its subscribers (GW-I-430). It only rises, and a new node
+    /// (the gateway's start, or a task whose node was let go) starts at 0, so a frame stored before it is never taken
+    /// as published.
+    published: AtomicI64,
 }
 
 impl Node {
     pub fn publish(&self, frame: ServerFrame) {
+        let journal = match &frame {
+            ServerFrame::Event { seq, .. } | ServerFrame::PermissionRequest { seq, .. } => {
+                crate::wire::db_sequence(*seq).ok()
+            }
+            _ => None,
+        };
         // A durable append remains successful when all browsers have disconnected.
         let _no_receivers_is_allowed = self.sender.send(Arc::new(frame));
+        // Raised only once the frame has gone to the subscribers: a reader that sees it stale refuses, never counts.
+        if let Some(sequence) = journal {
+            self.published.fetch_max(sequence, Ordering::SeqCst);
+        }
+    }
+
+    /// The highest journal sequence sent to this node's subscribers; 0 for none.
+    pub fn published(&self) -> i64 {
+        self.published.load(Ordering::SeqCst)
+    }
+}
+
+/// A held append admission (for tests): the task's appends wait at their admission, before their transaction and its
+/// row lock, until this drops. Nothing holds one unless a test asks; there is no endpoint.
+#[cfg(feature = "testing")]
+pub struct AppendHold {
+    node: Arc<Node>,
+}
+
+#[cfg(feature = "testing")]
+impl AppendHold {
+    pub(super) async fn take(node: Arc<Node>) -> Result<Self, GatewayError> {
+        node.append
+            .acquire()
+            .await
+            .map_err(|_| GatewayError::Cancelled)?
+            .forget();
+        Ok(Self { node })
+    }
+}
+
+#[cfg(feature = "testing")]
+impl Drop for AppendHold {
+    fn drop(&mut self) {
+        self.node.append.add_permits(1);
     }
 }
 
@@ -72,6 +120,7 @@ impl Hub {
             append: Semaphore::new(1),
             sender,
             closed: CancellationToken::new(),
+            published: AtomicI64::new(0),
         });
         nodes.insert(id.clone(), node.clone());
         Ok(node)

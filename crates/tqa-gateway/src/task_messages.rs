@@ -136,7 +136,17 @@ pub(crate) async fn send(
     if let Some(body) = answered(&state, &keyed).await? {
         return Ok(Json(body));
     }
-    let (to, hop) = admit(&state, (sender, &me), target, per_hour).await?;
+    let answering = answering(&state, sender).await?;
+    let hop = answering.as_ref().map_or(0, |turn| turn.hop);
+    let (to, hop) = match admit(&state, (sender, &me), (target, hop), per_hour).await {
+        Err(error) => {
+            if let Some(refused) = Refused::by(&error) {
+                tell_who_asked(&state, (sender, &me), (target, refused), answering).await;
+            }
+            return Err(error);
+        }
+        admitted => admitted?,
+    };
     let to_id = conversation_id(target)?;
     let person = crate::teams::first_turn::person(&state, me.owner).await?;
     // The turn's own key comes from the call's, so a call retried after its turn was stored stores it once. A turn
@@ -276,7 +286,8 @@ async fn carry(
     carried
 }
 
-/// Whether `sender` may send `target` a message now: the target task, and the hop the message carries.
+/// Whether `sender`, whose run answers a turn at hop `answered`, may send `target` a message now: the target task, and
+/// the hop the message carries.
 ///
 /// # Errors
 /// `404` for a target that isn't a task of the sender's person; `409 own_task`; `409 hop_limit`; `429
@@ -284,7 +295,7 @@ async fn carry(
 async fn admit(
     state: &State,
     (sender, me): (Uuid, &Task),
-    target: Uuid,
+    (target, answered): (Uuid, u16),
     per_hour: u32,
 ) -> Result<(Task, u16), GatewayError> {
     let to = task(state, target)
@@ -294,7 +305,7 @@ async fn admit(
     if target == sender {
         return Err(GatewayError::Conflict("own_task"));
     }
-    let hop = hop(state, sender).await?.saturating_add(1);
+    let hop = answered.saturating_add(1);
     if hop > MAX_TASK_HOPS {
         return Err(GatewayError::Conflict("hop_limit"));
     }
@@ -503,12 +514,22 @@ async fn task(state: &State, id: Uuid) -> Result<Option<Task>, GatewayError> {
     .await
 }
 
-/// The hop of the turn the sender's run is answering: a task message's own, else 0 (a person's message, a watcher's
-/// wake, any other turn).
-async fn hop(state: &State, sender: Uuid) -> Result<u16, GatewayError> {
-    let origin = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        sqlx::query_scalar!(
-            "SELECT e.frame->'event'->'origin' FROM events e WHERE e.conversation_id = $1 \
+/// The task message that a run is answering.
+struct Answering {
+    /// The task that sent it.
+    from: ConversationId,
+    /// Its place in the answering task's journal, which it shares with no other turn.
+    seq: i64,
+    hop: u16,
+    text: String,
+}
+
+/// The task message the sender's run is answering; none for a person's message, a watcher's wake or any other turn.
+async fn answering(state: &State, sender: Uuid) -> Result<Option<Answering>, GatewayError> {
+    let turn = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query!(
+            "SELECT e.seq, e.frame->'event'->'origin' AS origin, e.frame->'event'->>'text' AS text \
+             FROM events e WHERE e.conversation_id = $1 \
              AND e.frame->'event'->>'type' = 'message.user' ORDER BY e.seq DESC LIMIT 1",
             sender
         )
@@ -516,14 +537,83 @@ async fn hop(state: &State, sender: Uuid) -> Result<u16, GatewayError> {
         .await
         .map_err(GatewayError::from)
     })
-    .await?
-    .flatten();
-    Ok(
-        match origin.and_then(|origin| serde_json::from_value::<TurnOrigin>(origin).ok()) {
-            Some(TurnOrigin::Task { hop, .. }) => hop,
-            _ => 0,
-        },
-    )
+    .await?;
+    let Some(turn) = turn else { return Ok(None) };
+    let origin = turn
+        .origin
+        .and_then(|origin| serde_json::from_value::<TurnOrigin>(origin).ok());
+    Ok(match origin {
+        Some(TurnOrigin::Task { task, hop, .. }) => Some(Answering {
+            from: task,
+            seq: turn.seq,
+            hop,
+            text: turn.text.unwrap_or_default(),
+        }),
+        _ => None,
+    })
+}
+
+/// Why the gateway refused a task's message that could have gone at another time.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Refused {
+    /// Past [`MAX_TASK_HOPS`] agent-to-agent messages in a row.
+    InARow,
+    /// Past `[tasks] task_messages_per_hour`, for this many more seconds.
+    ThisHour(u64),
+}
+
+impl Refused {
+    fn by(error: &GatewayError) -> Option<Self> {
+        match error {
+            GatewayError::Conflict("hop_limit") => Some(Self::InARow),
+            GatewayError::TaskMessageRate(wait) => Some(Self::ThisHour(*wait)),
+            _ => None,
+        }
+    }
+}
+
+/// Tells `target` that no answer comes, if what was refused is `sender`'s answer to it (GW-I-471): its agent ended its
+/// turn to wait, as `send_to_task` says, and nobody else would tell it or the person. Once per question; never for a
+/// notice, so two tasks don't pass notices to and fro. The refusal stands whether or not this succeeds.
+async fn tell_who_asked(
+    state: &Arc<State>,
+    (sender, me): (Uuid, &Task),
+    (target, refused): (Uuid, Refused),
+    answering: Option<Answering>,
+) {
+    let Some(question) = answering.filter(|turn| {
+        Uuid::parse_str(turn.from.as_str()).is_ok_and(|from| from == target)
+            && sentence::is_message(&turn.text)
+    }) else {
+        return;
+    };
+    let told = async {
+        let person = crate::teams::first_turn::person(state, me.owner).await?;
+        let from = conversation_id(sender)?;
+        let turn = ClientFrame::UserMessage {
+            text: sentence::unanswered(
+                &me.title,
+                &from,
+                (refused, sentence::message_of(&question.text)),
+            ),
+            attachments: Vec::new(),
+            host_keys: Vec::new(),
+            lead_brief: None,
+            team_wake: None,
+            channel_wake: None,
+            origin: Some(Box::new(TurnOrigin::Task {
+                task: from,
+                title: me.title.clone(),
+                hop: question.hop.saturating_add(1),
+            })),
+        };
+        let key = format!("{UNDELIVERED}answer:{sender}:{}", question.seq);
+        crate::actions::send_turn(state, &person, &question.from, (&key, turn), None).await
+    };
+    if let Err(error) = told.await {
+        tracing::warn!(conversation_id = %question.from, code = error.code(),
+            "a task wasn't told that its question gets no answer");
+    }
 }
 
 fn conversation_id(id: Uuid) -> Result<ConversationId, GatewayError> {

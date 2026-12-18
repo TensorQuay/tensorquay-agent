@@ -46,6 +46,16 @@ struct Store {
 
 #[async_trait]
 impl FrameSink for Store {
+    async fn already_stored(
+        &self,
+        _: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError> {
+        Ok(super::leading_stored(
+            &self.durable.lock().map_err(|_| GatewayError::Io)?,
+            part,
+        ))
+    }
     async fn append(&self, _: &ConversationId, frame: ServerFrame) -> Result<(), GatewayError> {
         let mut frames = self.durable.lock().map_err(|_| GatewayError::Io)?;
         let last = frames.last().and_then(wire::sequence).unwrap_or_default();

@@ -228,7 +228,11 @@ async fn core_u_026_core_u_036_fifty_runs_rebuild_identical_requests_from_projec
         previous = Some((serialized, events));
         assert_eq!(
             requests[0].messages[0].content,
-            vec![tqa_llm::ContentPart::Text("system slot".into())]
+            // The run's prompt, then the called route's model and name (CORE-U-098).
+            vec![tqa_llm::ContentPart::Text(format!(
+                "system slot\n\n{}",
+                tqa_prompt::model_identity(&route().model, &route().name)
+            ))]
         );
         assert_eq!(
             requests[0].messages[1].content,

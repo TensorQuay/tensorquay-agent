@@ -24,6 +24,37 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **Running watchers and waiting messages don't go missing after a short fault (WEB-U-641).** If the page couldn't read
   them once, it showed none until something changed again, without a word. The Watching line, with Stop watchers, could
   go away while the watchers ran on. Now the page tries up to four times more, and keeps showing what it last read.
+- **After an upgrade, tasks in microVMs start again by themselves where new workspaces run in Docker (GW-I-468).** An
+  upgrade brings new environment images, and each needs its microVM file system built. The gateway did that as it
+  started only where new workspaces run in microVMs. Where an administrator had gone back to Docker and some workspaces
+  stayed in microVMs, their tasks answered "The task's environment couldn't be started" until somebody pressed Build
+  them now in Settings › Environments. Now the gateway builds them wherever a workspace still runs in a microVM.
+- **One agent that can't be woken no longer keeps the others from answering (GW-I-470).** When a channel's agent had a
+  full workspace, for example, the agents after it in the channel were never woken by a post, agents in other channels
+  could miss a wake as well, and in an agent team the helpers waited behind their lead. Now each agent is woken for
+  itself, and the one that couldn't be is as soon as it can.
+- **A message starts its agent even when its sender's connection drops as it is stored (GW-I-467).** If a tab was closed
+  or a phone lost its network in just that moment, the message stood in the task and its agent never started, until the
+  next message there or a restart of the gateway; the task also kept one of the places for running agents. It took a
+  moment to hit: milliseconds, longer on a busy disk. Now the gateway finds such work within a second and starts it.
+  Messages to an agent that was already running arrived before too.
+- **When one task can't answer another, you hear of it (GW-I-471, GW-U-262).** Two of your tasks may send each other
+  three messages in a row without you, and a task has a limit for each hour. When an answer was refused for one of
+  these, the task that had asked waited for it and said nothing more, however long. It is now told that no answer comes
+  and why, so it tells you what it has and what is missing. The refusal itself says which task has used up its hour.
+- **A sandbox that reconnects while the gateway is still storing its last step no longer reconnects twice
+  (GW-I-430).** If the sandbox's connection came back while the gateway was still storing a step the agent had sent on
+  the old one, the new connection could be told that step wasn't stored yet. The sandbox sent it again, the gateway
+  refused the copy, and the sandbox reconnected once more, with a misleading error in the gateway's log. Now the
+  gateway accepts a copy identical to the step it stored, without showing it on the open pages a second time; a
+  different step under the same number is still refused.
+- **An agent is told which model it runs on (CORE-U-098, PROMPT-U-032).** Nothing the agent read named its model, so
+  when asked it guessed, and could answer with another vendor's name. Now each call to a model ends its instructions
+  with one line that names the model and the route, as the administrator wrote them, and nothing else about the route.
+  When a task falls back to another route, the line names that one.
+- **An agent that has sent its task messages for the hour is told when it may send again (TOOL-U-170, RT-I-082).** Past
+  `[tasks] task_messages_per_hour`, `send_to_task` was refused without saying how long the limit lasts. Now the agent
+  is told that nothing was sent and in about how many minutes to try again.
 
 ## 18.5.0 (17 December 2026)
 

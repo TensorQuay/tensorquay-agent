@@ -65,7 +65,7 @@ fn turn(lead: bool, after: i64) -> Result<ClientFrame, GatewayError> {
 /// before 17.0); with no helper working it wakes the lead as any notice.
 ///
 /// # Errors
-/// Storage failure, or the message route's refusals.
+/// Storage failure, or the gateway stopping.
 /// Only this round's helpers are read for: a helper not in the round (a round-1 helper not brought back) is never woken
 /// by the round's messages, so it stays idle and is brought back as itself if named (GW-I-340, decided on 19 Nov 2026).
 pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> {
@@ -143,7 +143,13 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
             Err(GatewayError::Busy) => {
                 tracing::debug!(team = %team, "an agent team's wake waits for the next pass: its team was busy");
             }
-            Err(error) => return Err(error),
+            Err(GatewayError::Cancelled) => return Err(GatewayError::Cancelled),
+            // Refused as a person's message to it would be (its workspace is full, say). That is this reader's own: the
+            // others are woken, and it is once it can be (GW-I-470). The database away ends the pass at the next read.
+            Err(error) => {
+                tracing::warn!(team = %team, conversation_id = %id, code = error.code(),
+                    "an agent team's wake wasn't sent to one of its readers; next pass");
+            }
         }
     }
     Ok(())

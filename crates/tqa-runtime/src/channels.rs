@@ -167,6 +167,7 @@ async fn attempt(
             Err(error) => return (Err(transport(&error)), !error.is_timeout()),
         };
         let status = response.status();
+        let retry_after = retry_after(&response);
         let body = match bounded_body(&mut response).await {
             Ok(body) => body,
             Err(failure) => return (Err(failure), false),
@@ -175,7 +176,10 @@ async fn attempt(
             (Ok((status, body)), false)
         } else {
             let again = status == StatusCode::SERVICE_UNAVAILABLE || marked_retryable(&body);
-            (Err(refusal(status, &body)), again)
+            (
+                Err(refusal(status, &body).with_retry_after(retry_after)),
+                again,
+            )
         }
     };
     tokio::select! {
@@ -183,6 +187,18 @@ async fn attempt(
         () = cancel.cancelled() => (Err(cancelled()), false),
         result = exchange => result,
     }
+}
+
+/// A refusal's `Retry-After` in seconds; the gateway sends it as a number, so a date or anything else is none.
+fn retry_after(response: &reqwest::Response) -> Option<u64> {
+    response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Whether the gateway's error envelope says the call may be tried again (`"retryable": true`).

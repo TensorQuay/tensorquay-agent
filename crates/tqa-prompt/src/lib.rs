@@ -4,6 +4,7 @@ mod error;
 mod fallback;
 mod instructions;
 mod memory;
+mod model_identity;
 mod skill_tool;
 mod skills;
 mod system;
@@ -23,6 +24,7 @@ pub use memory::{
     DIGEST_ROOT, MAX_INDEX_BYTES, MAX_INDEX_LINES, MEMORY_DIRECTORY, MemoryIndex, MemoryLine,
     discover_memory, render_memory_index,
 };
+pub use model_identity::{MODEL_IDENTITY_VERSION, model_identity};
 pub use skill_tool::{MAX_LISTED_SKILL_FILES, SkillTool};
 pub use skills::{
     MAX_SKILLS, Manifest, SKILL_FOLDER_BYTES, SKILL_INDEX_BYTES, SKILL_MANIFEST_BYTES, Skill,

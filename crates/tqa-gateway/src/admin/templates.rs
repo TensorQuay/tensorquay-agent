@@ -146,8 +146,8 @@ pub(crate) async fn put(
     })
     .await?;
     refresh(&state).await?;
-    // A new or changed environment gets its microVM root filesystem when microVMs are where new workspaces run.
-    crate::environments::rootfs_builds::when_microvms_are_the_default(&state);
+    // A new or changed environment gets its microVM root filesystem where tasks start in microVMs.
+    crate::environments::rootfs_builds::when_microvms_are_used(&state);
     Ok((status, Json(response)).into_response())
 }
 

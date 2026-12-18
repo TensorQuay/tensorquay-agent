@@ -180,7 +180,7 @@ pub(crate) async fn put(
     let (Ok(answer) | Err(answer)) = written;
     // MicroVMs chosen: every environment not ready for them is built in the background, said by the next read.
     if fresh {
-        crate::environments::rootfs_builds::when_microvms_are_the_default(&state);
+        crate::environments::rootfs_builds::when_microvms_are_used(&state);
     }
     Ok((StatusCode::OK, Json(answer)).into_response())
 }

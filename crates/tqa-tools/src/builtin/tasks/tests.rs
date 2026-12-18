@@ -21,6 +21,7 @@ struct Fake {
     seen: Mutex<Vec<String>>,
     failure: Option<(&'static str, &'static str)>,
     details: Option<Value>,
+    retry_after: Option<u64>,
     empty: bool,
 }
 
@@ -31,9 +32,9 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .push(line);
         match self.failure {
-            Some((code, message)) => {
-                Err(ChannelFailure::new(code, message).with_details(self.details.clone()))
-            }
+            Some((code, message)) => Err(ChannelFailure::new(code, message)
+                .with_details(self.details.clone())
+                .with_retry_after(self.retry_after)),
             None => Ok(()),
         }
     }
@@ -268,7 +269,14 @@ async fn tool_u_167_a_refusal_is_said_in_words_with_its_code() -> TestResult {
             "no such task of yours: list_tasks shows your tasks' ids",
         ),
         ("own_task", "this is your own task"),
-        ("hop_limit", "agent-to-agent messages in a row"),
+        (
+            "hop_limit",
+            "at most 3 messages in a row without the person",
+        ),
+        (
+            "task_messages_limit",
+            "this task (yours, not the one you wrote to) has sent its messages",
+        ),
     ] {
         let fake = Arc::new(Fake {
             failure: Some((code, "gateway words")),
@@ -299,6 +307,42 @@ async fn tool_u_167_a_refusal_is_said_in_words_with_its_code() -> TestResult {
             .is_err()
     );
     assert!(fake.seen().is_empty(), "{:?}", fake.seen());
+    Ok(())
+}
+
+// TEST: TOOL-U-170
+/// A send past the task's hourly number of task messages is refused `429 task_messages_limit` with `Retry-After`; the
+/// agent is told when it may send again, in minutes rounded up, and that nothing was sent. Without a `Retry-After` it is
+/// told to try later.
+#[tokio::test]
+async fn tool_u_170_the_hourly_limit_says_when_sending_works_again() -> TestResult {
+    let (_directory, cx) = context()?;
+    for (retry_after, expected) in [
+        (Some(1500), "try again in about 25 minutes"),
+        (Some(1501), "try again in about 26 minutes"),
+        (Some(20), "try again in about 1 minute"),
+        (None, "try again later"),
+    ] {
+        let fake = Arc::new(Fake {
+            failure: Some((
+                "task_messages_limit",
+                "the task has sent its task messages for this hour",
+            )),
+            retry_after,
+            ..Fake::default()
+        });
+        let send = tool(&fake, "send_to_task")?;
+        let args = json!({"task_id": SALES, "text": "Hello"});
+        let failed = send
+            .call_prepared(prepared(send.as_ref(), args)?, &cx)
+            .await;
+        let Err(ToolError::Channel { code, detail }) = failed else {
+            return Err(format!("expected a refusal, got {failed:?}").into());
+        };
+        assert_eq!(code, "task_messages_limit");
+        assert!(detail.contains(expected), "{retry_after:?}: {detail:?}");
+        assert!(detail.contains("nothing was sent"), "{detail:?}");
+    }
     Ok(())
 }
 

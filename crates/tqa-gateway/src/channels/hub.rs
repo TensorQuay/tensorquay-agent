@@ -83,7 +83,8 @@ impl Hub {
             .contains_key(&(channel, conversation))
     }
 
-    /// Holds wakes back (`true`) or lets them go: tests only.
+    /// Holds wakes back (`true`) or lets them go: tests only, so release builds leave it out.
+    #[cfg(feature = "testing")]
     pub(crate) fn hold(&self, held: bool) {
         self.held.store(held, Ordering::SeqCst);
     }

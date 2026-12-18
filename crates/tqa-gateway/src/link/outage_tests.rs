@@ -19,6 +19,16 @@ struct Store {
 
 #[async_trait]
 impl FrameSink for Store {
+    async fn already_stored(
+        &self,
+        _: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError> {
+        Ok(super::leading_stored(
+            &self.frames.lock().map_err(|_| GatewayError::Io)?,
+            part,
+        ))
+    }
     async fn recover_committed(
         &self,
         _: &ConversationId,

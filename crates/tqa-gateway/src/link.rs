@@ -20,6 +20,20 @@ pub(crate) use protocol::{
 pub use registry::RuntimeHeartbeat;
 pub(crate) use registry::{LinkRegistry, Registration};
 pub(crate) use workspace::{BLOB_BATCH_BYTES, BLOB_BATCH_HASHES};
+/// For the link tests' fake journals, `stored` holding sequences 1, 2, ... in order: how many leading frames of `part`
+/// are stored exactly as sent (`FrameSink::already_stored`'s real behaviour, GW-I-430).
+#[cfg(test)]
+fn leading_stored(stored: &[tqa_types::ServerFrame], part: &[tqa_types::ServerFrame]) -> usize {
+    part.iter()
+        .take_while(|frame| {
+            crate::wire::sequence(frame)
+                .and_then(|seq| seq.to_string().parse::<usize>().ok())
+                .and_then(|seq| seq.checked_sub(1))
+                .and_then(|index| stored.get(index))
+                == Some(*frame)
+        })
+        .count()
+}
 #[cfg(test)]
 mod batch_append_tests;
 #[cfg(test)]
