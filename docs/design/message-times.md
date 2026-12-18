@@ -17,7 +17,7 @@ A quiet time under each turn, in the reader's own time zone and language:
   "Failed 10:45". A run still going shows no end time (its live line says it works).
 - **The day, when it isn't today:** "17 Dec, 22:10"; another year: "17 Dec 2025, 22:10". The locale's own order and
   clock (12 or 24 hours) through `Intl.DateTimeFormat`.
-- **The full moment on hover and on keyboard focus:** weekday, date, time and time zone ("Thursday, 18 December 2026,
+- **The full moment on hover and on keyboard focus:** weekday, date, time and time zone ("Friday, 18 December 2026,
   10:42 GMT+8"), and it is what a screen reader reads.
 - **On a phone** the same line, one line under the bubble or the answer, never wrapping its own words.
 
