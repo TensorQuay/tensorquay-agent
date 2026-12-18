@@ -6,6 +6,10 @@ use std::sync::Arc;
 use tqa_sandbox::{SandboxError, SandboxHandle};
 use tqa_types::{ConversationId, SandboxRecovery, SandboxState, SandboxSummary, ServerFrame};
 
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+mod tests;
+
 /// What became of a sandbox the worker checked.
 pub(super) enum Recovery {
     /// It is there.
@@ -24,6 +28,41 @@ struct Record {
     phase: String,
     /// Where the task runs (its workspace's backend, recorded on the task).
     backend: String,
+}
+
+/// What became of a record's sandbox, at the gateway's start.
+#[derive(Debug, Eq, PartialEq)]
+enum Found {
+    /// A microVM whose engine is unavailable now (beside Docker): unknown, not gone. Its record stays, holding its place
+    /// and its workspace, so nothing starts a second instance on the workspace's image; the next start that connects
+    /// the engine finds it, keeps it or removes it.
+    EngineAway,
+    /// It was being removed when the gateway stopped.
+    Retiring,
+    /// It runs.
+    Running(SandboxHandle),
+    /// It isn't there any more, or never was.
+    Gone,
+}
+
+fn found(record: &Record, live: &[SandboxHandle], unlisted: &[tqa_sandbox::BackendKind]) -> Found {
+    let kind = match record.backend.as_str() {
+        "firecracker" => tqa_sandbox::BackendKind::Firecracker,
+        _ => tqa_sandbox::BackendKind::Docker,
+    };
+    if unlisted.contains(&kind) {
+        return Found::EngineAway;
+    }
+    if record.phase == "destroying" {
+        return Found::Retiring;
+    }
+    live.iter()
+        .find(|handle| {
+            record.sandbox_id.as_deref() == Some(&handle.id)
+                && record.conversation_id.to_string() == handle.conversation_id.as_str()
+        })
+        .cloned()
+        .map_or(Found::Gone, Found::Running)
 }
 
 impl SandboxManager {
@@ -367,59 +406,81 @@ impl SandboxManager {
             return Err(GatewayError::Busy);
         }
         let (live, unlisted) = self.live_inventory(&records).await?;
-        for record in records {
-            let id: ConversationId = record
-                .conversation_id
-                .to_string()
-                .parse()
-                .map_err(|_| GatewayError::StoreUnavailable)?;
-            // A microVM sandbox whose engine is unavailable now (beside Docker): unknown, not gone. Its record stays,
-            // holding its slot and its workspace, so nothing starts a second instance on the workspace's image; the
-            // next start that connects the engine finds it, keeps it or removes it.
-            let kind = match record.backend.as_str() {
-                "firecracker" => tqa_sandbox::BackendKind::Firecracker,
-                _ => tqa_sandbox::BackendKind::Docker,
-            };
-            if unlisted.contains(&kind) {
-                tracing::warn!(conversation_id = %id, "a microVM sandbox's engine is unavailable: its record is kept");
-                continue;
-            }
-            if record.phase == "destroying" {
-                self.finish_retirement(&id, record.sandbox_id.as_deref())
-                    .await?;
-                continue;
-            }
-            let slot = self.slot(&id)?;
-            if let Some(backend) = crate::workspaces::backend::parse(&record.backend) {
-                slot.learn_backend(backend);
-            }
-            let handle = live
-                .iter()
-                .find(|handle| {
-                    record.sandbox_id.as_deref() == Some(&handle.id) && handle.conversation_id == id
-                })
-                .cloned();
-            if handle.is_none() {
-                // Gone across the restart: its running watchers went with it (GW-I-428).
-                let end = crate::watchers::SandboxEnd::Restart;
-                let watched = self.watched(&id, record.sandbox_id.as_deref(), end).await;
-                self.tell_watched(watched);
-                self.revoke_record(record.sandbox_id.as_deref()).await?;
-                self.reset_record(record.conversation_id).await?;
-                self.state_notice(&id, tqa_types::SandboxState::Creating)?;
-            }
-            *slot
-                .handle
-                .lock()
-                .map_err(|_| GatewayError::StoreUnavailable)? = handle;
-            self.schedule(&id)?;
+        // The sandboxes that run first: each keeps its place, whatever `max_live` says now, and the rest goes to the
+        // records whose sandbox is gone while there is any (GW-I-478).
+        let (known, gone): (Vec<_>, Vec<_>) = records
+            .into_iter()
+            .map(|record| (found(&record, &live, &unlisted), record))
+            .partition(|(found, _)| !matches!(found, Found::Gone));
+        for (found, record) in known.into_iter().chain(gone) {
+            self.reconcile_record(found, &record).await?;
         }
         // Answers-024 Q2: an interrupted run is derived from the store, never a stored status.
         for id in self.services.events.interrupted_without_sandbox().await? {
             self.state_notice(&id, SandboxState::Creating)?;
-            self.schedule(&id)?;
+            match self.schedule(&id) {
+                // No place left: it waits in the line, and the gateway starts all the same. More open runs than places
+                // used to end every start (GW-I-478).
+                Err(GatewayError::Busy) => self.stands_in_line(&id, None),
+                scheduled => scheduled?,
+            }
         }
         Ok(())
+    }
+
+    /// One record at the start, by what became of its sandbox.
+    async fn reconcile_record(
+        self: &Arc<Self>,
+        found: Found,
+        record: &Record,
+    ) -> Result<(), GatewayError> {
+        let id: ConversationId = record
+            .conversation_id
+            .to_string()
+            .parse()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        let sandbox = record.sandbox_id.as_deref();
+        let (slot, handle) = match found {
+            Found::EngineAway => {
+                tracing::warn!(conversation_id = %id, "a microVM sandbox's engine is unavailable: its record is kept");
+                return Ok(());
+            }
+            Found::Retiring => return self.finish_retirement(&id, sandbox).await,
+            Found::Running(handle) => (self.slot_of_running(&id)?, Some(handle)),
+            Found::Gone => {
+                // Gone across the restart: its running watchers went with it (GW-I-428).
+                let end = crate::watchers::SandboxEnd::Restart;
+                let watched = self.watched(&id, sandbox, end).await;
+                self.tell_watched(watched);
+                self.revoke_record(sandbox).await?;
+                let slot = match self.slot(&id) {
+                    Err(GatewayError::Busy) => return self.give_up_record(&id).await,
+                    slot => slot?,
+                };
+                self.reset_record(record.conversation_id).await?;
+                (slot, None)
+            }
+        };
+        if let Some(backend) = crate::workspaces::backend::parse(&record.backend) {
+            slot.learn_backend(backend);
+        }
+        if handle.is_none() {
+            self.state_notice(&id, SandboxState::Creating)?;
+        }
+        *slot
+            .handle
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)? = handle;
+        self.schedule(&id)
+    }
+
+    /// A record without a sandbox that finds no place: only the record goes. The task's open run waits in the line, its
+    /// messages in the queue they are stored in; an idle task gets its sandbox with its next message.
+    async fn give_up_record(&self, id: &ConversationId) -> Result<(), GatewayError> {
+        tracing::info!(conversation_id = %id, "a sandbox gone across the restart found no place; its task waits for one");
+        self.stands_in_line(id, None);
+        self.state_notice(id, SandboxState::Destroyed)?;
+        self.forget(id).await
     }
 
     /// Completes a retirement a restart interrupted; its queued actions fail visibly, never silently. Unless it was a

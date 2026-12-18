@@ -9,6 +9,7 @@ mod held;
 mod idle;
 pub(crate) mod lease;
 mod lifecycle;
+mod line;
 mod live_quota;
 mod live_usage;
 mod losses;
@@ -437,6 +438,17 @@ impl SandboxManager {
     }
 
     fn slot(&self, id: &ConversationId) -> Result<Arc<Slot>, GatewayError> {
+        self.slot_within(id, true)
+    }
+
+    /// The slot of a sandbox that runs already, found at the start: it has its place whatever the limit says now, which
+    /// may have been lowered since. The table is over its limit then, and nothing new gets a slot until it isn't
+    /// (GW-I-478).
+    fn slot_of_running(&self, id: &ConversationId) -> Result<Arc<Slot>, GatewayError> {
+        self.slot_within(id, false)
+    }
+
+    fn slot_within(&self, id: &ConversationId, limited: bool) -> Result<Arc<Slot>, GatewayError> {
         let mut slots = self
             .slots
             .lock()
@@ -453,7 +465,7 @@ impl SandboxManager {
             // (GW-I-251, GW-U-171).
             slots.retain(|_, slot| !evictable(slot));
         }
-        if slots.len() >= max_live {
+        if limited && slots.len() >= max_live {
             return Err(GatewayError::Busy);
         }
         let slot = Arc::new(Slot::empty());

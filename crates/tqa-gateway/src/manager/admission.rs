@@ -32,6 +32,8 @@ pub(super) struct Queue {
     published: Mutex<HashMap<ConversationId, QueuePosition>>,
     /// The sandbox being evicted, and its owner.
     evicting: Mutex<Option<(ConversationId, Uuid, Instant)>>,
+    /// The runs that found no place, and since when ([`super::line`]).
+    pub(super) line: super::line::Line,
 }
 
 impl Queue {
@@ -275,11 +277,13 @@ impl SandboxManager {
     /// Waiting conversations in service order: owners with the fewest live sandboxes first, then earliest accepted
     /// action. Derived from the store on every pass, so work accepted while the gateway was down is handled by the
     /// first pass after start-up.
+    /// A run that is open without a sandbox waits here too, with the moment it found no place (`line`, GW-I-478).
     /// A conversation whose profile names a decision engine not in `engines` doesn't wait: a sandbox would only be
     /// refused at the link (ADR-0013). It waits again once the engine is back.
     async fn waiting(&self, engines: &[String]) -> Result<Vec<Waiting>, GatewayError> {
+        let (runs, since) = self.line();
         self.bounded(async {
-            let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT i.conversation_id, MIN(i.created_at) AS first FROM idempotency i WHERE i.execution_status='queued' GROUP BY i.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(self.services.settings.current().limits.per_user))
+            let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT w.conversation_id, MIN(w.since) AS first FROM (SELECT i.conversation_id, i.created_at AS since FROM idempotency i WHERE i.execution_status='queued' UNION ALL SELECT r.id, r.since FROM UNNEST($4::uuid[], $5::timestamptz[]) AS r(id, since) WHERE (SELECT e.lifecycle FROM events e WHERE e.conversation_id=r.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed')) w GROUP BY w.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(self.services.settings.current().limits.per_user), &runs[..], &since[..])
                 .fetch_all(&self.services.pool)
                 .await?;
             Ok(rows
