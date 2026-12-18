@@ -66,8 +66,9 @@ first). Read one by one, a sandbox that ended between the reads was still counte
 the places, so a later message from someone else could take the place ahead of a run that had waited longer
 (GW-I-491). A sandbox that ends after the snapshot frees its place for the next pass, which its end already asks for;
 nothing a pass decides is undone by a later read. The writes a pass makes (a grant, a hand-over, an eviction) still
-check the store as they are made, as before.
+check the store as they are made, as before; an eviction asks first whether a place freed since the view, and then
+nobody goes (GW-I-492).
 
 ## Links
 
-- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, GW-I-491, RT-I-004, TOOL-U-008; the Sandboxes page design note
+- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, GW-I-491, GW-I-492, RT-I-004, TOOL-U-008; the Sandboxes page design note
