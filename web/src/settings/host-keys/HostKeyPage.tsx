@@ -100,7 +100,8 @@ export function HostKeyPage({ id, ...props }: PageProps & { id?: string }) {
   });
   if (id === undefined) return <KeyForm item={null} {...props} />;
   if (own.isPending) return <Skeleton label={t("hostKeys.loading")} />;
-  if (own.isError)
+  // Only a first read that failed: what is being filled in stays through a later one (WEB-U-624).
+  if (own.isLoadingError)
     return (
       <LoadFailure
         message={t("hostKeys.failed")}

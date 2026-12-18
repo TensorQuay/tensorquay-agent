@@ -29,8 +29,8 @@ whether the account is **Active** or **Disabled**.
 
 ### Reset a password
 <!-- Tests: GW-I-390. -->
-People change their own password from their account page. When someone can't sign in to do it, for example the only
-administrator, set a new one from the host with the gateway's configuration file. The new password is read from
+The app has no form yet for people to change their own password: an administrator sets a new one for them, the only
+administrator included, from the host with the gateway's configuration file. The new password is read from
 standard input, so it never shows in the process list or the shell's history. Read it without echo first, then pipe
 it to the command, from the release's checkout with `TQA_INSTALL_DIR` set as when you installed (the gateway's
 program is `/tqa-gateway` inside its container):

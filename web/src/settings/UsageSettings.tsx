@@ -8,6 +8,7 @@ import { modelName } from "../conversations/model-name";
 import { useModels } from "../conversations/use-models";
 import { useT } from "../i18n/I18nProvider";
 import { formatCompact, formatNumber } from "../i18n/message";
+import { formatPercent } from "../i18n/percent";
 import type { Translate } from "../i18n/translate";
 import type { User } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
@@ -309,7 +310,7 @@ const LINK_MARK = "\u0000";
 function change(now: number, then: number, locale: string) {
   const percent = Math.round(((now - then) / then) * 100);
   const sign = percent > 0 ? "+" : percent < 0 ? "−" : "";
-  return `${sign}${formatNumber(Math.abs(percent), locale)}%`;
+  return `${sign}${formatPercent(Math.abs(percent) / 100, locale)}`;
 }
 
 /**
@@ -446,7 +447,7 @@ function Ranking({
                       className="usage-share"
                       style={{ ["--share" as string]: share }}
                     >
-                      {`${formatNumber(Math.round(share * 100), t.locale)}%`}
+                      {formatPercent(share, t.locale)}
                     </span>
                   </td>
                 </tr>

@@ -28,6 +28,7 @@ import {
 } from "./engine-copy";
 import { EngineForm } from "./EngineForm";
 import { LoadFailure } from "./LoadFailure";
+import { useReadFailed } from "./use-read-failed";
 
 const KEY = ["admin-decision-engines"];
 /** The open dialog: add (edit: null), edit, turn off or delete one engine. */
@@ -65,8 +66,9 @@ function Engines({ api }: { api: EnginesApi }) {
     setNotice(null);
     setDialog(next);
   };
+  const failed = useReadFailed(list, dialog !== null);
   if (list.isPending) return <Skeleton label={t("engines.loading")} />;
-  if (list.isError)
+  if (list.isLoadingError || failed)
     return (
       <LoadFailure
         message={t("engines.failed")}

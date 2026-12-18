@@ -681,6 +681,14 @@
   display: grid;
   grid-template-columns: var(--detail-label-width) minmax(0, 1fr);
   gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+/* On a phone a label stands over its value, so neither is cut or broken inside a word (WEB-E2E-178). */
+@media (max-width: 599px) {
+  .detail-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 /* The Usage page's period and grouping sit side by side; figures align on the right in tabular digits. */
 .settings-controls {

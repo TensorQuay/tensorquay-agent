@@ -41,7 +41,7 @@ const header = (spent: number) =>
 
 // WEB-U-534 (the live check of a used-up channel, 21 Nov 2026): a woken run the channel's budget stopped is said in the
 // channel in the task page's own words, from the gateway's refusal the notice carries; one without it keeps the general
-// words. The header reads "Budget used up today" from 100 % (never "137 %"); below, its percentage.
+// words. The header reads "Budget used up today" from 100 % (never "137%"); below, its percentage.
 describe("WEB-U-534 a budget-stopped run and a used-up header", () => {
   it("names the channel's budget as the reason the run stopped", () => {
     render(
@@ -63,7 +63,7 @@ describe("WEB-U-534 a budget-stopped run and a used-up header", () => {
   it.each([
     [100_000, "Budget used up today"],
     [137_000, "Budget used up today"],
-    [99_000, "Budget 99 % used today"],
+    [99_000, "Budget 99% used today"],
   ])("spent %i of 100,000 reads “%s”", (spent, words) => {
     header(spent);
     expect(

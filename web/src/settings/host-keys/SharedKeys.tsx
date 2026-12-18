@@ -76,7 +76,8 @@ export function SharedKeyPage({
     retry: false,
   });
   if (people.isPending) return <Skeleton label={t("hostKeys.loading")} />;
-  if (people.isError)
+  // Only a first read that failed: what is being filled in stays through a later one (WEB-U-624).
+  if (people.isLoadingError)
     return (
       <LoadFailure
         message={t("hostKeys.peopleFailed")}

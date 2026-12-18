@@ -110,7 +110,8 @@ export function SecretBindings({
   let body;
   if (choices.isPending)
     body = <Skeleton label={t("secrets.choicesLoading")} />;
-  else if (choices.isError)
+  // Only a first read that failed: what was ticked stays through a later one (WEB-U-624).
+  else if (choices.isLoadingError)
     body = (
       <LoadFailure
         message={t("secrets.choicesFailed")}
@@ -156,7 +157,7 @@ export function SecretBindings({
           >
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={pending} disabled={!choices.isSuccess}>
+          <Button type="submit" loading={pending} disabled={!choices.data}>
             {t("secrets.bindingsSave")}
           </Button>
         </div>

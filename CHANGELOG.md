@@ -104,6 +104,36 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   menu or a question that can't open says so in a notice and leaves the page, and your text, as they were. A message
   that couldn't be sent no longer reads "Not sent. ." for a moment. On a phone, a notice's words are no longer cut
   short.
+- **A settings form being filled in stays while the server can't be reached (WEB-U-624, WEB-E2E-185).** Going to
+  another window for a key or an address and coming back while the gateway restarted, or while the line was down, put
+  "could not be loaded" in the place of the whole form: a model, an agent profile, an environment, a shared key, a
+  connector, a decision engine, a site or a limit, with everything typed lost. The form now stays, and so do the boxes
+  of who may use a shared key, and the question before an environment or an agent profile is deleted, which used to
+  come back by itself later. A list with nothing open still says that it couldn't be read, with Try again.
+- **Settings › Environments says by itself when an environment is ready for microVMs (WEB-U-631).** After an upgrade
+  the gateway builds the microVM file systems as it starts. A page opened a moment before went on saying "Not ready
+  for microVMs yet" until it was reloaded, and offered to build what was already built. It now looks again every 10
+  seconds while one waits.
+- **The choice of where tasks run stays while the server can't be reached (WEB-U-633).** Settings › Environments reads
+  that choice again every few seconds while a microVM file system waits or is being built. If the gateway couldn't
+  answer once, as while it restarts, a choice not yet saved was gone, and Save's question with it. Both now stay.
+- **Ten translated sentences are whole again (WEB-U-606).** Nine Thai, Tamil and Korean sentences had letters of another
+  language in them, such as a Russian word in Thai, and a Thai one told you to ask a teacher, not the task's owner, to
+  share a task. A test now keeps every language to its own script. The administrator's guide no longer says that an
+  agent profile has rules, which went in an earlier release.
+- **In French, a line no longer starts with a lone ":" or "?" (WEB-U-612).** French puts a space before : ; ! ? and %,
+  and the page could break the line at it, so on a narrow screen the mark stood alone on the next line. About 440
+  French texts now keep each mark beside its word.
+- **Small things on the task and Usage pages read right (WEB-U-614 to WEB-U-616, WEB-E2E-178).** The Usage table's
+  "Share" column was headed "to share", as on a button, in eight languages. Percentages are now written the same way
+  on every page, as each language writes them: "60%" in English, "60 %" in French and Spanish. When an environment
+  couldn't start, the page said so twice in different words, close against the first message; now the red text alone
+  says it, with room around it. A lone "·" no longer stands beside a finished task's title. And on a phone, the
+  details of another person's task, as an administrator sees them, stay inside their card, with each label above its
+  value. In the menu of a channel's agent, "Open task" read like "opened task" in six languages (WEB-U-627).
+- **The admin guide no longer says that people change their own password in the app.** It sent them to their account
+  page, which has no form for it yet. The guide now says that an administrator sets a new password for them from the
+  host, with the command it already gave.
 
 ## 18.5.0 (17 December 2026)
 

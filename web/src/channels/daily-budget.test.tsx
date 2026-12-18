@@ -34,7 +34,7 @@ describe("WEB-U-533 a channel's daily budget on the page", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Wake budget" });
     expect(dialog).toHaveTextContent(
-      "2,000,000 of 2,000,000 tokens used today (100 %)",
+      "2,000,000 of 2,000,000 tokens used today (100%)",
     );
     expect(dialog).toHaveTextContent(`It starts again at 0 on ${local}.`);
   });
@@ -52,7 +52,7 @@ describe("WEB-U-533 a channel's daily budget on the page", () => {
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "Wake budget" });
-    expect(dialog).toHaveTextContent("0 of 2,000,000 tokens used today (0 %)");
+    expect(dialog).toHaveTextContent("0 of 2,000,000 tokens used today (0%)");
     expect(dialog).not.toHaveTextContent("starts again");
     expect(
       screen.getByRole("spinbutton", {

@@ -75,7 +75,7 @@ test("WEB-E2E-024 a lead task and its helpers: list, strip, question, helper pag
   await expect(
     strip.getByRole("link", { name: "researcher: Working…" }),
   ).toBeVisible();
-  await expect(strip).toContainText(/Budget \d+ % used/);
+  await expect(strip).toContainText(/Budget \d+% used/);
   await expect(strip).not.toContainText("tokens");
   await expect(
     page.getByText("To researcher: Collect the Q3 figures for each region."),
@@ -223,7 +223,7 @@ test("WEB-E2E-024 at 390 px the strip is one line that opens All helpers", async
   await page.goto(`/c/${encodeURIComponent(id)}`);
   const strip = page.getByRole("region", { name: "Helpers" });
   const line = strip.getByRole("button", {
-    name: /^2 helpers · Budget \d+ % used/,
+    name: /^2 helpers · Budget \d+% used/,
   });
   await expect(line).toBeVisible();
   // Nothing scrolls sideways at phone width (UI-GUIDELINES §13b).

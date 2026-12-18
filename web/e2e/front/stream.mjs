@@ -309,6 +309,8 @@ function beginRun(conversation, text) {
       retryable: true,
       message: "Internal sandbox startup detail.",
     };
+    // As the gateway's worker does: every open stream hears that the environment failed, then why.
+    publishSession(conversation);
     for (const response of conversation.streams)
       write(response, conversation.failure);
     return;

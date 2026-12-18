@@ -228,7 +228,7 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
   it.each([
     ["steps", "Step budget: 80 of 100 steps used"],
     ["wall_clock", "Time budget: 80 of 100 s used"],
-    ["output_tokens", "Reply length: 80 % of this task's limit"],
+    ["output_tokens", "Reply length: 80% of this task's limit"],
     ["no_progress", "The agent made no progress in its last 80 steps"],
   ] as const)("renders %s as a quiet notice", (budget, text) => {
     const before = apply(

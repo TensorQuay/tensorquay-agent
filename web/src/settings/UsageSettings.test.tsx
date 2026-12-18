@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/error";
 import { modelName } from "../conversations/model-name";
+import { I18nProvider } from "../i18n/I18nProvider";
 import type { User } from "../protocol/generated/api";
 import { choose } from "../test/picker";
 import { LIMITS } from "../test/user";
@@ -107,7 +108,9 @@ function show(api: AdminApi, me: User = admin) {
   cache.setQueryData(["models"], catalogue);
   render(
     <QueryClientProvider client={cache}>
-      <UsageSettings me={me} api={api} clock={clock} />
+      <I18nProvider>
+        <UsageSettings me={me} api={api} clock={clock} />
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -247,6 +250,23 @@ describe("WEB-U-034 usage", () => {
     expect(within(byModel).getAllByRole("row")[1]).toHaveTextContent(
       "deepseek-flash",
     );
+  });
+
+  // Found in the pictures of 18.5.1: "83%" in French too, where the mark stands off by a space the line can't break at.
+  it("writes its percentages the language's own way (WEB-U-614)", async () => {
+    localStorage.setItem("tensorquay-language", "fr");
+    try {
+      const { api } = fake(answers());
+      show(api);
+      expect(
+        (await screen.findAllByText("83\u00a0%", exactly)).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.getByText((text) => text.startsWith("+18\u00a0%"), exactly),
+      ).toBeVisible();
+    } finally {
+      localStorage.removeItem("tensorquay-language");
+    }
   });
 
   it("shows the top five and the rest on request", async () => {

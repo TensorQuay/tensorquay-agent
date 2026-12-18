@@ -37,7 +37,7 @@
     "team.noticeFailedAgain": "{member} stopped: {reason}. It's working again.",
     "team.noticeStopped": "{member} was stopped.",
     "team.noticeDeleted": "A helper was deleted.",
-    "team.noticeBudget": "The team has used 80 % of its budget. Each helper was asked to report what it has.",
+    "team.noticeBudget": "The team has used 80% of its budget. Each helper was asked to report what it has.",
     "team.noticeBudgetHelpersStopped": "The helpers stop at their next step: the rest of the budget is the lead's, to write up.",
     "team.leadWaiting": "Waiting for the lead to finish the team",
     "team.leadUnfinished": "The lead stopped without finishing the team. Stop the team, or send a message.",
@@ -111,11 +111,11 @@
     "team.helperStopped": "Stopped",
     "team.helperFailed": "Failed",
     "team.helperUnknown": "State unknown",
-    "team.budgetUsed": "Budget {percent} % used",
-    "team.budgetExact": "{percent} % of the team's budget used",
+    "team.budgetUsed": "Budget {percent}% used",
+    "team.budgetExact": "{percent}% of the team's budget used",
     "team.endsAt": "Ends at {time}",
     "team.stripStopping": "Stopping…",
-    "team.stripEnded": "{reason, select, done {Finished} deadline {Out of time} idle {Stopped: nothing was happening} other {Stopped}} · {percent} % of the budget used",
+    "team.stripEnded": "{reason, select, done {Finished} deadline {Out of time} idle {Stopped: nothing was happening} other {Stopped}} · {percent}% of the budget used",
     "team.stripEndedBudget": "Used its whole budget",
     "team.timeLeft": "{hours} h {minutes} min left",
     "team.minutesLeft": "{minutes} min left",
@@ -132,7 +132,7 @@
     "team.doingTool": "Using a tool",
     "team.doingFor": "{doing} for {minutes, plural, one {# minute} other {# minutes}}",
     "team.lastKind": "{kind, select, report {Reported} answer {Answered} ask {Asked the lead} other {Wrote to the lead}}",
-    "team.share": "{percent} % of the team's work so far",
-    "team.shareAbout": "About {percent} % of the team's work so far; part of it is estimated"
+    "team.share": "{percent}% of the team's work so far",
+    "team.shareAbout": "About {percent}% of the team's work so far; part of it is estimated"
   }
 }

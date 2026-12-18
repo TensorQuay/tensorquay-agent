@@ -119,8 +119,6 @@ the workspace.
 one is listed with where it runs, for example on by default, or only in some environments. Turning
 **Shared with everyone** off removes them. A profile can list at most 8 connectors and tool servers together.
 
-A profile's rules, which ask or deny before a tool runs, are set through the API; the form shows how many there are.
-
 ### Delete an agent profile
 **Delete** asks for confirmation (**Delete agent profile**). "Tasks already made from this agent profile keep what it
 set; only new tasks lose it."

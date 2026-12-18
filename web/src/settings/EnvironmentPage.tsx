@@ -82,7 +82,8 @@ function Environment({
     retry: false,
   });
   if (list.isPending) return <Skeleton label={t("environments.loading")} />;
-  if (list.isError)
+  // Only a first read that failed: what is being filled in stays through a later one (WEB-U-624).
+  if (list.isLoadingError)
     return (
       <LoadFailure
         message={t("environments.failed")}

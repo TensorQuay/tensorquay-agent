@@ -3,7 +3,8 @@
 import { useId } from "react";
 
 import { useT } from "../i18n/I18nProvider";
-import { formatNumber, formatSize } from "../i18n/message";
+import { formatSize } from "../i18n/message";
+import { formatPercent } from "../i18n/percent";
 import type { MessageKey } from "../i18n/translate";
 import { DeferredMarkdown } from "../transcript/DeferredMarkdown";
 
@@ -27,8 +28,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
 /** Each helper's share of the team's use, then the lead task's (the rest), in whole percent. */
 function shares(note: TeamEndView, locale: string, lead: string) {
   const { total, members } = note.tokens;
-  const percent = (part: number) =>
-    `${formatNumber(Math.round((part / total) * 100), locale)} %`;
+  const percent = (part: number) => formatPercent(part / total, locale);
   const helpers = members.reduce((sum, member) => sum + member.tokens, 0);
   return [
     ...members.map((member) => `${member.name} ${percent(member.tokens)}`),

@@ -14,7 +14,7 @@ const CHIPS = 4;
 /**
  * The team strip (UI-GUIDELINES §13b): one quiet line under the lead task's bar, a chip per helper (its state's dot
  * and its name, opening its page), then the budget used and the time left with a thin meter, the exact figures in the
- * tooltip. On a phone it is one line, "3 helpers · Budget 20 % used ▸", that opens All helpers. Both are rendered; the
+ * tooltip. On a phone it is one line, "3 helpers · Budget 20% used ▸", that opens All helpers. Both are rendered; the
  * stylesheet shows one by the strip's width, and the hidden one leaves the accessibility tree with it.
  */
 export function TeamStrip({

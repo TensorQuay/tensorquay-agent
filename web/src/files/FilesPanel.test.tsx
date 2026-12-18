@@ -432,7 +432,7 @@ describe("WEB-U-494 the split view", () => {
     });
     expect(divider).toHaveAttribute("aria-orientation", "vertical");
     expect(divider).toHaveAttribute("aria-valuenow", "60");
-    expect(divider).toHaveAttribute("aria-valuetext", "File 60 %, chat 40 %");
+    expect(divider).toHaveAttribute("aria-valuetext", "File 60%, chat 40%");
   });
 
   it("goes full width and back, then back to the panel, by buttons and by Escape", async () => {

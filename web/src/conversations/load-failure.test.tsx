@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Conversation } from "../protocol/generated/api";
+import { readAgain } from "../test/read-again";
 import { LIMITS } from "../test/user";
 
 import { ConversationPage } from "./ConversationPage";
@@ -159,23 +160,21 @@ describe("WEB-U-017 a task that could not load", () => {
     fireEvent.change(box, { target: { value: "Not sent yet" } });
     refuse = 502;
     for (const key of [["conversation", conversation.id], ["session"]]) {
-      await act(() => cache.refetchQueries({ queryKey: key }));
+      await readAgain(cache, key);
       expect(cache.getQueryState(key)?.status).toBe("error");
       expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
       expect(box).toHaveValue("Not sent yet");
     }
+    refuse = null;
+    await readAgain(cache, ["session"]);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
     refuse = 404;
     only = "/conversations/";
-    await act(() => cache.refetchQueries({ queryKey: ["session"] }));
-    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
-    await act(() =>
-      cache.refetchQueries({ queryKey: ["conversation", conversation.id] }),
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    // And it doesn't come back from what the page kept of it.
+    await readAgain(cache, ["conversation", conversation.id]);
+    expect(screen.getByRole("alert")).toHaveTextContent(
       "This task doesn't exist, or you can't open it.",
     );
-    // And it doesn't come back from what the page kept of it.
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
   });
 

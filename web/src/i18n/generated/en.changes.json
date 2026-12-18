@@ -57,7 +57,7 @@
     "files.closeFile": "Close the file",
     "files.backToChat": "Back to the chat",
     "files.splitDivider": "Resize the file beside the chat",
-    "files.splitValue": "File {file} %, chat {chat} %",
+    "files.splitValue": "File {file}%, chat {chat}%",
     "files.pageFrame": "Preview of {name}",
     "files.pageTooLarge": "This page is too large to preview ({size} of {limit}). Download it to open it.",
     "files.sheets": "Sheets",
