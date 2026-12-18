@@ -7,11 +7,13 @@ import {
   type Endpoint,
   type Operation,
 } from "./operations";
+import { answered, unanswered } from "./reach";
 import { SessionRedirect } from "./session-redirect";
 
 export type Environment = {
   fetch: typeof globalThis.fetch;
-  redirect: (path: string) => void;
+  /** Goes to sign-in; `operation` is the request whose 401 said the session is over. */
+  redirect: (path: string, operation: string) => void;
   currentPath: () => string;
   sleep: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
 };
@@ -22,6 +24,8 @@ export type RequestOptions = {
   body?: string | Blob;
   key?: string;
   signal?: AbortSignal | undefined;
+  /** Goes on when the page is loaded again or its tab closed; a browser keeps at most 64 KiB under way like this. */
+  keepalive?: boolean;
   /** Error statuses whose body is still the answer (for example readiness: 503 with the failing checks). */
   accept?: readonly number[];
   /** A successful answer's body as bytes (a file's preview); an error's is still read as JSON. */
@@ -66,24 +70,39 @@ export class Transport {
         );
       if (options.key !== undefined)
         headers.set("idempotency-key", options.key);
-      const response = await this.environment.fetch(
-        pathFor(operation, options.parameters, options.query),
-        {
-          method: methodFor(operation),
-          credentials: "same-origin",
-          redirect: "error",
-          headers,
-          signal: abort.signal,
-          ...(options.body === undefined ? {} : { body: options.body }),
+      const send = (keepalive?: boolean) =>
+        this.environment.fetch(
+          pathFor(operation, options.parameters, options.query),
+          {
+            method: methodFor(operation),
+            credentials: "same-origin",
+            redirect: "error",
+            headers,
+            signal: abort.signal,
+            ...(options.body === undefined ? {} : { body: options.body }),
+            ...(keepalive ? { keepalive } : {}),
+          },
+        );
+      const response = await send(options.keepalive).catch(
+        async (error: unknown) => {
+          if (!options.keepalive || abort.signal.aborted) throw error;
+          // The browser may have had no room for it, and doesn't say so. Its key makes a second one the same request.
+          // A page that is closing, whose first one goes on, never gets as far as this.
+          await this.environment.sleep(100, abort.signal);
+          return send();
         },
       );
+      answered();
       if (
         response.status === 401 &&
         this.sessionRedirect.permitsExpiry(name, session)
       ) {
         const path = this.environment.currentPath();
         if (!/^\/(login|setup)(\?|$)/.test(path))
-          this.environment.redirect(`/login?next=${encodeURIComponent(path)}`);
+          this.environment.redirect(
+            `/login?next=${encodeURIComponent(path)}`,
+            name,
+          );
       }
       // No content (204), or accepted for later without a body (202, such as a template check), carries no value.
       const bodiless =
@@ -113,6 +132,7 @@ export class Transport {
     } catch (error) {
       this.sessionRedirect.failed(name);
       if (error instanceof ApiError) throw error;
+      if (timedOut || !options.signal?.aborted) unanswered();
       if (timedOut)
         throw new ApiError(
           0,

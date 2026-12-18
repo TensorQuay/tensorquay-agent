@@ -1,8 +1,12 @@
+import type { ReactNode } from "react";
+
 /** A notification and its optional recovery action. */
 export type ToastMessage = {
   message: string;
   tone: "info" | "success" | "error";
   action?: { label: string; onClick: () => void };
+  /** A link to a page of the app, drawn by who says it: the notices load with every page, the router's link doesn't. */
+  link?: ReactNode;
 };
 /** A notification with a store-local identifier. */
 export type ToastEntry = ToastMessage & { id: number };

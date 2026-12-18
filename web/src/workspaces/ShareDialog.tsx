@@ -93,13 +93,8 @@ export function ShareDialog({
     event.preventDefault();
     const address = email.trim();
     if (!address) return;
-    const result = await add.run((signal) =>
-      shareWorkspaceByEmail(
-        api,
-        workspace.id,
-        { email: address, access },
-        signal,
-      ),
+    const result = await add.run(() =>
+      shareWorkspaceByEmail(api, workspace.id, { email: address, access }),
     );
     if (!result.ok) return;
     setEmail("");
@@ -108,20 +103,14 @@ export function ShareDialog({
     await refresh();
   }
   async function setShare(share: WorkspaceShare, next: Access) {
-    const result = await change.run((signal) =>
-      shareWorkspace(
-        api,
-        workspace.id,
-        share.user_id,
-        { access: next },
-        signal,
-      ),
+    const result = await change.run(() =>
+      shareWorkspace(api, workspace.id, share.user_id, { access: next }),
     );
     if (result.ok) await refresh();
   }
   async function remove(share: WorkspaceShare) {
-    const result = await change.run((signal) =>
-      unshareWorkspace(api, workspace.id, share.user_id, signal),
+    const result = await change.run(() =>
+      unshareWorkspace(api, workspace.id, share.user_id),
     );
     if (result.ok) await refresh();
   }

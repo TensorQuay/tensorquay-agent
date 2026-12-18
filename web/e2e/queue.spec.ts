@@ -52,7 +52,11 @@ async function waitForSlot(page: Page, id: string) {
   // Exact copy, not /queued/i: an agent's own answer may use the word (the fixture's does).
   await expect(page.getByText("Queued", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Your message is queued.")).toHaveCount(0);
-  await expect(input).toBeDisabled();
+  // Sent with Enter, the box still has the focus: it keeps it, read-only and aria-disabled (WEB-U-579), not natively
+  // disabled.
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-disabled", "true");
+  await expect(input).toHaveJSProperty("disabled", false);
   await expect(page.getByText("Sending…", { exact: true })).toHaveCount(0);
   await openChoices(page);
   await expect(page.getByRole("button", { name: /^Model:/ })).toBeDisabled();
@@ -100,7 +104,8 @@ for (const width of [1024, 1440])
       await capture(page, `${width}-${colorScheme}-next`);
       await advance(page, id);
       await expect(bar.getByRole("status")).toHaveText("Starting…");
-      await expect(input).toBeDisabled();
+      // After the reloads the box has no focus: natively disabled (a focused one would be aria-disabled, WEB-U-579).
+      await expect(input).toHaveJSProperty("disabled", true);
       await capture(page, `${width}-${colorScheme}-starting`);
       await advance(page, id);
       await expect(bar.getByRole("status")).toHaveText("Working…");
@@ -148,7 +153,10 @@ for (const [width, colorScheme] of [
     await expect(bar.getByRole("status")).toHaveText(
       "Waiting for a free slot · 2 ahead",
     );
-    await expect(page.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    // After the reload the box has no focus: natively disabled.
+    await expect(
+      page.getByRole("textbox", { name: "Message" }),
+    ).toHaveJSProperty("disabled", true);
     await expect(page.getByText(/Send a message to begin/)).toHaveCount(0);
     for (let stage = 0; stage < 3; stage += 1) await advance(page, id);
     await page.reload();

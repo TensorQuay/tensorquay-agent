@@ -18,6 +18,8 @@ The gateway has normal networking for the model endpoint and an internal bridge 
 The read-only Docker socket still grants daemon control: the gateway is a trusted control-plane component.
 The gateway joins the socket's group (`TQA_DOCKER_GID`), which step 1 and the installer read the same way. Ports bind
 to loopback; remote access needs an authenticated TLS reverse proxy and the matching `public_origin`.
+The administrator's guide says how people's browsers come to trust it
+([HTTPS for people's browsers](../docs/admin-guide/README.md#https-for-peoples-browsers)).
 
 ## Hardware
 

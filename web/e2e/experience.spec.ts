@@ -230,10 +230,9 @@ test("WEB-E2E-018 an accepted action failure ends Sending and retries with a new
   await expect(
     page.getByRole("button", { name: "Sending", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByLabel("Message", { exact: true })).toHaveValue(
-    "Fail before starting",
-  );
-  await page.getByRole("button", { name: "Retry message" }).click();
+  // It stands on its card only (WEB-U-637).
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: "Send again" }).click();
   await expect(page.getByLabel("Run status")).toHaveText(/Done/);
   await expect(page.getByRole("article", { name: "Your message" })).toHaveCount(
     1,

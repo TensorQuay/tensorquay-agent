@@ -263,7 +263,7 @@ export function begin(conversation, text, attachments = [], message = null) {
     publishSession(conversation);
     return;
   }
-  beginRun(conversation, text);
+  beginRun(conversation, text, message);
 }
 
 /** Fake-only admission control publishes transient frames without touching recorded history. */
@@ -300,8 +300,8 @@ export function withdrawWaiting(conversation) {
   publishSession(conversation);
 }
 
-function beginRun(conversation, text) {
-  if (text === "Fail before starting" && !conversation.failedOnce) {
+function beginRun(conversation, text, message = null) {
+  if (text.startsWith("Fail before starting") && !conversation.failedOnce) {
     conversation.failedOnce = true;
     conversation.failure = {
       type: "error",
@@ -313,6 +313,18 @@ function beginRun(conversation, text) {
     publishSession(conversation);
     for (const response of conversation.streams)
       write(response, conversation.failure);
+    // As the gateway (GW-I-322): the message is kept, with its files, and listed as not sent.
+    if (message) {
+      (conversation.held ??= []).push({
+        ...message,
+        text,
+        attachments: conversation.attachments ?? [],
+        created_at: new Date().toISOString(),
+        state: "dropped",
+        reason: conversation.failure.code,
+      });
+      publishHeld(conversation);
+    }
     return;
   }
   conversation.failure = null;

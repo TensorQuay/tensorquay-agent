@@ -146,3 +146,59 @@ describe("WEB-U-457 the composer's one row", () => {
     expect(follows(stop, after)).toBe(true);
   });
 });
+
+// WEB-U-273, "+" (decided on 15 Dec 2026): a focused "+" became natively disabled when the
+// task began to wait (queued, starting, a message sent), so the focus fell to the page. Like Send, while it has the
+// focus it stays focusable and says it's unavailable, and activating it opens nothing; not focused, it is disabled as
+// before.
+describe("WEB-U-273 + keeps the keyboard's focus", () => {
+  const queued: Transcript["run"] = { id: "run-1", status: "queued" };
+
+  it("stays focused and opens nothing while the task waits, then attaches again", () => {
+    const choose = vi
+      .spyOn(HTMLInputElement.prototype, "click")
+      .mockImplementation(() => {});
+    const { rerender } = render(<Harness />);
+    const plus = screen.getByRole("button", { name: "Attach files" });
+    plus.focus();
+    rerender(<Harness run={queued} />);
+    expect(plus).toHaveFocus();
+    expect(plus).not.toBeDisabled();
+    expect(plus).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(plus);
+    expect(choose).not.toHaveBeenCalled();
+    rerender(<Harness />);
+    expect(plus).toHaveFocus();
+    expect(plus).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(plus);
+    expect(choose).toHaveBeenCalledOnce();
+    choose.mockRestore();
+  });
+
+  it("keeps the focus when the window loses it (the file chooser, another window)", () => {
+    const { rerender } = render(<Harness />);
+    const plus = screen.getByRole("button", { name: "Attach files" });
+    plus.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.blur(plus);
+    rerender(<Harness run={queued} />);
+    expect(plus).not.toBeDisabled();
+    expect(plus).toHaveAttribute("aria-disabled", "true");
+    away.mockRestore();
+  });
+
+  it("is disabled as before once the focus leaves, and when it never had it", () => {
+    const { rerender, unmount } = render(<Harness />);
+    const plus = screen.getByRole("button", { name: "Attach files" });
+    plus.focus();
+    rerender(<Harness run={queued} />);
+    fireEvent.blur(plus);
+    expect(plus).toBeDisabled();
+    expect(plus).not.toHaveAttribute("aria-disabled");
+    unmount();
+    render(<Harness run={queued} />);
+    const other = screen.getByRole("button", { name: "Attach files" });
+    expect(other).toBeDisabled();
+    expect(other).not.toHaveAttribute("aria-disabled");
+  });
+});

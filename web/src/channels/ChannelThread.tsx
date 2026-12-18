@@ -23,6 +23,8 @@ export function ChannelThread({
   posts,
   onPost,
   onClose,
+  channel,
+  account,
 }: {
   seq: number;
   messages: readonly ChannelMessage[];
@@ -32,6 +34,9 @@ export function ChannelThread({
   posts: boolean;
   onPost: (write: ChannelPost) => Promise<void>;
   onClose: () => void;
+  channel: string;
+  /** The signed-in person. */
+  account: string | undefined;
 }) {
   const t = useT();
   const title = t("channels.thread");
@@ -59,6 +64,8 @@ export function ChannelThread({
       {posts && (
         <ChannelComposer
           key={seq}
+          name={`thread:${channel}:${seq}`}
+          account={account}
           memberRole="member"
           state="open"
           replyTo={seq}

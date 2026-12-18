@@ -15,6 +15,7 @@ import { useNavTip } from "./nav-tip";
 import { Navigation } from "./Navigation";
 import { ShellContext } from "./shell-context";
 import { SidebarToggle } from "./SidebarToggle";
+import { Unreachable } from "./Unreachable";
 
 const NavigationDrawer = part(() =>
   import("./NavigationDrawer").then(({ NavigationDrawer }) => NavigationDrawer),
@@ -55,6 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <main id="main" className="app-content">
           {children}
         </main>
+        <Unreachable />
         {/* The one task search and its Ctrl/Cmd K; a match opened closes the drawer too. */}
         <TaskSearchHost onNavigate={() => setNavigationOpen(false)} />
         {navigationOpen && (

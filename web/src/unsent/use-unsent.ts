@@ -1,0 +1,54 @@
+"use client";
+
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+import { late, unsent, wakeUnsent, type OpenBox } from "./boxes";
+
+/**
+ * Registers a message box, so its text is kept when the page or the session ends, and comes back with it (boxes.ts).
+ * Answers the line that asks for the files again, when some were attached then.
+ */
+export function useUnsent(
+  now: Omit<OpenBox, "showLost" | "changed" | "begun" | "left">,
+): ReactNode {
+  const [lost, showLost] = useState<ReactNode>(null);
+  const box = useRef<OpenBox>({ ...now, showLost });
+  // Attached again, or sent without them: the line has done its work.
+  if (lost && (now.files || now.sending !== null)) showLost(null);
+  const begun = now.text !== "" || now.files;
+  useLayoutEffect(() => {
+    Object.assign(box.current, now, begun && { begun }).changed?.();
+  });
+  const { name, account } = now;
+  useLayoutEffect(() => {
+    const open = box.current;
+    unsent.boxes.add(open);
+    return () => {
+      unsent.boxes.delete(open);
+      open.changed = undefined;
+      if (!open.begun) return;
+      const gone = { ...open };
+      open.begun = false;
+      // A box that opens before this is kept asks for it too.
+      unsent.returned = true;
+      void late().then(
+        ({ keepBox }) => keepBox(gone),
+        () => undefined,
+      );
+    };
+  }, [name, account]);
+  useEffect(() => {
+    if (account) unsent.account = account;
+    if (account) wakeUnsent(box.current);
+  }, [name, account]);
+  useEffect(() => {
+    if (begun) late().catch(() => undefined);
+  }, [begun]);
+  return lost;
+}

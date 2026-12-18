@@ -134,6 +134,56 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **The admin guide no longer says that people change their own password in the app.** It sent them to their account
   page, which has no form for it yet. The guide now says that an administrator sets a new password for them from the
   host, with the command it already gave.
+- **A message whose environment couldn't start stands in one place (WEB-U-637, WEB-E2E-193).** It stood in the
+  conversation, in the bar over the message box and in the box itself, each with its own way to send it, and sent from
+  the box it was still listed as not sent, so it could go twice. Now it is in the conversation, whole and with its
+  files, with why it wasn't sent, what to do next, Send again and Dismiss, also after a reload and in another tab. If
+  you had left the page, the notice says the same and leads there. Sent again, it goes once. Once a later run has
+  started, it moves to the bar.
+- **What you ask for goes on when you leave the page (WEB-U-625, WEB-E2E-186).** The app cancelled a request when its
+  page was left before the gateway had answered. Send a message and open another task at once, and the message was
+  neither in the task nor in the box; press Stop and leave, and the agent went on; leave New task too early, and an
+  empty task stayed. Now everything you asked for goes on: messages, Stop, Send now, New task with its files, sharing,
+  renaming and the settings. A message, Stop and Send now also go through when you reload the page or close the tab
+  (a message of up to about 8,000 characters); a new task needs the tab until it has opened. If a Stop or Send now
+  fails after you left, a notice on the page you are on says so and leads back to the task.
+- **A message that can't be sent after you left the page isn't lost (WEB-U-626, WEB-E2E-186).** It is back in its
+  message box, before anything you have written there meanwhile, and a notice on the page you are on says so. When the
+  connection was lost, the app first asks again by itself, as the same message.
+- **When the server no longer answers, the app says so and offers a reload (WEB-U-629, WEB-E2E-188).** A browser that
+  stops trusting a server, for example because its self-made certificate was replaced, fails every request of a page
+  that is still open. The page said "The server could not be reached. Please try again.", and Try again changed
+  nothing: a browser shows such a problem only when the page itself is loaded. After 8 seconds without any answer the
+  app now says so once, with **Reload the page**; a message not yet sent is still there afterwards. The notice goes by
+  itself when the server answers again.
+- **The message box stays focused when you send while the agent works (WEB-U-579, WEB-E2E-165).** After you sent a
+  message with Enter or **Send after this** while a run was going, the box lost the keyboard's focus, so you had to
+  click back into it to type the next one. Now it keeps the focus while the message is sent, looking unavailable for
+  that moment, and you can type on as soon as it's gone. The same holds while the box waits for anything else: a task
+  waiting for a free slot, starting, or working with no messages held; the box keeps the focus, says why it takes no
+  text, and takes it again once the wait ends, also when a new task's first message, sent from New task, waits on the
+  task's page. The "+" button, **Send now** and a file's remove button keep their focus the same way. If you move
+  elsewhere meanwhile, the box waits as before.
+- **What you wrote stays in its message box until you send it (WEB-U-623, WEB-E2E-184).** Opening another task, the
+  browser's Back button or a reload emptied the box without a word. Now the text is there when you come back, in a
+  task, on New task and in a channel. It is kept in that browser tab only, for up to 12 hours; it goes when you send
+  it, empty the box, choose New task again on New task, delete the task or sign out. Attached files aren't kept, and
+  the box says so.
+- **What you were writing is back after you sign in again (WEB-E2E-173, WEB-U-607, WEB-U-608).** When your session
+  ended while you wrote a message, the page went to sign-in and the text was lost; a message you had just sent could
+  look sent when it wasn't. Now the text is back in the same box, in a task, on New task, in a channel and in a
+  thread. It is kept in that browser tab only, for up to 12 hours; Sign out removes it, and another person who signs
+  in there never sees it. Attached files aren't kept, and the box says so.
+- **A message you send while a working task is still loading shows at once (WEB-U-610, WEB-E2E-175).** On a slow
+  connection the box emptied and the message was nowhere on the page until the task's history had loaded, so it looked
+  lost and people could send it twice. It had been accepted. Now it's listed right away above the box as "Sends when
+  the agent finishes".
+- **A message that waits for the agent can be read, on a phone and in every language (WEB-E2E-177, WEB-U-613).** It
+  shared one line with the words that say what it waits for and its buttons, so on a narrow screen you saw "Send…" or,
+  in Tamil and French, nothing of it, and Cancel ran past the edge of the box; in Tamil even a wide screen showed one
+  letter. Now a phone gives the message its own two lines with the buttons below, and wider screens always show how it
+  begins. Several waiting messages scroll in their own place, so they no longer push the page's header and the box
+  away. The list goes to the message you just sent.
 
 ## 18.5.0 (17 December 2026)
 

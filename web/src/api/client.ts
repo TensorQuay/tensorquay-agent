@@ -11,6 +11,7 @@ import type {
   UpdateWorkspace,
 } from "../protocol/generated/api";
 import { parseApi } from "../protocol/validate";
+import { leaveForSignIn } from "../unsent/boxes";
 
 import { users } from "./accounts";
 import {
@@ -48,9 +49,7 @@ export class ApiClient {
   constructor(environment: Partial<Environment> = {}) {
     this.transport = new Transport({
       fetch: (...args) => globalThis.fetch(...args),
-      redirect: (path) => {
-        window.location.assign(path);
-      },
+      redirect: leaveForSignIn,
       currentPath: () => window.location.pathname + window.location.search,
       sleep: delay,
       ...environment,

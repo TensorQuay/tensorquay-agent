@@ -118,7 +118,7 @@ test("WEB-E2E-181 a failed start says what to do while its reason loads, never a
   });
   await box.fill("Fail before starting");
   await box.press("Enter");
-  const red = page.getByRole("alert").filter({ hasText: "Not sent." });
+  const red = page.locator(".user-message p").filter({ hasText: "Not sent." });
   await expect(red).toHaveText("Not sent. Please retry your message.");
   held = false;
   for (const go of waiting) go();

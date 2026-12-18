@@ -259,7 +259,7 @@ describe("WEB-U-226 deleting a lead task", () => {
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
     await waitFor(() =>
-      expect(remove).toHaveBeenCalledWith(leadId, expect.anything(), true),
+      expect(remove).toHaveBeenCalledWith(leadId, undefined, true),
     );
   });
 
@@ -297,7 +297,7 @@ describe("WEB-U-226 deleting a lead task", () => {
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
     await waitFor(() =>
-      expect(remove).toHaveBeenCalledWith(leadId, expect.anything(), false),
+      expect(remove).toHaveBeenCalledWith(leadId, undefined, false),
     );
     expect(read).not.toHaveBeenCalled();
   });

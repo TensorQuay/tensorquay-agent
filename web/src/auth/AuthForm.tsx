@@ -15,10 +15,12 @@ import { api, ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
+import { unanswered } from "../transcript/unanswered";
 import { BrandLockup } from "../ui/BrandLockup";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Input } from "../ui/Input";
+import { sweepUnsent } from "../unsent/store";
 
 import {
   emailProblem,
@@ -109,7 +111,7 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
     }
     // Set inside the request when the server refuses it in a way a field fixes.
     const outcome: { refused: ReturnType<typeof refusal> } = { refused: null };
-    const result = await request.run(async (signal) => {
+    const result = await request.run(async () => {
       const data = new FormData(form);
       const field = (name: string) => {
         const value = data.get(name);
@@ -117,18 +119,12 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
       };
       try {
         return await (setup
-          ? api.bootstrap(
-              {
-                email: field("email"),
-                password: field("password"),
-                token: field("token"),
-              },
-              signal,
-            )
-          : api.login(
-              { email: field("email"), password: field("password") },
-              signal,
-            ));
+          ? api.bootstrap({
+              email: field("email"),
+              password: field("password"),
+              token: field("token"),
+            })
+          : api.login({ email: field("email"), password: field("password") }));
       } catch (cause) {
         outcome.refused = refusal(setup, cause);
         throw cause;
@@ -148,8 +144,12 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
     form.reset();
     setEmail("");
     setPassword("");
+    // Another person's unsent text goes before any page opens.
+    sweepUnsent(result.value.id);
     query.clear();
+    unanswered.clear();
     query.setQueryData(["session"], result.value);
+    if (request.left()) return;
     router.replace(
       setup
         ? "/"

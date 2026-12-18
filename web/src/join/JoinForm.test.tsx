@@ -75,8 +75,26 @@ describe("WEB-U-023 join", () => {
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "synthetic-joining-password" },
     });
+    sessionStorage.setItem(
+      "tensorquay-unsent",
+      JSON.stringify({
+        new: {
+          account: "0195d8c0-0000-7000-8000-0000000000ff",
+          text: "Another person's order",
+          files: false,
+          mode: "",
+          at: Date.now(),
+        },
+      }),
+    );
+    let left: string | null = "";
+    replace.mockImplementationOnce(() => {
+      left = sessionStorage.getItem("tensorquay-unsent");
+    });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    // WEB-U-607: another person's unsent text is gone before a page opens.
+    expect(left).toBeNull();
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({ token: "synthetic-invitation-token" }),
     );

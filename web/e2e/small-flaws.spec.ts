@@ -74,19 +74,16 @@ for (const width of [320, 1440])
     await expect(other.getByText("No files changed")).toBeVisible();
     await input.fill("Fail before starting");
     await input.press("Enter");
-    const told = other.locator(".conversation-page > .error-message");
-    await expect(told).toContainText("The agent stopped while starting.");
+    // On the message's own card, the one place it stands in (WEB-U-637), with no line above the conversation.
+    const told = other
+      .getByText("The agent stopped while starting.")
+      .and(other.locator(".user-message p"));
+    await expect(told).toBeVisible();
+    await expect(
+      other.locator(".conversation-page > .error-message"),
+    ).toHaveCount(0);
     const sentence = other.getByText("The environment could not start");
     await expect(sentence).toHaveCount(0);
-    const gap = await told.evaluate((text) => {
-      const words = document.createRange();
-      words.selectNodeContents(text);
-      const first = document.querySelector(".transcript-column > *")!;
-      return (
-        first.getBoundingClientRect().top - words.getBoundingClientRect().bottom
-      );
-    });
-    expect(gap).toBeGreaterThanOrEqual(16);
     await other.reload();
     await expect(other.getByText("No files changed")).toBeVisible();
     await expect

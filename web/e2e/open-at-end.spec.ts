@@ -8,7 +8,7 @@ const TURNS = 100;
 /** Why a message failed to start: on the message in the tab that sent it, above the task in one opened later. */
 const whyNotSent = (page: Page) =>
   page
-    .getByRole("alert")
+    .locator(".user-message p")
     .filter({ hasText: "The agent stopped while starting. Send a message" });
 
 /** Records every painted frame that has a scrolling transcript: how much of the task it shows, and how far off the end. */
@@ -50,7 +50,7 @@ async function loaded(page: Page, timeout = 60_000) {
 }
 
 /** Since `from`, no frame showed part of the task, and the last one is at its end. */
-async function openedAtItsEnd(page: Page, name: string, from = 0) {
+async function openedAtItsEnd(page: Page, name: string, from = 0, cards = 0) {
   await loaded(page, 180_000);
   await page.waitForTimeout(1_000);
   const frames = (
@@ -67,7 +67,7 @@ async function openedAtItsEnd(page: Page, name: string, from = 0) {
       `one ${last?.gap} px off the end`,
   );
   expect(partial.length, "frames that showed part of the turns").toBe(0);
-  expect(last?.turns, "the whole task was shown").toBe(TURNS);
+  expect(last?.turns, "the whole task was shown").toBe(TURNS + cards);
   expect(last?.gap, "the last frame is at the end").toBeLessThanOrEqual(24);
 }
 
@@ -103,7 +103,9 @@ for (const [name, after] of [
     await record(reader);
     await slow(reader);
     await reader.goto(url);
-    await openedAtItsEnd(reader, name);
+    // A message that failed to start is a message of its own, on its card (WEB-U-637), and said there once.
+    await openedAtItsEnd(reader, name, 0, after.length);
+    await expect(whyNotSent(reader)).toHaveCount(after.length);
   });
 
 test("WEB-E2E-167 a task started in this tab opens at its end when the person comes back to it", async ({

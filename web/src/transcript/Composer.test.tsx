@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { Attachments } from "../files/use-attachments";
 import en from "../i18n/locales/en.json";
 import type { QueuedMessage } from "../protocol/generated/api";
 
@@ -280,6 +281,10 @@ describe("WEB-U-079 send after this", () => {
     expect(theirs).toHaveTextContent(
       "From colleague@example.invalid, sends when the agent finishes: Add the licence.",
     );
+    // WEB-E2E-177: another person's message keeps its own words apart in the sentence.
+    expect(theirs?.querySelector(".composer-queued-text")).toHaveTextContent(
+      /^Add the licence\.$/,
+    );
     expect(within(theirs as HTMLElement).queryByRole("button")).toBeNull();
     fireEvent.click(
       within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
@@ -455,6 +460,64 @@ describe("WEB-U-154 no keyboard hint on a touch screen", () => {
   });
 });
 
+// WEB-U-273 (decided on 15 Dec 2026): a chip's remove button focused while the message is sent goes once the chips are
+// cleared, and the box is still natively disabled then (the message waits for the transcript): the composer puts the
+// box in its kept form before giving it the focus.
+describe("WEB-U-273 a focused chip that goes hands the focus to the box", () => {
+  const chip = {
+    key: "k-1",
+    name: "notes.txt",
+    size: 120,
+    status: "done" as const,
+    loaded: 120,
+    path: "uploads/notes.txt",
+    error: null,
+    preview: null,
+  };
+  const files = (items: (typeof chip)[]) =>
+    ({
+      items,
+      add: vi.fn(),
+      remove: vi.fn(),
+      clear: vi.fn(),
+      limit: 1000,
+    }) as unknown as Attachments;
+
+  it("keeps the box focused, read-only and aria-disabled while the message is still sent", () => {
+    const { rerender } = render(
+      <Composer {...defaults} attachments={files([chip])} />,
+    );
+    const remove = screen.getByRole("button", { name: /notes\.txt/ });
+    remove.focus();
+    rerender(<Composer {...defaults} attachments={files([chip])} sending />);
+    expect(remove).toHaveFocus();
+    rerender(<Composer {...defaults} attachments={files([])} sending />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveFocus();
+    expect(box).not.toBeDisabled();
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    expect(box).toHaveAttribute("readonly");
+    // Sent: it takes text again.
+    rerender(<Composer {...defaults} attachments={files([])} />);
+    expect(box).toHaveFocus();
+    expect(box).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("leaves the focus where the person moved it when the chips clear while the message is sent", () => {
+    const page = (items: (typeof chip)[]) => (
+      <>
+        <Composer {...defaults} attachments={files(items)} sending />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const { rerender } = render(page([chip]));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    rerender(page([]));
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
+  });
+});
+
 // WEB-U-273: Stop pressed with the keyboard became natively disabled while the stop was sent, then an empty Send, so
 // the focus fell to the page. While the button has the focus it stays focusable and says it's unavailable; activating
 // it then does nothing. Not focused, it is disabled as before.
@@ -494,6 +557,173 @@ describe("WEB-U-273 Send and Stop keep the keyboard's focus", () => {
     // Once the focus moves on, an empty Send is disabled as before.
     fireEvent.blur(send);
     expect(send).toBeDisabled();
+  });
+
+  it("keeps the focus when the window loses it", () => {
+    const onStop = vi.fn(() => Promise.resolve());
+    const running = { id: "run-example", status: "running" } as const;
+    const { rerender } = render(
+      <Composer {...defaults} onStop={onStop} run={running} />,
+    );
+    const button = screen.getByRole("button", { name: "Stop" });
+    button.focus();
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.blur(button);
+    rerender(
+      <Composer {...defaults} onStop={onStop} run={running} cancelling />,
+    );
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    away.mockRestore();
+  });
+});
+
+// WEB-U-579: a message sent from the box while the agent works natively disabled the box while it was sent, so the focus
+// fell to the page and the person couldn't type on (the owner's rule, 14 Dec 2026: keep the focus unless the person
+// moves away). While the box has the focus it stays focusable, read-only and says it's unavailable; not focused, it is
+// disabled as before.
+describe("WEB-U-579 the box keeps the keyboard's focus while a message is sent or it waits", () => {
+  const running: Transcript["run"] = { id: "run-1", status: "running" };
+  const held: HeldMessages = {
+    held: [],
+    dropped: [],
+    me: "u-me",
+    canCancel: () => true,
+    notice: null,
+    onCancel: vi.fn(),
+    onSendAgain: vi.fn(),
+  };
+
+  it("keeps the focus through the send, then takes typing again", async () => {
+    const onSend = vi.fn(() => Promise.resolve(true));
+    const props = { ...defaults, run: running, onSend, held };
+    const { rerender } = render(<Composer {...props} />);
+    const input = screen.getByRole("textbox", { name: "Message" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "Also list the tests." } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledExactlyOnceWith("Also list the tests."),
+    );
+    rerender(<Composer {...props} sending />);
+    expect(input).toHaveFocus();
+    expect(input).not.toBeDisabled();
+    expect(input).toHaveAttribute("readonly");
+    expect(input).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledOnce();
+    rerender(<Composer {...props} />);
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveAttribute("readonly");
+    expect(input).not.toHaveAttribute("aria-disabled");
+    fireEvent.change(input, { target: { value: "And the README." } });
+    expect(input).toHaveValue("And the README.");
+  });
+
+  it("keeps it when the window loses the focus meanwhile, and gives it back", () => {
+    const { rerender } = render(
+      <Composer {...defaults} run={running} held={held} />,
+    );
+    const input = screen.getByRole("textbox", { name: "Message" });
+    input.focus();
+    rerender(<Composer {...defaults} run={running} held={held} sending />);
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      fireEvent.blur(input);
+      expect(input).not.toBeDisabled();
+      expect(input).toHaveAttribute("readonly");
+    } finally {
+      away.mockRestore();
+    }
+  });
+
+  it("takes the focus back from Send after this", async () => {
+    const onSend = vi.fn(() => Promise.resolve(true));
+    render(
+      <Composer {...defaults} run={running} held={held} onSend={onSend} />,
+    );
+    const input = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(input, { target: { value: "Also list the tests." } });
+    const after = screen.getByRole("button", { name: "Send after this" });
+    after.focus();
+    fireEvent.click(after);
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(input).toHaveFocus();
+  });
+
+  // Every waiting state keeps a focused box focused too (decided on 15 Dec 2026, by the same rule): queued for a slot,
+  // starting, and a run with no held messages. The reason stays the box's description, as before.
+  const waits: [
+    string,
+    Partial<Parameters<typeof Composer>[0]>,
+    keyof typeof en.messages,
+  ][] = [
+    [
+      "queued for a slot",
+      { run: { id: "run-1", status: "queued" } },
+      "composer.replyOnceStarted",
+    ],
+    ["starting", { sandbox: "creating" }, "composer.starting"],
+    ["working with no held messages", { run: running }, "composer.running"],
+  ];
+  for (const [state, wait, key] of waits) {
+    it(`keeps a focused box focused while ${state}, read-only and saying why`, () => {
+      const onSend = vi.fn(() => Promise.resolve(true));
+      const { rerender } = render(<Composer {...defaults} onSend={onSend} />);
+      const input = screen.getByRole("textbox", { name: "Message" });
+      input.focus();
+      fireEvent.change(input, { target: { value: "Also list the tests." } });
+      rerender(<Composer {...defaults} onSend={onSend} {...wait} />);
+      expect(input).toHaveFocus();
+      expect(input).not.toBeDisabled();
+      expect(input).toHaveAttribute("readonly");
+      expect(input).toHaveAttribute("aria-disabled", "true");
+      expect(input).toHaveAccessibleDescription(en.messages[key]);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSend).not.toHaveBeenCalled();
+      rerender(<Composer {...defaults} onSend={onSend} />);
+      expect(input).toHaveFocus();
+      expect(input).not.toHaveAttribute("readonly");
+      expect(input).not.toHaveAttribute("aria-disabled");
+    });
+
+    it(`disables a box that isn't focused while ${state}, as before`, () => {
+      render(<Composer {...defaults} {...wait} />);
+      const input = screen.getByRole("textbox", { name: "Message" });
+      expect(input).toBeDisabled();
+      expect(input).not.toHaveAttribute("aria-disabled");
+      expect(input).toHaveAccessibleDescription(en.messages[key]);
+    });
+
+    it(`keeps it while ${state} when the window loses the focus, and disables it once the person moves away`, () => {
+      const { rerender } = render(<Composer {...defaults} />);
+      const input = screen.getByRole("textbox", { name: "Message" });
+      input.focus();
+      rerender(<Composer {...defaults} {...wait} />);
+      const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      try {
+        fireEvent.blur(input);
+        expect(input).not.toBeDisabled();
+        expect(input).toHaveAttribute("readonly");
+      } finally {
+        away.mockRestore();
+      }
+      fireEvent.blur(input);
+      expect(input).toBeDisabled();
+      expect(input).not.toHaveAttribute("aria-disabled");
+    });
+  }
+
+  it("is disabled as before once the focus moves away", () => {
+    const { rerender } = render(
+      <Composer {...defaults} run={running} held={held} />,
+    );
+    const input = screen.getByRole("textbox", { name: "Message" });
+    input.focus();
+    rerender(<Composer {...defaults} run={running} held={held} sending />);
+    expect(input).not.toBeDisabled();
+    fireEvent.blur(input);
+    expect(input).toBeDisabled();
   });
 });
 
@@ -581,6 +811,85 @@ describe("WEB-U-563 Send now on a waiting message", () => {
     expect(
       within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
     ).toBeVisible();
+  });
+
+  // WEB-U-273 (decided on 15 Dec 2026): pressed from the keyboard, Send now keeps the focus while the stop it asked for
+  // is on its way, instead of a native disabled that drops it to the page.
+  it("keeps the focus while the stop it asked for is on its way", () => {
+    const onSendNow = vi.fn();
+    const props = {
+      ...defaults,
+      run: running,
+      held: held({ held: [waiting("1", "Skip that step.")], onSendNow }),
+    };
+    const { rerender } = render(<Composer {...props} />);
+    const now = screen.getByRole("button", { name: "Send now" });
+    now.focus();
+    fireEvent.click(now);
+    rerender(<Composer {...props} cancelling />);
+    expect(now).toHaveFocus();
+    expect(now).not.toBeDisabled();
+    expect(now).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(now);
+    expect(onSendNow).toHaveBeenCalledOnce();
+    // The window losing the focus isn't moving away; the person moving away is.
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.blur(now);
+    away.mockRestore();
+    rerender(<Composer {...props} cancelling />);
+    expect(now).toHaveAttribute("aria-disabled", "true");
+    fireEvent.blur(now);
+    expect(now).toBeDisabled();
+    expect(now).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("hands the focus to the box, in its kept form, when the stop starts the task again", () => {
+    const props = {
+      ...defaults,
+      run: running,
+      held: held({ held: [waiting("1", "Skip that step.")] }),
+    };
+    const { rerender } = render(<Composer {...props} />);
+    const now = screen.getByRole("button", { name: "Send now" });
+    now.focus();
+    rerender(<Composer {...props} cancelling />);
+    expect(now).toHaveFocus();
+    // Stopped, the held message goes out as the next turn, which waits for a slot: the box would be disabled.
+    rerender(<Composer {...props} run={{ id: "run-2", status: "queued" }} />);
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveFocus();
+    expect(box).not.toBeDisabled();
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    expect(box).toHaveAttribute("readonly");
+  });
+
+  it("doesn't put the focus in the box on a touch screen, where it would open the keyboard", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(pointer: coarse)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      const props = {
+        ...defaults,
+        run: running,
+        held: held({ held: [waiting("1", "Skip that step.")] }),
+      };
+      const { rerender } = render(<Composer {...props} />);
+      screen.getByRole("button", { name: "Send now" }).focus();
+      rerender(<Composer {...props} run={{ id: null, status: "idle" }} />);
+      expect(
+        screen.getByRole("textbox", { name: "Message" }),
+      ).not.toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is disabled while a stop is on its way", () => {

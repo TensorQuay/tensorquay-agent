@@ -225,8 +225,8 @@ export function WorkspacesPage() {
     },
     onEnd: () => setRenaming(null),
   });
-  async function fork(source: Workspace, name: string, signal: AbortSignal) {
-    const copy = await api.forkWorkspace(source.id, { name }, signal);
+  async function fork(source: Workspace, name: string) {
+    const copy = await api.forkWorkspace(source.id, { name });
     prepend(copy);
     toastStore.push({
       tone: "success",
@@ -359,8 +359,8 @@ export function WorkspacesPage() {
         <NameDialog
           title={t("workspaces.new")}
           confirm={t("workspaces.create")}
-          onSubmit={async (name, signal) => {
-            const created = await api.createWorkspace({ name }, signal);
+          onSubmit={async (name) => {
+            const created = await api.createWorkspace({ name });
             prepend(created);
           }}
           onClose={() => setOpen(null)}
@@ -375,7 +375,7 @@ export function WorkspacesPage() {
             name: workspaceName(open.workspace, t),
           })}
           confirm={t("workspaces.fork")}
-          onSubmit={(name, signal) => fork(open.workspace, name, signal)}
+          onSubmit={(name) => fork(open.workspace, name)}
           onClose={() => setOpen(null)}
         >
           <p className="muted">{t("workspaces.forkIntro")}</p>

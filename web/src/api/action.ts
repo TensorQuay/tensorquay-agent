@@ -25,6 +25,10 @@ export type ActionOperation =
   | "screenSignOut"
   | "stopWatchers";
 
+/** What a person may ask for just before they close the tab; up to this body, for a browser keeps 64 KiB in all. */
+const LASTING = /^(message|cancel|sendNow)$/;
+const LASTING_MAX = 8000;
+
 /** One user intent owns one immutable body and key, including automatic and explicit retries. */
 export class Action<T = ActionResult> {
   private readonly key = newActionKey();
@@ -44,6 +48,8 @@ export class Action<T = ActionResult> {
           parameters: this.parameters,
           body: this.body,
           key: this.key,
+          keepalive:
+            this.body.length <= LASTING_MAX && LASTING.test(this.operation),
           signal,
         });
       } catch (error) {

@@ -4,40 +4,41 @@ import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "./error";
 
-/** Owns one bounded UI request and aborts it when its component leaves the page. */
+/**
+ * Owns one bounded UI request. What a person asked for goes on when they leave the page, and its answer is told as ever,
+ * so what other pages show is refreshed; only what moves the reader asks `left` first (WEB-U-625).
+ */
 export function useRequest() {
-  const active = useRef<AbortController | null>(null);
+  const active = useRef(false);
+  const gone = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  useEffect(
-    () => () => {
-      active.current?.abort();
-    },
-    [],
-  );
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   async function run<T>(
-    request: (signal: AbortSignal) => Promise<T>,
-  ): Promise<{ ok: true; value: T } | { ok: false }> {
+    request: () => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; error?: Error }> {
     if (active.current) return { ok: false };
-    const controller = new AbortController();
-    active.current = controller;
+    active.current = true;
     setPending(true);
     setError(null);
     try {
-      const value = await request(controller.signal);
-      return controller.signal.aborted ? { ok: false } : { ok: true, value };
+      return { ok: true, value: await request() };
     } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(
-          cause instanceof Error
-            ? cause
-            : new ApiError(0, "request_failed", "The request failed."), // copy-lint: not user copy
-        );
-      return { ok: false };
+      const error =
+        cause instanceof Error
+          ? cause
+          : new ApiError(0, "request_failed", "The request failed."); // copy-lint: not user copy
+      setError(error);
+      return { ok: false, error };
     } finally {
-      active.current = null;
-      if (!controller.signal.aborted) setPending(false);
+      active.current = false;
+      setPending(false);
     }
   }
-  return { run, pending, error };
+  return { run, pending, error, left: () => gone.current };
 }

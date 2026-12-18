@@ -390,6 +390,8 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
       {typeof panel === "object" && panel !== null && (
         <ChannelThread
           seq={panel.thread}
+          channel={id}
+          account={viewer?.id}
           messages={log.messages}
           members={members.data?.items ?? []}
           fileHref={fileHref}
@@ -417,6 +419,8 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
       <div className="channel-composer-dock">
         <ChannelComposer
           key={draft.n}
+          name={`channel:${id}`}
+          account={viewer?.id}
           initialText={draft.text}
           focusBox={firstStep || draft.n > 0}
           memberRole={item.role}

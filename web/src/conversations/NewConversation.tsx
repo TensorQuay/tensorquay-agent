@@ -17,6 +17,7 @@ import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
 import { IconAction } from "../ui/IconAction";
 import { MenuButton } from "../ui/MenuButton";
+import { useUnsent } from "../unsent/use-unsent";
 import { useWorkspaces } from "../workspaces/use-workspaces";
 import { workspaceName } from "../workspaces/workspace-state";
 import { WorkspacePicker } from "../workspaces/WorkspacePicker";
@@ -157,6 +158,16 @@ export function NewConversation({
       });
   }, [action, attachments, held, loading, ready]);
   const shown = action.text ?? held;
+  const filesLost = useUnsent({
+    name: "new",
+    account: session.data?.id,
+    // A prompt held for the catalogues hasn't been sent.
+    text: draft || (held ?? ""),
+    setText: setDraft,
+    sending: action.pending ? (action.text ?? "") : null,
+    making: action.making,
+    files: attachments.items.length > 0,
+  });
   // The UI standard's composer on New task: the model and environment are its pickers; a workspace and an
   // agent profile come from its "+" as chips, each opening its picker at once and going back to the default by its ×.
   const id = useId();
@@ -238,6 +249,7 @@ export function NewConversation({
           initial={!shown}
           keyHint={noTasksYet}
           attachments={attachments}
+          filesLost={filesLost}
           value={draft}
           onChange={setDraft}
           run={{ id: null, status: "idle" }}

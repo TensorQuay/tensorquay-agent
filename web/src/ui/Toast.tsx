@@ -45,6 +45,7 @@ export function Toast({
             size={16}
           />
           <span className="toast-message">{entry.message}</span>
+          {entry.link}
           {entry.action && (
             <Button variant="ghost" onClick={entry.action.onClick}>
               {entry.action.label}

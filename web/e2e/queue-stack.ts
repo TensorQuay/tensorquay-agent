@@ -137,7 +137,11 @@ export async function queuedPrompt(page: Page, suffix: string) {
   await expect(page.getByLabel("Run status")).toHaveText(
     "Waiting for a free slot · next",
   );
-  await expect(input).toBeDisabled();
+  // Sent with Enter, the box keeps the focus while the task waits, on New task's first message too (WEB-U-579):
+  // read-only and aria-disabled, not natively disabled.
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-disabled", "true");
+  await expect(input).toHaveJSProperty("disabled", false);
   await expect(input).toHaveAttribute("placeholder", "Reply…");
   // WEB-U-161: the waiting is said once, in the header; the composer says what to do.
   await expect(page.getByText("You can reply once it starts.")).toHaveCount(1);
@@ -157,7 +161,8 @@ export async function queuedPrompt(page: Page, suffix: string) {
   await expect(page.getByLabel("Run status")).toHaveText(
     "Waiting for a free slot · next",
   );
-  await expect(input).toBeDisabled();
+  // After the reload the box has no focus: natively disabled.
+  await expect(input).toHaveJSProperty("disabled", true);
   await expect(page.getByText(/Send a message to begin/)).toHaveCount(0);
   return new URL(page.url()).pathname.split("/").at(-1) ?? "";
 }

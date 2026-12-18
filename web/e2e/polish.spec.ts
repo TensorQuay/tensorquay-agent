@@ -197,14 +197,16 @@ for (const width of [1024, 1440])
           ),
       ).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Retry message" }),
+        page.getByRole("button", { name: "Send again" }),
       ).toBeVisible();
-      await expect(input).toHaveValue("Fail before starting");
+      await expect(input).toHaveValue("");
       await expect(page.getByLabel("Run status")).toHaveText(
         "Not sent. The agent stopped while starting. Send a message to try again; if it happens again, ask an administrator to rebuild the environment.",
       );
       await expect(
-        page.getByRole("article", { name: "Your message" }).getByRole("alert"),
+        page
+          .getByRole("article", { name: "Your message" })
+          .getByText("Not sent."),
       ).toHaveCSS(
         "font-family",
         await page

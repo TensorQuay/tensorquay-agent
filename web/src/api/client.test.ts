@@ -180,6 +180,7 @@ describe("typed JSON requests", () => {
     });
     expect(redirect).toHaveBeenCalledWith(
       `/login?next=${encodeURIComponent(`/c/${conversationId}?view=latest`)}`,
+      "me",
     );
   });
 

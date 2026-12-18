@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import type { Conversation } from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
+import { UNSENT_KEY } from "../unsent/boxes";
 
 import { DeleteConversation } from "./DeleteConversation";
 
@@ -62,12 +63,32 @@ describe("WEB-U-007 deleting a task", () => {
     );
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
     // A task that leads no team is deleted alone (ADR-0034 S6: with_helpers only for a lead with helpers).
-    expect(remove).toHaveBeenCalledWith(
-      conversationId,
-      expect.any(AbortSignal),
-      false,
-    );
+    expect(remove).toHaveBeenCalledWith(conversationId, undefined, false);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] });
+  });
+
+  it("takes the text along that was written in the task and not sent (WEB-U-623)", async () => {
+    vi.spyOn(api, "deleteConversation").mockResolvedValue(undefined);
+    const text = {
+      account: "ana",
+      text: "Order 12 oak chairs.",
+      files: false,
+      mode: "",
+      at: Date.now(),
+    };
+    const name = `task:${conversationId}`;
+    sessionStorage.setItem(
+      UNSENT_KEY,
+      JSON.stringify({ [name]: text, "task:2": text }),
+    );
+    const { onClose, dialog } = show();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete task" }),
+    );
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    const stored = sessionStorage.getItem(UNSENT_KEY);
+    expect(JSON.parse(stored ?? "")).toEqual({ "task:2": text });
+    sessionStorage.clear();
   });
 
   it("cannot be dismissed while the deletion is under way", () => {

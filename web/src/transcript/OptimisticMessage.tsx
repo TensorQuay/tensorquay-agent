@@ -11,6 +11,8 @@ export function OptimisticMessage({
   status = "sending",
   onRetry,
   onCancel,
+  files,
+  onDismiss,
 }: {
   text: string;
   failed?: boolean;
@@ -19,16 +21,25 @@ export function OptimisticMessage({
   onRetry?: () => void;
   /** Takes back a message still waiting for a slot or for its sandbox (WEB-U-167). */
   onCancel?: () => void;
+  /** The gateway's own record of a message that wasn't sent (WEB-U-637): the files that go with it. */
+  files?: readonly string[];
+  /** Takes that record away. */
+  onDismiss?: (() => void) | undefined;
 }) {
   const t = useT();
   return (
     <article className="user-message" aria-label={t("prompt.yours")}>
       <p className="message-text">{text}</p>
+      {files && files.length > 0 && (
+        <p className="type-small muted">
+          {files.map((path) => path.split("/").at(-1)).join(", ")}
+        </p>
+      )}
       {/* Waiting for a free slot is said once, in the header (WEB-U-161): the message adds no line of its own. */}
       {(failed || status !== "queued") && (
         <p
           className={failed ? "type-small muted" : "type-label muted"}
-          role={failed ? "alert" : undefined}
+          role={failed && !files ? "alert" : undefined}
         >
           {failed
             ? notSentMessage(message, t)
@@ -37,7 +48,12 @@ export function OptimisticMessage({
       )}
       {failed && onRetry && (
         <Button variant="ghost" onClick={onRetry}>
-          {t("prompt.retry")}
+          {t(files ? "composer.sendAgain" : "prompt.retry")}
+        </Button>
+      )}
+      {onDismiss && (
+        <Button variant="ghost" onClick={onDismiss}>
+          {t("composer.dismiss")}
         </Button>
       )}
       {!failed && onCancel && (

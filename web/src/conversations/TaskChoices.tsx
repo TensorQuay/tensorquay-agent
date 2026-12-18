@@ -101,7 +101,7 @@ function Choices({
     ? t("picker.setByProfile", { name: profile.display_name })
     : undefined;
   async function update(body: PatchConversation) {
-    const result = await request.run(async (signal) => {
+    const result = await request.run(async () => {
       const fingerprint = JSON.stringify(body);
       if (action.current?.fingerprint !== fingerprint)
         action.current = {
@@ -110,7 +110,7 @@ function Choices({
           request: api.updateConversation(conversation.id, body),
         };
       try {
-        return await action.current.request.execute(signal);
+        return await action.current.request.execute();
       } catch (error) {
         if (error instanceof ApiError && error.code === "run_active")
           throw new Error(t("controls.modelRunActive"));

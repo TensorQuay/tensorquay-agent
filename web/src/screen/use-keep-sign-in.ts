@@ -42,7 +42,7 @@ export function useKeepSignIn(conversation: Conversation): KeepSignIn {
       });
       const sent = action.current;
       void request
-        .run((signal) => sent.execute(signal))
+        .run(() => sent.execute())
         .then((result) => {
           if (!result.ok) return;
           cache.setQueryData(["conversation", conversation.id], result.value);

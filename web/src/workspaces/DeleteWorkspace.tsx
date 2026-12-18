@@ -67,8 +67,8 @@ export function DeleteWorkspace({
     );
   const withTasks = plan.kind === "withTasks";
   async function remove() {
-    const result = await request.run((signal) =>
-      api.deleteWorkspace(workspace.id, withTasks, signal),
+    const result = await request.run(() =>
+      api.deleteWorkspace(workspace.id, withTasks),
     );
     if (!result.ok) return;
     if (taskFilter.current()?.id === workspace.id) taskFilter.clear();
@@ -85,7 +85,7 @@ export function DeleteWorkspace({
         ? cache.invalidateQueries({ queryKey: ["conversations"] })
         : null,
     ]);
-    onDeleted?.();
+    if (!request.left()) onDeleted?.();
     onClose();
   }
   return (

@@ -111,6 +111,56 @@ Docker reports `container with given ID already exists`, or an old database proc
 one. The deployment README in `deploy/`, under "After the Docker daemon was killed", lists the steps. Stop an old
 database gently before anything else, and check it before you start the stack.
 
+## HTTPS for people's browsers
+The gateway listens on its own computer only. For people on other computers, a web server in front of it (a reverse
+proxy, such as Caddy or nginx) answers with HTTPS, and `public_origin` in `gateway.toml` is the address they type.
+Their browsers must trust that server's certificate. There are three ways, the best first.
+
+1. A public certificate. Give the server a name in a domain you own, such as `agent.example.com`, and let the
+   proxy get a certificate for it. The server needn't be reachable from the internet: with the [DNS
+   challenge](https://caddyserver.com/docs/automatic-https#dns-challenge) it is enough that the proxy may change the
+   domain's DNS records. Nothing is needed on anyone's computer.
+2. Your own authority, trusted on each computer. Use this for a server with only an address on the office network.
+   With `tls internal`, Caddy makes a certificate authority that lasts ten years, and signs the server's certificate
+   with it. That certificate lasts 12 hours and Caddy replaces it by itself:
+
+   ```
+   {
+   	default_sni 192.0.2.20
+   }
+   https://192.0.2.20 {
+   	tls internal
+   	reverse_proxy localhost:8080
+   }
+   ```
+
+   Copy the authority's certificate, `pki/authorities/local/root.crt` in Caddy's data directory, to each computer.
+   Never copy `root.key` beside it: whoever has that can pretend to be any web site to these computers.
+
+   - Mac: open Keychain Access (Spotlight finds it), choose the System keychain and drag `root.crt` onto
+     it. Double-click the certificate, open Trust and set When using this certificate to Always Trust
+     ([Apple's
+     steps](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac)).
+   - Windows: in a command window opened as administrator, `certutil -addstore Root root.crt`. With a domain, a
+     group policy does it for every computer.
+   - Chrome on Linux: `certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "office proxy" -i root.crt`, as the person
+     who uses it (`certutil` is in `libnss3-tools` on Debian and Ubuntu).
+   - Firefox has a list of its own; see [Mozilla's
+     page](https://support.mozilla.org/kb/setting-certificate-authorities-firefox).
+
+   Close the browser and open it again. Keep Caddy's data directory when you move or rebuild the proxy: without it
+   Caddy makes a new authority, and every computer needs the new one.
+3. Accepting the warning. People can tell the browser to go on, but it is the weakest way: nobody can then tell
+   your server from another one that answers in its place. It also comes back. The browser remembers the one
+   certificate that was accepted, Chrome for a week, so a warning returns then, and each time the proxy replaces its
+   certificate, which `tls internal` does several times a day.
+
+When a certificate is replaced and nobody trusts its authority, a page that is already open can't reach the server
+any more, and it can't show the browser's warning either. After a while it says "The server hasn't answered for a
+while" and offers **Reload the page**. The reload shows the browser's own warning. Whoever accepts it is back in the
+task, with the text not sent yet still in the message box. Seeing this again and again means it's time for the first
+or the second way.
+
 ## The certificate authority for keys to web addresses
 Tasks use keys for web addresses without seeing them (ADR-0037): for a keyed address the gateway's proxy answers the
 task with a certificate from the install's own certificate authority, which only sandboxes trust, never people's

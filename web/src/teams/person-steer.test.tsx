@@ -79,6 +79,14 @@ describe("WEB-U-402 a message to a leading lead goes at its next check of the te
     expect(
       within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
     ).toBeInTheDocument();
+    // WEB-E2E-177: the message's own words stand apart in the team's sentence too, so a phone gives them their lines.
+    for (const [item, words] of [
+      [mine, "Add MySQL."],
+      [theirs, "Skip SQLite."],
+    ] as const)
+      expect(
+        (item as HTMLElement).querySelector(".composer-queued-text"),
+      ).toHaveTextContent(new RegExp(`^${words}$`));
   });
 
   it("shows the team's copy as told to the lead", () => {

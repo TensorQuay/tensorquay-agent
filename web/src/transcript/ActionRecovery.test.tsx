@@ -233,7 +233,10 @@ describe("WEB-U-001 accepted action failure recovery", () => {
   });
 
   it("keeps the same retry key after uncertain network delivery", async () => {
-    fetch.mockRejectedValueOnce(new Error("Lost response"));
+    // The page asks once more by itself (WEB-U-625).
+    fetch
+      .mockRejectedValueOnce(new Error("Lost response"))
+      .mockRejectedValueOnce(new Error("Lost response"));
     page();
     fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
       target: { value: "Keep this message" },
@@ -243,14 +246,14 @@ describe("WEB-U-001 accepted action failure recovery", () => {
       screen.getByRole("article", { name: "Your message" }),
     ).findByText(/Not sent\. The connection was lost/);
     fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(""),
     );
     expect(
       new Headers(fetch.mock.calls[0]?.[1]?.headers).get("idempotency-key"),
     ).toBe(
-      new Headers(fetch.mock.calls[1]?.[1]?.headers).get("idempotency-key"),
+      new Headers(fetch.mock.calls[2]?.[1]?.headers).get("idempotency-key"),
     );
   });
   it("retains a failure that arrives before the accepted HTTP response", async () => {
@@ -296,9 +299,8 @@ describe("WEB-U-001 accepted action failure recovery", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Sending" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
-      "Keep the failed prompt",
-    );
+    // The gateway has it, and lists it on its card (WEB-U-637): the box has no second one.
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
   });
   it.each([
     [
@@ -314,7 +316,7 @@ describe("WEB-U-001 accepted action failure recovery", () => {
       "An action couldn't be completed. Send the message again in a moment.",
     ],
   ] as const)(
-    "leaves Sending on %s, restores the draft and gives a new retry key",
+    "leaves Sending on %s, keeps the text in its place and gives a new retry key",
     async (code, copy) => {
       const update = page();
       fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
@@ -347,8 +349,9 @@ describe("WEB-U-001 accepted action failure recovery", () => {
       expect(screen.queryByText(/The environment could not start/)).toBeNull();
       expect(screen.queryByText(/Internal sandbox/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Sending" })).toBeNull();
+      // The gateway keeps a message whose environment didn't start, and lists it on its card (WEB-U-637).
       expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
-        "Keep this message",
+        code === "action_failed" ? "Keep this message" : "",
       );
       fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));

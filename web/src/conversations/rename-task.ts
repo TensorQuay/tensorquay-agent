@@ -14,8 +14,8 @@ export function useRenameTask(conversation: Conversation) {
   const request = useRequest();
   const t = useT();
   return async (title: string) => {
-    const result = await request.run((signal) =>
-      api.updateConversation(conversation.id, { title }).execute(signal),
+    const result = await request.run(() =>
+      api.updateConversation(conversation.id, { title }).execute(),
     );
     if (!result.ok) {
       toastStore.push({ tone: "error", message: t("list.renameFailed") });

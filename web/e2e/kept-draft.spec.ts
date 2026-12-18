@@ -1,0 +1,129 @@
+import { PRICING } from "./channel-page";
+import { createConversation, signIn } from "./session";
+import { expect, test, type Page } from "./test";
+
+const TEXT =
+  "Order 12 oak chairs for the Singapore shop.\nDeliver before Friday.";
+const message = (page: Page) =>
+  page.getByRole("textbox", { name: "Message", exact: true });
+const stored = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("tensorquay-unsent"));
+/** To another page inside the app, as a click on a link of it does. */
+async function newTask(page: Page) {
+  if (page.viewportSize()?.width === 320)
+    await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "New task" }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(message(page)).toBeEnabled();
+}
+
+// WEB-E2E-184: what a person wrote and hasn't sent is there again when they come back to it, in the same tab (found
+// on 16 Dec 2026: another task and back, the browser's Back and a reload each emptied the box without a word).
+for (const width of [320, 1280])
+  test.describe(`WEB-E2E-184 a text stays until it is sent (${String(width)} px)`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test("in a task: New task and Back, a reload, and not once it was sent", async ({
+      page,
+    }) => {
+      await signIn(page);
+      const task = await createConversation(page);
+      await page.goto(task);
+      await message(page).fill(TEXT);
+      await newTask(page);
+      await expect(message(page)).toHaveValue("");
+      await message(page).fill("Another task.");
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${task}$`));
+      await expect(message(page)).toHaveValue(TEXT);
+      await page.reload();
+      await expect(message(page)).toHaveValue(TEXT);
+      await newTask(page);
+      await expect(message(page)).toHaveValue("Another task.");
+      await page.goto(task);
+      await expect(message(page)).toHaveValue(TEXT);
+
+      await message(page).press("Enter");
+      await expect(message(page)).toHaveValue("");
+      await page.reload();
+      await expect(
+        page.getByText("Order 12 oak chairs for the Singapore shop."),
+      ).toBeVisible();
+      await expect(message(page)).toBeEnabled();
+      await expect(message(page)).toHaveValue("");
+      expect(await stored(page)).not.toContain("oak chairs");
+    });
+
+    test("a reload right after Enter shows the text once, in the task", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto(await createConversation(page));
+      await message(page).fill(TEXT);
+      const asked = page.waitForRequest(
+        (one) => one.method() === "POST" && one.url().endsWith("/messages"),
+      );
+      await message(page).press("Enter");
+      await asked;
+      await page.reload();
+      await expect(message(page)).toBeEnabled();
+      await expect(page.getByText("Deliver before Friday.")).toHaveCount(1);
+      await expect(message(page)).toHaveValue("");
+    });
+
+    test("in a channel", async ({ page }) => {
+      await signIn(page);
+      await page.goto(PRICING);
+      const post = page.getByLabel("Post to the channel").getByRole("textbox");
+      await post.fill(TEXT);
+      await newTask(page);
+      await page.goBack();
+      await expect(post).toHaveValue(TEXT);
+      await page.reload();
+      await expect(post).toHaveValue(TEXT);
+    });
+  });
+
+test("WEB-E2E-184 New task pressed on New task starts over, also after a reload", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/");
+  await message(page).fill(TEXT);
+  await page.reload();
+  await expect(message(page)).toHaveValue(TEXT);
+  await newTask(page);
+  await expect(message(page)).toHaveValue("");
+  await page.reload();
+  await expect(message(page)).toBeFocused();
+  await expect(message(page)).toHaveValue("");
+});
+
+test("WEB-E2E-184 two windows keep their own text, and a deleted task keeps none", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  const task = await createConversation(page);
+  await page.goto(task);
+  const other = await context.newPage();
+  await other.goto(task);
+  await message(page).fill(TEXT);
+  await message(other).fill("Only here.");
+  await page.reload();
+  await other.reload();
+  await expect(message(page)).toHaveValue(TEXT);
+  await expect(message(other)).toHaveValue("Only here.");
+
+  // The header's own menu holds Delete on a phone's width.
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole("button", { name: /^More actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Delete task" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete task" })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(message(page)).toBeEnabled();
+  expect(await stored(page)).toBeNull();
+});

@@ -40,6 +40,11 @@ your first message; after the first answer it gets a short name of a few words, 
 title in the task header (or choose **Rename task** in its … menu, or in the task's menu in the sidebar) and type a new one: Enter or
 clicking elsewhere saves it, Escape keeps the old one. A name you choose stays.
 
+Text you haven't sent stays in its message box while this browser tab is open, for up to 12 hours: you can open another
+task and come back, or reload the page. If you're signed out while you write, sign in again in the same tab and it's
+there. Attached files aren't kept, and **Sign out** removes the text. To start over on New task with an empty box,
+choose **New task** again.
+
 If the page says "No model routes are available. Ask your administrator to configure one." or "No environments are
 available. Ask your administrator to configure one.", ask your administrator. An administrator is shown where to fix it
 instead: "No model routes are set up yet: add one in Settings › Administration › Models.", with **Add a model route**,
@@ -67,7 +72,7 @@ The run status in the header, beside the task's title, says what is happening in
 |---|---|
 | **Ready** | Nothing is running; send a message to start |
 | **Sending…** | Your message is on its way |
-| **Not sent. …** | Your message didn't reach the task; it says what happened and what to do, and your text stays in the message box to send again |
+| **Not sent. …** | Your message didn't reach the task; it says what happened and what to do. Your text stays in the message box to send again. When the environment couldn't start, it stays in the conversation instead, with its files: choose **Send again** or **Dismiss** there |
 | **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room |
 | **Working…** | The agent is working; the elapsed time is shown |
 | **Waiting for a free slot** | The installation is busy; your run starts when an environment is free, and the status says how many are ahead |
@@ -112,6 +117,12 @@ route's **Max output** above its current limit in **Settings**, **Models**.
 While the agent works, the send button becomes **Stop**. Choose it to end the current run at once. You can send another
 message afterwards.
 
+You don't have to wait on the page: a message, **Stop** and **Send now** go through even if you open another page,
+reload this one or close the tab at once. Keep the tab open in two cases, though other pages are fine: until a new
+task has opened, and until a very long message (more than about 8,000 characters) is sent. If **Stop** or **Send now**
+fails after you left, a notice says so, with a link back to the task. A message that can't be sent after you left is
+back in its message box, and a notice says so too.
+
 You can also write your next message while the agent works: choose **Send after this** (or press Enter). It waits until
 the agent finishes, and the message box lists it; if several wait, they go together as one message. You, or the task's
 owner, can **Cancel** it until then. To send it without waiting, choose **Send now** beside it: the run stops, as
@@ -155,6 +166,10 @@ for the model's answer starts over, because that answer is lost with the restart
 "The connection to the server dropped for … s, so the model was asked again and this step started over." Once the task
 is done, its summary line counts it ("the connection dropped, retried once"). With a model that thinks for minutes,
 those minutes are spent again; an administrator can see, before restarting, how many tasks would be affected.
+
+If the server gives no answer at all for 8 seconds, a notice says so and offers **Reload the page**. It goes by itself once
+the server answers again. If it stays, reload: your browser then shows what is wrong, for example that it doesn't trust the
+server's certificate any more, which an open page can't show. A message you haven't sent yet is still there afterwards.
 
 ## Running without a GPU
 A local model on a computer without a suitable GPU works, slowly: the model server runs it on the processor. Measured on
