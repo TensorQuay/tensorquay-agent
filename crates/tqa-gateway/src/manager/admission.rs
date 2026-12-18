@@ -152,6 +152,7 @@ impl SandboxManager {
     /// Admits waiting work while slots are free, publishes positions, and evicts one idle sandbox when none is.
     async fn admission_pass(self: &Arc<Self>) -> Result<(), GatewayError> {
         let _pass = self.admission.pass.lock().await;
+        self.begin_unbegun().await?;
         let engines = self.enabled_engines();
         self.fail_missing_engines(&engines).await?;
         let waiting = self.waiting(&engines).await?;

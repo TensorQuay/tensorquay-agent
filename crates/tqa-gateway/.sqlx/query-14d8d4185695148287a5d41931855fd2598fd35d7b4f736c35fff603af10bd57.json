@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.conversation_id FROM sandbox_instances s WHERE s.phase='starting' AND (s.created_at<CURRENT_TIMESTAMP-interval '10 seconds' OR EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id AND i.execution_status='queued'))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sandbox_instances",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "14d8d4185695148287a5d41931855fd2598fd35d7b4f736c35fff603af10bd57"
+}

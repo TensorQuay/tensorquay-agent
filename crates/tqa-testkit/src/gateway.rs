@@ -100,6 +100,8 @@ struct Data {
     tasks: Option<Vec<serde_json::Value>>,
     /// The task messages taken, in order.
     task_sends: Vec<TaskSend>,
+    /// While set, a task message is refused `429 task_messages_limit` with this `Retry-After` in seconds.
+    task_messages_limit: Option<u64>,
     /// The answers `POST /relay/d/{engine}/v1/{point}` gives in order; with none left it answers 503.
     decisions: VecDeque<tqa_types::decision_v1::Response>,
     /// While the store is stalled, the runtime's frames read meanwhile, unrecorded and in order (`set_store_stalled`).
@@ -175,6 +177,7 @@ impl FakeGateway {
                 team_role: RoleRoute::Absent,
                 tasks: None,
                 task_sends: Vec::new(),
+                task_messages_limit: None,
                 decisions: VecDeque::new(),
                 stalled: None,
             }),
@@ -233,6 +236,15 @@ impl FakeGateway {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .tasks = tasks;
+    }
+    /// While `Some(seconds)`, a task message is refused as the gateway refuses one past the task's hourly number:
+    /// `429 task_messages_limit` with `Retry-After: seconds` (ADR-0042).
+    pub fn set_task_messages_limit(&self, retry_after: Option<u64>) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .task_messages_limit = retry_after;
     }
     /// The task messages the fake took, in order.
     #[must_use]

@@ -61,6 +61,16 @@ impl Scripted {
 
 #[async_trait]
 impl FrameSink for Scripted {
+    async fn already_stored(
+        &self,
+        _: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError> {
+        Ok(super::leading_stored(
+            &self.frames.lock().map_err(|_| GatewayError::Io)?,
+            part,
+        ))
+    }
     async fn append(&self, _: &ConversationId, frame: ServerFrame) -> Result<(), GatewayError> {
         *self.attempts.lock().map_err(|_| GatewayError::Io)? += 1;
         let next = self

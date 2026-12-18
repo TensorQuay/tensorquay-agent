@@ -166,6 +166,16 @@ pub(super) async fn task_send(
     if !authenticated {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if let Some(seconds) = data.task_messages_limit {
+        let error = serde_json::json!({"error":{"code":"task_messages_limit",
+            "message":"the task has sent its task messages for this hour"}});
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(axum::http::header::RETRY_AFTER, seconds.to_string())],
+            Json(error),
+        )
+            .into_response();
+    }
     let Some(tasks) = data.tasks.as_ref() else {
         return no_route();
     };

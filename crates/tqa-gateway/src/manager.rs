@@ -20,6 +20,7 @@ pub(crate) use sampler::Usage;
 mod store;
 mod strays;
 mod teardown;
+mod unbegun;
 pub(crate) mod verdict;
 pub(crate) use admission::Stop;
 pub(crate) use store::Admission;

@@ -795,6 +795,19 @@ impl Gateway {
         self.state.events.open_gate().hold(point)
     }
 
+    /// Holds the task's appends at their admission, before their transaction, until the returned hold drops, so a test
+    /// can keep a frame in flight (GW-I-430). There is no endpoint.
+    ///
+    /// # Errors
+    /// The task's stream node can't be made (the live-task cap).
+    #[cfg(feature = "testing")]
+    pub async fn hold_appends(
+        &self,
+        conversation: &tqa_types::ConversationId,
+    ) -> Result<crate::events::AppendHold, GatewayError> {
+        self.state.events.hold_appends(conversation).await
+    }
+
     /// Holds the background purge (`true`) or lets it run, so a test can look at a deleted task or workspace before it
     /// goes; [`Gateway::purge_now`] still runs. There is no endpoint.
     pub fn purge_hold(&self, held: bool) {
@@ -899,8 +912,8 @@ fn start_background(gateway: &Gateway, own_backend: bool) {
     if own_backend {
         start_built_ins(gateway);
         start_engine_checks(gateway);
-        // MicroVMs where new workspaces run: their environments' root filesystems are built (ADR-0006's amendment).
-        crate::environments::rootfs_builds::when_microvms_are_the_default(&gateway.state);
+        // Where tasks start in microVMs, their environments' root filesystems are built (ADR-0006's amendment).
+        crate::environments::rootfs_builds::when_microvms_are_used(&gateway.state);
     }
 }
 

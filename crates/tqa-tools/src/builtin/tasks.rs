@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use std::{fmt::Write as _, future::Future, sync::Arc};
 use tokio_util::sync::CancellationToken;
 use tqa_types::{
-    ConversationId, MAX_TASK_ATTACHMENTS, TaskList, TaskMessage, TaskMessageSent, TaskSummary,
+    ConversationId, MAX_TASK_ATTACHMENTS, MAX_TASK_HOPS, TaskList, TaskMessage, TaskMessageSent,
+    TaskSummary,
 };
 
 /// The two tools' names, which a profile's tool allow-list may name.
@@ -56,7 +57,7 @@ async fn cancellable<T>(
 
 /// What a refusal means for the model, by the gateway's code; any other keeps the gateway's own sentence. A
 /// `not_found` naming a file in `details.path` is that attachment missing from the workspace (GW-I-422), not the task
-/// (TOOL-U-169).
+/// (TOOL-U-169). The hourly limit says when sending works again, from the refusal's `Retry-After` (TOOL-U-170).
 fn words(failure: &ChannelFailure) -> String {
     let file = failure
         .details
@@ -68,10 +69,28 @@ fn words(failure: &ChannelFailure) -> String {
         ),
         ("not_found", None) => "no such task of yours: list_tasks shows your tasks' ids".to_owned(),
         ("own_task", _) => "this is your own task; send to another one".to_owned(),
-        ("hop_limit", _) => "4 agent-to-agent messages in a row: a person's message or a watcher's line starts the count \
-                        again, so finish this exchange yourself"
-            .to_owned(),
+        ("hop_limit", _) => format!(
+            "not sent: tasks may send each other at most {MAX_TASK_HOPS} messages in a row without the person, and this \
+             would be one more. If it answered that task's question, that task is told that no answer comes. Don't send \
+             it again; say in your answer what you would have sent. A person's message or a watcher's line starts the \
+             count again"
+        ),
+        ("task_messages_limit", _) => format!(
+            "this task (yours, not the one you wrote to) has sent its messages to other tasks for this hour, so nothing \
+             was sent; {}. If it answered that task's question, that task is told that no answer comes",
+            failure
+                .retry_after_seconds
+                .map_or_else(|| "try again later".to_owned(), in_minutes)
+        ),
         _ => failure.message.clone(),
+    }
+}
+
+/// "try again in about N minutes", rounded up to a whole minute and never less than one.
+fn in_minutes(seconds: u64) -> String {
+    match seconds.div_ceil(60).max(1) {
+        1 => "try again in about 1 minute".to_owned(),
+        minutes => format!("try again in about {minutes} minutes"),
     }
 }
 

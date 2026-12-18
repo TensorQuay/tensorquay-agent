@@ -39,6 +39,15 @@ pub(crate) trait FrameSink: Send + Sync {
     ) -> Result<bool, GatewayError> {
         Ok(false)
     }
+    /// How many leading frames of `part`, refused as already stored, another append stored exactly as sent and has
+    /// published; 0 for none. Nothing is published or counted: the append that stored them did that (GW-I-430, a
+    /// redial's resend of a frame its old link was still journaling). A journal reads at most a page of them; the
+    /// caller goes on from the first frame not counted. Every sink implements it, no default.
+    async fn already_stored(
+        &self,
+        conversation: &ConversationId,
+        part: &[ServerFrame],
+    ) -> Result<usize, GatewayError>;
     /// Journals consecutive plain journal frames together. A journal overrides this with one atomic transaction
     /// (the gateway's `EventStore`); this default, for sinks that store nothing durable, takes them one by one.
     async fn append_batch(
@@ -294,11 +303,16 @@ enum Took {
     Appended,
     /// An earlier attempt whose answer was lost had journaled them; they were found stored as sent.
     Recovered,
+    /// Another append (the old link's, at a redial) had journaled this many leading frames of the part, exactly as
+    /// sent, and published them.
+    AlreadyStored(usize),
 }
 
 /// Journals `frames` in order. Each part gets attempts bounded by `bounds.attempt` and a budget of `bounds.budget`
 /// that starts again once a part is stored. After an attempt with no answer, the part is halved (GW-U-117), down to
 /// one frame, and the next attempt is uncertain: a refusal as already stored then recovers the frames if they match.
+/// A certain attempt refused as already stored counts the leading frames another append stored as sent (a redial's
+/// resend, GW-I-430) and goes on with the rest; a frame stored differently keeps the refusal.
 async fn append(
     store: &dyn FrameSink,
     conversation: &ConversationId,
@@ -366,7 +380,10 @@ async fn store_part(
             result,
             Err(GatewayError::StoreUnavailable | GatewayError::Timeout)
         ) {
-            return result.map(|took| (part.len(), took));
+            return result.map(|took| match took {
+                Took::AlreadyStored(count) => (count, took),
+                Took::Appended | Took::Recovered => (part.len(), took),
+            });
         }
         cursor.uncertain = true;
         cursor.size = (part.len() / 2).max(1);
@@ -385,13 +402,20 @@ async fn attempt(
         [frame] => store.append(conversation, frame.clone()).await,
         part => store.append_batch(conversation, part).await,
     };
-    if uncertain && result == Err(GatewayError::Protocol(tqa_types::ErrorCode::SeqGap)) {
-        let recovered = match part {
-            [frame] => store.recover_committed(conversation, frame).await?,
-            part => store.recover_committed_batch(conversation, part).await?,
-        };
-        if recovered {
-            return Ok(Took::Recovered);
+    // Refused as already stored: an uncertain attempt recovers its own lost commit and publishes it; a certain one
+    // counts what another append stored as sent, publishing nothing. A failed read there keeps the refusal, as
+    // before: an error would make the next attempt uncertain, and an uncertain attempt publishes what it finds.
+    if result == Err(GatewayError::Protocol(tqa_types::ErrorCode::SeqGap)) {
+        if uncertain {
+            let recovered = match part {
+                [frame] => store.recover_committed(conversation, frame).await?,
+                part => store.recover_committed_batch(conversation, part).await?,
+            };
+            if recovered {
+                return Ok(Took::Recovered);
+            }
+        } else if let Ok(count @ 1..) = store.already_stored(conversation, part).await {
+            return Ok(Took::AlreadyStored(count));
         }
     }
     result.map(|()| Took::Appended)

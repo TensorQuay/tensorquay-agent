@@ -85,6 +85,28 @@ pub(crate) async fn chosen(
         .transpose()
 }
 
+/// Whether tasks start in microVMs here: new workspaces run there, or one that isn't deleted already does. A workspace
+/// keeps its backend when an administrator goes back to Docker, so its tasks still need their environments' root
+/// filesystems (GW-I-468).
+///
+/// # Errors
+/// As [`chosen`].
+pub(crate) async fn microvms_used(
+    connection: &mut PgConnection,
+    configured: SandboxBackend,
+) -> Result<bool, GatewayError> {
+    let default = chosen(connection).await?.unwrap_or(configured);
+    if default == SandboxBackend::Firecracker {
+        return Ok(true);
+    }
+    let used = sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM workspaces WHERE backend='firecracker' AND state<>'deleted') AS \"used!\""
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(used)
+}
+
 /// Where a new workspace runs: Docker for the Desktop environment (refused where Docker doesn't run: an installation
 /// of microVMs alone); otherwise the administrators' choice, else the configuration's.
 ///

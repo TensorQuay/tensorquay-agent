@@ -65,7 +65,7 @@ pub(crate) async fn keep_registering(state: &Arc<State>) {
     // again once the built-ins are in. A build already running or done isn't started twice; a stopping gateway starts
     // none.
     if !state.cancel.is_cancelled() {
-        super::rootfs_builds::when_microvms_are_the_default(state);
+        super::rootfs_builds::when_microvms_are_used(state);
     }
 }
 

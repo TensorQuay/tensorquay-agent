@@ -156,6 +156,10 @@ themselves.
     task_messages_off`) bounds a task's sends in any hour, counted from the calls answered under a key so a retry is
     never counted again; past it `429 task_messages_limit` with Retry-After until the oldest ages out, not marked
     retryable, so the runtime doesn't resend it.
+    When either bound refuses an answer (a message to the very task whose message the sender's run is answering), that
+    task is told in a turn of its own, from the answering task and the next hop, that no answer comes and why, quoting
+    its question, so it doesn't wait for good: once per question; never for a notice, which asks nothing (GW-I-471,
+    GW-U-262; amended 16 Dec 2026 after 18.5.0's real use).
 12. The prompt adds one line for the two tools only if their descriptions don't suffice in the real-model check.
 
 ## Consequences

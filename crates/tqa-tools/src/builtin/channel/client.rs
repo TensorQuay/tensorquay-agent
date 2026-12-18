@@ -56,6 +56,8 @@ pub struct ChannelFailure {
     /// The refusal's `details`, when the gateway sent any: an agent team's `team_ended` carries the lead's unread
     /// messages there (ADR-0034 point 10).
     pub details: Option<serde_json::Value>,
+    /// The refusal's `Retry-After` in seconds, when the gateway sent one: how long a rate limit lasts.
+    pub retry_after_seconds: Option<u64>,
 }
 
 impl ChannelFailure {
@@ -66,6 +68,7 @@ impl ChannelFailure {
             code: code.to_owned(),
             message: message.to_owned(),
             details: None,
+            retry_after_seconds: None,
         }
     }
 
@@ -73,6 +76,13 @@ impl ChannelFailure {
     #[must_use]
     pub fn with_details(mut self, details: Option<serde_json::Value>) -> Self {
         self.details = details;
+        self
+    }
+
+    /// The same failure with the refusal's `Retry-After` in seconds.
+    #[must_use]
+    pub fn with_retry_after(mut self, seconds: Option<u64>) -> Self {
+        self.retry_after_seconds = seconds;
         self
     }
 }

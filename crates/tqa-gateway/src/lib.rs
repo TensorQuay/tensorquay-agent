@@ -70,6 +70,8 @@ pub use environments::builtin::{EngineUnavailable, EnvironmentImageSource};
 pub use environments::check_template_image;
 pub use environments::checks::{CheckOutcome, CheckReason, CheckRequest, TemplateCheck};
 pub use error::{ConnectorFailure, GatewayError, InvalidReason};
+#[cfg(feature = "testing")]
+pub use events::AppendHold;
 pub use events::EventStore;
 pub use events::{OpenPoint, StreamOpenHold};
 pub use host_ca::rotate as rotate_host_ca;

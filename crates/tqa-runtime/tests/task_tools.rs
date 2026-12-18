@@ -161,3 +161,31 @@ async fn rt_i_078_a_send_reaches_the_gateway_with_the_call_s_own_key() -> TestRe
     );
     Ok(())
 }
+
+// TEST: RT-I-082
+/// A send past the task's hourly number of task messages: the gateway answers `429 task_messages_limit` with
+/// `Retry-After`, and the model reads when it may send again, not only that it can't.
+#[tokio::test]
+async fn rt_i_082_the_hourly_limit_s_wait_reaches_the_model() -> TestResult {
+    let send = json!({"task_id": SALES, "text": "A quote for 3 oak chairs?"});
+    let f = Fixture::in_memory(vec![call("send_to_task", &send), answer()]).await?;
+    f.gateway.set_tasks(Some(tasks()));
+    f.gateway.set_task_messages_limit(Some(1500));
+    set_session(&f, Some(17), None)?;
+    f.gateway.set_bound(true);
+    let (shutdown, task) = f.launch()?;
+    f.gateway.wait_for_registrations(1).await?;
+    f.gateway.send(user()).await?;
+    f.wait_event("run.completed").await?;
+    stop(shutdown, task).await?;
+    assert_eq!(f.gateway.task_sends().len(), 1, "sent once, never retried");
+    let shown = results(&f);
+    assert!(
+        shown
+            .iter()
+            .any(|result| result.contains("task_messages_limit")
+                && result.contains("try again in about 25 minutes")),
+        "{shown:?}"
+    );
+    Ok(())
+}

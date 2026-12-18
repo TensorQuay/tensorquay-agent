@@ -42,5 +42,7 @@ send them the customer's photo". The agent finds the other task's id with its ta
   A helper can neither list nor send: it works for its lead.
 - Tasks can pass 3 messages back and forth in a row; the fourth is refused until you write to one of them or a watcher
   wakes it, so two agents can't keep each other busy without you.
+- When it is an answer that is refused, the task that asked is told that none comes and why, so it can tell you what it
+  has and what is missing instead of waiting. Write to it to go on.
 - Your administrator bounds how many messages a task may send in an hour (60 by default), and can turn task messages
   off.
