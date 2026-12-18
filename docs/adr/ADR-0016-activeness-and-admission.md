@@ -58,6 +58,16 @@ reaper delivers (`Teardown::Administrator` through the switch flag); the task ke
 next message starts a new sandbox. It is audited, counted and told to the owner as a notice. Activeness stays what the
 lifecycle events say, never what the page shows: the listing's states are read from the same events and phases.
 
+## Amendment: one view per admission pass (18 Dec 2026)
+
+An admission pass reads the line (each owner's live sandboxes, which order it), the free places and the live Desktops
+from one snapshot of the store, taken after the pass's own tidying writes (work refused or withdrawn leaves the line
+first). Read one by one, a sandbox that ended between the reads was still counted in the line's order but no longer in
+the places, so a later message from someone else could take the place ahead of a run that had waited longer
+(GW-I-491). A sandbox that ends after the snapshot frees its place for the next pass, which its end already asks for;
+nothing a pass decides is undone by a later read. The writes a pass makes (a grant, a hand-over, an eviction) still
+check the store as they are made, as before.
+
 ## Links
 
-- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, RT-I-004, TOOL-U-008; the Sandboxes page design note
+- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, GW-I-491, RT-I-004, TOOL-U-008; the Sandboxes page design note
