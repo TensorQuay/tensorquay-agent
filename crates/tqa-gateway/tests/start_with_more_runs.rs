@@ -547,7 +547,7 @@ async fn gw_i_478_runs_over_their_persons_cap_go_on_later_without_a_message(
 async fn gw_i_478_a_running_sandbox_keeps_its_place_before_a_gone_record(
     pool: PgPool,
 ) -> TestResult {
-    run_restarting_with(pool, None, FOUR, async |f| {
+    Box::pin(run_restarting_with(pool, None, FOUR, async |f| {
         let (user, _cookie) = f.admin().await?;
         let (live, live_runtime) = open_run(f, user.id).await?;
         let (gone, _gone_runtime) = open_run(f, user.id).await?;
@@ -558,7 +558,7 @@ async fn gw_i_478_a_running_sandbox_keeps_its_place_before_a_gone_record(
         f.gateway.sandboxes().admission_pass_now().await?;
         assert_eq!(
             f.backend.list_conversations().await?,
-            [live.clone()],
+            std::slice::from_ref(&live),
             "the running sandbox keeps the one place; the gone record waits"
         );
         let completed = Event::RunCompleted {
@@ -569,7 +569,7 @@ async fn gw_i_478_a_running_sandbox_keeps_its_place_before_a_gone_record(
         // Its place, once given way, goes to the run that waited.
         assert_eq!(next_to_go_on(f, std::slice::from_ref(&gone)).await?, gone);
         ends(f, &gone, 1).await
-    })
+    }))
     .await
 }
 
@@ -577,7 +577,7 @@ async fn gw_i_478_a_running_sandbox_keeps_its_place_before_a_gone_record(
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_478_a_message_that_waited_before_a_run_goes_before_it(pool: PgPool) -> TestResult {
-    run_restarting_with(pool, None, FOUR, async |f| {
+    Box::pin(run_restarting_with(pool, None, FOUR, async |f| {
         let (user, cookie) = f.admin().await?;
         let (holder, holder_runtime) = open_run(f, user.id).await?;
         let (run, run_runtime) = open_run(f, user.id).await?;
@@ -607,6 +607,6 @@ async fn gw_i_478_a_message_that_waited_before_a_run_goes_before_it(pool: PgPool
         answers(f, &asked).await?;
         assert_eq!(next_to_go_on(f, std::slice::from_ref(&run)).await?, run);
         ends(f, &run, 1).await
-    })
+    }))
     .await
 }
