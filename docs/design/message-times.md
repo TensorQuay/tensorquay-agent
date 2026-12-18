@@ -22,7 +22,7 @@ A quiet time under each turn, in the reader's own time zone and language:
 - **On a phone** the same line, one line under the bubble or the answer, never wrapping its own words.
 
 A message that waited (behind a run, or for a place) and went with others as one turn shows the time it went, the time
-the agent got it, once for the turn. The time it was typed is not shown (see the question below).
+the agent got it, once for the turn. The time it was typed is not shown (see Decided, below).
 
 ## Where the times come from (no gateway change)
 
@@ -50,11 +50,11 @@ new field while the two agree.
 Not in this change: the time a waiting message was typed; times in the team view, a channel's page or the Activity log;
 how long a run took.
 
-## Question for the Product Owner
+## Decided
 
-A message that waited: the time it went (proposed: the agent's view, one time per turn), or also the time it was typed
-("written 10:40, sent 10:45")? The second needs the waiting list's `created_at` kept for sent messages, a small gateway
-read.
+A message that waited shows the time it went, the time the agent got it, once for the turn (decided on 18 Dec 2026).
+The time it was typed can come later if asked; it would need the waiting list's `created_at` kept for sent messages, a
+small gateway read.
 
 ## Tests
 
