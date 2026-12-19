@@ -685,6 +685,9 @@ docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docke
 
 Ordinary shutdown retains database and workspace data. Startup reconciles owned sandboxes and resumes durable
 queued actions. Removing volumes is appropriate only when intentionally discarding that installation's data.
+`down` stops the containers Compose made. It leaves the tasks' sandboxes, the test model (`--fake-model`) and the
+network they share, which Compose then reports as still in use; the next `up` uses them again. To remove an
+installation for good, see [Removing an installation](#removing-an-installation).
 
 Every start-up step that fails is logged at ERROR with the step's name and cause before the gateway exits, so an exit
 is never silent. With `backend = "firecracker"`, a busy container engine may answer one of the backend's start-up
@@ -713,6 +716,76 @@ append for up to `io_timeout` per attempt and three of them in all, so the link 
 write-ahead log. A heartbeat's workspace lease renewal that fails the same way is tried again on the next heartbeat
 while at least half the lease remains. Each case logs a WARN line naming the operation (`journal_append` or
 `lease_renewal`).
+
+### Removing an installation
+
+This removes one installation for good: its containers, its database, its sandboxes and their networks, and then its
+folder. Everything in it is lost: every task and workspace, the database, and the installation's keys. Back up the
+database first, with step 1 of [Upgrading to a new release](#upgrading-to-a-new-release), if any of it may be
+needed again. What stays: the images, which other installations on this host may use (`docker image prune` is your
+own call), and your backups, which hold the installation's keys: keep them safe, or delete them yourself.
+
+The commands below find everything by Docker's labels, never by its name: an installation made by hand can have
+names of its own. Paste each block into the same shell; each one stops itself when something isn't as it should be,
+before it removes anything.
+
+1. List the installations on this host: the Compose project (the name to use below), the gateway, its state, and
+   the file that names its folder:
+
+   ```sh
+   docker ps -a --filter label=com.docker.compose.service=gateway --format '{{.Label "com.docker.compose.project"}}\t{{.Names}}\t{{.State}}\t{{.Label "com.docker.compose.project.environment_file"}}'
+   ```
+
+2. Set the project name (`tqa` without `--name`, else the name `--name` gave) and check it. The check reads the
+   installation's gateway, its folder (from the gateway's label: exactly one absolute path, never `/`) and the label
+   of its sandboxes, and says what it found:
+
+   ```sh
+   TQA_NAME=tqa
+   tqa_check() {
+     TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=
+     TQA_GATEWAY=$(docker ps -aq --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.service=gateway)
+     env_file=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$TQA_GATEWAY") || { echo "No gateway of an installation named $TQA_NAME: nothing removed." >&2; TQA_GATEWAY=; return 1; }
+     case "$env_file" in /?*/*) ;; *) echo "The gateway names no single folder ($env_file): nothing removed." >&2; return 1 ;; esac
+     case "$env_file" in *,*) echo "The gateway names more than one file: nothing removed." >&2; return 1 ;; esac
+     TQA_INSTALL_DIR=$(dirname "$env_file")
+     TQA_SANDBOXES=$(docker network ls --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.network=sandboxes --format '{{.Label "tqa.instance"}}')
+     case "$TQA_SANDBOXES" in ""|*[!A-Za-z0-9_.-]*) echo "No single sandbox network of $TQA_NAME: nothing removed." >&2; return 1 ;; esac
+     echo "$TQA_NAME: gateway $TQA_GATEWAY, folder $TQA_INSTALL_DIR, sandboxes $TQA_SANDBOXES"
+   }
+   tqa_check
+   ```
+
+3. Remove its containers, database and networks, and its `storage/` (which belongs to the containers' users, so it
+   goes through a container, as in the restore). The gateway goes first: while it runs, it can start a removed
+   sandbox again. Last, it lists what is left in the folder:
+
+   ```sh
+   tqa_check && (
+     set -eu
+     docker rm -f "$TQA_GATEWAY"
+     docker ps -aq --filter "network=${TQA_NAME}_control" --filter name=tqa-fake-model | xargs -r docker rm -f
+     docker ps -aq --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker rm -f
+     docker compose -p "$TQA_NAME" down --volumes
+     docker network ls -q --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker network rm
+     docker run --rm --network none --user 0:0 --mount "type=bind,source=${TQA_INSTALL_DIR:?},target=/install" \
+       tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 rm -rf /install/storage
+     ls -A "$TQA_INSTALL_DIR"
+   )
+   ```
+
+4. Read that list. If the folder holds only the installation's files (`compose.env`, `gateway.toml`,
+   `secrets.toml`, `install.key` and such), remove it; if it holds anything else of yours, move that out first. This
+   never removes a folder that is your home folder or holds it (`/`, `/home`, a link to it), compared by their real
+   paths:
+
+   ```sh
+   tqa_dir=$(realpath -e -- "${TQA_INSTALL_DIR:-/}") && tqa_home=$(realpath -e -- "$HOME") || tqa_dir=/
+   tqa_dir="${tqa_dir%/}/"
+   case "$tqa_home/" in "$tqa_dir"*) echo "Not removing ${TQA_INSTALL_DIR:-a folder without a name}: it is or holds your home folder. Remove what is the installation's by hand." >&2 ;; *) rm -rf "${TQA_INSTALL_DIR:?}" ;; esac
+   ```
+
+On microVM hosts the sandboxes carry the same label, so step 3 finds them too.
 
 ## Upgrade notes
 

@@ -39,9 +39,9 @@ class AnotherInstallation(Case):
     def tqa_stack(self, state="running", ports="127.0.0.1:8080->8080/tcp", project="tqa", env=None):
         env = str(self.first_env) if env is None else env
         return containers(("tqa-gateway" if project == "tqa" else "tqa-gateway-" + project, state, project, env,
-                           ports if state == "running" else ""),
-                          (project + "-postgres-1", state, project, env, ""),
-                          (project + "-web-1", state, project, env, ""))
+                           ports if state == "running" else "", "", project + "_control", "gateway"),
+                          (project + "-postgres-1", state, project, env, "", "", project + "_control", "postgres"),
+                          (project + "-web-1", state, project, env, "", "", project + "_web", "web"))
 
     def system(self, ps="", volumes="", networks="", **options):
         system = FakeSystem(**options)
@@ -194,8 +194,10 @@ class AnotherInstallation(Case):
     def test_a_gone_installation_s_test_model_and_sandboxes_are_named_before_compose(self):
         gone = self.home / "gone" / "compose.env"
         ps = self.tqa_stack("exited", env=str(gone)) + containers(
-            ("tqa-fake-model", "running", "", "", ""), ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes"))
-        networks = "tqa_control\ttqa\t\ntqa-sbx-0f0f\t\ttqa-sandboxes\n"
+            ("tqa-fake-model", "running", "", "", "", "", "tqa_control"),
+            ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes", "tqa-sbx-0f0f"))
+        networks = ("tqa_control\ttqa\t\tcontrol\ntqa-sandboxes\ttqa\ttqa-sandboxes\tsandboxes\n"
+                    "tqa-sbx-0f0f\t\ttqa-sandboxes\t\n")
         code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps, networks=networks))
         self.assert_refused_before_anything(code, out, system)
         text = out.text
@@ -262,8 +264,9 @@ class AnotherInstallation(Case):
         gone = self.home / "gone" / "compose.env"
         cases = {
             "gone": self.system(ps=self.tqa_stack("exited", env=str(gone)) + containers(
-                ("tqa-fake-model", "running", "", "", ""), ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes")),
-                networks="tqa-sbx-0f0f\t\ttqa-sandboxes\n"),
+                ("tqa-fake-model", "running", "", "", "", "", "tqa_control"),
+                ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes", "tqa-sbx-0f0f")),
+                networks="tqa-sandboxes\ttqa\ttqa-sandboxes\tsandboxes\ntqa-sbx-0f0f\t\ttqa-sandboxes\t\n"),
             "volume": self.system(volumes="tqa_postgres\ttqa\n"),
         }
         for label, system in cases.items():
@@ -311,7 +314,8 @@ class AnotherInstallation(Case):
                     "tqa-sbx-n2\t\ttqa-sandboxes\t\n")
         code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps, networks=networks))
         self.assert_refused_before_anything(code, out, system)
-        self.assertEqual(printed_commands(out.text), ["docker rm -f tqa-gateway", "docker rm -f tqa-fake-model-x1 tqa-sbx-aa",
+        self.assertEqual(printed_commands(out.text), ["docker rm -f tqa-gateway",
+                                                      "docker rm -f tqa-fake-model-x1 tqa-sbx-aa",
                                                       "docker compose -p tqa down --volumes",
                                                       "docker network rm tqa-sbx-n1"])
 

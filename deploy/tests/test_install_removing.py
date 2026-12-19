@@ -33,7 +33,8 @@ def render(form, item):
     form = form.replace("\\t", "\t")
     form = re.sub(r'\{\{\s*index \.Config\.Labels "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
     form = re.sub(r'\{\{\s*\.Label "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
-    for key, value in (("Names", item["name"]), ("Name", item["name"]), ("ID", item["name"]), ("State", item.get("state", ""))):
+    fields = (("Names", item["name"]), ("Name", item["name"]), ("ID", item["name"]), ("State", item.get("state", "")))
+    for key, value in fields:
         form = re.sub(r"\{\{\s*\." + key + r"\s*\}\}", value, form)
     return form
 
@@ -225,9 +226,9 @@ class RemovingAnInstallation(unittest.TestCase):
         done, chosen, other, left, calls = self.run_guide("tqa")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(c["name"] for c in left["containers"]),
-                         ["tqa-fake-model", "tqa-gateway", "tqa-review-postgres-1", "tqa-sbx-bb"])
+                         ["shop-db-1", "tqa-fake-model", "tqa-gateway", "tqa-review-postgres-1", "tqa-sbx-bb"])
         self.assertEqual(sorted(n["name"] for n in left["networks"]),
-                         ["tqa-review_control", "tqa-sandboxes", "tqa-sbx-n2"])
+                         ["shop_default", "tqa-review_control", "tqa-sandboxes", "tqa-sbx-n2"])
         self.assertFalse(chosen.exists(), "the chosen folder stays")
         self.assertTrue((other / "storage" / ".keep").exists(), "another installation's folder was touched")
         runs = [call for call in calls if call[:1] == ["run"]]
@@ -249,7 +250,8 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertEqual(order[-2:], ["network rm", "run --rm"], changes)
 
     def assert_nothing_removed(self, label, done, chosen, other, calls):
-        removals = [call for call in calls if call[:1] in (["rm"], ["compose"], ["run"]) or call[:2] == ["network", "rm"]]
+        removals = [call for call in calls
+                    if call[:1] in (["rm"], ["compose"], ["run"]) or call[:2] == ["network", "rm"]]
         self.assertFalse(removals, "{}: {}".format(label, done.stderr))
         self.assertTrue(chosen.exists() and other.exists(), label)
 

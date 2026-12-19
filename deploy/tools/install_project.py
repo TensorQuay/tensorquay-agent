@@ -10,11 +10,15 @@ import re
 import shlex
 import subprocess
 
-# name, state, Compose project, its environment file, published ports, TensorQuay instance (a sandbox's)
+# name, state, Compose project, its environment file, published ports, TensorQuay instance (a sandbox's), its networks,
+# its Compose service
 CONTAINERS_FORMAT = ('{{.Names}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}\t'
-                     '{{.Label "com.docker.compose.project.environment_file"}}\t{{.Ports}}\t{{.Label "tqa.instance"}}')
+                     '{{.Label "com.docker.compose.project.environment_file"}}\t{{.Ports}}\t{{.Label "tqa.instance"}}\t'
+                     '{{.Networks}}\t{{.Label "com.docker.compose.service"}}')
 VOLUMES_FORMAT = '{{.Name}}\t{{.Label "com.docker.compose.project"}}'
-NETWORKS_FORMAT = '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "tqa.instance"}}'
+# name, Compose project, TensorQuay instance, the project's own key for the network
+NETWORKS_FORMAT = ('{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "tqa.instance"}}\t'
+                   '{{.Label "com.docker.compose.network"}}')
 NOTHING = "Nothing was written or started."
 # As the install guide says it, from the checkout of the release the installation was made with (it may be older).
 UP = "docker compose --env-file {} -f deploy/compose/docker.yml up -d --no-build --wait"
@@ -29,7 +33,7 @@ def listed(system, env, what, form):
         text = system.run(command, env=env, capture=True, timeout=60)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
         return []
-    return [(line.split("\t") + [""] * 6)[:6] for line in text.splitlines() if line.strip()]
+    return [(line.split("\t") + [""] * 8)[:8] for line in text.splitlines() if line.strip()]
 
 
 def same_file(one, other):
@@ -71,6 +75,10 @@ def where(rows):
         seen.setdefault(row[3], folder_state(Path(row[3]).parent))
     for wanted in ("there", "closed"):
         env_file = next((env for env, found in seen.items() if found == wanted), None)
+        if env_file and wanted == "there" and not Path(env_file).exists():
+            # Half deleted by hand (storage/ can't go without a container): no command here, the guide's section.
+            return ('the installation in {}, {}; its compose.env is gone, so remove the rest of it as "Removing an '
+                    'installation" in deploy/README.md says'.format(Path(env_file).parent, state)), None, False
         if env_file:
             own = [row for row in rows if row[3] == env_file]
             port = port_of(env_file, " ".join(row[4] for row in own), read=wanted == "there")
@@ -90,10 +98,16 @@ def commands(*lines):
 def removal(project, names, rows, networks):
     """The commands that remove an installation for good, said once: its gateway first (while it runs it can start a
     removed watcher's sandbox again), then its test model and sandboxes (no project holds them, and they keep its
-    networks), then the project with its database, then its sandboxes' networks."""
-    gateway = [row[0] for row in rows if row[0] == names["gateway"]]
-    first = [row[0] for row in rows if row[0] == names["model"] or row[5] == names["sandboxes"]]
-    sandbox_networks = [row[0] for row in networks if row[2] == names["sandboxes"] and row[0] != names["sandboxes"]]
+    networks), then the project with its database, then its sandboxes' networks. Each is found by its labels and
+    networks, never by a name made from the project's: by hand, an installation's names can be others, and another
+    installation's can be the ones a pattern makes (INST-U-014)."""
+    own = next((row for row in networks if row[1] == project and row[3] == "sandboxes" and row[2]), None)
+    label = own[2] if own else None
+    control = project + "_control"
+    gateway = [row[0] for row in rows if row[2] == project and row[7] == "gateway"]
+    first = [row[0] for row in rows if (row[0].startswith("tqa-fake-model") and control in row[6].split(","))
+             or (label and row[5] == label)]
+    sandbox_networks = [row[0] for row in networks if label and row[2] == label and row is not own]
     lines = ["docker rm -f " + " ".join(group) for group in (gateway, first) if group]
     lines.append("docker compose -p {} down --volumes".format(project))
     if sandbox_networks:
