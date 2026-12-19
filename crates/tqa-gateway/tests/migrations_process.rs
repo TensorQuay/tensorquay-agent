@@ -89,7 +89,11 @@ async fn until_the_middle_runs(pool: &PgPool) -> TestResult {
 }
 
 /// `tqa-gateway <dir>/gateway.toml` on the test's own database. The database URL is a secret: never printed.
-fn gateway(pool: &PgPool, dir: &Path) -> Result<tokio::process::Child, Box<dyn std::error::Error>> {
+fn gateway(
+    pool: &PgPool,
+    dir: &Path,
+    io_timeout: u64,
+) -> Result<tokio::process::Child, Box<dyn std::error::Error>> {
     let mut url = url::Url::parse(&std::env::var("TQA_DATABASE_URL")?)?;
     let options = pool.connect_options();
     url.set_path(&format!(
@@ -103,7 +107,7 @@ fn gateway(pool: &PgPool, dir: &Path) -> Result<tokio::process::Child, Box<dyn s
         dir.join("gateway.toml"),
         format!(
             "listen='127.0.0.1:0'\npublic_origin='https://gateway.example'\nmodels_path='{}'\n\
-             [storage]\nroot='{}'\n[limits]\nio_timeout=10\n",
+             [storage]\nroot='{}'\n[limits]\nio_timeout={io_timeout}\n",
             dir.join("models.toml").display(),
             dir.join("storage").display()
         ),
@@ -131,13 +135,13 @@ async fn gw_i_512_a_start_killed_during_a_long_migration_leaves_nothing_to_wait_
 ) -> TestResult {
     let dir = tempfile::tempdir()?;
     slow_middle(&pool, "30").await?;
-    let mut first = gateway(&pool, dir.path())?;
+    let mut first = gateway(&pool, dir.path(), 10)?;
     until_the_middle_runs(&pool).await?;
     first.kill().await?;
     // The next start's middle migration is quick: only what the killed one left could hold it up (sqlx's lock).
     middle_takes(&pool, 0.0).await?;
     let began = Instant::now();
-    let mut second = gateway(&pool, dir.path())?;
+    let mut second = gateway(&pool, dir.path(), 10)?;
     let all = i64::try_from(MIGRATOR.migrations.len())?;
     while applied(&pool).await.unwrap_or(0) < all {
         assert!(
@@ -156,7 +160,7 @@ async fn gw_i_512_a_start_killed_during_a_long_migration_leaves_nothing_to_wait_
 async fn gw_i_512_sigterm_during_the_start_ends_it(pool: PgPool) -> TestResult {
     let dir = tempfile::tempdir()?;
     slow_middle(&pool, "30").await?;
-    let mut child = gateway(&pool, dir.path())?;
+    let mut child = gateway(&pool, dir.path(), 10)?;
     until_the_middle_runs(&pool).await?;
     let pid = child.id().ok_or("the gateway runs")?;
     let sent = Instant::now();
@@ -190,5 +194,35 @@ async fn gw_i_512_sigterm_during_the_start_ends_it(pool: PgPool) -> TestResult {
             .any(|line| line.starts_with("tqa-gateway:") || line.contains(r#""level":"ERROR""#)),
         "the stop wrote an error line: {log}"
     );
+    Ok(())
+}
+
+// TEST: GW-I-512
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_512_a_waiting_start_takes_over_when_the_migrating_one_is_killed(
+    pool: PgPool,
+) -> TestResult {
+    // B waits behind A's long migration for longer than three of its io_timeouts would allow without A's work; then
+    // A is killed, and B goes on by itself and finishes.
+    let (dir_a, dir_b) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    slow_middle(&pool, "60").await?;
+    let mut a = gateway(&pool, dir_a.path(), 10)?;
+    until_the_middle_runs(&pool).await?;
+    let mut b = gateway(&pool, dir_b.path(), 2)?;
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    assert!(b.try_wait()?.is_none(), "B gave up while A was at work");
+    a.kill().await?;
+    middle_takes(&pool, 0.0).await?;
+    let (began, all) = (Instant::now(), i64::try_from(MIGRATOR.migrations.len())?);
+    while applied(&pool).await.unwrap_or(0) < all {
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "B didn't take over"
+        );
+        assert!(b.try_wait()?.is_none(), "B ended instead of taking over");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    b.kill().await?;
     Ok(())
 }
