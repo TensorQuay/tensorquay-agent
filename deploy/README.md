@@ -395,7 +395,8 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    new `TQA_RUNTIME_IMAGE`. Check the file with the new gateway, as the admin guide's
    [Upgrading](../docs/admin-guide/README.md#upgrading) shows.
 4. **Start it again** with step 3's last three lines: the `pull` (for registry images), the `up`, and the `readyz`
-   check. The check's port is the installation's: if `compose.env` sets `TQA_HTTP_PORT`, export it first, so the
+   check. A release with new database migrations applies them first, which can take minutes on a large installation:
+   the `up` waits, and the gateway's log names each one done. The check's port is the installation's: if `compose.env` sets `TQA_HTTP_PORT`, export it first, so the
    `curl` asks the right port:
 
    ```sh
@@ -682,10 +683,17 @@ calls late: its container creates (the start-up probes) are bounded at 60 second
 by `io_timeout`. The gateway retries the backend's connect, waiting 1, 2, 4, 8 and then 10 seconds between attempts,
 within `[sandbox] startup_budget_seconds` (default 80, at least 60): each attempt's calls are cut to what is left of
 it, and no attempt starts after it. Any other failure (a preflight refusal, for one) stops start-up at once. The
-default ends before the image's health check gives up (a 30-second start period plus 12 checks 5 seconds apart, 90 s)
-and before a `docker compose up --wait` of 120 seconds, so a gateway that can't start says why while its container is
-still starting; an engine that never answered in time is named in plain words: start the gateway again when the host
-is less busy.
+default ends before a `docker compose up --wait` of 120 seconds, so a gateway that can't start says why while its
+container is still starting; an engine that never answered in time is named in plain words: start the gateway again
+when the host is less busy.
+
+The database's migrations come first, and have no bound on their total: on a busy disk, or after an upgrade of a large
+installation, they can take minutes. The log names each one done ("database migrations done so far", with how many of
+how many) and, every `io_timeout`, one that is still working. Only a start that makes no progress for three
+`io_timeout`s (30 seconds by default), for example because another session holds the database's tables and does
+nothing, ends with "a start-up step timed out" and the step `database migrations`; a next start goes on where it
+stopped. The image's health check has a 10-minute start period for this, so `docker compose up --wait` waits until
+the gateway serves; a stop (`docker compose stop`) during the migrations ends the start at once.
 
 Under host I/O pressure, database commits can take several seconds. A runtime link waits for one frame's journal
 append for up to `io_timeout` per attempt and three of them in all, so the link survives a slow commit. It closes with

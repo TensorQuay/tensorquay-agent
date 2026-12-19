@@ -15,6 +15,9 @@ LABEL org.tensorquay.gateway.builtin-images="1"
 COPY --from=build /build/target/release/tqa-gateway /tqa-gateway
 USER 1000:1000
 EXPOSE 8080
-HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=12 CMD ["/tqa-gateway", "healthcheck", "127.0.0.1:8080"]
+# Healthy means it serves: the start-up migrations of a large installation, or on a busy disk, may take minutes, and
+# a failing check doesn't count in the start period, so `up --wait` waits for the gateway to serve. A start without
+# progress still exits by name within three io_timeouts (GW-I-504 to GW-I-509), and compose reports that at once.
+HEALTHCHECK --interval=5s --timeout=3s --start-period=10m --retries=12 CMD ["/tqa-gateway", "healthcheck", "127.0.0.1:8080"]
 ENTRYPOINT ["/tqa-gateway"]
 CMD ["/etc/tqa/gateway.toml"]
