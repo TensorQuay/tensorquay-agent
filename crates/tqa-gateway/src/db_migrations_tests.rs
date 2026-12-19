@@ -659,3 +659,133 @@ async fn gw_i_509_a_start_cut_off_during_a_long_statement_stops_it(pool: PgPool)
     assert_eq!(applied(&pool).await?, all()?);
     Ok(())
 }
+
+/// The JSON log of everything `future` logs, as the gateway writes it.
+async fn log_of<T>(
+    future: impl std::future::Future<Output = T>,
+) -> Result<(T, String), Box<dyn std::error::Error>> {
+    #[derive(Clone, Default)]
+    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .map_err(|_| std::io::Error::other("capture lock"))?
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let capture = Capture::default();
+    let writer = capture.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    let result = future.await;
+    drop(guard);
+    let text = String::from_utf8(capture.0.lock().map_err(|_| "capture lock")?.clone())?;
+    Ok((result, text))
+}
+
+/// The ERROR line that names the failed migration, as a JSON object's fields.
+fn failed_migration(log: &str) -> Option<serde_json::Value> {
+    log.lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|entry| {
+            entry["level"] == "ERROR" && entry["fields"]["message"] == "a database migration failed"
+        })
+        .map(|entry| entry["fields"].clone())
+}
+
+// TEST: GW-I-513
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
+    pool: PgPool,
+) -> TestResult {
+    // The middle migration fails as on a full disk; the server's message carries a made-up value that is never logged.
+    slow_migrations(&pool, "0", -1, "0").await?;
+    let version = middle()?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION test_full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF NEW.version = {version} THEN
+                 RAISE EXCEPTION 'could not extend file for value f62-made-up-7' USING ERRCODE = 'disk_full';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER test_full_disk BEFORE INSERT ON _sqlx_migrations
+             FOR EACH ROW EXECUTE FUNCTION test_full_disk();"
+    )))
+    .execute(&pool)
+    .await?;
+    let (started, log) = log_of(connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    ))
+    .await?;
+    assert!(
+        started.is_err(),
+        "the migration failed, so the start can't succeed"
+    );
+    let fields =
+        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
+    assert_eq!(fields["version"], version, "{fields}");
+    assert_eq!(fields["sqlstate"], "53100", "{fields}");
+    assert_eq!(fields["condition"], "disk_full", "{fields}");
+    assert!(
+        !log.contains("f62-made-up-7"),
+        "the server's message was logged"
+    );
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_513_a_migration_left_unfinished_or_changed_is_named(pool: PgPool) -> TestResult {
+    // sqlx's record says the first migration failed part-way (Dirty); then, with that row fixed, that it was applied
+    // with another checksum (VersionMismatch).
+    let first = MIGRATOR.migrations.first().ok_or("there are migrations")?;
+    slow_migrations(&pool, "0", -1, "0").await?;
+    for (success, checksum, reason) in [
+        (
+            false,
+            first.checksum.to_vec(),
+            "an earlier start left it unfinished",
+        ),
+        (true, vec![0_u8; 48], "it changed after it was applied"),
+    ] {
+        sqlx::query("DELETE FROM _sqlx_migrations")
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+             VALUES ($1, $2, $3, $4, 0)",
+        )
+        .bind(first.version)
+        .bind(first.description.as_ref())
+        .bind(success)
+        .bind(checksum)
+        .execute(&pool)
+        .await?;
+        let (started, log) = log_of(connect(
+            &config(10)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ))
+        .await?;
+        assert!(started.is_err(), "{reason}: the start can't succeed");
+        let fields = failed_migration(&log)
+            .ok_or_else(|| format!("{reason}: no line names the migration: {log}"))?;
+        assert_eq!(fields["version"], first.version, "{fields}");
+        assert_eq!(fields["reason"], reason, "{fields}");
+    }
+    Ok(())
+}
