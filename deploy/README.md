@@ -403,6 +403,12 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    export TQA_HTTP_PORT="$(sed -n 's/^TQA_HTTP_PORT=//p' "$TQA_INSTALL_DIR/compose.env")"
    ```
 
+   If the `up` fails, the gateway's last log lines say why:
+
+   ```sh
+   docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway
+   ```
+
 **To go back,** to the release you upgraded from, in a new terminal with only `TQA_INSTALL_DIR` set (the first
 line of step 0 shows it). Restore the database before the earlier release starts: on the newer release's database its
 gateway stops at once, and its log says "a database migration failed" with "a newer release made it":
@@ -471,6 +477,8 @@ gateway stops at once, and its log says "a database migration failed" with "a ne
    ```
 
 5. From the earlier release's checkout (`git checkout v<earlier version>`), start it with the upgrade's step 4 lines.
+   If the `up` fails, `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs
+   --tail 20 gateway` says why; "a newer release made it" there means the database wasn't restored: go back to step 3.
 
 ### Two or more installations on one host
 
