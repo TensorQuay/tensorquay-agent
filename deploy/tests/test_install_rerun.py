@@ -154,6 +154,30 @@ class KeptAdministrator(Case):
         self.assertEqual(code, 0, out.text)
         self.assertEqual(self.bootstrap(system), (EMAIL, ADMIN_PASSWORD))
 
+    def test_a_yes_rerun_never_asks_for_what_it_did_not_keep(self):
+        # With --yes nobody may be there to answer: a password that wasn't kept, or an 18.5 mark's administrator,
+        # stops the rerun with the options to give, and the mark stays for the next one.
+        typed = self.home / "typed"
+        old = self.home / "old"
+        for folder, first_run, io_ in (
+                (typed, ["--fake-model", "--admin-email", EMAIL], FakeIO([""], [ADMIN_PASSWORD])),
+                (old, self.yes(), FakeIO())):
+            with self.subTest(folder.name):
+                self.install_dir = folder
+                self.failed_start(first_run, io_)
+                if folder is old:
+                    path = self.install_dir / install.UNFINISHED
+                    mark = json.loads(path.read_text())
+                    for key in ("admin_email", "admin_password_file"):
+                        mark.pop(key)
+                    path.write_text(json.dumps(mark) + "\n")
+                code, out, system = self.run_installer(["--yes"], FakeIO())
+                self.assertEqual(code, 2, out.text)
+                self.assertEqual(out.prompts, [])
+                self.assertIn("--admin-password-file", out.text)
+                self.assertFalse([url for _, url, _, _ in system.requests if url.endswith("/auth/bootstrap")])
+                self.assertTrue((self.install_dir / install.UNFINISHED).is_file(), "the mark was lost")
+
 
 if __name__ == "__main__":
     unittest.main()
