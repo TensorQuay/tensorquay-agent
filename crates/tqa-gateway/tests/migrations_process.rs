@@ -4,8 +4,9 @@
 //!
 //! - a start killed (SIGKILL) during a long migration leaves nothing behind that the next start waits for: the server
 //!   ends the killed start's migration session on its own, and the next start is through in a few seconds;
-//! - SIGTERM during the start ends it: the process exits by itself, within about 2 s, and doesn't just die of the
-//!   signal (outside a container an unhandled SIGTERM kills the process; as process 1 it would be ignored).
+//! - SIGTERM during the start ends it as a stop: the process exits by itself with 0, within about 2 s, and doesn't
+//!   just die of the signal (outside a container an unhandled SIGTERM kills the process; as process 1 it would be
+//!   ignored).
 //!
 //! A migration is made slow as in `db_migrations_tests.rs`: sqlx's table made first, with a trigger that sleeps at
 //! the middle migration's row.
@@ -174,6 +175,17 @@ async fn gw_i_512_sigterm_during_the_start_ends_it(pool: PgPool) -> TestResult {
         sent.elapsed() < Duration::from_secs(3),
         "{:?}",
         sent.elapsed()
+    );
+    // A stop someone asked for isn't a failure: it ends as a stop does once the gateway serves.
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "a stop during the start ended as a failure"
+    );
+    let log = std::fs::read_to_string(dir.path().join("gateway.log"))?;
+    assert!(
+        !log.lines().any(|line| line.starts_with("tqa-gateway:")),
+        "the stop wrote an error line"
     );
     Ok(())
 }
