@@ -31,6 +31,9 @@ json.dump(calls, open(os.path.join(here, "calls.json"), "w"))
 
 def render(form, item):
     form = form.replace("\\t", "\t")
+    if "range .Mounts" in form:
+        # The storage bind is the one whose source is its destination.
+        return "".join(m for m in item.get("storage", []))
     form = re.sub(r'\{\{\s*index \.Config\.Labels "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
     form = re.sub(r'\{\{\s*\.Label "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
     fields = (("Names", item["name"]), ("Name", item["name"]), ("ID", item["name"]), ("State", item.get("state", "")))
@@ -92,8 +95,12 @@ elif args[:2] == ["rm", "-f"]:
     state["containers"] = [c for c in state["containers"] if c["name"] not in args[2:]]
     save()
 elif args[:2] == ["network", "rm"]:
-    state["networks"] = [n for n in state["networks"] if n["name"] not in args[2:]]
+    busy = [name for name in args[2:] if name in state.get("busy_once", [])]
+    state["busy_once"] = [name for name in state.get("busy_once", []) if name not in busy]
+    state["networks"] = [n for n in state["networks"] if n["name"] not in args[2:] or n["name"] in busy]
     save()
+    if busy:
+        sys.exit("Error response from daemon: error while removing network: network " + busy[0] + " has active endpoints")
 elif args[:1] == ["compose"] and "down" in args:
     project = args[args.index("-p") + 1]
     own = lambda item: item["labels"].get("com.docker.compose.project") == project
@@ -157,7 +164,7 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertIn("### Removing an installation", self.guide, "the guide has no section on removing")
         return section(self.guide, "### Removing an installation")
 
-    def world(self, env_label=None, chosen=None):
+    def world(self, env_label=None, chosen=None, storage=None, busy=()):
         """Two installations. The chosen one, project tqa, was made by hand with names that don't follow the
         pattern; the other, project tqa-review, has the names a pattern would make for tqa."""
         chosen, other = chosen or self.dir / "chosen", self.dir / "other"
@@ -169,7 +176,8 @@ class RemovingAnInstallation(unittest.TestCase):
         (other / "compose.env").write_text("COMPOSE_PROJECT_NAME=tqa-review\n")
         chosen_env, other_env = str(chosen / "compose.env"), str(other / "compose.env")
         chosen_env = chosen_env if env_label is None else env_label.format(chosen=chosen, other=other)
-        return chosen, other, {
+        state = {
+            "busy_once": list(busy),
             "containers": [
                 container("tqa-gateway-x1", "tqa", chosen_env, "gateway", ["tqa_control", "own-sbx"]),
                 container("tqa-postgres-1", "tqa", chosen_env, "postgres", ["tqa_control"]),
@@ -192,8 +200,10 @@ class RemovingAnInstallation(unittest.TestCase):
                 network("shop_default", "shop", "default"),
             ],
         }
+        state["containers"][0]["storage"] = [str(storage or chosen / "storage")]
+        return chosen, other, state
 
-    def run_guide(self, name, blocks=None, home=None, **world):
+    def run_guide(self, name, blocks=None, home=None, order=None, **world):
         """The section's blocks (all, or the first `blocks`) pasted into one open shell, as a person does: a plain bash
         reading them on stdin, without -e, so a block must stop itself."""
         chosen, other, state = self.world(**world)
@@ -208,6 +218,8 @@ class RemovingAnInstallation(unittest.TestCase):
         (self.dir / "calls.json").write_text("[]")
         found = shell_blocks(self.removing())
         script = "\n".join(found if blocks is None else found[:blocks])
+        if order is not None:
+            script = "\n".join(found[i] for i in order)
         settings = re.findall(r"^\s*TQA_NAME=\S*", script, re.M)
         self.assertEqual(len(settings), 1, "one thing to set, the project name: " + repr(settings))
         script = script.replace(settings[0], settings[0].split("TQA_NAME=")[0] + "TQA_NAME=" + name)
@@ -298,6 +310,27 @@ class RemovingAnInstallation(unittest.TestCase):
                 self.assertTrue(other.exists(), done.stderr)
                 self.assertIn("Not removing", done.stderr)
 
+    def test_the_removal_block_can_be_pasted_again_after_it_stopped(self):
+        # A sandbox network still in use: `network rm` fails and the block stops, the gateway already gone. The same
+        # block again goes on from what the check found, and finishes.
+        done, chosen, other, left, calls = self.run_guide("tqa", order=[0, 1, 2, 2, 3], busy=["tqa-sbx-n1"])
+        self.assertNotIn("No gateway of an installation", done.stderr)
+        self.assertFalse([n for n in left["networks"] if n["name"] in ("tqa-sbx-n1", "own-sbx", "tqa_control")])
+        self.assertEqual(sum(1 for call in calls if call[:1] == ["run"]), 1, calls)
+        self.assertFalse(chosen.exists(), done.stderr)
+        self.assertTrue(other.exists())
+
+    def test_storage_kept_elsewhere_stays_and_is_named(self):
+        elsewhere = self.dir / "elsewhere"
+        (elsewhere / "workspaces").mkdir(parents=True)
+        (elsewhere / "workspaces" / "file.txt").write_text("a workspace's file\n")
+        done, chosen, _, _, calls = self.run_guide("tqa", storage=elsewhere)
+        self.assertTrue((elsewhere / "workspaces" / "file.txt").exists(), done.stderr)
+        said = " ".join((done.stdout + done.stderr).split())
+        self.assertIn("{} stays: it is yours to remove".format(elsewhere), said)
+        for call in calls:
+            self.assertNotIn(str(elsewhere), " ".join(call), call)
+
     def test_the_section_s_words(self):
         text = self.removing()
         flat = " ".join(text.split())
@@ -311,6 +344,11 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertIn(restore + " rm -rf /install/storage", " ".join(commands.split()))
         for stays in ("images", "backups", "keys"):
             self.assertIn(stays, flat)
+        # The dump alone can't bring the installation back: its saved keys are encrypted with install.key, which the
+        # last block deletes, and it holds no workspace files.
+        self.assertIn("also copy install.key, secrets.toml and models.toml", flat)
+        self.assertIn("copy storage/", flat)
+        self.assertNotIn("hold the installation's keys", flat)
         stop = " ".join(section(self.guide, "To stop the installation").split())
         for left in ("sandboxes", "test model"):
             self.assertIn(left, stop)
