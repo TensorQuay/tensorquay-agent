@@ -25,14 +25,15 @@ leave the page. No database migration and no runtime protocol change (revision 1
 
 ### Fixed
 - **A new installation or an upgrade no longer stops while its database migrations are making progress (GW-I-504 to
-  GW-I-509, GW-I-511, GW-I-512).** All the migrations of a start shared one `io_timeout` (10 s by default), and each
+  GW-I-509, GW-I-511, GW-I-512, INST-U-012).** All the migrations of a start shared one `io_timeout` (10 s by default), and each
   statement had the same bound, so on a busy disk a new installation's gateway exited at "a start-up step timed out
   (step database migrations)" while every migration was still working, and a second gateway gave up waiting for the
   first one's. Now only a start that makes no progress for three `io_timeout`s ends that way; the log says how many
   are done, of how many, and every `io_timeout` that one is still working. A start that is stopped or killed during a
   migration leaves nothing that the next start waits for, a stop ends the start at once, and the image's health check
   waits 10 minutes for the gateway to serve, so `docker compose up --wait` doesn't report a gateway that is still
-  migrating as unhealthy.
+  migrating as unhealthy. While the stack starts, the installer says how far the migrations are ("Updating the
+  database: 26 of 103").
 
 - **A Desktop you take over stays yours until you hand it back (GW-I-498).** The gateway counted a Desktop's idle time
   from the end of its last run, even while you held its screen, so a few minutes into a Take over it could stop the

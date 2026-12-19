@@ -32,8 +32,8 @@ def database_progress(system, logs, env):
 
 def run_watching(repository, args, *, env=None, timeout=None, watch, every=5):
     """Runs `args` from `repository` as HostSystem.run does, calling `watch()` every `every` seconds while it runs. Any
-    exception, the watch's own included (a closed terminal), kills the command before it is passed on, as
-    subprocess.run does; past `timeout` the command is killed and named."""
+    exception, the watch's own included (a closed terminal), kills the command and passes on at once, without waiting
+    for the command's children, as subprocess.run does; past `timeout` the command is killed and named."""
     bound = timeout or 120
     deadline = time.monotonic() + bound
     try:
@@ -52,8 +52,10 @@ def run_watching(repository, args, *, env=None, timeout=None, watch, every=5):
                         raise shell.CommandFailed(args, -1, "timed out after {} s".format(bound)) from None
                     watch()
         except BaseException:
+            # wait, not communicate: the command's own children (docker's compose plugin) can hold the pipes long
+            # after it is killed. subprocess.run does the same.
             process.kill()
-            process.communicate()
+            process.wait()
             raise
     if process.returncode != 0:
         raise shell.CommandFailed(args, process.returncode, err)
