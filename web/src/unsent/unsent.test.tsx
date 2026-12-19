@@ -431,6 +431,42 @@ describe("WEB-U-623 a text stays until it is sent", () => {
     expect(textOf()).toBe(TEXT);
   });
 
+  // A task started in this window holds its first message as on its way until its history is here (19 Dec 2026).
+  it("waits for a message on its way, and is back once that has gone", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    expect(box()).toHaveValue("");
+    expect(textOf()).toBe(TEXT);
+    page.rerender(<Box />);
+    await waitFor(() => expect(box()).toHaveValue(TEXT));
+    expect(stored()).toBeNull();
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe(TEXT);
+  });
+
+  it("stays stored when the page goes again while it waits for that message", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    reload();
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe(TEXT);
+  });
+
+  it("gives way to what the person began while it waited for that message", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    write("Another.");
+    page.rerender(<Box />);
+    await settled();
+    expect(box()).toHaveValue("Another.");
+    expect(stored()).toBeNull();
+  });
+
   it("stays stored for a task whose box was just another's, emptied", async () => {
     const page = render(<Box name="task:2" />);
     write("Never mind.");

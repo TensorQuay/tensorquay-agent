@@ -54,6 +54,27 @@ for (const width of [320, 1280])
       expect(await stored(page)).not.toContain("oak chairs");
     });
 
+    // Found on 19 Dec 2026 on the real stack: the page that started the task still held its first message as on its way,
+    // so the box didn't take its text back, and never asked again.
+    test("in a task started in this window: New task and Back", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/");
+      await message(page).fill("Keep our orders.");
+      await message(page).press("Enter");
+      await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+      const task = new URL(page.url()).pathname;
+      await expect(
+        page.getByRole("button", { name: /^Worked for / }),
+      ).toBeVisible();
+      await message(page).fill(TEXT);
+      await newTask(page);
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${task}$`));
+      await expect(message(page)).toHaveValue(TEXT);
+    });
+
     test("a reload right after Enter shows the text once, in the task", async ({
       page,
     }) => {

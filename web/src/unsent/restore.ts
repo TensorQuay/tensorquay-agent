@@ -15,7 +15,16 @@ export function restoreUnsent(box?: OpenBox): void {
   if (!box?.account || !unsent.boxes.has(box) || box.changed) return;
   const { name } = box;
   const one = sweepUnsent(box.account).get(name) ?? returned.get(name);
-  if (!one || box.sending !== null) return;
+  if (!one) return;
+  // A message is on its way, as in a task started in this window until its history is here: the text waits for it.
+  if (box.sending !== null) {
+    box.changed = () => {
+      if (box.sending !== null) return;
+      box.changed = undefined;
+      restoreUnsent(box);
+    };
+    return;
+  }
   // The person has begun another: theirs stays.
   if (box.text) {
     dropUnsent(name);
