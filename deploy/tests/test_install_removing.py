@@ -106,6 +106,15 @@ else:
 '''
 
 
+RM_GUARD = r'''#!/bin/sh
+for path in "$@"; do
+  case "$path" in -*) continue ;; esac
+  case "$(realpath -m -- "$path")/" in {allowed}/*) ;; *) echo "rm guard: refused $path" >&2; exit 97 ;; esac
+done
+exec /bin/rm "$@"
+'''
+
+
 def container(name, project="", env_file="", service="", networks=(), instance=""):
     labels = {}
     if project:
@@ -135,24 +144,30 @@ def shell_blocks(text):
 
 class RemovingAnInstallation(unittest.TestCase):
     def setUp(self):
+        self.fresh()
+        self.guide = GUIDE.read_text()
+
+    def fresh(self):
+        """A folder of its own for each run of the guide."""
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, True)
-        self.guide = GUIDE.read_text()
 
     def removing(self):
         self.assertIn("### Removing an installation", self.guide, "the guide has no section on removing")
         return section(self.guide, "### Removing an installation")
 
-    def world(self):
+    def world(self, env_label=None, chosen=None):
         """Two installations. The chosen one, project tqa, was made by hand with names that don't follow the
         pattern; the other, project tqa-review, has the names a pattern would make for tqa."""
-        chosen, other = self.dir / "chosen", self.dir / "other"
+        chosen, other = chosen or self.dir / "chosen", self.dir / "other"
         for folder in (chosen, other):
             (folder / "storage").mkdir(parents=True)
             (folder / "storage" / ".keep").write_text("")
-        # The chosen folder's compose.env is gone: the guide must not need it.
+        # The chosen folder's compose.env is gone: the guide must not need it. It also holds a file of the person's.
+        (chosen / "notes.txt").write_text("not the installation's\n")
         (other / "compose.env").write_text("COMPOSE_PROJECT_NAME=tqa-review\n")
         chosen_env, other_env = str(chosen / "compose.env"), str(other / "compose.env")
+        chosen_env = chosen_env if env_label is None else env_label.format(chosen=chosen, other=other)
         return chosen, other, {
             "containers": [
                 container("tqa-gateway-x1", "tqa", chosen_env, "gateway", ["tqa_control", "own-sbx"]),
@@ -164,6 +179,8 @@ class RemovingAnInstallation(unittest.TestCase):
                 container("tqa-review-postgres-1", "tqa-review", other_env, "postgres", ["tqa-review_control"]),
                 container("tqa-fake-model", networks=["tqa-review_control"]),
                 container("tqa-sbx-bb", networks=["tqa-sbx-n2"], instance="tqa-sandboxes"),
+                # Another product's Compose project on the same host: no gateway of ours.
+                container("shop-db-1", "shop", str(self.dir / "shop" / ".env"), "db", ["shop_default"]),
             ],
             "networks": [
                 network("tqa_control", "tqa", "control"), network("tqa_web", "tqa", "web"),
@@ -171,24 +188,31 @@ class RemovingAnInstallation(unittest.TestCase):
                 network("tqa-review_control", "tqa-review", "control"),
                 network("tqa-sandboxes", "tqa-review", "sandboxes", "tqa-sandboxes"),
                 network("tqa-sbx-n2", instance="tqa-sandboxes"),
+                network("shop_default", "shop", "default"),
             ],
         }
 
-    def run_guide(self, name):
-        chosen, other, state = self.world()
+    def run_guide(self, name, blocks=None, home=None, **world):
+        """The section's blocks (all, or the first `blocks`) pasted into one open shell, as a person does: a plain bash
+        reading them on stdin, without -e, so a block must stop itself."""
+        chosen, other, state = self.world(**world)
         fake = self.dir / "bin"
         fake.mkdir()
         (fake / "docker").write_text(FAKE_DOCKER)
         (fake / "docker").chmod(0o755)
+        # A guard, never the real thing outside this case's folder: a wrong guide must not reach / or a real home.
+        (fake / "rm").write_text(RM_GUARD.format(allowed=self.dir))
+        (fake / "rm").chmod(0o755)
         (self.dir / "state.json").write_text(json.dumps(state))
         (self.dir / "calls.json").write_text("[]")
-        blocks = shell_blocks(self.removing())
-        script = "\n".join(blocks)
+        found = shell_blocks(self.removing())
+        script = "\n".join(found if blocks is None else found[:blocks])
         settings = re.findall(r"^TQA_NAME=\S*", script, re.M)
         self.assertEqual(len(settings), 1, "one thing to set, the project name: " + repr(settings))
         script = script.replace(settings[0], "TQA_NAME=" + name)
-        env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"], FAKE_DOCKER_DIR=str(self.dir))
-        done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+        env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"], FAKE_DOCKER_DIR=str(self.dir),
+                   HOME=str(home or self.dir / "home"))
+        done = subprocess.run(["bash"], input=script + "\n", env=env, capture_output=True, text=True, timeout=60)
         left = json.loads((self.dir / "state.json").read_text())
         calls = json.loads((self.dir / "calls.json").read_text())
         return done, chosen, other, left, calls
@@ -220,12 +244,46 @@ class RemovingAnInstallation(unittest.TestCase):
         order = [change.split()[0] + " " + change.split()[1] for change in changes]
         self.assertEqual(order[-2:], ["network rm", "run --rm"], changes)
 
+    def assert_nothing_removed(self, label, done, chosen, other, calls):
+        removals = [call for call in calls if call[:1] in (["rm"], ["compose"], ["run"]) or call[:2] == ["network", "rm"]]
+        self.assertFalse(removals, "{}: {}".format(label, done.stderr))
+        self.assertTrue(chosen.exists() and other.exists(), label)
+
     def test_a_name_with_no_installation_stops_before_any_removal(self):
-        done, chosen, other, left, calls = self.run_guide("nobody")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertFalse([call for call in calls if call[:1] in (["rm"], ["compose"], ["run"])
-                          or call[:2] == ["network", "rm"]], calls)
-        self.assertTrue(chosen.exists() and other.exists())
+        # Pasted into an open shell without -e: the lines after a failed check would go on.
+        done, chosen, other, _, calls = self.run_guide("nobody")
+        self.assert_nothing_removed("nobody", done, chosen, other, calls)
+
+    def test_another_product_s_compose_project_is_never_removed(self):
+        done, chosen, other, left, calls = self.run_guide("shop")
+        self.assert_nothing_removed("shop", done, chosen, other, calls)
+        self.assertIn("shop-db-1", [c["name"] for c in left["containers"]])
+
+    def test_a_folder_label_that_is_not_one_absolute_path_stops_before_any_removal(self):
+        for label in ("", "{chosen}/compose.env,{other}/compose.env", "compose.env"):
+            with self.subTest(label):
+                self.fresh()
+                done, chosen, other, left, calls = self.run_guide("tqa", env_label=label)
+                self.assert_nothing_removed(repr(label), done, chosen, other, calls)
+
+    def test_the_folder_goes_only_in_its_own_last_block_after_a_listing(self):
+        found = shell_blocks(self.removing())
+        self.assertIn('rm -rf "${TQA_INSTALL_DIR:?}"', found[-1])
+        self.assertFalse([block for block in found[:-1] if re.search(r"rm -rf \"?\$\{?TQA_INSTALL_DIR", block)])
+        # A folder that holds something else too: the blocks before it leave the folder, and list what is in it.
+        done, chosen, _, _, _ = self.run_guide("tqa", blocks=len(found) - 1)
+        self.assertTrue((chosen / "notes.txt").exists(), done.stderr)
+        self.assertIn("notes.txt", done.stdout)
+
+    def test_the_folder_s_block_refuses_the_root_and_the_home_folder(self):
+        for label in ("home", "root"):
+            with self.subTest(label):
+                self.fresh()
+                home = self.dir / "home"
+                done, _, other, _, calls = self.run_guide("tqa", home=home, chosen=home if label == "home" else None,
+                                                          env_label="/compose.env" if label == "root" else None)
+                self.assertTrue(home.exists() and other.exists(), done.stderr)
+                self.assertTrue((home / "storage" / ".keep").exists() or label == "root", done.stderr)
 
     def test_the_section_s_words(self):
         text = self.removing()
