@@ -907,7 +907,7 @@ async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -
             if ended > 0 {
                 return Ok::<(), String>(());
             }
-            if began.elapsed() > Duration::from_secs(60) {
+            if began.elapsed() > Duration::from_mins(1) {
                 return Err("the middle migration never ran".to_owned());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
