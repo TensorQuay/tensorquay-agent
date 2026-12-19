@@ -93,7 +93,7 @@ let list: QueuedMessage[] | "unreadable";
 /** The gateway keeps the list and takes messages out of it, but no page can read it for now. */
 let away: boolean;
 /** What the gateway says to each message in turn; the last answer goes on. */
-let answers: ("taken" | "unstarted" | "refused")[];
+let answers: ("taken" | "unstarted" | "refused" | "no engine")[];
 /** The answers wait for it. */
 let held: Promise<void> | null;
 const sent: { text: string; attachments?: string[] }[] = [];
@@ -198,9 +198,16 @@ beforeEach(() => {
       const answer = answers[Math.min(sent.length, answers.length - 1)];
       sent.push(JSON.parse(init?.body as string) as (typeof sent)[number]);
       await (held ?? new Promise((resolve) => setTimeout(resolve, 10)));
-      if (answer === "refused")
+      if (answer === "refused" || answer === "no engine")
         return Response.json(
-          { error: { code: "busy", message: "No.", retryable: true } },
+          {
+            error: {
+              code:
+                answer === "refused" ? "busy" : "decision_engine_unavailable",
+              message: "No.",
+              retryable: true,
+            },
+          },
           { status: 409 },
         );
       return Response.json(
@@ -421,6 +428,30 @@ describe("WEB-U-637 a message whose environment didn't start stands in one place
     expect(
       screen.getByText(/^The task was busy with another run\./),
     ).toBeVisible();
+  });
+
+  // The same code names a message that the gateway keeps and one that it refused before it kept anything.
+  it("stays on its card when its decision engine is still off", async () => {
+    list = [record("7", TEXT, { reason: "decision_engine_unavailable" })];
+    const stream = page();
+    await stream();
+    answers = ["no engine"];
+    fireEvent.click(button("Send again")[0]!);
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(gone).not.toHaveBeenCalled();
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.querySelector(".message-text")?.textContent).toBe(TEXT);
+    expect(button("Send again")[0]).toBeEnabled();
+  });
+
+  it("is back in the box when its decision engine is off and nothing was kept", async () => {
+    const stream = page();
+    await stream();
+    answers = ["no engine"];
+    await send(TEXT);
+    expect(gone).not.toHaveBeenCalled();
+    expect(box()).toHaveValue(TEXT);
   });
 
   it("goes with Dismiss", async () => {

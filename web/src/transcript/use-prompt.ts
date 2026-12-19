@@ -2,7 +2,6 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import { ApiError } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 
 import {
@@ -10,7 +9,7 @@ import {
   failureSentence,
   requestFailureMessage,
 } from "./action-failure";
-import { notStarted } from "./not-started";
+import { keptUnstarted, notStarted } from "./not-started";
 import type { Transcript } from "./types";
 
 type Prompt = {
@@ -76,10 +75,9 @@ export function usePrompt(
           : null
       : null;
   // The gateway keeps a message whose environment didn't start, and lists it: its card is its place, not the box.
-  const kept = notStarted(
-    frameFailure?.code ??
-      (request.error instanceof ApiError ? request.error.code : undefined),
-  );
+  const kept = frameFailure
+    ? notStarted(frameFailure.code)
+    : keptUnstarted(request.error);
   // A failed prompt restores once, so later typing is never replaced by the old text.
   if (
     unconfirmed &&

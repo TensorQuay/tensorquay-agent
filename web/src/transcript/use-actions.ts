@@ -7,7 +7,7 @@ import { api, ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
 
-import { notStarted } from "./not-started";
+import { keptUnstarted } from "./not-started";
 import type { Transcript } from "./types";
 import {
   answered,
@@ -100,7 +100,7 @@ export function useActions(
         );
       else givenUp(key, one, error);
       // The gateway has it, and lists it as not sent (GW-I-322).
-      return error instanceof ApiError && notStarted(error.code);
+      return keptUnstarted(error);
     }
     // Held for the running run (GW-I-129): the composer lists it until it goes out; no waiting bubble meanwhile.
     if (result.value.held) {

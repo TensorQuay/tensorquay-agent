@@ -138,8 +138,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   conversation, in the bar over the message box and in the box itself, each with its own way to send it, and sent from
   the box it was still listed as not sent, so it could go twice. Now it is in the conversation, whole and with its
   files, with why it wasn't sent, what to do next, Send again and Dismiss, also after a reload and in another tab. If
-  you had left the page, the notice says the same and leads there. Sent again, it goes once. Once a later run has
-  started, it moves to the bar.
+  you had left the page, the notice says the same and leads there. Sent again, it goes once, and it stays there while
+  it is refused, as when its decision engine is switched off. Once a later run has started, it moves to the bar.
 - **What you ask for goes on when you leave the page (WEB-U-625, WEB-E2E-186).** The app cancelled a request when its
   page was left before the gateway had answered. Send a message and open another task at once, and the message was
   neither in the task nor in the box; press Stop and leave, and the agent went on; leave New task too early, and an

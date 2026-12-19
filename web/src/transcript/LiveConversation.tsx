@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
 import { useSession } from "../auth/use-session";
 import { contextState } from "../context/context-state";
 import { ConversationControls } from "../conversations/ConversationControls";
@@ -62,7 +62,7 @@ import {
   onDesktopWords,
 } from "./desktop-words-state";
 import { FollowControl } from "./FollowControl";
-import { notStarted, onCards } from "./not-started";
+import { keptUnstarted, onCards } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
@@ -463,10 +463,7 @@ export function LiveConversation({
     failureSentence(actionFailure(message.reason ?? ""), t);
   const newest = cards.at(-1);
   const unsentReason = newest ? reasonOf(newest) : null;
-  const refusedAgain =
-    actions.error instanceof ApiError && notStarted(actions.error.code)
-      ? null
-      : actions.error;
+  const refusedAgain = keptUnstarted(actions.error) ? null : actions.error;
   return (
     <div className="conversation-layout" data-panel={panel.open} ref={layout}>
       {/* Its icon buttons' tooltips stay inside the page, never under the Files panel beside it (a first-hour check
