@@ -339,7 +339,7 @@ async fn gw_i_513_every_way_out_of_the_migrator_logs_one_error_line() -> TestRes
     ];
     for (error, version, reason) in cases {
         let shown = format!("{error:?}");
-        let (mapped, log) = log_of(async { super::migration_failed(&error) }).await?;
+        let (mapped, log) = log_of(async { crate::db::migration_failed(&error) }).await?;
         assert!(
             matches!(mapped, GatewayError::StoreUnavailable),
             "{shown}: {mapped:?}"
