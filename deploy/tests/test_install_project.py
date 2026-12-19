@@ -49,12 +49,17 @@ class AnotherInstallation(Case):
         self.assertFalse([name for name in names if "pull-images.sh" in name or "docker compose" in name], names)
         self.assertEqual(out.prompts, [], "asked before refusing")
 
+    def assert_no_removal(self, out):
+        for removal in ("down --volumes", "docker rm", "docker volume rm", "docker network rm", "rm -rf"):
+            self.assertNotIn(removal, out.text)
+
     def test_a_running_first_installation_without_a_name_is_named_with_its_folder_and_port(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(ps=self.tqa_stack()))
         self.assert_refused_before_anything(code, out, system)
         self.assertIn("Without --name an installation is named tqa", out.text)
         self.assertIn("the installation in {}, at http://localhost:8080, running".format(self.first), out.text)
         self.assertIn("--name", out.text)
+        self.assert_no_removal(out)
 
     def test_a_stopped_first_installation_with_the_same_name(self):
         self.first_env.write_text("COMPOSE_PROJECT_NAME=shop\nTQA_HTTP_PORT=8197\n")
@@ -64,6 +69,7 @@ class AnotherInstallation(Case):
         self.assert_refused_before_anything(code, out, system)
         self.assertIn("Another installation already has the name shop", out.text)
         self.assertIn("the installation in {}, at http://localhost:8197, stopped".format(self.first), out.text)
+        self.assert_no_removal(out)
 
     def test_a_first_installation_whose_folder_is_gone(self):
         gone = self.home / "gone" / "compose.env"
@@ -72,13 +78,15 @@ class AnotherInstallation(Case):
         self.assert_refused_before_anything(code, out, system)
         self.assertIn(str(gone.parent), out.text)
         self.assertIn("that folder is gone", out.text)
+        self.assertIn("If nobody needs that installation", out.text)
+        self.assertIn("docker compose -p tqa down --volumes", out.text)
 
     def test_a_database_volume_left_without_its_containers(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(volumes="tqa_postgres\ttqa\n"))
         self.assert_refused_before_anything(code, out, system)
         self.assertIn("the Docker volume tqa_postgres", out.text)
-        self.assertIn("docker volume rm tqa_postgres", out.text)
-        self.assertIn("only if nobody needs", out.text)
+        self.assertIn("docker compose -p tqa down --volumes", out.text)
+        self.assertIn("If nobody needs that installation", out.text)
 
     def test_networks_left_without_their_containers(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(
@@ -86,6 +94,7 @@ class AnotherInstallation(Case):
         self.assert_refused_before_anything(code, out, system)
         self.assertIn("tqa_control", out.text)
         self.assertIn("tqa-sandboxes", out.text)
+        self.assertIn("docker compose -p tqa down --volumes", out.text)
 
     def test_a_gateway_container_of_that_name_from_another_project(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(
@@ -121,6 +130,67 @@ class AnotherInstallation(Case):
         code, out, _ = self.run_installer([], FakeIO(), self.system(
             ps=self.tqa_stack("exited", env=own), volumes="tqa_postgres\ttqa\n", networks="tqa_control\ttqa\n"))
         self.assertEqual(code, 0, out.text)
+
+    def test_a_folder_this_account_may_not_look_into(self):
+        # A second administrator in the docker group, the first one's home closed: no traceback, no "gone", and no
+        # port read from a file that can't be read (the published one is said).
+        closed = self.home / "closed"
+        (closed / "first").mkdir(parents=True)
+        env = closed / "first" / "compose.env"
+        env.write_text("TQA_HTTP_PORT=9999\n")
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=self.tqa_stack(env=str(env))))
+        self.assert_refused_before_anything(code, out, system)
+        self.assertIn("the installation in {}, at http://localhost:8080, running".format(env.parent), out.text)
+        self.assertNotIn("gone", out.text)
+        self.assertNotIn("9999", out.text)
+        self.assert_no_removal(out)
+
+    def test_a_gone_installation_s_test_model_and_sandboxes_are_named_before_compose(self):
+        gone = self.home / "gone" / "compose.env"
+        ps = self.tqa_stack("exited", env=str(gone)) + containers(
+            ("tqa-fake-model", "running", "", "", ""), ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes"))
+        networks = "tqa_control\ttqa\t\ntqa-sbx-0f0f\t\ttqa-sandboxes\n"
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps, networks=networks))
+        self.assert_refused_before_anything(code, out, system)
+        text = out.text
+        self.assertIn("docker rm -f tqa-fake-model tqa-sbx-1a2b", text)
+        self.assertIn("docker network rm tqa-sbx-0f0f", text)
+        self.assertLess(text.index("docker rm -f"), text.index("docker compose -p tqa down --volumes"))
+        self.assertLess(text.index("docker compose -p tqa down --volumes"), text.index("docker network rm"))
+
+    def test_a_rerun_refuses_when_any_container_is_another_folder_s(self):
+        # The real try of 19 Dec 2026: the web container stayed the first installation's.
+        code, out, _ = self.run_installer(self.yes(), system=FakeSystem(up_fails=lambda env: "boom"))
+        self.assertEqual(code, 3, out.text)
+        own = str(self.install_dir / "compose.env")
+        mixed = containers(("tqa-gateway", "exited", "tqa", own, ""), ("tqa-postgres-1", "running", "tqa", own, ""),
+                           ("tqa-web-1", "running", "tqa", str(self.first_env), ""))
+        code, out, system = self.run_installer([], FakeIO(), self.system(ps=mixed))
+        self.assertEqual(code, 2, out.text)
+        self.assertIn(str(self.first), out.text)
+
+    def test_a_rerun_through_a_link_to_its_own_folder_finishes(self):
+        code, out, _ = self.run_installer(self.yes(), system=FakeSystem(up_fails=lambda env: "boom"))
+        self.assertEqual(code, 3, out.text)
+        link = self.home / "link"
+        link.symlink_to(self.install_dir)
+        code, out, _ = self.run_installer([], FakeIO(), self.system(
+            ps=self.tqa_stack("exited", env=str(link / "compose.env"))))
+        self.assertEqual(code, 0, out.text)
+
+    def test_a_refused_rerun_says_whose_the_name_is_and_what_could_be_removed(self):
+        code, out, _ = self.run_installer(self.yes(), system=FakeSystem(up_fails=lambda env: "boom"))
+        self.assertEqual(code, 3, out.text)
+        code, out, _ = self.run_installer([], FakeIO(), self.system(ps=self.tqa_stack()))
+        self.assertEqual(code, 2, out.text)
+        self.assertNotIn("Give this one a name of its own with --name", out.text)
+        self.assertIn("The name tqa is now the installation's in {}".format(self.first), out.text)
+        self.assertIn("This unfinished installation is only its folder, {}".format(self.install_dir), out.text)
+        self.assertIn("another --name, --port and --network-pool", out.text)
+        self.assertTrue(self.install_dir.is_dir(), "the unfinished folder was removed")
+        self.assert_no_removal(out)
 
 
 if __name__ == "__main__":
