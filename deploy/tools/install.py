@@ -32,7 +32,7 @@ import install_progress  # noqa: E402
 import shell  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
-from shell import Refused, StepFailed  # noqa: E402
+from shell import InputEnded, Refused, StepFailed  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
@@ -47,6 +47,8 @@ FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
 UNFINISHED = ".install-unfinished"
+FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
+              "creates the administrator, keeping the answers given.")
 CONTAINER_UID = 1000
 BOOTSTRAP_TRIES = 3
 DEFAULT_POOL = ipaddress.ip_network("10.213.0.0/16")
@@ -357,10 +359,13 @@ class TerminalIO:
         try:
             return input(prompt + " ")
         except EOFError:
-            raise Refused("No answer was given.") from None
+            raise InputEnded from None
 
     def secret(self, prompt):
-        return getpass.getpass(prompt + " ")
+        try:
+            return getpass.getpass(prompt + " ")
+        except EOFError:
+            raise InputEnded from None
 
     def say(self, line):
         print(line, flush=True)
@@ -960,13 +965,18 @@ def main(argv=None, io=None, system=None, repository=None):
     except Refused as refused:
         io.say(str(refused))
         return 2
+    except InputEnded:
+        # INST-U-007: said once, never asked again; an unfinished installation keeps its files and says how to go on.
+        io.say("No answer was given: the input ended. Run deploy/install.sh in a terminal, or give every answer with "
+               "its option (deploy/install.sh --help lists them).")
+        if installer.unfinished.exists():
+            io.say(FILES_STAY.format(installer.install_dir, installer.install_dir_flag()))
+        return 2
     except StepFailed as failed:
         for line in str(failed).splitlines():
             io.say(line)
         if installer.unfinished.exists():
-            io.say("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is "
-                   "left and creates the administrator, keeping the answers given.".format(
-                       installer.install_dir, installer.install_dir_flag()))
+            io.say(FILES_STAY.format(installer.install_dir, installer.install_dir_flag()))
         return 3
 
 

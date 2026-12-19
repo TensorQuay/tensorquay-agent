@@ -26,6 +26,11 @@ class Refused(Exception):
     """An answer the installer can't take; the message says why and what would do."""
 
 
+class InputEnded(Exception):
+    """The input ended before a question was answered (no terminal: ssh -T, a script, CI). Never a refusal: a refused
+    answer is asked again, and the end of input would be asked for ever (INST-U-007)."""
+
+
 class StepFailed(Exception):
     """A step after the questions failed; the message names it."""
 
