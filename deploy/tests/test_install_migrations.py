@@ -30,7 +30,8 @@ class MigrationsCut(Case):
         self.assertIn("The gateway says: a start-up step timed out (step database migrations)", out.text)
         self.assertIn("The database's set-up didn't finish in time", out.text)
         self.assertIn("what it did is kept", out.text)
-        self.assertIn("run deploy/install.sh again with --install-dir " + str(self.install_dir), out.text)
+        # The command ends with a colon, as in every other "run it again" line: nothing to take with the path.
+        self.assertIn("run deploy/install.sh again with --install-dir " + str(self.install_dir) + ": ", out.text)
         self.assertIn("goes on from where", out.text)
         self.assertNotIn("Once the cause is fixed", out.text)
         self.assertEqual(out.text.count("run deploy/install.sh again"), 1, out.text)

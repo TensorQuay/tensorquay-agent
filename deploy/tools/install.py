@@ -50,9 +50,9 @@ UNFINISHED = ".install-unfinished"
 # The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
 # and the next start goes on from there.
 MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
-MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept. "
-                    "The files stay in {}: run deploy/install.sh again{}, and it goes on from where it stopped "
-                    "(more than once if it stops again).")
+MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept in "
+                    "{}, so run deploy/install.sh again{}: it goes on from where it stopped (more than once if it "
+                    "stops again).")
 FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
               "creates the administrator, keeping the answers given.")
 CONTAINER_UID = 1000
