@@ -359,12 +359,14 @@ class TerminalIO:
         try:
             return input(prompt + " ")
         except EOFError:
+            print(flush=True)  # the prompt's line ends, so the words that follow begin on their own
             raise InputEnded from None
 
     def secret(self, prompt):
         try:
             return getpass.getpass(prompt + " ")
         except EOFError:
+            print(flush=True)
             raise InputEnded from None
 
     def say(self, line):
