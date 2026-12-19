@@ -725,6 +725,8 @@ class Installer:
         self.fake = bool(state["fake"])
         if state["name"] != self.args.name:
             self.args.name = state["name"]
+        self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
+                    "({}).".format(self.install_dir, self.address.origin))
         # The administrator the first run was given, unless this run gives its own (INST-U-008); a mark an 18.5
         # installer wrote has neither, and the rerun asks as it did.
         if self.args.admin_email is None and state.get("admin_email"):
@@ -732,8 +734,13 @@ class Installer:
         if self.args.admin_password_file is None and state.get("admin_password_file"):
             self.args.admin_password_file = state["admin_password_file"]
             self.kept_password_file = True
-        self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
-                    "({}).".format(self.install_dir, self.address.origin))
+        if self.args.admin_email == state.get("admin_email") and state.get("admin_email"):
+            if self.kept_password_file:
+                self.io.say("Kept from the first run: the administrator {}, with the password in {}.".format(
+                    state["admin_email"], state["admin_password_file"]))
+            elif self.args.admin_password_file is None:
+                self.io.say("Kept from the first run: the administrator {}; the password was typed, so it is asked "
+                            "again.".format(state["admin_email"]))
         for line in self.compose_env.read_text().splitlines():
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:
