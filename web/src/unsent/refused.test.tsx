@@ -579,7 +579,7 @@ describe("WEB-U-623 New task's first message, kept in the background, has gone",
   function NewTask() {
     const action = useFirstMessage("local", "workstation");
     const [text, setText] = useState("");
-    useUnsent({
+    const lost = useUnsent({
       name: "new",
       account: ANA,
       text,
@@ -589,9 +589,12 @@ describe("WEB-U-623 New task's first message, kept in the background, has gone",
       files: false,
     });
     return (
-      <button type="button" onClick={() => void action.send(TEXT, attach)}>
-        Start
-      </button>
+      <>
+        {lost}
+        <button type="button" onClick={() => void action.send(TEXT, attach)}>
+          Start
+        </button>
+      </>
     );
   }
   const look = (state: string) => {
