@@ -57,8 +57,39 @@ class KeptAdministrator(Case):
         self.assertEqual(code, 3)
         code, out, _ = self.run_installer(typed[:2], FakeIO([], [ADMIN_PASSWORD]))
         self.assertEqual(code, 0, out.text)
-        self.assertIn("Kept from the first run: the administrator {}; the password was typed, so it is asked "
+        self.assertIn("Kept from the first run: the administrator {}; the password isn't kept, so it is asked "
                       "again.".format(EMAIL), out.lines)
+
+    def test_a_rerun_names_each_answer_it_kept_when_given_the_other(self):
+        other = private_file(self.home, "other-password", "another long password\n")
+        for given, kept, expected in (
+                (["--admin-email", "bea@example.org"], "Kept from the first run: the password in {}.".format(
+                    self.password_file.resolve()), ("bea@example.org", ADMIN_PASSWORD)),
+                (["--admin-password-file", str(other)], "Kept from the first run: the administrator {}.".format(EMAIL),
+                 (EMAIL, "another long password"))):
+            with self.subTest(given[0]):
+                self.install_dir = self.home / given[0].strip("-")
+                self.failed_start(self.yes())
+                code, out, system = self.run_installer(given, FakeIO())
+                self.assertEqual(code, 0, out.text)
+                self.assertEqual(self.bootstrap(system), expected)
+                self.assertIn(kept, out.lines)
+
+    def test_a_password_through_a_pipe_is_not_kept_and_is_asked_again(self):
+        # As --admin-password-file <(pass show x) gives it: /proc's link to a pipe, which a rerun can't read again.
+        read, write = os.pipe()
+        os.write(write, (ADMIN_PASSWORD + "\n").encode())
+        os.close(write)
+        self.addCleanup(os.close, read)
+        mark = self.failed_start(["--yes", "--fake-model", "--admin-email", EMAIL,
+                                  "--admin-password-file", "/proc/self/fd/{}".format(read)])
+        self.assertIsNone(mark.get("admin_password_file"))
+        code, out, system = self.run_installer([], FakeIO([], [ADMIN_PASSWORD]))
+        self.assertEqual(code, 0, out.text)
+        self.assertEqual(out.prompts, ["Password (12 characters or more, not shown):"])
+        self.assertIn("Kept from the first run: the administrator {}; the password isn't kept, so it is asked "
+                      "again.".format(EMAIL), out.lines)
+        self.assertEqual(self.bootstrap(system), (EMAIL, ADMIN_PASSWORD))
 
     def test_a_relative_password_file_is_kept_by_its_full_path(self):
         previous = os.getcwd()

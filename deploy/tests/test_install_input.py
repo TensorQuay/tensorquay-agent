@@ -113,5 +113,6 @@ class InputEnded(Case):
         self.assertIn("run deploy/install.sh again with --install-dir " + str(self.install_dir), text)
         self.assertNotIn(ADMIN_PASSWORD, text)
 
+
 if __name__ == "__main__":
     unittest.main()

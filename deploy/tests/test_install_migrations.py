@@ -4,7 +4,7 @@ stopped. There is nothing for the person to fix, so "Once the cause is fixed" is
 start still says it. The log is the gateway's own, as a real first start on a busy disk ended on 19 Dec 2026."""
 import unittest
 
-from test_install import Case
+from test_install import ROOT, Case, install
 from test_install_start import LoggedSystem
 
 # The gateway's log of that start (its last lines; the timestamps are the run's).
@@ -30,11 +30,13 @@ class MigrationsCut(Case):
         self.assertIn("The gateway says: a start-up step timed out (step database migrations)", out.text)
         self.assertIn("The database's set-up didn't finish in time", out.text)
         self.assertIn("what it did is kept", out.text)
-        # The command ends with a colon, as in every other "run it again" line: nothing to take with the path.
-        self.assertIn("run deploy/install.sh again with --install-dir " + str(self.install_dir) + ": ", out.text)
+        # The database is in Docker's volume, not the folder: the words never send anyone to the folder for it.
+        self.assertIn("what it did is kept. Run deploy/install.sh again with --install-dir " + str(self.install_dir)
+                      + ": it goes on from where it stopped", out.text)
+        self.assertNotIn("kept in", out.text)
         self.assertIn("goes on from where", out.text)
         self.assertNotIn("Once the cause is fixed", out.text)
-        self.assertEqual(out.text.count("run deploy/install.sh again"), 1, out.text)
+        self.assertEqual(out.text.lower().count("run deploy/install.sh again"), 1, out.text)
 
     def test_another_failed_start_still_says_to_fix_its_cause(self):
         code, out, _ = self.run_installer(self.yes(), system=LoggedSystem(DATABASE_DOWN_LOG))
@@ -42,6 +44,13 @@ class MigrationsCut(Case):
         self.assertIn("The gateway says: a start-up step failed (step database connection", out.text)
         self.assertIn("Once the cause is fixed, run deploy/install.sh again with --install-dir", out.text)
         self.assertNotIn("set-up didn't finish in time", out.text)
+
+    def test_the_gateway_still_says_both_parts_of_the_words_the_installer_looks_for(self):
+        # A change of the gateway's words (F43's bound included) would make the installer say the generic line unseen.
+        self.assertEqual(install.MIGRATIONS_CUT, "a start-up step timed out (step database migrations)")
+        sources = "".join(path.read_text() for path in (ROOT / "crates" / "tqa-gateway" / "src").rglob("*.rs"))
+        self.assertIn('tracing::error!(step, "a start-up step timed out")', sources)
+        self.assertIn('named("database migrations", ', sources)
 
 
 if __name__ == "__main__":
