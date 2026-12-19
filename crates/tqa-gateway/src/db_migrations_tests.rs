@@ -472,6 +472,90 @@ async fn gw_i_508_another_gateway_migrating_for_longer_than_io_timeout_is_waited
 // TEST: GW-I-508
 #[sqlx::test(migrations = false)]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_508_another_gateway_in_one_long_migration_is_waited_for(pool: PgPool) -> TestResult {
+    // A runs one migration of 4 s, longer than three of B's `io_timeout`s: no row is added meanwhile, and B's own
+    // session waits for A's lock. B's progress is that A's session is at work.
+    slow_migrations(&pool, "0", middle()?, "4").await?;
+    let first_cancel = CancellationToken::new();
+    let (first_config, first_secrets) = (config(120)?, secrets(&pool, None)?);
+    let first = connect(&first_config, &first_secrets, &first_cancel);
+    let before_middle = i64::try_from(MIGRATOR.migrations.len() / 2)?;
+    let second = async {
+        until_applied(&pool, before_middle).await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let began = Instant::now();
+        let started = tokio::time::timeout(
+            START_BOUND,
+            connect(
+                &config(1)?,
+                &secrets(&pool, None)?,
+                &CancellationToken::new(),
+            ),
+        )
+        .await
+        .map_err(|_| "B never ended".to_owned())?;
+        Ok::<_, Box<dyn std::error::Error>>((started, began.elapsed()))
+    };
+    let (first, second) = tokio::join!(tokio::time::timeout(START_BOUND, first), second);
+    first?
+        .map_err(|error| format!("A, the gateway that migrates, exited: {error:?}"))?
+        .close()
+        .await;
+    let (second, waited) = second?;
+    second
+        .map_err(|error| {
+            format!("B exited after {waited:?} while A's one long migration worked: {error:?}")
+        })?
+        .close()
+        .await;
+    assert!(
+        waited > Duration::from_secs(3),
+        "B waited longer than three io_timeouts, else this case proves nothing: {waited:?}"
+    );
+    assert_eq!(applied(&pool).await?, all()?);
+    Ok(())
+}
+
+// TEST: GW-I-511
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_511_the_fill_after_the_migrations_keeps_its_statement_bound(pool: PgPool) -> TestResult {
+    // The migrations are done; another session holds `workspaces` and does nothing, so the fill's UPDATE waits. The
+    // start ends at its I/O bound, and the server ends that UPDATE with it: no gateway session is left waiting.
+    connect(&config(10)?, &secrets(&pool, None)?, &CancellationToken::new())
+        .await?
+        .close()
+        .await;
+    let mut holder = PgConnection::connect_with(&pool.connect_options()).await?;
+    sqlx::raw_sql("BEGIN; LOCK TABLE workspaces IN EXCLUSIVE MODE")
+        .execute(&mut holder)
+        .await?;
+    let started = tokio::time::timeout(
+        START_BOUND,
+        connect(
+            &config(1)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
+    )
+    .await?;
+    assert!(started.is_err(), "the fill waited for a held table, so the start can't succeed");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity
+         WHERE application_name = 'tqa-gateway' AND wait_event_type = 'Lock' AND datname = current_database()",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::raw_sql("ROLLBACK").execute(&mut holder).await?;
+    holder.close().await?;
+    assert_eq!(waiting, 0, "the cut start's fill still waits for the table");
+    Ok(())
+}
+
+// TEST: GW-I-508
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_508_a_holder_of_the_migrations_lock_that_makes_no_progress_ends_the_start_by_name(
     pool: PgPool,
 ) -> TestResult {
