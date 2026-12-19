@@ -375,27 +375,7 @@ class HostSystem:
         return done.stdout
 
     def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
-        """`run` that calls `watch()` every `every` seconds while the command runs (INST-U-012)."""
-        deadline = time.monotonic() + (timeout or 120)
-        try:
-            process = subprocess.Popen(args, cwd=self.repository, env=env, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, text=True)
-        except OSError as error:
-            raise shell.CommandFailed(args, -1, str(error)) from None
-        with process:
-            while True:
-                try:
-                    out, err = process.communicate(timeout=max(0.1, min(every, deadline - time.monotonic())))
-                    break
-                except subprocess.TimeoutExpired:
-                    if time.monotonic() >= deadline:
-                        process.kill()
-                        process.communicate()
-                        raise shell.CommandFailed(args, -1, "timed out after {} s".format(timeout or 120)) from None
-                    watch()
-        if process.returncode != 0:
-            raise shell.CommandFailed(args, process.returncode, err)
-        return out
+        return install_progress.run_watching(self.repository, args, env=env, timeout=timeout, watch=watch, every=every)
 
     def http(self, method, url, *, body=None, headers=None, timeout=None):
         request = urllib.request.Request(url, data=None if body is None else body.encode(), method=method,
@@ -797,14 +777,14 @@ class Installer:
             self.step("Pulling the gateway and web images", self.compose("pull", "gateway", "web"), 3600, pull=True)
         self.io.say("Starting…")
         started = time.monotonic()
-        since, said = str(engine_time(self.system, 0)), [None]
+        since, shown = str(engine_time(self.system, 0)), [None]
 
         def migrations():
             # The gateway's migrations can take minutes before anything listens: say how far they are (INST-U-012).
             count = install_progress.database_progress(
                 self.system, self.compose("logs", "--no-log-prefix", "--since", since, "gateway"), commands_environment())
-            if count is not None and count != said[0]:
-                said[0] = count
+            if count is not None and count != shown[0]:
+                shown[0] = count
                 self.io.say("Updating the database: {} of {}".format(*count))
         try:
             self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)

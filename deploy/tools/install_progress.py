@@ -2,6 +2,9 @@
 minutes on a busy disk or a large installation, and nothing listens before they end (GW-I-504 to GW-I-509)."""
 import json
 import subprocess
+import time
+
+import shell
 
 # The gateway's line for each count it saw move (db.rs, `watch`).
 DONE_SO_FAR = "database migrations done so far"
@@ -11,7 +14,8 @@ def database_progress(system, logs, env):
     """The gateway's last (done, total) in the log `logs` (the command that prints it) gives; None when the log has
     none or can't be read."""
     try:
-        log = system.run(logs, env=env, capture=True, timeout=30)
+        # Short: the read runs inside the start's wait, and a missed look is made up by the next one.
+        log = system.run(logs, env=env, capture=True, timeout=5)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
         return None
     count = None
@@ -24,3 +28,33 @@ def database_progress(system, logs, env):
             if isinstance(fields.get("done"), int) and isinstance(fields.get("total"), int):
                 count = (fields["done"], fields["total"])
     return count
+
+
+def run_watching(repository, args, *, env=None, timeout=None, watch, every=5):
+    """Runs `args` from `repository` as HostSystem.run does, calling `watch()` every `every` seconds while it runs. Any
+    exception, the watch's own included (a closed terminal), kills the command before it is passed on, as
+    subprocess.run does; past `timeout` the command is killed and named."""
+    bound = timeout or 120
+    deadline = time.monotonic() + bound
+    try:
+        process = subprocess.Popen(args, cwd=repository, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True)
+    except OSError as error:
+        raise shell.CommandFailed(args, -1, str(error)) from None
+    with process:
+        try:
+            while True:
+                try:
+                    out, err = process.communicate(timeout=max(0.1, min(every, deadline - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        raise shell.CommandFailed(args, -1, "timed out after {} s".format(bound)) from None
+                    watch()
+        except BaseException:
+            process.kill()
+            process.communicate()
+            raise
+    if process.returncode != 0:
+        raise shell.CommandFailed(args, process.returncode, err)
+    return out
