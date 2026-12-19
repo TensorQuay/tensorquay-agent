@@ -7,6 +7,7 @@ once, its test model and sandboxes first (they belong to no project, and keep it
 read; a list that can't be read changes nothing (the steps after say why)."""
 from pathlib import Path
 import re
+import shlex
 import subprocess
 
 # name, state, Compose project, its environment file, published ports, TensorQuay instance (a sandbox's)
@@ -15,6 +16,9 @@ CONTAINERS_FORMAT = ('{{.Names}}\t{{.State}}\t{{.Label "com.docker.compose.proje
 VOLUMES_FORMAT = '{{.Name}}\t{{.Label "com.docker.compose.project"}}'
 NETWORKS_FORMAT = '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "tqa.instance"}}'
 NOTHING = "Nothing was written or started."
+# As the install guide says it, from the checkout of the release the installation was made with (it may be older).
+UP = "docker compose --env-file {} -f deploy/compose/docker.yml up -d --no-build --wait"
+RELEASE_CHECKOUT = "from the checkout of the release it was installed with"
 OWN_NAME = ("Give this one a name of its own with --name, and its own --port and --network-pool (the install guide's "
             "second installation). " + NOTHING)
 
@@ -53,9 +57,6 @@ def port_of(env_file, ports, read):
             found = None
     found = found or re.search(r":(\d+)->8080/tcp", ports)
     return found[1] if found else None
-
-
-COMPOSE_FILE = Path(__file__).resolve().parents[1] / "compose" / "docker.yml"
 
 
 def where(rows):
@@ -118,8 +119,8 @@ def refusal(system, env, name, own_env=None):
         else:
             this = "Some of its containers are now this unfinished installation's, in {}.".format(folder)
             if back:
-                this += (" To bring that installation back whole, run: docker compose --env-file {} -f {} up -d "
-                         "--no-build --wait. Then this folder can go.".format(back, COMPOSE_FILE))
+                this += " To bring that installation back whole, run {}: {}. Then this folder can go.".format(
+                    RELEASE_CHECKOUT, UP.format(shlex.quote(back)))
         return ("The name {} is now {}. {} If you don't need it, remove that folder, and install again with another "
                 "--name, --port and --network-pool. Nothing was removed or started.".format(project, said, this))
     who = ("Without --name an installation is named tqa, and another installation already has it" if not name else
@@ -140,10 +141,14 @@ def refusal(system, env, name, own_env=None):
     volumes = [row[0] for row in listed(system, env, "volume", VOLUMES_FORMAT) if row[1] == project]
     ours = [row[0] for row in networks if row[1] == project or row[0] == names["sandboxes"]]
     if volumes:
-        left = "its database, the Docker volume {}, though its containers are gone. A new installation with that " \
-               "name would start on that database".format(", ".join(volumes))
+        left = "its database, the Docker volume {}, without its containers. A new installation with that name would " \
+               "start on that database".format(", ".join(volumes))
     elif ours:
         left = "its Docker networks: {}".format(", ".join(ours))
     else:
         return None
-    return "{} and left {}. {} {}".format(who, left, removal(project, names, rows, networks), OWN_NAME)
+    # An installation shut down with the guide's own `docker compose ... down` looks just like this, folder and data
+    # still there: its way back comes first, the removal only after.
+    back = ("An installation shut down with docker compose down looks like this, its folder and data still there: "
+            "{}, {} brings it back with its data.".format(RELEASE_CHECKOUT, UP.format("<its folder>/compose.env")))
+    return "{} and left {}. {} {} {}".format(who, left, back, removal(project, names, rows, networks), OWN_NAME)
