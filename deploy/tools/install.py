@@ -269,6 +269,7 @@ def engine_time(system, elapsed):
 # A failed migration the gateway names (GW-I-513): SQLSTATE 53100 only, not its class (53200 is memory), and sqlx's
 # record of a migration this release doesn't know.
 DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
+FULL_WORDS = "the database's disk is full: free space on it, then run the installer again."
 
 
 def gateway_says(system, compose, elapsed, env, extra=()):
@@ -310,7 +311,7 @@ def gateway_says(system, compose, elapsed, env, extra=()):
         return ""
     words = "\nThe gateway says: " + shell.redact(said, env, extra)[:500]
     if fields.get("sqlstate") == DISK_FULL:
-        words += "\nThat means the database's disk is full: free space on it, then run the installer again."
+        words += "\nThat means " + FULL_WORDS
     if fields.get("reason") == NEWER_DATABASE:
         words += ('\nA newer release made this database: restore the backup taken before that upgrade, as "To go back" '
                   'under "Upgrading to a new release" in deploy/README.md says.')
@@ -799,7 +800,11 @@ class Installer:
         try:
             self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)
         except StepFailed as failed:
-            said = gateway_says(self.system, self.compose, time.monotonic() - started, self.secrets_env, self.extra)
+            elapsed = time.monotonic() - started
+            said = gateway_says(self.system, self.compose, elapsed, self.secrets_env, self.extra)
+            if FULL_WORDS not in said and install_progress.postgres_full(
+                    self.system, self.compose, str(engine_time(self.system, elapsed)), commands_environment()):
+                said += "\nPostgreSQL says " + FULL_WORDS
             if "\nThe gateway says: " + POOL_CLASH in said:
                 # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
                 # folder would meet the first one's database volume, and its storage belongs to the gateway's user.

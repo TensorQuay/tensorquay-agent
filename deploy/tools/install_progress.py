@@ -60,3 +60,22 @@ def run_watching(repository, args, *, env=None, timeout=None, watch, every=5):
     if process.returncode != 0:
         raise shell.CommandFailed(args, process.returncode, err)
     return out
+
+
+# PostgreSQL's own words for a full disk, in its log (never printed: they name the database's files).
+NO_SPACE = "No space left on device"
+
+
+def postgres_full(system, compose, since, env):
+    """Whether a failed start's PostgreSQL stopped on a full disk: its container isn't running and its log since
+    `since` says so (INST-U-013). Then the gateway never started and logged nothing. False when either can't be read."""
+    try:
+        states = system.run(compose("ps", "--all", "--format", "{{.Service}}\t{{.State}}"), env=env, capture=True,
+                            timeout=30)
+        if any(line.split("\t")[:2] == ["postgres", "running"] for line in states.splitlines()):
+            return False
+        log = system.run(compose("logs", "--no-log-prefix", "--since", since, "postgres"), env=env, capture=True,
+                         timeout=30)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
+        return False
+    return NO_SPACE in log
