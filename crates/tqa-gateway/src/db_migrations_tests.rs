@@ -258,8 +258,9 @@ async fn gw_i_505_a_start_cut_off_part_way_is_taken_up_where_it_stopped(
 async fn gw_i_506_one_migration_longer_than_io_timeout_lets_the_gateway_start(
     pool: PgPool,
 ) -> TestResult {
-    // The migration in the middle needs 2.5 s, the `io_timeout` is 1 s; the others are quick.
-    slow_migrations(&pool, "0", middle()?, "2.5").await?;
+    // The migration in the middle needs 4 s, the `io_timeout` is 1 s: longer than three of them, so only its working
+    // session, never a new row, is its progress. The others are quick.
+    slow_migrations(&pool, "0", middle()?, "4").await?;
     let started = tokio::time::timeout(
         START_BOUND,
         connect(
