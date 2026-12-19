@@ -55,7 +55,9 @@ def take(args, state):
     if kept_email and kept_file:
         kept = "the administrator {}, with the password in {}.".format(email, password_file)
     elif kept_email and args.admin_password_file is None:
-        kept = "the administrator {}; the password isn't kept, so it is asked again.".format(email)
+        # Under --yes nothing is asked: the rerun stops and names the option (YES_ADMINISTRATOR).
+        kept = "the administrator {}; the password isn't kept{}.".format(
+            email, "" if args.yes else ", so it is asked again")
     elif kept_email:
         kept = "the administrator {}.".format(email)
     elif kept_file:

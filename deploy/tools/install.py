@@ -49,6 +49,7 @@ FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
 UNFINISHED = install_mark.UNFINISHED
+YES_ADMINISTRATOR = "With --yes, give the first administrator with --admin-email and --admin-password-file."
 PROJECT_NETWORKS_FORMAT = install_project.NETWORKS_FORMAT
 # The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
 # and the next start goes on from there.
@@ -522,7 +523,7 @@ class Installer:
         if self.install_dir.is_relative_to(self.repository.resolve()):
             raise Refused("Keep the installation outside this checkout (--install-dir).")
         if args.yes and not (args.admin_email and args.admin_password_file):
-            raise Refused("With --yes, give the first administrator with --admin-email and --admin-password-file.")
+            raise Refused(YES_ADMINISTRATOR)
         if args.name is not None:
             if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", args.name):
                 raise Refused("--name takes lower-case letters, digits, - and _, such as tensorquay-staging.")
@@ -751,6 +752,9 @@ class Installer:
     def administrator(self):
         """The first administrator's email and password: from their flags, else asked."""
         args = self.args
+        # A --yes rerun never asks for what its mark didn't keep (INST-U-008): nobody may be there to answer.
+        if args.yes and not (args.admin_email and args.admin_password_file):
+            raise Refused(YES_ADMINISTRATOR)
         email = self.answer(args.admin_email, "First administrator's email:", check_email)
         if args.admin_password_file:
             try:

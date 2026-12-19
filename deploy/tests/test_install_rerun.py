@@ -175,6 +175,7 @@ class KeptAdministrator(Case):
                 self.assertEqual(code, 2, out.text)
                 self.assertEqual(out.prompts, [])
                 self.assertIn("--admin-password-file", out.text)
+                self.assertNotIn("asked again", out.text)
                 self.assertFalse([url for _, url, _, _ in system.requests if url.endswith("/auth/bootstrap")])
                 self.assertTrue((self.install_dir / install.UNFINISHED).is_file(), "the mark was lost")
 
