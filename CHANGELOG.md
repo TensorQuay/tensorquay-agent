@@ -28,8 +28,8 @@ leave the page. No database migration and no runtime protocol change (revision 1
   GW-I-509, GW-I-511, GW-I-512).** All the migrations of a start shared one `io_timeout` (10 s by default), and each
   statement had the same bound, so on a busy disk a new installation's gateway exited at "a start-up step timed out
   (step database migrations)" while every migration was still working, and a second gateway gave up waiting for
-  the first one's. Now only a start that makes no progress for three `io_timeout`s ends that way; the log names
-  each migration done and a long one every `io_timeout`. A start that is stopped or killed during a migration
+  the first one's. Now only a start that makes no progress for three `io_timeout`s ends that way; the log says
+  how many are done, of how many, and every `io_timeout` that one is still working. A start that is stopped or killed during a migration
   leaves nothing that the next start waits for, a stop ends the start at once, and the image's health check waits
   10 minutes for the gateway to serve, so `docker compose up --wait` doesn't report a gateway that is still
   migrating as unhealthy.

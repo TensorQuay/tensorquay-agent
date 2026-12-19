@@ -396,7 +396,7 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    [Upgrading](../docs/admin-guide/README.md#upgrading) shows.
 4. **Start it again** with step 3's last three lines: the `pull` (for registry images), the `up`, and the `readyz`
    check. A release with new database migrations applies them first, which can take minutes on a large installation:
-   the `up` waits, and the gateway's log names each one done. The check's port is the installation's: if `compose.env` sets `TQA_HTTP_PORT`, export it first, so the
+   the `up` waits, and the gateway's log says how many are done, of how many. The check's port is the installation's: if `compose.env` sets `TQA_HTTP_PORT`, export it first, so the
    `curl` asks the right port:
 
    ```sh
@@ -688,8 +688,9 @@ container is still starting; an engine that never answered in time is named in p
 when the host is less busy.
 
 The database's migrations come first, and have no bound on their total: on a busy disk, or after an upgrade of a large
-installation, they can take minutes. The log names each one done ("database migrations done so far", with how many of
-how many) and, every `io_timeout`, one that is still working. Only a start that makes no progress for three
+installation, they can take minutes. Every quarter of `io_timeout` the gateway looks: the log says how many are done, of
+how many, when that number moved ("database migrations done so far"), and every `io_timeout` that one is still
+working. Only a start that makes no progress for three
 `io_timeout`s (30 seconds by default), for example because another session holds the database's tables and does
 nothing, ends with "a start-up step timed out" and the step `database migrations`; a next start goes on where it
 stopped. The image's health check has a 10-minute start period for this, so `docker compose up --wait` waits until

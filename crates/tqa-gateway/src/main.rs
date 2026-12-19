@@ -142,18 +142,22 @@ async fn serve(path: PathBuf) -> Result<(), GatewayError> {
     let address = config.listen();
     let metrics_address = config.metrics_listen();
     let egress_address = config.egress_listen();
-    // A stop during the start ends it at once (GW-I-512): in its container the gateway is process 1, and a SIGTERM
-    // nobody listens for is ignored there until the grace period's SIGKILL.
+    // One listener for the stop, from before the start to the end (GW-I-512): in its container the gateway is
+    // process 1, and a SIGTERM nobody listens for is ignored there until the grace period's SIGKILL. Made once, so a
+    // stop between the start and serving is kept for the second wait, not swallowed by a handler of the first.
+    let stop = shutdown_signal();
+    tokio::pin!(stop);
     let connecting = Gateway::connect(config, GatewaySecrets::from_env()?, cancel.clone());
     tokio::pin!(connecting);
     let gateway = tokio::select! {
         gateway = &mut connecting => gateway?,
-        signal = shutdown_signal() => {
+        signal = &mut stop => {
             signal?;
+            // A stop someone asked for ends as a stop does once it serves: no error.
             tracing::info!("stopped during the start");
             cancel.cancel();
             let _ = tokio::time::timeout(Duration::from_secs(10), &mut connecting).await;
-            return Err(GatewayError::Cancelled);
+            return Ok(());
         }
     };
     let listener = bind(address).await?;
@@ -197,7 +201,7 @@ async fn serve(path: PathBuf) -> Result<(), GatewayError> {
     tokio::pin!(serving);
     let result = tokio::select! {
         result = &mut serving => result,
-        signal = shutdown_signal() => {
+        signal = &mut stop => {
             signal?;
             gateway.cancel();
             tokio::time::timeout(Duration::from_secs(10), &mut serving).await.map_err(|_| GatewayError::Timeout)?
