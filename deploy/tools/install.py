@@ -47,6 +47,12 @@ FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
 UNFINISHED = ".install-unfinished"
+# The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
+# and the next start goes on from there.
+MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
+MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept. "
+                    "The files stay in {}: run deploy/install.sh again{}, and it goes on from where it stopped "
+                    "(more than once if it stops again).")
 FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
               "creates the administrator, keeping the answers given.")
 CONTAINER_UID = 1000
@@ -272,6 +278,10 @@ def engine_time(system, elapsed):
 # record of a migration this release doesn't know.
 DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
 FULL_WORDS = "the database's disk is full: free space on it, then run the installer again."
+
+
+class MigrationsCut(StepFailed):
+    """The start ended at the gateway's bound on the database migrations: nothing to fix, run it again (INST-U-009)."""
 
 
 def gateway_says(system, compose, elapsed, env, extra=()):
@@ -832,6 +842,8 @@ class Installer:
                 # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
                 # folder would meet the first one's database volume, and its storage belongs to the gateway's user.
                 said += "\n" + POOL_HELP.format(self.install_dir)
+            if "\nThe gateway says: " + MIGRATIONS_CUT in said:
+                raise MigrationsCut(str(failed) + said) from None
             raise StepFailed(str(failed) + said) from None
         if self.fake:
             self.start_test_model()
@@ -994,7 +1006,8 @@ def main(argv=None, io=None, system=None, repository=None):
         for line in str(failed).splitlines():
             io.say(line)
         if installer.unfinished.exists():
-            io.say(FILES_STAY.format(installer.install_dir, installer.install_dir_flag()))
+            words = MIGRATIONS_AGAIN if isinstance(failed, MigrationsCut) else FILES_STAY
+            io.say(words.format(installer.install_dir, installer.install_dir_flag()))
         return 3
 
 
