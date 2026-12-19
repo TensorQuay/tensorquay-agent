@@ -201,7 +201,7 @@ pub(crate) fn migration_failed(error: &sqlx::migrate::MigrateError) -> GatewayEr
         _ => (None, None, "sqlx refused the migrations"),
     };
     let sqlstate = match cause {
-        Some(sqlx::Error::Database(database)) => database.code().map(|code| code.into_owned()),
+        Some(sqlx::Error::Database(database)) => database.code().map(std::borrow::Cow::into_owned),
         _ => None,
     };
     let condition = sqlstate.as_deref().and_then(|state| {
