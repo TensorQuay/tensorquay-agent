@@ -47,6 +47,16 @@ class FullDisk(Case):
         back = guide[guide.index("**To go back,**"):guide.index("### Two or more installations on one host")]
         self.assertIn('"a newer release made it"', " ".join(back.split()))
 
+    def test_the_upgrade_and_the_way_back_say_how_to_read_why_up_failed(self):
+        guide = (ROOT / "deploy" / "README.md").read_text()
+        upgrade = guide[guide.index("4. **Start it again**"):guide.index("**To go back,**")]
+        back = guide[guide.index("5. From the earlier release's checkout"):guide.index("### Two or more installations")]
+        for label, text in (("upgrade step 4", upgrade), ("way back step 5", back)):
+            flat = " ".join(text.split())
+            self.assertIn("logs --tail 20 gateway", flat, label)
+        self.assertIn('"a newer release made it" there means the database wasn\'t restored', " ".join(back.split()))
+
+
 
 # PostgreSQL that starts on a disk already full (a real try on 19 Dec 2026, a 46 MB database volume): it exits, so the
 # gateway never starts and logs nothing; only PostgreSQL's own log says why.
