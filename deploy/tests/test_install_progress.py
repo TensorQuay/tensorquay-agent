@@ -5,7 +5,7 @@ number moves. A log it can't read, or lines it doesn't know, say nothing and cha
 import json
 import unittest
 
-from test_install import Case, FakeSystem
+from test_install import ROOT, Case, FakeSystem, install
 import shell
 
 
@@ -72,6 +72,24 @@ class DatabaseProgress(Case):
         self.assertEqual(code, 0, out.text)
         self.assertEqual(system.watches, 1, "the installer didn't watch its start")
         self.assertNotIn("Updating the database", out.text)
+
+
+class RealWatching(unittest.TestCase):
+    """The real host's `run_watching`: the watch runs while the command does, and the command's own bound holds."""
+
+    def test_the_watch_runs_while_the_command_runs_and_its_output_comes_back(self):
+        calls = []
+        out = install.HostSystem(ROOT).run_watching(["sh", "-c", "sleep 1; echo done"], timeout=30,
+                                                    watch=lambda: calls.append(1), every=0.2)
+        self.assertEqual(out, "done\n")
+        self.assertGreaterEqual(len(calls), 3)
+
+    def test_a_command_past_its_bound_is_stopped_and_named(self):
+        with self.assertRaises(shell.CommandFailed) as raised:
+            install.HostSystem(ROOT).run_watching(["sleep", "30"], timeout=1, watch=lambda: None, every=0.2)
+        self.assertEqual(raised.exception.returncode, -1)
+        self.assertIn("timed out after 1 s", raised.exception.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

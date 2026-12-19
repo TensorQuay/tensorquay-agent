@@ -28,6 +28,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
+import install_progress  # noqa: E402
 import shell  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
@@ -373,6 +374,29 @@ class HostSystem:
             raise shell.CommandFailed(args, done.returncode, done.stderr)
         return done.stdout
 
+    def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
+        """`run` that calls `watch()` every `every` seconds while the command runs (INST-U-012)."""
+        deadline = time.monotonic() + (timeout or 120)
+        try:
+            process = subprocess.Popen(args, cwd=self.repository, env=env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True)
+        except OSError as error:
+            raise shell.CommandFailed(args, -1, str(error)) from None
+        with process:
+            while True:
+                try:
+                    out, err = process.communicate(timeout=max(0.1, min(every, deadline - time.monotonic())))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        process.kill()
+                        process.communicate()
+                        raise shell.CommandFailed(args, -1, "timed out after {} s".format(timeout or 120)) from None
+                    watch()
+        if process.returncode != 0:
+            raise shell.CommandFailed(args, process.returncode, err)
+        return out
+
     def http(self, method, url, *, body=None, headers=None, timeout=None):
         request = urllib.request.Request(url, data=None if body is None else body.encode(), method=method,
                                          headers=dict(headers or {}))
@@ -571,9 +595,12 @@ class Installer:
             command.append("--fake-model")
         return command
 
-    def step(self, name, args, timeout, *, pull=False):
-        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018)."""
+    def step(self, name, args, timeout, *, pull=False, watch=None):
+        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018);
+        `watch` is called every few seconds while it runs."""
         try:
+            if watch is not None:
+                return self.system.run_watching(args, env=commands_environment(), timeout=timeout, watch=watch)
             if pull:
                 return shell.run_pull(self.system, self.io, args, env=commands_environment(), capture=True,
                                       timeout=timeout)
@@ -770,8 +797,17 @@ class Installer:
             self.step("Pulling the gateway and web images", self.compose("pull", "gateway", "web"), 3600, pull=True)
         self.io.say("Starting…")
         started = time.monotonic()
+        since, said = str(engine_time(self.system, 0)), [None]
+
+        def migrations():
+            # The gateway's migrations can take minutes before anything listens: say how far they are (INST-U-012).
+            count = install_progress.database_progress(
+                self.system, self.compose("logs", "--no-log-prefix", "--since", since, "gateway"), commands_environment())
+            if count is not None and count != said[0]:
+                said[0] = count
+                self.io.say("Updating the database: {} of {}".format(*count))
         try:
-            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900)
+            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)
         except StepFailed as failed:
             said = gateway_says(self.system, self.compose, time.monotonic() - started, self.secrets_env, self.extra)
             if "\nThe gateway says: " + POOL_CLASH in said:
