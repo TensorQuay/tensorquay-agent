@@ -119,7 +119,7 @@ class AnotherInstallation(Case):
         self.assertEqual(code, 3, out.text)
         code, out, system = self.run_installer([], FakeIO(), self.system(ps=self.tqa_stack("exited")))
         self.assertEqual(code, 2, out.text)
-        self.assertIn("the installation in {}".format(self.first), out.text)
+        self.assertIn("the installation's in {}".format(self.first), out.text)
         self.assertFalse([c for c in system.commands if c[:2] == ["docker", "compose"] and "up" in c])
         self.assertTrue((self.install_dir / install.UNFINISHED).is_file(), "the mark was lost")
 
