@@ -120,7 +120,8 @@ elif args[:2] == ["network", "rm"]:
     state["networks"] = [n for n in state["networks"] if n["name"] not in args[2:] or n["name"] in busy]
     save()
     if busy:
-        sys.exit("Error response from daemon: error while removing network: network " + busy[0] + " has active endpoints")
+        sys.exit("Error response from daemon: error while removing network: network {} has active endpoints"
+                 .format(busy[0]))
 elif args[:1] == ["compose"] and "down" in args:
     project = args[args.index("-p") + 1]
     own = lambda item: item["labels"].get("com.docker.compose.project") == project
