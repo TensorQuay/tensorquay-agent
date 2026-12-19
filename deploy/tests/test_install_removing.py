@@ -207,12 +207,16 @@ class RemovingAnInstallation(unittest.TestCase):
         (self.dir / "calls.json").write_text("[]")
         found = shell_blocks(self.removing())
         script = "\n".join(found if blocks is None else found[:blocks])
-        settings = re.findall(r"^TQA_NAME=\S*", script, re.M)
+        settings = re.findall(r"^\s*TQA_NAME=\S*", script, re.M)
         self.assertEqual(len(settings), 1, "one thing to set, the project name: " + repr(settings))
-        script = script.replace(settings[0], "TQA_NAME=" + name)
+        script = script.replace(settings[0], settings[0].split("TQA_NAME=")[0] + "TQA_NAME=" + name)
+        home = home or self.dir / "home"
+        home.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"], FAKE_DOCKER_DIR=str(self.dir),
-                   HOME=str(home or self.dir / "home"))
+                   HOME=str(home))
         done = subprocess.run(["bash"], input=script + "\n", env=env, capture_output=True, text=True, timeout=60)
+        # The guard only keeps a wrong guide inside this folder: a refusal is the guide's error, never a pass.
+        self.assertNotIn("rm guard: refused", done.stderr)
         left = json.loads((self.dir / "state.json").read_text())
         calls = json.loads((self.dir / "calls.json").read_text())
         return done, chosen, other, left, calls
@@ -275,15 +279,22 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertTrue((chosen / "notes.txt").exists(), done.stderr)
         self.assertIn("notes.txt", done.stdout)
 
-    def test_the_folder_s_block_refuses_the_root_and_the_home_folder(self):
-        for label in ("home", "root"):
+    def test_the_folder_s_block_refuses_a_folder_that_holds_the_home_folder(self):
+        # The home folder itself, its parent, a link to it, and /: one rule, by real paths.
+        for label in ("home", "parent", "link", "root"):
             with self.subTest(label):
                 self.fresh()
-                home = self.dir / "home"
-                done, _, other, _, calls = self.run_guide("tqa", home=home, chosen=home if label == "home" else None,
-                                                          env_label="/compose.env" if label == "root" else None)
-                self.assertTrue(home.exists() and other.exists(), done.stderr)
-                self.assertTrue((home / "storage" / ".keep").exists() or label == "root", done.stderr)
+                home = self.dir / "people" / "someone"
+                home.mkdir(parents=True)
+                (home / "mine.txt").write_text("a person's file\n")
+                if label == "link":
+                    (self.dir / "link").symlink_to(home)
+                chosen = {"home": home, "parent": self.dir / "people", "link": self.dir / "link"}.get(label)
+                done, _, other, _, _ = self.run_guide(
+                    "tqa", home=home, chosen=chosen, env_label="/compose.env" if label == "root" else None)
+                self.assertTrue((home / "mine.txt").exists(), done.stderr)
+                self.assertTrue(other.exists(), done.stderr)
+                self.assertIn("Not removing", done.stderr)
 
     def test_the_section_s_words(self):
         text = self.removing()
