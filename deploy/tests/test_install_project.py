@@ -50,6 +50,15 @@ class AnotherInstallation(Case):
         self.assertFalse([name for name in names if "pull-images.sh" in name or "docker compose" in name], names)
         self.assertEqual(out.prompts, [], "asked before refusing")
 
+    def assert_way_back_before_removal(self, out):
+        # An installation shut down with the guide's own `docker compose ... down` looks exactly like this: its folder
+        # and its data are still there, so its way back comes first, the removal only after.
+        self.assertIn("shut down", out.text)
+        back = "docker compose --env-file <its folder>/compose.env -f deploy/compose/docker.yml up -d --no-build --wait"
+        self.assertIn(back, out.text)
+        self.assertIn("from the checkout of the release it was installed with", out.text)
+        self.assertLess(out.text.index(back), out.text.index("down --volumes"))
+
     def assert_no_removal(self, out):
         for removal in ("down --volumes", "docker rm", "docker volume rm", "docker network rm", "rm -rf"):
             self.assertNotIn(removal, out.text)
@@ -89,6 +98,7 @@ class AnotherInstallation(Case):
         self.assertIn("the Docker volume tqa_postgres", out.text)
         self.assertIn("docker compose -p tqa down --volumes", out.text)
         self.assertIn("If nobody needs that installation", out.text)
+        self.assert_way_back_before_removal(out)
 
     def test_networks_left_without_their_containers(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(
@@ -97,6 +107,7 @@ class AnotherInstallation(Case):
         self.assertIn("tqa_control", out.text)
         self.assertIn("tqa-sandboxes", out.text)
         self.assertIn("docker compose -p tqa down --volumes", out.text)
+        self.assert_way_back_before_removal(out)
 
     def test_a_gateway_container_of_that_name_from_another_project(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(
@@ -199,9 +210,9 @@ class AnotherInstallation(Case):
         self.assertIn(str(self.first), out.text)
         # This one has containers too: first how the first one comes back whole, then that this folder can go.
         self.assertNotIn("is only its folder", out.text)
-        up = "docker compose --env-file {} -f {} up -d --no-build --wait".format(
-            self.first_env, Path(install.__file__).resolve().parents[1] / "compose" / "docker.yml")
+        up = "docker compose --env-file {} -f deploy/compose/docker.yml up -d --no-build --wait".format(self.first_env)
         self.assertIn(up, out.text)
+        self.assertIn("from the checkout of the release it was installed with", out.text)
         self.assertLess(out.text.index(up), out.text.index("remove that folder"))
         self.assert_no_removal(out)
 
@@ -225,6 +236,18 @@ class AnotherInstallation(Case):
         self.assertIn("another --name, --port and --network-pool", out.text)
         self.assertTrue(self.install_dir.is_dir(), "the unfinished folder was removed")
         self.assert_no_removal(out)
+
+    def test_the_way_back_quotes_a_folder_with_a_space(self):
+        spaced = self.home / "my first"
+        spaced.mkdir()
+        env = private_file(spaced, "compose.env", "COMPOSE_PROJECT_NAME=tqa\nTQA_HTTP_PORT=8080\n")
+        code, out, _ = self.run_installer(self.yes(), system=FakeSystem(up_fails=lambda env: "boom"))
+        self.assertEqual(code, 3, out.text)
+        own = str(self.install_dir / "compose.env")
+        mixed = containers(("tqa-gateway", "exited", "tqa", own, ""), ("tqa-web-1", "running", "tqa", str(env), ""))
+        code, out, _ = self.run_installer([], FakeIO(), self.system(ps=mixed))
+        self.assertEqual(code, 2, out.text)
+        self.assertIn("--env-file '{}' -f".format(env), out.text)
 
 
 if __name__ == "__main__":
