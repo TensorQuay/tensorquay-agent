@@ -184,7 +184,8 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertIn("### Removing an installation", self.guide, "the guide has no section on removing")
         return section(self.guide, "### Removing an installation")
 
-    def world(self, env_label=None, chosen=None, storage=None, busy=(), socket="/var/run/docker.sock"):
+    def world(self, env_label=None, chosen=None, storage=None, busy=(), socket="/var/run/docker.sock",
+              extra_bind=None):
         """Two installations. The chosen one, project tqa, was made by hand with names that don't follow the
         pattern; the other, project tqa-review, has the names a pattern would make for tqa."""
         chosen, other = chosen or self.dir / "chosen", self.dir / "other"
@@ -230,7 +231,7 @@ class RemovingAnInstallation(unittest.TestCase):
             {"Source": str(chosen / "install.key"), "Destination": "/run/secrets/install.key"},
             {"Source": str(chosen / "secrets.toml"), "Destination": "/run/secrets/secrets.toml"},
             {"Source": socket, "Destination": "/var/run/docker.sock"},
-        ]
+        ] + ([{"Source": extra_bind, "Destination": extra_bind}] if extra_bind else [])
         return chosen, other, state
 
     def run_guide(self, name, blocks=None, home=None, order=None, **world):
@@ -373,6 +374,12 @@ class RemovingAnInstallation(unittest.TestCase):
                 done, chosen, _, _, _ = self.run_guide("tqa", socket=socket)
                 self.assertNotIn("stays", done.stdout + done.stderr)
                 self.assertFalse(chosen.exists(), done.stderr)
+
+    def test_two_folders_at_their_own_path_stop_before_any_removal(self):
+        # Not exactly one storage folder (a bind added by hand at its own path): which one is the storage is unknown.
+        done, chosen, other, _, calls = self.run_guide("tqa", extra_bind=str(self.dir / "extra"))
+        self.assert_nothing_removed("two folders", done, chosen, other, calls)
+        self.assertIn("more than one storage folder", done.stderr)
 
     def test_the_only_binds_that_can_be_the_same_path_on_both_sides_are_storage_and_the_socket(self):
         # The check takes the one bind with the same path on both sides, leaving out the socket: a new such bind

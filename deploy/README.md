@@ -755,10 +755,12 @@ before it removes anything.
      case "$env_file" in *,*) tqa_stop "The gateway names more than one file"; return 1 ;; esac
      sandboxes=$(docker network ls --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.network=sandboxes --format '{{.Label "tqa.instance"}}')
      case "$sandboxes" in ""|*[!A-Za-z0-9_.-]*) tqa_stop "No single sandbox network of $TQA_NAME"; return 1 ;; esac
-     storage=$(docker inspect -f '{{range .Mounts}}{{if eq .Source .Destination}}{{.Source}}{{end}}{{end}}' "$gateway")
+     storage=$(docker inspect -f '{{range .Mounts}}{{if and (eq .Source .Destination) (ne .Destination "/var/run/docker.sock")}}{{println .Source}}{{end}}{{end}}' "$gateway")
+     case "$storage" in /?*) ;; *) tqa_stop "The gateway names no single storage folder"; return 1 ;; esac
+     [ "$(printf '%s\n' "$storage" | wc -l)" -eq 1 ] || { tqa_stop "The gateway names more than one storage folder"; return 1; }
      TQA_GATEWAY=$gateway TQA_INSTALL_DIR=$(dirname "$env_file") TQA_SANDBOXES=$sandboxes
      echo "$TQA_NAME: gateway $TQA_GATEWAY, folder $TQA_INSTALL_DIR, sandboxes $TQA_SANDBOXES"
-     case "$storage" in ""|"$TQA_INSTALL_DIR/storage") ;; *) echo "Its storage folder $storage stays: it is yours to remove, once its workspaces aren't needed." ;; esac
+     case "$storage" in "$TQA_INSTALL_DIR/storage") ;; *) echo "Its storage folder $storage stays: it is yours to remove, once its workspaces aren't needed." ;; esac
    }
    tqa_check
    ```
