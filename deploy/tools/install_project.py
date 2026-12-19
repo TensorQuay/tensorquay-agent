@@ -81,6 +81,12 @@ def where(rows):
     return "the installation that was in {} ({}; that folder is gone)".format(folders, state), None, True
 
 
+def commands(*lines):
+    """Commands to copy, each on a line of its own, indented, with nothing after it: the sentence before ends with a
+    colon, and the words go on on the next line."""
+    return ":\n" + "".join("    " + line + "\n" for line in lines)
+
+
 def removal(project, names, rows, networks):
     """The commands that remove an installation for good, said once: its gateway first (while it runs it can start a
     removed watcher's sandbox again), then its test model and sandboxes (no project holds them, and they keep its
@@ -93,7 +99,7 @@ def removal(project, names, rows, networks):
     if sandbox_networks:
         lines.append("docker network rm " + " ".join(sandbox_networks))
     return ("If nobody needs that installation any more, these remove it for good, and the Docker volume {}_postgres "
-            "goes too, whichever installation made it: {}.".format(project, "; ".join(lines)))
+            "goes too, whichever installation made it".format(project) + commands(*lines))
 
 
 def refusal(system, env, name, own_env=None):
@@ -119,8 +125,8 @@ def refusal(system, env, name, own_env=None):
         else:
             this = "Some of its containers are now this unfinished installation's, in {}.".format(folder)
             if back:
-                this += " To bring that installation back whole, run {}: {}. Then this folder can go.".format(
-                    RELEASE_CHECKOUT, UP.format(shlex.quote(back)))
+                this += " To bring that installation back whole, run this " + RELEASE_CHECKOUT + commands(
+                    UP.format(shlex.quote(back))) + "Then this folder can go."
         return ("The name {} is now {}. {} If you don't need it, remove that folder, and install again with another "
                 "--name, --port and --network-pool. Nothing was removed or started.".format(project, said, this))
     who = ("Without --name an installation is named tqa, and another installation already has it" if not name else
@@ -137,7 +143,7 @@ def refusal(system, env, name, own_env=None):
         said, _, removable = where(stack)
         if not removable:
             return "{}: {}. A start here would replace its containers. {}".format(who, said, OWN_NAME)
-        return "{}: {}. {} {}".format(who, said, removal(project, names, rows, networks), OWN_NAME)
+        return "{}: {}. {}{}".format(who, said, removal(project, names, rows, networks), OWN_NAME)
     volumes = [row[0] for row in listed(system, env, "volume", VOLUMES_FORMAT) if row[1] == project]
     ours = [row[0] for row in networks if row[1] == project or row[0] == names["sandboxes"]]
     if volumes:
@@ -149,6 +155,7 @@ def refusal(system, env, name, own_env=None):
         return None
     # An installation shut down with the guide's own `docker compose ... down` looks just like this, folder and data
     # still there: its way back comes first, the removal only after.
-    back = ("An installation shut down with docker compose down looks like this, its folder and data still there: "
-            "{}, {} brings it back with its data.".format(RELEASE_CHECKOUT, UP.format("<its folder>/compose.env")))
-    return "{} and left {}. {} {} {}".format(who, left, back, removal(project, names, rows, networks), OWN_NAME)
+    back = ("An installation shut down with Compose's down looks like this, its folder and data still there. To bring "
+            "it back with its data, run this " + RELEASE_CHECKOUT + ", with its folder in place of FOLDER"
+            + commands(UP.format("FOLDER/compose.env")))
+    return "{} and left {}. {}{}{}".format(who, left, back, removal(project, names, rows, networks), OWN_NAME)
