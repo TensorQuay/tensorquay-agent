@@ -17,7 +17,6 @@ import re
 import shlex
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -29,11 +28,12 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
+import install_mark  # noqa: E402
 import install_progress  # noqa: E402
 import shell  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
-from shell import InputEnded, Refused, StepFailed  # noqa: E402
+from shell import InputEnded, MigrationsCut, Refused, StepFailed  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
@@ -47,7 +47,7 @@ PROBE_SECONDS = 60
 FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
-UNFINISHED = ".install-unfinished"
+UNFINISHED = install_mark.UNFINISHED
 # The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
 # and the next start goes on from there.
 MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
@@ -282,10 +282,6 @@ DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
 FULL_WORDS = "the database's disk is full: free space on it, then run the installer again."
 
 
-class MigrationsCut(StepFailed):
-    """The start ended at the gateway's bound on the database migrations: nothing to fix, run it again (INST-U-009)."""
-
-
 def gateway_says(system, compose, elapsed, env, extra=()):
     """Why the gateway stopped, read from its log of a start that failed `elapsed` seconds after it began:
     "\nThe gateway says: …" with the cause and its fields, else its last words ("tqa-gateway: …"); and, for a sandbox
@@ -494,16 +490,7 @@ class Installer:
         return ["docker", "compose", "--env-file", str(self.compose_env), "-f", "deploy/compose/docker.yml", *more]
 
     def left_unfinished(self):
-        """The answers of an installation this installer started here and didn't finish, or None. One made by hand,
-        or one this installer finished, has no such file: it is never touched."""
-        if not (self.unfinished.is_file() and self.compose_env.is_file()):
-            return None
-        try:
-            state = json.loads(self.unfinished.read_text())
-        except (OSError, ValueError):
-            return None
-        keys = {"origin", "port", "https", "fake", "name"}
-        return state if isinstance(state, dict) and keys <= state.keys() else None
+        return install_mark.read(self.unfinished, self.compose_env)
 
     def refuse_existing(self):
         if self.compose_env.exists():
@@ -651,24 +638,8 @@ class Installer:
             shutil.rmtree(self.install_dir, ignore_errors=True)
             raise StepFailed("Writing the installation's files failed: {}".format(
                 error if isinstance(error, SystemExit) else error.strerror or error)) from None
-        # The administrator as it was given: the email, and the password file's full path, never the password
-        # (INST-U-008), so the rerun the installer prints finishes without asking again.
-        # Only a regular file is kept: a pipe (--admin-password-file <(pass show x)) can't be read again, and a rerun
-        # asks for the password instead.
-        password_file = self.args.admin_password_file
-        kept_file = None
-        if password_file:
-            path = Path(password_file).expanduser()
-            try:
-                if stat.S_ISREG(path.stat().st_mode):
-                    kept_file = str(path.resolve())
-            except OSError:
-                pass
-        self.unfinished.write_text(json.dumps({
-            "origin": self.address.origin, "port": self.address.port, "https": self.address.https,
-            "fake": self.fake, "name": self.args.name, "admin_email": self.email,
-            "admin_password_file": kept_file}) + "\n")
-        self.unfinished.chmod(0o600)
+        install_mark.write(self.unfinished, self.address, self.fake, self.args.name, self.email,
+                           self.args.admin_password_file)
         if self.args.network_pool:
             with (self.install_dir / "gateway.toml").open("a") as toml:
                 toml.write('[sandbox.network_pool]\ncidr = "{}"\nprefix = 29\n'.format(self.args.network_pool))
@@ -739,28 +710,9 @@ class Installer:
             self.args.name = state["name"]
         self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
                     "({}).".format(self.install_dir, self.address.origin))
-        # The administrator the first run was given, unless this run gives its own (INST-U-008); a mark an 18.5
-        # installer wrote has neither, and the rerun asks as it did.
-        kept_email = self.args.admin_email is None and bool(state.get("admin_email"))
-        if kept_email:
-            self.args.admin_email = state["admin_email"]
-        if self.args.admin_password_file is None and state.get("admin_password_file"):
-            self.args.admin_password_file = state["admin_password_file"]
-            self.kept_password_file = True
-        # Every answer taken from the mark is said; a password that wasn't kept is asked again.
-        if kept_email and self.kept_password_file:
-            kept = "the administrator {}, with the password in {}.".format(state["admin_email"],
-                                                                         state["admin_password_file"])
-        elif kept_email and self.args.admin_password_file is None:
-            kept = "the administrator {}; the password isn't kept, so it is asked again.".format(state["admin_email"])
-        elif kept_email:
-            kept = "the administrator {}.".format(state["admin_email"])
-        elif self.kept_password_file:
-            kept = "the password in {}.".format(state["admin_password_file"])
-        else:
-            kept = None
+        kept, self.kept_password_file = install_mark.take(self.args, state)  # INST-U-008
         if kept:
-            self.io.say("Kept from the first run: " + kept)
+            self.io.say(kept)
         for line in self.compose_env.read_text().splitlines():
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:

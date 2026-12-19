@@ -35,6 +35,10 @@ class StepFailed(Exception):
     """A step after the questions failed; the message names it."""
 
 
+class MigrationsCut(StepFailed):
+    """The start ended at the gateway's bound on the database migrations: nothing to fix, run it again (INST-U-009)."""
+
+
 class CommandFailed(subprocess.CalledProcessError):
     """A command that exited non-zero, with its stderr: `CommandFailed(args, returncode, stderr)`."""
 
