@@ -3,6 +3,10 @@ minutes on a busy disk or a large installation (GW-I-504 to GW-I-509), and nothi
 installer reads the gateway's log while `up --wait` runs and says "Updating the database: 26 of 103" each time the
 number moves. A log it can't read, or lines it doesn't know, say nothing and change nothing."""
 import json
+import os
+from pathlib import Path
+import tempfile
+import time
 import unittest
 
 from test_install import ROOT, Case, FakeSystem, install
@@ -89,6 +93,21 @@ class RealWatching(unittest.TestCase):
             install.HostSystem(ROOT).run_watching(["sleep", "30"], timeout=1, watch=lambda: None, every=0.2)
         self.assertEqual(raised.exception.returncode, -1)
         self.assertIn("timed out after 1 s", raised.exception.stderr)
+
+    def test_a_watch_that_raises_ends_the_command_at_once(self):
+        # A closed terminal: io.say raises BrokenPipeError inside the watch. The child must not outlive it.
+        pid_file = Path(tempfile.mkdtemp()) / "pid"
+
+        def broken():
+            raise BrokenPipeError("the terminal is gone")
+        began = time.monotonic()
+        with self.assertRaises(BrokenPipeError):
+            install.HostSystem(ROOT).run_watching(["sh", "-c", "echo $$ > {}; exec sleep 30".format(pid_file)],
+                                                  timeout=60, watch=broken, every=0.2)
+        self.assertLess(time.monotonic() - began, 2)
+        pid = int(pid_file.read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
 
 if __name__ == "__main__":
