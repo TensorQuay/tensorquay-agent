@@ -745,11 +745,11 @@ async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
         "RAISE EXCEPTION 'could not extend file for value f62-made-up-7' USING ERRCODE = 'disk_full';",
     )
     .await?;
-    let (started, log) = log_of(connect(
+    let (started, log) = log_of(Box::pin(connect(
         &config(10)?,
         &secrets(&pool, None)?,
         &CancellationToken::new(),
-    ))
+    )))
     .await?;
     assert!(
         started.is_err(),
@@ -782,11 +782,11 @@ async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
     )))
     .execute(&pool)
     .await?;
-    let (started, log) = log_of(connect(
+    let (started, log) = log_of(Box::pin(connect(
         &config(10)?,
         &secrets(&pool, None)?,
         &CancellationToken::new(),
-    ))
+    )))
     .await?;
     assert!(
         started.is_err(),
@@ -833,11 +833,11 @@ async fn gw_i_513_a_migration_left_unfinished_or_changed_is_named(pool: PgPool) 
         .bind(checksum)
         .execute(&pool)
         .await?;
-        let (started, log) = log_of(connect(
+        let (started, log) = log_of(Box::pin(connect(
             &config(10)?,
             &secrets(&pool, None)?,
             &CancellationToken::new(),
-        ))
+        )))
         .await?;
         assert!(started.is_err(), "{reason}: the start can't succeed");
         let fields = failed_migration(&log)
@@ -868,11 +868,11 @@ async fn gw_i_513_a_database_a_newer_release_made_is_named(pool: PgPool) -> Test
     .bind(newer)
     .execute(&pool)
     .await?;
-    let (started, log) = log_of(connect(
+    let (started, log) = log_of(Box::pin(connect(
         &config(10)?,
         &secrets(&pool, None)?,
         &CancellationToken::new(),
-    ))
+    )))
     .await?;
     assert!(
         started.is_err(),
@@ -913,11 +913,11 @@ async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     });
-    let (started, log) = log_of(connect(
+    let (started, log) = log_of(Box::pin(connect(
         &config(10)?,
         &secrets(&pool, None)?,
         &CancellationToken::new(),
-    ))
+    )))
     .await?;
     ender.await??;
     assert!(started.is_err(), "the migration's connection ended");
