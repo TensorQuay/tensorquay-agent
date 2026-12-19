@@ -162,6 +162,12 @@ class FakeSystem:
             return self.test_model + "\n"
         if args[:2] in (["docker", "pull"], ["docker", "start"]):
             return ""
+        if args[:3] in (["docker", "ps", "-a"], ["docker", "volume", "ls"]) or args[3:] == ["--format", getattr(
+                install, "PROJECT_NETWORKS_FORMAT", None)]:  # INST-U-010: this computer's installations, if any
+            listed = getattr(self, "listings", {}).get(args[1], "")
+            if isinstance(listed, Exception):
+                raise listed
+            return listed
         # A command a real host would answer in its own way: the fake must know it, never answer it blindly.
         raise AssertionError("a command the scripted host doesn't know: {}".format(args))
 
