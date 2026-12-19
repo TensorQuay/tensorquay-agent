@@ -50,5 +50,16 @@ export function useUnsent(
   useEffect(() => {
     if (begun) late().catch(() => undefined);
   }, [begun]);
+  // Nobody looks, and a phone may end the tab without another word: what changes now is kept at once, such as a
+  // message that was refused and is back in its box.
+  const { text, sending, making } = now;
+  useEffect(() => {
+    const open = box.current;
+    if ((open.begun || making) && document.visibilityState !== "visible")
+      void late().then(
+        ({ keepOpen }) => keepOpen(open),
+        () => undefined,
+      );
+  }, [text, sending, making]);
   return lost;
 }

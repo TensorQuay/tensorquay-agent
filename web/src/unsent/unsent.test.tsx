@@ -14,6 +14,7 @@ import {
   forgetUnsent,
   keepUnsent,
   returned,
+  returnText,
   sweepUnsent,
   UNSENT_LIFE_MS,
   UNSENT_MAX,
@@ -431,6 +432,42 @@ describe("WEB-U-623 a text stays until it is sent", () => {
     expect(textOf()).toBe(TEXT);
   });
 
+  // A task started in this window holds its first message as on its way until its history is here (19 Dec 2026).
+  it("waits for a message on its way, and is back once that has gone", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    expect(box()).toHaveValue("");
+    expect(textOf()).toBe(TEXT);
+    page.rerender(<Box />);
+    await waitFor(() => expect(box()).toHaveValue(TEXT));
+    expect(stored()).toBeNull();
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe(TEXT);
+  });
+
+  it("stays stored when the page goes again while it waits for that message", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    reload();
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe(TEXT);
+  });
+
+  it("gives way to what the person began while it waited for that message", async () => {
+    keep();
+    const page = render(<Box sending="Keep our orders." />);
+    await settled();
+    write("Another.");
+    page.rerender(<Box />);
+    await settled();
+    expect(box()).toHaveValue("Another.");
+    expect(stored()).toBeNull();
+  });
+
   it("stays stored for a task whose box was just another's, emptied", async () => {
     const page = render(<Box name="task:2" />);
     write("Never mind.");
@@ -487,5 +524,108 @@ describe("WEB-U-623 a text stays until it is sent", () => {
     write(TEXT);
     reload();
     expect(stored()).toBeNull();
+  });
+});
+
+describe("WEB-U-623 a box that waits for a message on its way", () => {
+  const FIRST = "Price the pine shelves.";
+  it("stays stored for its own task only when the box goes to another while it waits", async () => {
+    keep();
+    const page = render(<Box sending={FIRST} />);
+    await settled();
+    page.rerender(<Box name="task:2" />);
+    await settled();
+    expect(box()).toHaveValue("");
+    expect(textOf()).toBe(TEXT);
+    expect(textOf("task:2")).toBeUndefined();
+    page.rerender(<Box />);
+    await waitFor(() => expect(box()).toHaveValue(TEXT));
+  });
+
+  it("keeps the person's text, and drops the stored one once, when they write and leave while it waits", async () => {
+    keep();
+    const page = render(<Box sending={FIRST} />);
+    await settled();
+    write("Another.");
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe("Another.");
+    render(<Box />);
+    await waitFor(() => expect(box()).toHaveValue("Another."));
+  });
+
+  it("never brings the old text back once it has gone out again at once", async () => {
+    keep();
+    const page = render(<Box sending={FIRST} />);
+    await settled();
+    page.rerender(<Box />);
+    await waitFor(() => expect(box()).toHaveValue(TEXT));
+    write("");
+    page.rerender(<Box sending={TEXT} />);
+    page.rerender(<Box />);
+    await settled();
+    expect(box()).toHaveValue("");
+    expect(stored()).toBeNull();
+    page.unmount();
+    render(<Box />);
+    await settled();
+    expect(box()).toHaveValue("");
+  });
+
+  it("gives two waiting boxes their own texts", async () => {
+    sessionStorage.setItem(
+      UNSENT_KEY,
+      JSON.stringify({
+        new: {
+          account: ANA,
+          text: "For New task.",
+          files: false,
+          mode: "text",
+          at: Date.now(),
+        },
+        "task:1": {
+          account: ANA,
+          text: TEXT,
+          files: false,
+          mode: "text",
+          at: Date.now(),
+        },
+      }),
+    );
+    const Two = ({ a, b }: { a: string | null; b: string | null }) => (
+      <>
+        <Box name="new" sending={a} />
+        <Box sending={b} />
+      </>
+    );
+    const page = render(<Two a="One." b={FIRST} />);
+    await settled();
+    page.rerender(<Two a={null} b={FIRST} />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("textbox")[0]).toHaveValue("For New task."),
+    );
+    expect(screen.getAllByRole("textbox")[1]).toHaveValue("");
+    page.rerender(<Two a={null} b={null} />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("textbox")[1]).toHaveValue(TEXT),
+    );
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("For New task.");
+  });
+
+  it("puts a refused message before the waiting text once, each of them once", async () => {
+    keep();
+    const page = render(<Box sending={FIRST} />);
+    await settled();
+    returnText("task:1", FIRST, false);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(box()).toHaveValue("");
+    page.rerender(<Box />);
+    await waitFor(() => expect(box()).toHaveValue(`${FIRST}\n\n${TEXT}`));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(box()).toHaveValue(`${FIRST}\n\n${TEXT}`);
+    expect(stored()).toBeNull();
+    page.unmount();
+    await settled();
+    expect(textOf()).toBe(`${FIRST}\n\n${TEXT}`);
   });
 });

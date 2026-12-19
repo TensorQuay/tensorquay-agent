@@ -92,6 +92,7 @@ let asked: { path: string; key: string | null }[];
 
 beforeEach(() => {
   vi.useFakeTimers();
+  push.mockClear();
   asked = [];
   vi.stubGlobal(
     "fetch",
@@ -564,6 +565,166 @@ describe("WEB-U-626 New task, loaded again before its message is on its way", ()
     page.unmount();
     await pass(10);
     expect(stored()).toBe("");
+  });
+});
+
+// Found on 19 Dec 2026: a phone that showed another app while a new task's photo went up had kept the first message for
+// the task, and the task's box held it again once it had gone.
+describe("WEB-U-623 New task's first message, kept in the background, has gone", () => {
+  let files: (paths: string[]) => void;
+  const attach = () =>
+    new Promise<string[]>((done) => {
+      files = done;
+    });
+  /** As New task does it: the box is empty from Enter on, and a message that was refused is back in it. */
+  function NewTask() {
+    const action = useFirstMessage("local", "workstation");
+    const [text, setText] = useState("");
+    const lost = useUnsent({
+      name: "new",
+      account: ANA,
+      text,
+      setText,
+      sending: action.pending ? (action.text ?? "") : null,
+      making: action.making,
+      files: false,
+    });
+    const start = async () => {
+      setText("");
+      if (!(await action.send(TEXT, attach))) setText(TEXT);
+    };
+    return (
+      <>
+        {lost}
+        <textarea
+          aria-label="New task"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button type="button" onClick={() => void start()}>
+          Start
+        </button>
+      </>
+    );
+  }
+  const look = (state: string) => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(
+      state as DocumentVisibilityState,
+    );
+    fireEvent(document, new Event("visibilitychange"));
+  };
+  const kept = () =>
+    Object.entries(
+      JSON.parse(stored() || "{}") as Record<string, { text: string }>,
+    ).map(([name, one]) => [name, one.text]);
+  const inTask = () => screen.getByRole("textbox", { name: "Message" });
+  /** Start is pressed, and the tab goes to the background while the task is made, or while the files go up. */
+  async function start(hidden: "making" | "uploading" = "uploading") {
+    const page = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NewTask />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    if (hidden === "making") {
+      await pass(50);
+      look("hidden");
+      expect(kept()).toEqual([["new", TEXT]]);
+      await pass(100);
+    } else {
+      await pass(150);
+      look("hidden");
+    }
+    expect(kept()).toEqual([[TASK, TEXT]]);
+    return page;
+  }
+
+  it.each(["making", "uploading"] as const)(
+    "keeps it while the files go up, and nothing once it is on its way (hidden while %s)",
+    async (hidden) => {
+      answers = ["taken"];
+      const page = await start(hidden);
+      await pass(1000);
+      expect(kept()).toEqual([[TASK, TEXT]]);
+      files([]);
+      // The gateway may have it already, and a phone may end the tab before the answer.
+      await pass(50);
+      expect(kept()).toEqual([]);
+      await pass(200);
+      expect(push).toHaveBeenCalledOnce();
+      page.unmount();
+      look("visible");
+      render(<Box />);
+      await pass(10);
+      expect(inTask()).toHaveValue("");
+    },
+  );
+
+  it("is never in the task's box when that opens before the answer", async () => {
+    answers = ["taken"];
+    const page = await start();
+    files([]);
+    await pass(50);
+    look("visible");
+    page.unmount();
+    render(<Box />);
+    await pass(10);
+    expect(inTask()).toHaveValue("");
+    await pass(250);
+    expect(inTask()).toHaveValue("");
+  });
+
+  it("keeps it once, in New task's box, when the gateway refused it", async () => {
+    answers = ["taken", 409];
+    await start();
+    files([]);
+    await pass(250);
+    expect(push).not.toHaveBeenCalled();
+    expect(kept()).toEqual([["new", TEXT]]);
+    look("visible");
+    expect(screen.getByRole("textbox", { name: "New task" })).toHaveValue(TEXT);
+    expect(kept()).toEqual([]);
+    render(<Box />);
+    await pass(10);
+    expect(inTask()).toHaveValue("");
+  });
+
+  it.each(["And two tables.", TEXT])(
+    "leaves what the person has written in the new task meanwhile: %j",
+    async (words) => {
+      answers = ["taken"];
+      const page = await start();
+      look("visible");
+      page.unmount();
+      const task = render(<Box />);
+      write(words);
+      task.unmount();
+      files([]);
+      await pass(250);
+      expect(kept()).toEqual([[TASK, words]]);
+      render(<Box />);
+      await pass(10);
+      expect(inTask()).toHaveValue(words);
+    },
+  );
+});
+
+describe("WEB-U-623 a message refused while nobody looks", () => {
+  it("is kept as it is back in its box", async () => {
+    const look = vi.spyOn(document, "visibilityState", "get");
+    look.mockReturnValue("visible");
+    const page = render(<Box />);
+    write(TEXT);
+    page.rerender(<Box sending={TEXT} />);
+    write("");
+    look.mockReturnValue("hidden");
+    fireEvent(document, new Event("visibilitychange"));
+    await pass(10);
+    expect(stored()).toBe("");
+    page.rerender(<Box />);
+    write(TEXT);
+    await pass(10);
+    expect(stored()).toContain("12 oak chairs");
   });
 });
 

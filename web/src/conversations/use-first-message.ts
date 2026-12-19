@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Action, MessageResult } from "../api/action";
 import { api, ApiError } from "../api/client";
@@ -17,6 +18,7 @@ import {
   unanswered,
   type Unanswered,
 } from "../transcript/unanswered";
+import { late as keeping } from "../unsent/boxes";
 
 import { firstTitle } from "./first-title";
 import "../i18n/deferred-catalogue";
@@ -116,7 +118,12 @@ export function useFirstMessage(
           ? { text: message, attachments: current.paths }
           : { text: message },
       );
-      setMaking(null);
+      // From here it may arrive: a tab in the background keeps it no longer (WEB-U-623).
+      flushSync(() => setMaking(null));
+      void keeping().then(
+        ({ dropFirst }) => dropFirst(`task:${conversation.id}`),
+        () => undefined,
+      );
       // Sent again from the new task's own box without a clear answer, it is the same message.
       const sent = messageKey(conversation.id, message, current.paths ?? []);
       const one: Unanswered = { action: current.send, going: 1 };
