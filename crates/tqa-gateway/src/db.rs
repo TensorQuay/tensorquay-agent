@@ -148,11 +148,16 @@ pub(crate) async fn migrate(
         MIGRATOR
             .run(pool)
             .await
-            .map_err(|error| migration_failure(&error))?;
+            .map_err(|error| migration_failed(&error))?;
         crate::workspaces::backend::fill(pool, config.backend).await?;
         Ok(())
     })
     .await
+}
+
+/// What a failed migration run ends as.
+pub(crate) fn migration_failed(_error: &sqlx::migrate::MigrateError) -> GatewayError {
+    GatewayError::StoreUnavailable
 }
 
 /// How long the start-up migrations may go without progress before the start ends by name: three I/O bounds. A
@@ -198,7 +203,7 @@ async fn migrate_alone(
         biased;
         () = cancel.cancelled() => return Err(GatewayError::Cancelled),
         stalled = watch(pool, pid, io) => return Err(stalled),
-        result = MIGRATOR.run(&mut connection) => result.map_err(|error| migration_failure(&error))?,
+        result = MIGRATOR.run(&mut connection) => result.map_err(|error| migration_failed(&error))?,
     }
     crate::io::bounded(io, cancel, async {
         // The statement bound again, so that a fill cut at its I/O bound doesn't go on holding its rows (GW-I-511).

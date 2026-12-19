@@ -739,6 +739,7 @@ async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
     assert_eq!(fields["version"], version, "{fields}");
     assert_eq!(fields["sqlstate"], "53100", "{fields}");
     assert_eq!(fields["condition"], "disk_full", "{fields}");
+    assert_eq!(fields["reason"], "the database refused it", "{fields}");
     assert!(
         !log.contains("f62-made-up-7"),
         "the server's message was logged"
@@ -786,6 +787,172 @@ async fn gw_i_513_a_migration_left_unfinished_or_changed_is_named(pool: PgPool) 
             .ok_or_else(|| format!("{reason}: no line names the migration: {log}"))?;
         assert_eq!(fields["version"], first.version, "{fields}");
         assert_eq!(fields["reason"], reason, "{fields}");
+    }
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_513_a_database_a_newer_release_made_is_named(pool: PgPool) -> TestResult {
+    // Back to an older release without restoring the database: sqlx's record holds a migration this program doesn't
+    // know.
+    let newer = MIGRATOR
+        .migrations
+        .last()
+        .ok_or("there are migrations")?
+        .version
+        + 1;
+    slow_migrations(&pool, "0", -1, "0").await?;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES ($1, 'a newer release', true, '\\x00', 0)",
+    )
+    .bind(newer)
+    .execute(&pool)
+    .await?;
+    let (started, log) = log_of(connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    ))
+    .await?;
+    assert!(
+        started.is_err(),
+        "a newer release's database can't start this one"
+    );
+    let fields =
+        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
+    assert_eq!(fields["version"], newer, "{fields}");
+    assert_eq!(fields["reason"], "a newer release made it", "{fields}");
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -> TestResult {
+    // The server ends the migrating session while the middle migration runs (as at a shutdown or a crash).
+    let middle = middle()?;
+    slow_migrations(&pool, "0", middle, "30").await?;
+    let watched = pool.clone();
+    let ender = tokio::spawn(async move {
+        let began = Instant::now();
+        loop {
+            let ended: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                 WHERE wait_event = 'PgSleep' AND datname = current_database()
+                 AND pid <> pg_backend_pid()) AS ended",
+            )
+            .fetch_one(&watched)
+            .await
+            .map_err(|error| error.to_string())?;
+            if ended > 0 {
+                return Ok::<(), String>(());
+            }
+            if began.elapsed() > Duration::from_secs(60) {
+                return Err("the middle migration never ran".to_owned());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    let (started, log) = log_of(connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    ))
+    .await?;
+    ender.await??;
+    assert!(started.is_err(), "the migration's connection ended");
+    let fields =
+        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
+    assert_eq!(fields["version"], middle, "{fields}");
+    assert_eq!(fields["sqlstate"], "57P01", "{fields}");
+    assert_eq!(fields["condition"], "admin_shutdown", "{fields}");
+    assert_eq!(
+        fields["reason"], "the connection to the database ended",
+        "{fields}"
+    );
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[tokio::test]
+async fn gw_i_513_every_way_out_of_the_migrator_logs_one_error_line() -> TestResult {
+    use sqlx::migrate::MigrateError;
+    fn io() -> sqlx::Error {
+        sqlx::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "made-up-io-text",
+        ))
+    }
+    let ended = "the connection to the database ended";
+    let unmatched = "the database's record doesn't match this release";
+    let refused = "sqlx refused the migrations";
+    let cases: Vec<(MigrateError, Option<i64>, &str)> = vec![
+        (MigrateError::Execute(io()), None, ended),
+        (MigrateError::ExecuteMigration(io(), 7), Some(7), ended),
+        (
+            MigrateError::ExecuteMigration(
+                sqlx::Error::Protocol("made-up-protocol-text".into()),
+                7,
+            ),
+            Some(7),
+            "the migration failed",
+        ),
+        (
+            MigrateError::Source("made-up-source-text".into()),
+            None,
+            "this release's migrations couldn't be read",
+        ),
+        (
+            MigrateError::VersionMissing(7),
+            Some(7),
+            "a newer release made it",
+        ),
+        (
+            MigrateError::VersionMismatch(7),
+            Some(7),
+            "it changed after it was applied",
+        ),
+        (
+            MigrateError::Dirty(7),
+            Some(7),
+            "an earlier start left it unfinished",
+        ),
+        (MigrateError::VersionNotPresent(7), Some(7), unmatched),
+        (MigrateError::VersionTooOld(7, 8), Some(7), unmatched),
+        (MigrateError::VersionTooNew(7, 8), Some(7), unmatched),
+        (MigrateError::ForceNotSupported, None, refused),
+        (
+            MigrateError::CreateSchemasNotSupported("made-up-schema-text".into()),
+            None,
+            refused,
+        ),
+        (MigrateError::SkipNotSupported(), None, refused),
+    ];
+    for (error, version, reason) in cases {
+        let shown = format!("{error:?}");
+        let (mapped, log) = log_of(async { super::migration_failed(&error) }).await?;
+        assert!(
+            matches!(mapped, GatewayError::StoreUnavailable),
+            "{shown}: {mapped:?}"
+        );
+        let lines = log
+            .lines()
+            .filter(|line| line.contains(r#""level":"ERROR""#))
+            .count();
+        assert_eq!(lines, 1, "{shown}: {log}");
+        let fields = failed_migration(&log).ok_or_else(|| format!("{shown}: no line: {log}"))?;
+        assert_eq!(fields["reason"], reason, "{shown}");
+        match version {
+            Some(version) => assert_eq!(fields["version"], version, "{shown}"),
+            None => assert!(fields.get("version").is_none(), "{shown}: {fields}"),
+        }
+        assert!(
+            !log.contains("made-up"),
+            "{shown}: the error's own text was logged: {log}"
+        );
     }
     Ok(())
 }
