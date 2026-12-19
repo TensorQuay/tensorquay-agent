@@ -48,5 +48,50 @@ class FullDisk(Case):
         self.assertIn('"a newer release made it"', " ".join(back.split()))
 
 
+# PostgreSQL that starts on a disk already full (a real try on 19 Dec 2026, a 46 MB database volume): it exits, so the
+# gateway never starts and logs nothing; only PostgreSQL's own log says why.
+POSTGRES_EXITED = ("dependency failed to start: container tqa-postgres-1 exited (1)\n")
+POSTGRES_FULL = ('2026-12-19 13:50:56.807 UTC [50] FATAL:  could not write blocks 0..0 in file "base/16384/3608": No '
+                 'space left on device\n2026-12-19 13:50:56.807 UTC [50] HINT:  Check free disk space.\n')
+
+
+class PostgresStopped(LoggedSystem):
+    """A failed start whose PostgreSQL container is `state`, with `postgres_log` as its log."""
+
+    def __init__(self, state, postgres_log, **options):
+        super().__init__("", **options)
+        self.up_fails = lambda env: POSTGRES_EXITED
+        self.state, self.postgres_log = state, postgres_log
+
+    def run(self, args, *, env=None, capture=False, timeout=None):
+        if args[:2] == ["docker", "compose"] and "ps" in args:
+            self.commands.append(list(args))
+            return "postgres\t{}\ngateway\tcreated\n".format(self.state)
+        if args[:2] == ["docker", "compose"] and "logs" in args and args[-1] == "postgres":
+            self.commands.append(list(args))
+            return self.postgres_log
+        return super().run(args, env=env, capture=capture, timeout=timeout)
+
+
+class FullBeforePostgresStarts(Case):
+    """INST-U-013: a disk already full when PostgreSQL starts is said in the same words, from PostgreSQL's own log."""
+
+    def test_postgres_stopped_on_a_full_disk(self):
+        code, out, _ = self.run_installer(self.yes(), system=PostgresStopped("exited", POSTGRES_FULL))
+        self.assertEqual(code, 3, out.text)
+        self.assertIn("the database's disk is full: free space on it, then run the installer again", out.text)
+        self.assertNotIn("base/16384", out.text)
+
+    def test_postgres_running_or_stopped_for_another_cause_says_nothing_of_a_disk(self):
+        for state, log in (("running", POSTGRES_FULL), ("exited", "FATAL:  role \"tqa\" does not exist\n")):
+            with self.subTest(state):
+                system = PostgresStopped(state, log)
+                code, out, _ = self.run_installer(self.yes(), system=system)
+                self.assertEqual(code, 3, out.text)
+                self.assertNotIn("disk is full", out.text)
+                self.tearDown()
+                self.setUp()
+
+
 if __name__ == "__main__":
     unittest.main()
