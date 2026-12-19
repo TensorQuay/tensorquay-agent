@@ -15,6 +15,8 @@ export type Unsent = {
   mode: string;
   /** When it was kept, in milliseconds. */
   at: number;
+  /** New task's message, kept before it was on its way: the page's own copy, never what its person wrote there. */
+  first?: true;
 };
 /** Texts already back in their box and no longer in storage: a box mounted again takes its text from here. */
 export const returned = new Map<string, Unsent>();
@@ -98,9 +100,12 @@ export function dropUnsent(name: string): void {
   if (kept.delete(name)) write(kept);
 }
 
-/** A message has gone: what was kept is no draft if it is that very text. What its person wrote meanwhile stays. */
-export function dropSent(name: string, text: string): void {
-  if ((read().get(name) ?? returned.get(name))?.text === text) dropUnsent(name);
+/**
+ * New task's message is on its way and may arrive, so the copy kept of it goes (WEB-U-623). What its person wrote in
+ * that box meanwhile stays, also in the same words.
+ */
+export function dropFirst(name: string): void {
+  if ((read().get(name) ?? returned.get(name))?.first) dropUnsent(name);
 }
 
 /** The text is in its box: it leaves the storage, and stays in this page's memory until it is changed or sent. */
@@ -122,6 +127,7 @@ const entry = (box: OpenBox, text: string, files: boolean): Unsent | null =>
         files,
         mode: box.mode ?? "",
         at: Date.now(),
+        ...(box.making && { first: true }),
       }
     : null;
 
@@ -145,6 +151,22 @@ export function keepBox(box: OpenBox): void {
   if (!one) return;
   returned.set(box.name, one);
   write(read().set(box.name, one));
+}
+
+/**
+ * Keeps what an open box holds while nobody sees it. New task's message whose task is being made, or whose files go up,
+ * surely hasn't gone: it is kept for the box it will belong to, and there only.
+ */
+export function keepOpen(box: OpenBox): void {
+  if (!box.making || box.sending === null) return keepBox(box);
+  keepBox({
+    ...box,
+    name: box.making,
+    text: box.sending,
+    sending: null,
+    begun: true,
+  });
+  if (box.making !== box.name) dropFirst(box.name);
 }
 
 /** The field in which an input method is at work: its text can't be changed now. */
@@ -238,17 +260,7 @@ export function forgetUnsent(): void {
 // boxes still hold their texts, so those leave the storage. A sleeping computer holds its timers back: look again then.
 if (typeof document !== "undefined") {
   const leave = () => {
-    for (const box of unsent.boxes)
-      // Its task is being made or its files go up: the message surely hasn't gone.
-      if (box.making && box.sending !== null)
-        keepBox({
-          ...box,
-          name: box.making,
-          text: box.sending,
-          sending: null,
-          begun: true,
-        });
-      else keepBox(box);
+    for (const box of unsent.boxes) keepOpen(box);
   };
   for (const name of ["compositionstart", "compositionupdate"])
     document.addEventListener(name, (event) => {

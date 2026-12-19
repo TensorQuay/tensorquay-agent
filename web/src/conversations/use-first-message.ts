@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { Action, MessageResult } from "../api/action";
 import { api, ApiError } from "../api/client";
@@ -117,7 +118,12 @@ export function useFirstMessage(
           ? { text: message, attachments: current.paths }
           : { text: message },
       );
-      setMaking(null);
+      // From here it may arrive: a tab in the background keeps it no longer (WEB-U-623).
+      flushSync(() => setMaking(null));
+      void keeping().then(
+        ({ dropFirst }) => dropFirst(`task:${conversation.id}`),
+        () => undefined,
+      );
       // Sent again from the new task's own box without a clear answer, it is the same message.
       const sent = messageKey(conversation.id, message, current.paths ?? []);
       const one: Unanswered = { action: current.send, going: 1 };
@@ -136,11 +142,6 @@ export function useFirstMessage(
           "The environment could not start. Retry your message to start it again.", // copy-lint: not user copy
         );
       }
-      // A tab in the background kept it for the task while its files went up (WEB-U-623).
-      void keeping().then(
-        ({ dropSent }) => dropSent(`task:${conversation.id}`, message),
-        () => undefined,
-      );
       cache.setQueryData(["conversation", conversation.id], conversation);
       cache.setQueryData(["first-message", conversation.id], message);
       void cache.invalidateQueries({ queryKey: ["conversations"] });
