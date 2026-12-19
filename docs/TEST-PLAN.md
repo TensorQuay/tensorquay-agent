@@ -2275,6 +2275,54 @@ The release pipeline's SBOM and package lists (ADR-0017 point 7, DEV-PLAN Phase 
 | INST-I-001 | P0 | The one-command install on a real engine, as a person runs it (18.2) | `deploy/tests/install_check.py` (`TQA_DOCKER_TESTS=1`, the images under test by ID): its own registry serving them as a release, a clone of the commit with its own tag, then `install.sh --yes --fake-model` under its own name, pool, port and folder | A port in use is refused with nothing written; the install ends "Ready."; the administrator signs in; every readiness check is true; one task runs end to end on the test model; a second run is refused and changes nothing; the folder is 0700 and its secret files 0600; no secret in what it printed; the engine's shared tags are as before and the check's own build is gone |
 | INST-I-002 | P0 | The way back after an upgrade, as the guide has it, with each task's own log moved aside (18.5.0) | On a real installation of the release's images by ID, on Docker and on microVMs: a backup with the guide's `pg_dump` line; tasks used in two sessions since the backup (the environment ended in between), in one session (ended, and still running while the gateway is stopped), after a gateway restart, not at all, deleted since and made since; the guide's restore twice from the same backup, first without moving `runtime-state`, then with it moved aside before the start; each next message typed in the browser | With the logs moved aside, every task's next message is answered and each task is as the backup had it; without the move, the task used in two sessions refuses its messages (recorded, the reason for the step); the deleted task is back with its workspace's files; a task made since is gone and its files stay in the storage directory; each command run is the guide's, word for word; no password, token or link in what it keeps |
 
+## 16c. One-command upgrade and recovery (INST)
+
+Proposed in [ADR-0046](adr/ADR-0046-one-command-upgrade.md) for [#284](https://github.com/TensorQuay/tensorquay-agent/issues/284).
+Write each test first and see it fail for the intended reason. In `deploy/tests/test_upgrade_*.py` use a
+scripted host that rejects every unrecognised command. Inspect the whole argument vector, child environment,
+files and service state. A refusal names the problem, says nothing changed and gives the next action.
+
+| ID | P | Area | Setup | Expected |
+|---|---|---|---|---|
+| INST-U-030 | P0 | Inspect | `--check` on a normal install with a non-default port | Report folder, project, address, both versions, Minimal, Workstation, Desktop, test model, running task sandbox count, database size and free space at both destinations. Reads only, exit 0. |
+| INST-U-031 | P0 | Installation identity | Two projects with crossed names. Export the other's `COMPOSE_PROJECT_NAME`, `TQA_INSTALL_DIR` and image settings | Match by folder and labels. Every Compose call specifies the chosen project, absolute env file and all Compose files. Only the three R1 exceptions survive filtering. Warn about the other project's shared tags. Never touch it. |
+| INST-U-032 | P0 | Each R1.5 refusal separately | Missing install, wrong project, multiple env files, mismatched gateway or web, untagged checkout, downgrade, major change without acceptance, local builds, manual built-in pins, multiple Compose files, microVMs, insufficient backup or volume space. Also try unknown running version and missing old Compose blob | Exit 2 for each with a distinct remedy, zero changing commands and byte-identical files. Show the major release's notes and require `--accept-upgrade-notes` even with `--yes`. Ask for `--from` when needed. Check both 110% boundaries. |
+| INST-U-033 | P1 | Same release | Checkout and actual gateway already agree | “Already on …”, exit 0, no pull or other change. |
+| INST-U-034 | P0 | Upgrade order and edits | Normal upgrade, comments and unrelated values present. Also omit or duplicate each target line | Images, new gateway config check, stop, dump, full read-back, publish, replace files, start, verify IDs, own-port HTTP 200 and accepted local runtime. Only two env values and `[runtime].image` change. Order, comments, mode and owner survive. Ambiguous edits stop before changes. |
+| INST-U-035 | P0 | Unusable backup | Fail the dump, truncate it, fail read-back or fill the disk, one at a time | No finished folder. Live files unchanged, prior tags restored and earlier release running, exit 3. |
+| INST-U-036 | P0 | Partial pull | Fail after moving `tqa-runtime:minimal` | Alias points at the original ID again. Neither service stopped. |
+| INST-U-037 | P0 | Invalid candidate | New gateway refuses the staged file | Show the reason without a file value. Restore tags. Neither service stopped. |
+| INST-U-038 | P0 | Start failures | Gateway exits, hangs, remains at 503 or starts on the wrong image. Also check wrong web ID and absent or incompatible runtime | Never “Upgraded”. Bound the wait. When never ready, ask to go back or return automatically with `--yes`. Exit 4 only after verifying the earlier release. |
+| INST-U-039 | P0 | Interrupted work | Interrupt after each step, including each file rename, database swap and log move. Repeat for each recovery choice | Rediscover the run, offer go on or go back. Each choice reaches a working installation. No partial backup is used or effect repeated unsafely. |
+| INST-U-040 | P1 | Exclusive access | Start a second run against the same directory while the first holds it | Identify the busy installation and exit 2 without disturbing the first. |
+| INST-U-041 | P0 | Return from a verified backup | `--back` with no old checkout. Include a missing image retrievable by digest | Follow R5 in order. Check identity, files, dump and images, warn and confirm, stop, restore to a fresh database, rename both, end this instance's sandboxes before moving logs, restore files and tags, start with saved Compose and verify. Fail on any `dropdb` or `DROP DATABASE`. Keep all three recovery copies. |
+| INST-U-042 | P0 | Refuse unsafe return | Change a file, give a wrong hash, another installation's backup, an unfinished folder or a missing image whose digest pull fails | Exit 2 in each case with the installation untouched. |
+| INST-U-043 | P0 | Failed restore | Fail halfway through restoring into the new database | Current database retains its name and contents. Say what runs and give one next command, exit 3. |
+| INST-U-044 | P1 | Repeated restore | Go back twice from the same backup | Both work. Distinct database and log names, earlier copies intact. |
+| INST-U-045 | P0 | Secrets | Seed every input file and every scripted error and log with synthetic secrets and database addresses | None appear in either output stream, `backup.json` or any process arguments. |
+| INST-U-046 | P0 | Backup privacy | Use `umask 022`, a checkout and a path pointing into it | Only outside Git checkouts. Each folder 0700, each file 0600, unique names. Use the pinned, offline helper with read-only source for container-owned files. |
+| INST-U-047 | P1 | Image options | Workstation, Desktop and test model present or absent. Override detection with each supported flag | `pull-images.sh` gets exactly the intended options, including Workstation with Desktop. |
+| INST-U-048 | P1 | No terminal | First confirmation without `--yes` and no terminal | Refuse immediately, exit 2. No blocking read or change. |
+| INST-U-049 | P1 | Preview | `--dry-run` with non-default options and paths | Print every planned step. Execute no changing command or file write. |
+| INST-U-050 | P1 | Guide | Check the published instructions for the command | Every command and filename exists and the manual sequence is still available. |
+
+Run `deploy/tests/upgrade_check.py` with `TQA_DOCKER_TESTS=1` on an engine with no other installation.
+As in `install_check.py`, use a private registry, names, ports, network pool and folders. Save the run log,
+restore prior tags and clean up the fixture even on failure. For INST-I-010 and INST-I-011, sign in through a
+browser, open and read an old task and send a message before upgrade, after upgrade and after going back.
+Include pictures from all three stages in the pull request using only invented data.
+
+| ID | P | Area | Setup | Expected |
+|---|---|---|---|---|
+| INST-I-010 | P0 | Upgrade an installed release | Install v18.5.0 with `deploy/install.sh --yes --fake-model`. Sign in, create two tasks with messages, write a workspace file, store a provider key, change a setting, upgrade | Both tasks with all messages, file, key, setting and open sign-in survive. An old task answers a new message, a new task completes and every readiness check is true. |
+| INST-I-011 | P0 | Return to the snapshot | After INST-I-010 add two messages and a new account, then `--back` | Earlier release runs. Later messages and account are gone. Both original tasks are present and **each answers a new message**. The workspace file remains. |
+| INST-I-012 | P0 | Upgrade again | Upgrade the installation restored by INST-I-011 | Repeat all INST-I-010 checks successfully. |
+| INST-I-013 | P0 | Failed new gateway | Use a gateway image that exits on start and confirm automatic recovery | Exit 4. Earlier release runs with all original data. |
+| INST-I-014 | P0 | Abrupt death | `kill -9` after stop, during dump, after live file changes and during start. Repeat each point for each choice | On the next invocation both going on and going back reach a verified working installation at every point. |
+| INST-I-015 | P0 | Two active installations | Keep a second project with crossed names in use on the same engine | Its containers, database, files and address are identical before and after. |
+| INST-I-016 | P1 | Backup disk full | Exhaust the backup filesystem before or during capture | Exit 2 or 3 as appropriate. The installation runs. |
+| INST-I-017 | P1 | Folder names | Repeat the real-engine scenarios with a space and a non-English letter in folder names | The same checks pass throughout. |
+
 ## 17. Phase gates
 Each gate = the listed tests green in CI, no P0 regression anywhere, the phase demo accepted by the technical lead,
 and a short evaluation report in `docs/evals/`. A P0 or P1 that no gate below names is required by Gate 9, the release,
