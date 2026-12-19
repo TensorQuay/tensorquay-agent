@@ -722,8 +722,11 @@ while at least half the lease remains. Each case logs a WARN line naming the ope
 This removes one installation for good: its containers, its database, its sandboxes and their networks, and then its
 folder. Everything in it is lost: every task and workspace, the database, and the installation's keys. Back up the
 database first, with step 1 of [Upgrading to a new release](#upgrading-to-a-new-release), if any of it may be
-needed again. What stays: the images, which other installations on this host may use (`docker image prune` is your
-own call), and your backups, which hold the installation's keys: keep them safe, or delete them yourself.
+needed again. The dump alone can't bring the installation back: the keys saved in its database are encrypted with
+`install.key`, which step 4 deletes. To be able to come back, also copy install.key, secrets.toml and models.toml from
+the folder, privately; and the dump doesn't hold the workspaces' files: copy storage/ if they matter. What stays: the
+images, which other installations on this host may use (`docker image prune` is your own call), and your backups:
+keep them safe, or delete them yourself.
 
 The commands below find everything by Docker's labels, never by its name: an installation made by hand can have
 names of its own. Paste each block into the same shell; each one stops itself when something isn't as it should be,
@@ -737,32 +740,38 @@ before it removes anything.
    ```
 
 2. Set the project name (`tqa` without `--name`, else the name `--name` gave) and check it. The check reads the
-   installation's gateway, its folder (from the gateway's label: exactly one absolute path, never `/`) and the label
-   of its sandboxes, and says what it found:
+   installation's gateway, its folder (from the gateway's label: exactly one absolute path, never `/`), the label of
+   its sandboxes and its storage folder, and says what it found. A storage folder outside the installation's folder
+   (`TQA_STORAGE_ROOT` in `compose.env`) is never removed here: it is named, and it is yours to remove:
 
    ```sh
    TQA_NAME=tqa
+   tqa_stop() { echo "$1: nothing removed." >&2; TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=; return 1; }
    tqa_check() {
      TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=
-     TQA_GATEWAY=$(docker ps -aq --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.service=gateway)
-     env_file=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$TQA_GATEWAY") || { echo "No gateway of an installation named $TQA_NAME: nothing removed." >&2; TQA_GATEWAY=; return 1; }
-     case "$env_file" in /?*/*) ;; *) echo "The gateway names no single folder ($env_file): nothing removed." >&2; return 1 ;; esac
-     case "$env_file" in *,*) echo "The gateway names more than one file: nothing removed." >&2; return 1 ;; esac
-     TQA_INSTALL_DIR=$(dirname "$env_file")
-     TQA_SANDBOXES=$(docker network ls --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.network=sandboxes --format '{{.Label "tqa.instance"}}')
-     case "$TQA_SANDBOXES" in ""|*[!A-Za-z0-9_.-]*) echo "No single sandbox network of $TQA_NAME: nothing removed." >&2; return 1 ;; esac
+     gateway=$(docker ps -aq --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.service=gateway)
+     env_file=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$gateway") || { tqa_stop "No gateway of an installation named $TQA_NAME"; return 1; }
+     case "$env_file" in /?*/*) ;; *) tqa_stop "The gateway names no single folder ($env_file)"; return 1 ;; esac
+     case "$env_file" in *,*) tqa_stop "The gateway names more than one file"; return 1 ;; esac
+     sandboxes=$(docker network ls --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.network=sandboxes --format '{{.Label "tqa.instance"}}')
+     case "$sandboxes" in ""|*[!A-Za-z0-9_.-]*) tqa_stop "No single sandbox network of $TQA_NAME"; return 1 ;; esac
+     storage=$(docker inspect -f '{{range .Mounts}}{{if eq .Source .Destination}}{{.Source}}{{end}}{{end}}' "$gateway")
+     TQA_GATEWAY=$gateway TQA_INSTALL_DIR=$(dirname "$env_file") TQA_SANDBOXES=$sandboxes
      echo "$TQA_NAME: gateway $TQA_GATEWAY, folder $TQA_INSTALL_DIR, sandboxes $TQA_SANDBOXES"
+     case "$storage" in ""|"$TQA_INSTALL_DIR/storage") ;; *) echo "Its storage folder $storage stays: it is yours to remove, once its workspaces aren't needed." ;; esac
    }
    tqa_check
    ```
 
 3. Remove its containers, database and networks, and its `storage/` (which belongs to the containers' users, so it
    goes through a container, as in the restore). The gateway goes first: while it runs, it can start a removed
-   sandbox again. Last, it lists what is left in the folder:
+   sandbox again. Last, it lists what is left in the folder. It uses what step 2 found, so if it stops part way (a
+   network still in use, say), fix what it says and paste the same block again in the same shell:
 
    ```sh
-   tqa_check && (
+   (
      set -eu
+     : "${TQA_GATEWAY:?run step 2 first}" "${TQA_INSTALL_DIR:?run step 2 first}" "${TQA_SANDBOXES:?run step 2 first}"
      docker rm -f "$TQA_GATEWAY"
      docker ps -aq --filter "network=${TQA_NAME}_control" --filter name=tqa-fake-model | xargs -r docker rm -f
      docker ps -aq --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker rm -f
@@ -784,6 +793,10 @@ before it removes anything.
    tqa_dir="${tqa_dir%/}/"
    case "$tqa_home/" in "$tqa_dir"*) echo "Not removing ${TQA_INSTALL_DIR:-a folder without a name}: it is or holds your home folder. Remove what is the installation's by hand." >&2 ;; *) rm -rf "${TQA_INSTALL_DIR:?}" ;; esac
    ```
+
+In a new shell after a removal that stopped part way, step 2 finds no gateway once it is gone. Then set the three
+names it printed by hand (`TQA_GATEWAY`, `TQA_INSTALL_DIR`, `TQA_SANDBOXES`, with `TQA_NAME`) and paste steps 3 and
+4 again.
 
 On microVM hosts the sandboxes carry the same label, so step 3 finds them too.
 
