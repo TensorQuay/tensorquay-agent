@@ -4,7 +4,7 @@ import { unsent, type OpenBox } from "./boxes";
 import { FilesLost } from "./FilesLost";
 import { dropUnsent, returned, settleUnsent, sweepUnsent } from "./store";
 
-export { keepBox, keepUnsent, returnText } from "./store";
+export { dropSent, keepBox, keepUnsent, returnText } from "./store";
 
 /**
  * Drops what is over its time, and puts a person's kept text back in its box, if one asks; it leaves the storage only

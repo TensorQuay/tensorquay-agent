@@ -75,6 +75,62 @@ for (const width of [320, 1280])
       await expect(message(page)).toHaveValue(TEXT);
     });
 
+    // Found on 19 Dec 2026: on a phone that showed another app while the photo went up, the message that had gone stood
+    // in the task's box again, after another page and Back or a reload.
+    test("a first message that has gone isn't a draft, after another app while its photo went up", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/");
+      let go = () => {};
+      const held = new Promise<void>((done) => {
+        go = done;
+      });
+      await page.route(/\/uploads(\?|$)/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      const look = (state: DocumentVisibilityState) =>
+        page.evaluate((now) => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => now,
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, state);
+      await page.getByLabel("Choose files to attach").setInputFiles([
+        {
+          name: "shelf.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from("chairs,12\n"),
+        },
+      ]);
+      await message(page).fill(TEXT);
+      const up = page.waitForRequest(/\/uploads(\?|$)/);
+      await message(page).press("Enter");
+      await up;
+      await look("hidden");
+      await expect.poll(() => stored(page)).toContain("oak chairs");
+      go();
+      await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+      const task = new URL(page.url()).pathname;
+      await expect(
+        page.getByRole("button", { name: /^Worked for / }),
+      ).toBeVisible();
+      await look("visible");
+      await expect(message(page)).toHaveValue("");
+      expect((await stored(page)) ?? "").not.toContain("oak chairs");
+      await newTask(page);
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${task}$`));
+      await expect(message(page)).toBeEnabled();
+      await expect(message(page)).toHaveValue("");
+      await page.reload();
+      await expect(page.getByText("Deliver before Friday.")).toHaveCount(1);
+      await expect(message(page)).toBeEnabled();
+      await expect(message(page)).toHaveValue("");
+    });
+
     test("a reload right after Enter shows the text once, in the task", async ({
       page,
     }) => {

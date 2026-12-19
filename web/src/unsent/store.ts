@@ -98,6 +98,11 @@ export function dropUnsent(name: string): void {
   if (kept.delete(name)) write(kept);
 }
 
+/** A message has gone: what was kept is no draft if it is that very text. What its person wrote meanwhile stays. */
+export function dropSent(name: string, text: string): void {
+  if ((read().get(name) ?? returned.get(name))?.text === text) dropUnsent(name);
+}
+
 /** The text is in its box: it leaves the storage, and stays in this page's memory until it is changed or sent. */
 export function settleUnsent(name: string, one: Unsent): void {
   dropUnsent(name);

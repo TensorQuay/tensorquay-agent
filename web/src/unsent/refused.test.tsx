@@ -92,6 +92,7 @@ let asked: { path: string; key: string | null }[];
 
 beforeEach(() => {
   vi.useFakeTimers();
+  push.mockClear();
   asked = [];
   vi.stubGlobal(
     "fetch",
@@ -564,6 +565,94 @@ describe("WEB-U-626 New task, loaded again before its message is on its way", ()
     page.unmount();
     await pass(10);
     expect(stored()).toBe("");
+  });
+});
+
+// Found on 19 Dec 2026: a phone that showed another app while a new task's photo went up had kept the first message for
+// the task, and the task's box held it again once it had gone.
+describe("WEB-U-623 New task's first message, kept in the background, has gone", () => {
+  let files: (paths: string[]) => void;
+  const attach = () =>
+    new Promise<string[]>((done) => {
+      files = done;
+    });
+  function NewTask() {
+    const action = useFirstMessage("local", "workstation");
+    const [text, setText] = useState("");
+    useUnsent({
+      name: "new",
+      account: ANA,
+      text,
+      setText,
+      sending: action.pending ? (action.text ?? "") : null,
+      making: action.making,
+      files: false,
+    });
+    return (
+      <button type="button" onClick={() => void action.send(TEXT, attach)}>
+        Start
+      </button>
+    );
+  }
+  const look = (state: string) => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(
+      state as DocumentVisibilityState,
+    );
+    fireEvent(document, new Event("visibilitychange"));
+  };
+  /** Start is pressed, and the tab goes to the background while the files go up. */
+  async function start() {
+    const page = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NewTask />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await pass(150);
+    look("hidden");
+    expect(Object.keys(JSON.parse(stored()) as object)).toEqual([TASK]);
+    return page;
+  }
+
+  it("keeps it while the files go up, and nothing once the gateway has it", async () => {
+    answers = ["taken"];
+    const page = await start();
+    files([]);
+    await pass(50);
+    expect(stored()).toContain("12 oak chairs");
+    await pass(200);
+    expect(push).toHaveBeenCalledOnce();
+    expect(stored()).toBe("");
+    page.unmount();
+    look("visible");
+    render(<Box />);
+    await pass(10);
+    expect(box()).toHaveValue("");
+  });
+
+  it("keeps it when the gateway refused it", async () => {
+    answers = ["taken", 409];
+    await start();
+    files([]);
+    await pass(250);
+    expect(push).not.toHaveBeenCalled();
+    expect(stored()).toContain("12 oak chairs");
+  });
+
+  it("leaves what the person has written in the new task meanwhile", async () => {
+    answers = ["taken"];
+    const page = await start();
+    look("visible");
+    page.unmount();
+    const task = render(<Box />);
+    write("And two tables.");
+    task.unmount();
+    files([]);
+    await pass(250);
+    expect(stored()).toContain("And two tables.");
+    render(<Box />);
+    await pass(10);
+    expect(box()).toHaveValue("And two tables.");
   });
 });
 

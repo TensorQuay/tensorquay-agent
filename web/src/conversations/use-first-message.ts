@@ -17,6 +17,7 @@ import {
   unanswered,
   type Unanswered,
 } from "../transcript/unanswered";
+import { late as keeping } from "../unsent/boxes";
 
 import { firstTitle } from "./first-title";
 import "../i18n/deferred-catalogue";
@@ -135,6 +136,11 @@ export function useFirstMessage(
           "The environment could not start. Retry your message to start it again.", // copy-lint: not user copy
         );
       }
+      // A tab in the background kept it for the task while its files went up (WEB-U-623).
+      void keeping().then(
+        ({ dropSent }) => dropSent(`task:${conversation.id}`, message),
+        () => undefined,
+      );
       cache.setQueryData(["conversation", conversation.id], conversation);
       cache.setQueryData(["first-message", conversation.id], message);
       void cache.invalidateQueries({ queryKey: ["conversations"] });
