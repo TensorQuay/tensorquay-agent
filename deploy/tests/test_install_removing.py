@@ -32,14 +32,34 @@ json.dump(calls, open(os.path.join(here, "calls.json"), "w"))
 def render(form, item):
     form = form.replace("\\t", "\t")
     if "range .Mounts" in form:
-        # The storage bind is the one whose source is its destination.
-        return "".join(m for m in item.get("storage", []))
+        return mounts(form, item.get("mounts", []))
     form = re.sub(r'\{\{\s*index \.Config\.Labels "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
     form = re.sub(r'\{\{\s*\.Label "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
     fields = (("Names", item["name"]), ("Name", item["name"]), ("ID", item["name"]), ("State", item.get("state", "")))
     for key, value in fields:
         form = re.sub(r"\{\{\s*\." + key + r"\s*\}\}", value, form)
     return form
+
+
+def mounts(form, binds):
+    """Go's template over .Mounts, for the shapes a guide can use: {{range .Mounts}}{{if COND}}{{OUT}}{{end}}{{end}}
+    with COND `eq .Source .Destination`, optionally `and (...) (ne .Destination "PATH")`, and OUT `.Source` or
+    `println .Source`. Anything else fails, so the case never passes on a template it doesn't read."""
+    found = re.fullmatch(r'\{\{\s*range \.Mounts\s*\}\}\{\{\s*if (.+?)\s*\}\}\{\{\s*(println )?\.Source\s*\}\}'
+                         r'\{\{\s*end\s*\}\}\{\{\s*end\s*\}\}', form.strip())
+    if not found:
+        sys.exit("fake docker: a Mounts template it doesn't read: " + form)
+    condition, newline = found.group(1).strip(), bool(found.group(2))
+    same = r"eq \.Source \.Destination"
+    plain = re.fullmatch(same, condition)
+    but = re.fullmatch(r'and \(' + same + r'\) \(ne \.Destination "([^"]+)"\)', condition)
+    if not plain and not but:
+        sys.exit("fake docker: a Mounts condition it doesn't read: " + condition)
+    out = ""
+    for bind in binds:
+        if bind["Source"] == bind["Destination"] and not (but and bind["Destination"] == but.group(1)):
+            out += bind["Source"] + ("\n" if newline else "")
+    return out
 
 
 def matches(item, filters):
@@ -164,7 +184,7 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertIn("### Removing an installation", self.guide, "the guide has no section on removing")
         return section(self.guide, "### Removing an installation")
 
-    def world(self, env_label=None, chosen=None, storage=None, busy=()):
+    def world(self, env_label=None, chosen=None, storage=None, busy=(), socket="/var/run/docker.sock"):
         """Two installations. The chosen one, project tqa, was made by hand with names that don't follow the
         pattern; the other, project tqa-review, has the names a pattern would make for tqa."""
         chosen, other = chosen or self.dir / "chosen", self.dir / "other"
@@ -200,7 +220,17 @@ class RemovingAnInstallation(unittest.TestCase):
                 network("shop_default", "shop", "default"),
             ],
         }
-        state["containers"][0]["storage"] = [str(storage or chosen / "storage")]
+        # The gateway's binds as docker.yml makes them: storage at the same path on both sides, the install files, and
+        # the engine's socket, which on an ordinary Docker is the same path on both sides too.
+        store = str(storage or chosen / "storage")
+        state["containers"][0]["mounts"] = [
+            {"Source": store, "Destination": store},
+            {"Source": str(chosen / "gateway.toml"), "Destination": "/etc/tqa/gateway.toml"},
+            {"Source": str(chosen / "models.toml"), "Destination": "/etc/tqa/models.toml"},
+            {"Source": str(chosen / "install.key"), "Destination": "/run/secrets/install.key"},
+            {"Source": str(chosen / "secrets.toml"), "Destination": "/run/secrets/secrets.toml"},
+            {"Source": socket, "Destination": "/var/run/docker.sock"},
+        ]
         return chosen, other, state
 
     def run_guide(self, name, blocks=None, home=None, order=None, **world):
@@ -320,16 +350,41 @@ class RemovingAnInstallation(unittest.TestCase):
         self.assertFalse(chosen.exists(), done.stderr)
         self.assertTrue(other.exists())
 
+    SOCKETS = (("default socket", "/var/run/docker.sock"), ("rootless socket", "/run/user/1001/docker.sock"))
+
     def test_storage_kept_elsewhere_stays_and_is_named(self):
-        elsewhere = self.dir / "elsewhere"
-        (elsewhere / "workspaces").mkdir(parents=True)
-        (elsewhere / "workspaces" / "file.txt").write_text("a workspace's file\n")
-        done, chosen, _, _, calls = self.run_guide("tqa", storage=elsewhere)
-        self.assertTrue((elsewhere / "workspaces" / "file.txt").exists(), done.stderr)
-        said = " ".join((done.stdout + done.stderr).split())
-        self.assertIn("{} stays: it is yours to remove".format(elsewhere), said)
-        for call in calls:
-            self.assertNotIn(str(elsewhere), " ".join(call), call)
+        for label, socket in self.SOCKETS:
+            with self.subTest(label):
+                self.fresh()
+                elsewhere = self.dir / "elsewhere"
+                (elsewhere / "workspaces").mkdir(parents=True)
+                (elsewhere / "workspaces" / "file.txt").write_text("a workspace's file\n")
+                done, chosen, _, _, calls = self.run_guide("tqa", storage=elsewhere, socket=socket)
+                self.assertTrue((elsewhere / "workspaces" / "file.txt").exists(), done.stderr)
+                said = " ".join((done.stdout + done.stderr).split())
+                self.assertIn("Its storage folder {} stays: it is yours to remove".format(elsewhere), said)
+                for call in calls:
+                    self.assertNotIn(str(elsewhere), " ".join(call), call)
+
+    def test_storage_in_the_folder_names_no_folder_that_stays(self):
+        for label, socket in self.SOCKETS:
+            with self.subTest(label):
+                self.fresh()
+                done, chosen, _, _, _ = self.run_guide("tqa", socket=socket)
+                self.assertNotIn("stays", done.stdout + done.stderr)
+                self.assertFalse(chosen.exists(), done.stderr)
+
+    def test_the_only_binds_that_can_be_the_same_path_on_both_sides_are_storage_and_the_socket(self):
+        # The check takes the one bind with the same path on both sides, leaving out the socket: a new such bind
+        # would make it name the wrong folder, or none.
+        compose = (ROOT / "deploy" / "compose" / "docker.yml").read_text()
+        same = []
+        for source, target in re.findall(r"source: (.+)\n\s+target: (.+)", compose):
+            default = re.fullmatch(r"\$\{[A-Z_]+:-([^}]+)\}", source)
+            if source == target or (default and default.group(1) == target):
+                same.append(target)
+        self.assertEqual(sorted(same), ["${TQA_STORAGE_ROOT:?Set an absolute private storage directory}",
+                                        "/var/run/docker.sock"])
 
     def test_the_section_s_words(self):
         text = self.removing()
