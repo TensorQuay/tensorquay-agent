@@ -423,3 +423,7 @@ pub(crate) async fn queue(connection: &mut PgConnection, queue: Queue) -> Result
 #[cfg(test)]
 #[path = "db_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "db_migrations_tests.rs"]
+mod migrations_tests;
