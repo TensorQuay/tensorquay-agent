@@ -288,21 +288,23 @@ async fn freezing_proxy(
     let shared = Arc::clone(&frozen);
     tokio::spawn(async move {
         while let Ok((client, _)) = listener.accept().await {
-            let frozen = Arc::clone(&shared);
-            tokio::spawn(async move {
-                let Ok(server) = TcpStream::connect(upstream).await else {
-                    return;
-                };
-                let (from_client, to_client) = client.into_split();
-                let (from_server, to_server) = server.into_split();
-                tokio::join!(
-                    pass(from_client, to_server, Arc::clone(&frozen)),
-                    pass(from_server, to_client, frozen),
-                );
-            });
+            tokio::spawn(relay(client, upstream, Arc::clone(&shared)));
         }
     });
     Ok((address, frozen))
+}
+
+/// One client's connection, to the database and back, until `frozen`.
+async fn relay(client: TcpStream, upstream: SocketAddr, frozen: Arc<AtomicBool>) {
+    let Ok(server) = TcpStream::connect(upstream).await else {
+        return;
+    };
+    let (from_client, to_client) = client.into_split();
+    let (from_server, to_server) = server.into_split();
+    tokio::join!(
+        pass(from_client, to_server, Arc::clone(&frozen)),
+        pass(from_server, to_client, frozen),
+    );
 }
 
 async fn pass(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, frozen: Arc<AtomicBool>) {
