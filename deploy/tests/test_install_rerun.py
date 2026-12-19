@@ -7,6 +7,7 @@ Before 18.6.0 the mark kept neither, and a rerun asked both again: without a ter
 
 import json
 import os
+import stat
 from pathlib import Path
 import sys
 import unittest
@@ -36,6 +37,28 @@ class KeptAdministrator(Case):
         self.assertEqual(mark.get("admin_email"), EMAIL)
         self.assertEqual(mark.get("admin_password_file"), str(self.password_file.resolve()))
         self.assertNotIn(ADMIN_PASSWORD, (self.install_dir / install.UNFINISHED).read_text())
+
+    def test_the_mark_is_readable_by_its_owner_only(self):
+        self.failed_start(self.yes())
+        self.assertEqual(stat.S_IMODE((self.install_dir / install.UNFINISHED).stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.install_dir.stat().st_mode), 0o700)
+
+    def test_the_rerun_says_which_answers_it_kept(self):
+        self.failed_start(self.yes())
+        code, out, _ = self.run_installer([], FakeIO())
+        self.assertEqual(code, 0, out.text)
+        self.assertIn("Kept from the first run: the administrator {}, with the password in {}.".format(
+            EMAIL, self.password_file.resolve()), out.lines)
+        # A typed password isn't kept, and the rerun says it will ask for it.
+        typed_dir = self.home / "typed"
+        typed = ["--install-dir", str(typed_dir), "--fake-model"]
+        code, _, _ = self.run_installer(typed, FakeIO(["", EMAIL], [ADMIN_PASSWORD]),
+                                        FakeSystem(up_fails=lambda env: "boom"))
+        self.assertEqual(code, 3)
+        code, out, _ = self.run_installer(typed[:2], FakeIO([], [ADMIN_PASSWORD]))
+        self.assertEqual(code, 0, out.text)
+        self.assertIn("Kept from the first run: the administrator {}; the password was typed, so it is asked "
+                      "again.".format(EMAIL), out.lines)
 
     def test_a_relative_password_file_is_kept_by_its_full_path(self):
         previous = os.getcwd()
