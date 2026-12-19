@@ -455,6 +455,8 @@ class Installer:
         self.secrets_env = {}
         self.extra = ()
         self.email, self.password = None, None
+        # Whether --admin-password-file came from the mark of an earlier run (INST-U-008), not from this run's flags.
+        self.kept_password_file = False
         self.model_url = None
 
     # One answer: from its flag (checked once), or asked until it passes; --yes takes the default.
@@ -637,9 +639,13 @@ class Installer:
             shutil.rmtree(self.install_dir, ignore_errors=True)
             raise StepFailed("Writing the installation's files failed: {}".format(
                 error if isinstance(error, SystemExit) else error.strerror or error)) from None
+        # The administrator as it was given: the email, and the password file's full path, never the password
+        # (INST-U-008), so the rerun the installer prints finishes without asking again.
+        password_file = self.args.admin_password_file
         self.unfinished.write_text(json.dumps({
             "origin": self.address.origin, "port": self.address.port, "https": self.address.https,
-            "fake": self.fake, "name": self.args.name}) + "\n")
+            "fake": self.fake, "name": self.args.name, "admin_email": self.email,
+            "admin_password_file": str(Path(password_file).expanduser().resolve()) if password_file else None}) + "\n")
         self.unfinished.chmod(0o600)
         if self.args.network_pool:
             with (self.install_dir / "gateway.toml").open("a") as toml:
@@ -709,6 +715,13 @@ class Installer:
         self.fake = bool(state["fake"])
         if state["name"] != self.args.name:
             self.args.name = state["name"]
+        # The administrator the first run was given, unless this run gives its own (INST-U-008); a mark an 18.5
+        # installer wrote has neither, and the rerun asks as it did.
+        if self.args.admin_email is None and state.get("admin_email"):
+            self.args.admin_email = state["admin_email"]
+        if self.args.admin_password_file is None and state.get("admin_password_file"):
+            self.args.admin_password_file = state["admin_password_file"]
+            self.kept_password_file = True
         self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
                     "({}).".format(self.install_dir, self.address.origin))
         for line in self.compose_env.read_text().splitlines():
@@ -743,6 +756,9 @@ class Installer:
             try:
                 text = Path(args.admin_password_file).expanduser().read_text()
             except OSError:
+                if self.kept_password_file:
+                    raise Refused("Can't read {}, the password file the first run was given. Give it again, or "
+                                  "another, with --admin-password-file.".format(args.admin_password_file)) from None
                 raise Refused("Can't read {}.".format(args.admin_password_file)) from None
             password = check_password(text.splitlines()[0] if text.splitlines() else "")
         else:

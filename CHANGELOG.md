@@ -33,6 +33,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
   of one brought back, now takes the task before its workspace, as a message does.
+- **A rerun after a failed first start keeps the administrator it was given (INST-U-008).** The installer said that it
+  kept the answers given, but asked for the first administrator's email and password again, and with `--yes` and
+  no terminal the rerun couldn't finish. Now the first run keeps the email and the password file's full path (never
+  the password), and the rerun it prints finishes without a question. A password that was typed is asked again, and
+  only it; options given to the rerun win.
 - **The installer stops when its input ends, instead of asking for ever (INST-U-007).** Run without a terminal (over
   `ssh -T`, from a script or CI), a question that got no answer was asked again and again: one run printed the same
   line millions of times, gigabytes in a few minutes, until the disk filled or someone stopped it. The password

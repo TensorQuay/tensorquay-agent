@@ -102,16 +102,16 @@ class InputEnded(Case):
                           FakeSystem(uid=1001, accounts={1000: "mei"}))
 
     def test_a_rerun_after_a_failed_start_with_no_input_at_all(self):
-        # The real run of 19 Dec 2026: the first start failed, and the rerun as printed asked for the administrator.
-        failed = install.main(["--install-dir", str(self.install_dir)] + self.yes(),
-                              io=FakeIO(),
+        # The real run of 19 Dec 2026: the first start failed, and the rerun as printed asked for the administrator. Since
+        # INST-U-008 a rerun keeps what it was given, so here the first run's password was typed: the rerun asks for it.
+        failed = install.main(["--install-dir", str(self.install_dir), "--fake-model", "--admin-email",
+                               "ana@example.org"], io=FakeIO([""], [ADMIN_PASSWORD]),
                               system=FakeSystem(up_fails=lambda env: "boom"), repository=ROOT)
         self.assertEqual(failed, 3)
-        text = self.assert_stops([], EndingInput(), "First administrator's email:", written=True)
+        text = self.assert_stops([], EndingInput(), "Password (12 characters or more, not shown):", written=True)
         self.assertTrue((self.install_dir / install.UNFINISHED).is_file(), "the rerun's mark was lost")
         self.assertIn("run deploy/install.sh again with --install-dir " + str(self.install_dir), text)
         self.assertNotIn(ADMIN_PASSWORD, text)
-
 
 if __name__ == "__main__":
     unittest.main()
