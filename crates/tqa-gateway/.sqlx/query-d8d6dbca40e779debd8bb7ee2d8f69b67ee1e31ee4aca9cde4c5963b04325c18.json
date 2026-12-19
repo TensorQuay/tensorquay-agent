@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state, wait_event_type, wait_event FROM pg_stat_activity WHERE pid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "wait_event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "wait_event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "wait_event",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "wait_event"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d8d6dbca40e779debd8bb7ee2d8f69b67ee1e31ee4aca9cde4c5963b04325c18"
+}

@@ -104,7 +104,7 @@ pub(crate) async fn connect(
         })),
     )
     .await?;
-    named("database migrations", migrate_alone(config, &base, cancel)).await?;
+    named("database migrations", migrate_alone(config, &base, &pool, cancel)).await?;
     // A second connect in the same process (tests) keeps the first pool here; the report then says it couldn't read.
     let _ = HOLDERS.set(pool.clone());
     Ok(pool)
@@ -151,23 +151,182 @@ pub(crate) async fn migrate(
     .await
 }
 
-/// The migrations on a connection of their own, without the pool's lock bound.
+/// How long the start-up migrations may go without progress before the start ends by name: three I/O bounds. A
+/// slow disk is progress, however long it takes (GW-I-504, GW-I-506); a session that holds the migrations' table or
+/// sqlx's lock and does nothing is not (GW-I-507, GW-I-508).
+pub(crate) fn migrations_stall(io: Duration) -> Duration {
+    io.saturating_mul(3)
+}
+
+/// The migrations on a connection of their own, without the pool's lock bound and without a statement bound: no
+/// bound on their total either, only on going without progress ([`migrations_stall`]), which a watcher on the pool
+/// reads. `backend::fill` after them keeps its own I/O bound.
 async fn migrate_alone(
     config: &GatewayConfig,
     options: &PgConnectOptions,
+    pool: &PgPool,
     cancel: &CancellationToken,
 ) -> Result<(), GatewayError> {
-    crate::io::bounded(config.io_timeout(), cancel, async {
+    let io = config.io_timeout();
+    let (mut connection, pid) = crate::io::bounded(io, cancel, async {
         let mut connection = PgConnection::connect_with(options).await?;
-        MIGRATOR
-            .run(&mut connection)
-            .await
-            .map_err(|error| migration_failure(&error))?;
+        // A migration may run long, and sqlx's lock is waited for on purpose: the watcher bounds both.
+        sqlx::query!("SELECT set_config('statement_timeout', '0', false)")
+            .fetch_one(&mut connection)
+            .await?;
+        let pid = sqlx::query_scalar!(r#"SELECT pg_backend_pid() AS "pid!""#)
+            .fetch_one(&mut connection)
+            .await?;
+        Ok((connection, pid))
+    })
+    .await?;
+    let ending = EndBackend::new(pool, pid, io);
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(GatewayError::Cancelled),
+        stalled = watch(pool, pid, io) => return Err(stalled),
+        result = MIGRATOR.run(&mut connection) => result.map_err(|error| migration_failure(&error))?,
+    }
+    ending.disarm();
+    crate::io::bounded(io, cancel, async {
         // Workspaces an earlier release made, that no task used, run where that release ran them (migration 0112).
         crate::workspaces::backend::fill(&mut connection, config.backend).await?;
         connection.close().await.map_err(GatewayError::from)
     })
     .await
+}
+
+/// A start that ends before its migrations do (cancelled, or without progress) ends their backend too (GW-I-509).
+/// A dropped connection's backend would otherwise run its statement to the end, since the server notices a gone
+/// client only when it next writes to it, and keep sqlx's lock for the next start meanwhile.
+struct EndBackend {
+    pool: PgPool,
+    pid: Option<i32>,
+    io: Duration,
+}
+
+impl EndBackend {
+    fn new(pool: &PgPool, pid: i32, io: Duration) -> Self {
+        Self {
+            pool: pool.clone(),
+            pid: Some(pid),
+            io,
+        }
+    }
+
+    fn disarm(mut self) {
+        self.pid = None;
+    }
+}
+
+impl Drop for EndBackend {
+    fn drop(&mut self) {
+        let Some(pid) = self.pid.take() else {
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (pool, io) = (self.pool.clone(), self.io);
+        runtime.spawn(async move {
+            let ended = tokio::time::timeout(
+                io,
+                sqlx::query_scalar!(r#"SELECT pg_terminate_backend($1) AS "ended!""#, pid).fetch_one(&pool),
+            )
+            .await;
+            match ended {
+                Ok(Ok(true)) => tracing::info!(pid, "the cut start's migration session was ended"),
+                Ok(Ok(false)) => {}
+                _ => tracing::warn!(pid, "the cut start's migration session could not be ended"),
+            }
+        });
+    }
+}
+
+/// What one look at the migrations saw: how many are recorded (none while sqlx's table is missing, locked or
+/// unreadable), and whether the migration session works (running, and not waiting for a lock, for its client or
+/// for an extension; waits on I/O, the WAL, a buffer or a sleep count as work).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Look {
+    done: Option<i64>,
+    working: bool,
+    wait: Option<String>,
+}
+
+async fn look(pool: &PgPool, pid: i32, io: Duration) -> Look {
+    let activity = tokio::time::timeout(
+        io,
+        sqlx::query!(
+            "SELECT state, wait_event_type, wait_event FROM pg_stat_activity WHERE pid = $1",
+            pid
+        )
+        .fetch_optional(pool),
+    )
+    .await;
+    let (working, wait) = match activity {
+        Ok(Ok(Some(row))) => (
+            row.state.as_deref() == Some("active")
+                && !matches!(
+                    row.wait_event_type.as_deref(),
+                    Some("Lock" | "Client" | "Extension")
+                ),
+            row.wait_event_type
+                .map(|kind| format!("{kind}:{}", row.wait_event.unwrap_or_default())),
+        ),
+        _ => (false, None),
+    };
+    let done = tokio::time::timeout(
+        io,
+        sqlx::query_scalar!(r#"SELECT count(*) AS "done!" FROM _sqlx_migrations"#).fetch_one(pool),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok);
+    Look {
+        done,
+        working,
+        wait,
+    }
+}
+
+/// Watches the migrations until they go [`migrations_stall`] without progress, and then gives the timeout that
+/// names the step. Progress is a migration recorded (also by another gateway whose lock this one waits for), or the
+/// migration session at work. Each one done is logged, and a long one every I/O bound.
+async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
+    let stall = migrations_stall(io);
+    let every = (io / 4).max(Duration::from_millis(100));
+    let total = MIGRATOR.migrations.len();
+    let mut done = None;
+    let mut moved = Instant::now();
+    let mut said = moved;
+    loop {
+        tokio::time::sleep(every).await;
+        let seen = look(pool, pid, io).await;
+        let now = Instant::now();
+        if seen.done.is_some() && seen.done != done {
+            done = seen.done;
+            (moved, said) = (now, now);
+            tracing::info!(done, total, "database migrations done so far");
+            continue;
+        }
+        if seen.working {
+            moved = now;
+            if now.duration_since(said) >= io {
+                said = now;
+                tracing::info!(done, total, wait = seen.wait.as_deref(), "a database migration is still working");
+            }
+        }
+        if now.duration_since(moved) >= stall {
+            tracing::warn!(
+                done,
+                total,
+                wait = seen.wait.as_deref(),
+                seconds = stall.as_secs(),
+                "the database migrations made no progress"
+            );
+            return GatewayError::Timeout;
+        }
+    }
 }
 
 /// A statement that waited past `lock_timeout`, with the row it waited for when the server named one.
