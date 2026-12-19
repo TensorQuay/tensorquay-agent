@@ -6,6 +6,7 @@ name's database volume or networks are left without their containers, and says w
 belongs to. A rerun of an unfinished installation refuses the same when the project's containers are another
 folder's. Another installation's resources under other names are never in the way."""
 from pathlib import Path
+import os
 import sys
 import unittest
 
@@ -80,6 +81,7 @@ class AnotherInstallation(Case):
         self.assertIn("that folder is gone", out.text)
         self.assertIn("If nobody needs that installation", out.text)
         self.assertIn("docker compose -p tqa down --volumes", out.text)
+        self.assertIn("the Docker volume tqa_postgres goes too, whichever installation made it", out.text)
 
     def test_a_database_volume_left_without_its_containers(self):
         code, out, system = self.run_installer(self.yes(), system=self.system(volumes="tqa_postgres\ttqa\n"))
@@ -101,6 +103,29 @@ class AnotherInstallation(Case):
             ps=containers(("tqa-gateway", "exited", "old", "", ""))))
         self.assert_refused_before_anything(code, out, system)
         self.assertIn("tqa-gateway", out.text)
+        # The container in the way is another project's: name it and that project, and offer no removal of tqa.
+        self.assertIn("project old", out.text)
+        self.assertNotIn("-p tqa", out.text)
+        self.assert_no_removal(out)
+
+    def test_half_taken_over_with_the_second_folder_deleted_offers_no_removal(self):
+        # The first try of 19 Dec 2026, then the second folder deleted: gateway and database name the gone folder,
+        # the web app the first one, which is there. down --volumes would delete the first one's database.
+        gone = str(self.home / "second" / "compose.env")
+        mixed = containers(("tqa-gateway", "exited", "tqa", gone, ""), ("tqa-postgres-1", "running", "tqa", gone, ""),
+                           ("tqa-web-1", "running", "tqa", str(self.first_env), ""))
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=mixed))
+        self.assert_refused_before_anything(code, out, system)
+        self.assertIn("the installation in {}".format(self.first), out.text)
+        self.assert_no_removal(out)
+
+    def test_containers_without_a_folder_label_offer_no_removal(self):
+        # Started by hand with exported settings: unknown is not gone.
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=self.tqa_stack(env="")))
+        self.assert_refused_before_anything(code, out, system)
+        self.assertIn("tqa-gateway", out.text)
+        self.assertIn("running", out.text)
+        self.assert_no_removal(out)
 
     def test_other_names_are_never_in_the_way(self):
         code, out, _ = self.run_installer(self.yes(), system=self.system(
@@ -131,6 +156,7 @@ class AnotherInstallation(Case):
             ps=self.tqa_stack("exited", env=own), volumes="tqa_postgres\ttqa\n", networks="tqa_control\ttqa\n"))
         self.assertEqual(code, 0, out.text)
 
+    @unittest.skipIf(os.geteuid() == 0, "root looks into every folder")
     def test_a_folder_this_account_may_not_look_into(self):
         # A second administrator in the docker group, the first one's home closed: no traceback, no "gone", and no
         # port read from a file that can't be read (the published one is said).
@@ -155,9 +181,10 @@ class AnotherInstallation(Case):
         code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps, networks=networks))
         self.assert_refused_before_anything(code, out, system)
         text = out.text
-        self.assertIn("docker rm -f tqa-fake-model tqa-sbx-1a2b", text)
+        # The gateway first: while it runs it can start a removed watcher's sandbox again.
+        self.assertIn("docker rm -f tqa-gateway; docker rm -f tqa-fake-model tqa-sbx-1a2b", text)
         self.assertIn("docker network rm tqa-sbx-0f0f", text)
-        self.assertLess(text.index("docker rm -f"), text.index("docker compose -p tqa down --volumes"))
+        self.assertLess(text.index("docker rm -f tqa-fake-model"), text.index("docker compose -p tqa down --volumes"))
         self.assertLess(text.index("docker compose -p tqa down --volumes"), text.index("docker network rm"))
 
     def test_a_rerun_refuses_when_any_container_is_another_folder_s(self):
@@ -170,6 +197,13 @@ class AnotherInstallation(Case):
         code, out, system = self.run_installer([], FakeIO(), self.system(ps=mixed))
         self.assertEqual(code, 2, out.text)
         self.assertIn(str(self.first), out.text)
+        # This one has containers too: first how the first one comes back whole, then that this folder can go.
+        self.assertNotIn("is only its folder", out.text)
+        up = "docker compose --env-file {} -f {} up -d --no-build --wait".format(
+            self.first_env, Path(install.__file__).resolve().parents[1] / "compose" / "docker.yml")
+        self.assertIn(up, out.text)
+        self.assertLess(out.text.index(up), out.text.index("remove that folder"))
+        self.assert_no_removal(out)
 
     def test_a_rerun_through_a_link_to_its_own_folder_finishes(self):
         code, out, _ = self.run_installer(self.yes(), system=FakeSystem(up_fails=lambda env: "boom"))
