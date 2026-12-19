@@ -7,6 +7,7 @@ belongs to. A rerun of an unfinished installation refuses the same when the proj
 folder's. Another installation's resources under other names are never in the way."""
 from pathlib import Path
 import os
+import shlex
 import sys
 import unittest
 
@@ -16,6 +17,11 @@ from test_install import Case, FakeIO, FakeSystem, install, private_file  # noqa
 import shell  # noqa: E402
 
 NOTHING = "Nothing was written or started."
+
+
+def printed_commands(text):
+    """The command lines as printed: each on a line of its own, indented, nothing after it."""
+    return [line.strip() for line in text.splitlines() if line.startswith("    ")]
 
 
 def containers(*rows):
@@ -54,8 +60,9 @@ class AnotherInstallation(Case):
         # An installation shut down with the guide's own `docker compose ... down` looks exactly like this: its folder
         # and its data are still there, so its way back comes first, the removal only after.
         self.assertIn("shut down", out.text)
-        back = "docker compose --env-file <its folder>/compose.env -f deploy/compose/docker.yml up -d --no-build --wait"
-        self.assertIn(back, out.text)
+        back = "docker compose --env-file FOLDER/compose.env -f deploy/compose/docker.yml up -d --no-build --wait"
+        self.assertIn(back, printed_commands(out.text))
+        self.assertIn("in place of FOLDER", out.text)
         self.assertIn("from the checkout of the release it was installed with", out.text)
         self.assertLess(out.text.index(back), out.text.index("down --volumes"))
 
@@ -193,8 +200,9 @@ class AnotherInstallation(Case):
         self.assert_refused_before_anything(code, out, system)
         text = out.text
         # The gateway first: while it runs it can start a removed watcher's sandbox again.
-        self.assertIn("docker rm -f tqa-gateway; docker rm -f tqa-fake-model tqa-sbx-1a2b", text)
-        self.assertIn("docker network rm tqa-sbx-0f0f", text)
+        self.assertEqual(printed_commands(text), ["docker rm -f tqa-gateway", "docker rm -f tqa-fake-model tqa-sbx-1a2b",
+                                                  "docker compose -p tqa down --volumes",
+                                                  "docker network rm tqa-sbx-0f0f"])
         self.assertLess(text.index("docker rm -f tqa-fake-model"), text.index("docker compose -p tqa down --volumes"))
         self.assertLess(text.index("docker compose -p tqa down --volumes"), text.index("docker network rm"))
 
@@ -211,7 +219,7 @@ class AnotherInstallation(Case):
         # This one has containers too: first how the first one comes back whole, then that this folder can go.
         self.assertNotIn("is only its folder", out.text)
         up = "docker compose --env-file {} -f deploy/compose/docker.yml up -d --no-build --wait".format(self.first_env)
-        self.assertIn(up, out.text)
+        self.assertEqual(printed_commands(out.text), [up])
         self.assertIn("from the checkout of the release it was installed with", out.text)
         self.assertLess(out.text.index(up), out.text.index("remove that folder"))
         self.assert_no_removal(out)
@@ -248,6 +256,31 @@ class AnotherInstallation(Case):
         code, out, _ = self.run_installer([], FakeIO(), self.system(ps=mixed))
         self.assertEqual(code, 2, out.text)
         self.assertIn("--env-file '{}' -f".format(env), out.text)
+
+    def test_every_printed_command_is_a_whole_command_on_its_own_line(self):
+        # A copied "down --volumes." or "docker network rm x." fails: no command shares its line with the words.
+        gone = self.home / "gone" / "compose.env"
+        cases = {
+            "gone": self.system(ps=self.tqa_stack("exited", env=str(gone)) + containers(
+                ("tqa-fake-model", "running", "", "", ""), ("tqa-sbx-1a2b", "exited", "", "", "", "tqa-sandboxes")),
+                networks="tqa-sbx-0f0f\t\ttqa-sandboxes\n"),
+            "volume": self.system(volumes="tqa_postgres\ttqa\n"),
+        }
+        for label, system in cases.items():
+            with self.subTest(label):
+                code, out, _ = self.run_installer(self.yes(), system=system)
+                self.assertEqual(code, 2, out.text)
+                lines = printed_commands(out.text)
+                self.assertTrue(lines, out.text)
+                for line in lines:
+                    words = shlex.split(line)
+                    self.assertEqual(words[0], "docker", line)
+                    self.assertFalse(set(";.:,") & {line[-1]}, line)
+                    self.assertNotIn(";", line)
+                    self.assertNotIn("<", line)
+                for line in out.text.splitlines():
+                    if "docker " in line and not line.startswith("    "):
+                        self.fail("a command inside the words: " + line)
 
 
 if __name__ == "__main__":
