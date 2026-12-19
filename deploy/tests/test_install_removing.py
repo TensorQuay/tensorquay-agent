@@ -1,0 +1,249 @@
+"""INST-U-015: the install guide's "Removing an installation" removes the one installation whose Compose project a
+person names, and nothing of another's. Its names are read from Docker's labels, never made from the project name: by
+hand, a project's containers and networks can be named otherwise (on one host a project tqa-review had the gateway
+tqa-gateway), and a removal made from a pattern would name another installation's. The guide's lines run here as a
+person pastes them, against a scripted Docker with two such installations."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+GUIDE = ROOT / "deploy" / "README.md"
+
+# A scripted `docker`: the containers and networks of two installations in state.json, the commands it was given in
+# calls.json. It answers ps, inspect, network ls with --filter (label=K=V, network=N, name=substring) and -q or
+# --format; rm -f, network rm and `compose -p P down --volumes` remove what they name; run is only recorded.
+FAKE_DOCKER = r'''#!/usr/bin/env python3
+import json, os, re, sys
+here = os.environ["FAKE_DOCKER_DIR"]
+state = json.load(open(os.path.join(here, "state.json")))
+calls = json.load(open(os.path.join(here, "calls.json")))
+args = sys.argv[1:]
+calls.append(args)
+json.dump(calls, open(os.path.join(here, "calls.json"), "w"))
+
+
+def render(form, item):
+    form = form.replace("\\t", "\t")
+    form = re.sub(r'\{\{\s*index \.Config\.Labels "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
+    form = re.sub(r'\{\{\s*\.Label "([^"]+)"\s*\}\}', lambda m: item["labels"].get(m.group(1), ""), form)
+    for key, value in (("Names", item["name"]), ("Name", item["name"]), ("ID", item["name"]), ("State", item.get("state", ""))):
+        form = re.sub(r"\{\{\s*\." + key + r"\s*\}\}", value, form)
+    return form
+
+
+def matches(item, filters):
+    for kind, value in filters:
+        if kind == "label":
+            key, _, wanted = value.partition("=")
+            if key not in item["labels"] or (wanted and item["labels"][key] != wanted):
+                return False
+        elif kind == "network" and value not in item.get("networks", []):
+            return False
+        elif kind == "name" and value not in item["name"]:
+            return False
+    return True
+
+
+def listing(items, rest):
+    filters, form, quiet = [], None, False
+    i = 0
+    while i < len(rest):
+        if rest[i] == "--filter":
+            filters.append(tuple(rest[i + 1].split("=", 1))); i += 2
+        elif rest[i] == "--format":
+            form = rest[i + 1]; i += 2
+        elif rest[i] in ("-q", "-aq", "-qa"):
+            quiet = True; i += 1
+        elif rest[i] == "-a":
+            i += 1
+        else:
+            sys.exit("fake docker: unknown option " + rest[i])
+    if rest and any(r in ("-aq", "-qa") for r in rest):
+        quiet = True
+    for item in items:
+        if matches(item, filters):
+            print(item["name"] if quiet or form is None else render(form, item))
+
+
+def save():
+    json.dump(state, open(os.path.join(here, "state.json"), "w"))
+
+
+if args[:1] == ["ps"]:
+    listing(state["containers"], args[1:])
+elif args[:2] == ["network", "ls"]:
+    listing(state["networks"], args[2:])
+elif args[:1] == ["inspect"]:
+    form = args[args.index("-f") + 1]
+    for name in args[args.index("-f") + 2:]:
+        found = [c for c in state["containers"] if c["name"] == name]
+        if not found:
+            sys.exit("Error: No such object: " + name)
+        print(render(form, found[0]))
+elif args[:2] == ["rm", "-f"]:
+    state["containers"] = [c for c in state["containers"] if c["name"] not in args[2:]]
+    save()
+elif args[:2] == ["network", "rm"]:
+    state["networks"] = [n for n in state["networks"] if n["name"] not in args[2:]]
+    save()
+elif args[:1] == ["compose"] and "down" in args:
+    project = args[args.index("-p") + 1]
+    own = lambda item: item["labels"].get("com.docker.compose.project") == project
+    state["containers"] = [c for c in state["containers"] if not own(c)]
+    state["networks"] = [n for n in state["networks"] if not own(n)]
+    save()
+elif args[:1] == ["run"]:
+    pass
+else:
+    sys.exit("fake docker: unknown command " + " ".join(args))
+'''
+
+
+def container(name, project="", env_file="", service="", networks=(), instance=""):
+    labels = {}
+    if project:
+        labels.update({"com.docker.compose.project": project, "com.docker.compose.service": service,
+                       "com.docker.compose.project.environment_file": env_file})
+    if instance:
+        labels["tqa.instance"] = instance
+    return {"name": name, "state": "running", "labels": labels, "networks": list(networks)}
+
+
+def network(name, project="", key="", instance=""):
+    labels = {"com.docker.compose.project": project, "com.docker.compose.network": key} if project else {}
+    if instance:
+        labels["tqa.instance"] = instance
+    return {"name": name, "labels": labels}
+
+
+def section(guide, heading):
+    start = guide.index(heading)
+    end = guide.find("\n### ", start + len(heading))
+    return guide[start:end if end != -1 else len(guide)]
+
+
+def shell_blocks(text):
+    return re.findall(r"```sh\n(.*?)```", text, re.S)
+
+
+class RemovingAnInstallation(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.guide = GUIDE.read_text()
+
+    def removing(self):
+        self.assertIn("### Removing an installation", self.guide, "the guide has no section on removing")
+        return section(self.guide, "### Removing an installation")
+
+    def world(self):
+        """Two installations. The chosen one, project tqa, was made by hand with names that don't follow the
+        pattern; the other, project tqa-review, has the names a pattern would make for tqa."""
+        chosen, other = self.dir / "chosen", self.dir / "other"
+        for folder in (chosen, other):
+            (folder / "storage").mkdir(parents=True)
+            (folder / "storage" / ".keep").write_text("")
+        # The chosen folder's compose.env is gone: the guide must not need it.
+        (other / "compose.env").write_text("COMPOSE_PROJECT_NAME=tqa-review\n")
+        chosen_env, other_env = str(chosen / "compose.env"), str(other / "compose.env")
+        return chosen, other, {
+            "containers": [
+                container("tqa-gateway-x1", "tqa", chosen_env, "gateway", ["tqa_control", "own-sbx"]),
+                container("tqa-postgres-1", "tqa", chosen_env, "postgres", ["tqa_control"]),
+                container("tqa-web-1", "tqa", chosen_env, "web", ["tqa_web"]),
+                container("tqa-fake-model-x1", networks=["tqa_control"]),
+                container("tqa-sbx-aa", networks=["tqa-sbx-n1"], instance="own-sbx"),
+                container("tqa-gateway", "tqa-review", other_env, "gateway", ["tqa-review_control"]),
+                container("tqa-review-postgres-1", "tqa-review", other_env, "postgres", ["tqa-review_control"]),
+                container("tqa-fake-model", networks=["tqa-review_control"]),
+                container("tqa-sbx-bb", networks=["tqa-sbx-n2"], instance="tqa-sandboxes"),
+            ],
+            "networks": [
+                network("tqa_control", "tqa", "control"), network("tqa_web", "tqa", "web"),
+                network("own-sbx", "tqa", "sandboxes", "own-sbx"), network("tqa-sbx-n1", instance="own-sbx"),
+                network("tqa-review_control", "tqa-review", "control"),
+                network("tqa-sandboxes", "tqa-review", "sandboxes", "tqa-sandboxes"),
+                network("tqa-sbx-n2", instance="tqa-sandboxes"),
+            ],
+        }
+
+    def run_guide(self, name):
+        chosen, other, state = self.world()
+        fake = self.dir / "bin"
+        fake.mkdir()
+        (fake / "docker").write_text(FAKE_DOCKER)
+        (fake / "docker").chmod(0o755)
+        (self.dir / "state.json").write_text(json.dumps(state))
+        (self.dir / "calls.json").write_text("[]")
+        blocks = shell_blocks(self.removing())
+        script = "\n".join(blocks)
+        settings = re.findall(r"^TQA_NAME=\S*", script, re.M)
+        self.assertEqual(len(settings), 1, "one thing to set, the project name: " + repr(settings))
+        script = script.replace(settings[0], "TQA_NAME=" + name)
+        env = dict(os.environ, PATH=str(fake) + os.pathsep + os.environ["PATH"], FAKE_DOCKER_DIR=str(self.dir))
+        done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+        left = json.loads((self.dir / "state.json").read_text())
+        calls = json.loads((self.dir / "calls.json").read_text())
+        return done, chosen, other, left, calls
+
+    def test_only_the_named_installation_goes_and_nothing_of_another(self):
+        done, chosen, other, left, calls = self.run_guide("tqa")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(c["name"] for c in left["containers"]),
+                         ["tqa-fake-model", "tqa-gateway", "tqa-review-postgres-1", "tqa-sbx-bb"])
+        self.assertEqual(sorted(n["name"] for n in left["networks"]),
+                         ["tqa-review_control", "tqa-sandboxes", "tqa-sbx-n2"])
+        self.assertFalse(chosen.exists(), "the chosen folder stays")
+        self.assertTrue((other / "storage" / ".keep").exists(), "another installation's folder was touched")
+        runs = [call for call in calls if call[:1] == ["run"]]
+        self.assertEqual(len(runs), 1, calls)
+        self.assertIn("type=bind,source={},target=/install".format(chosen), runs[0])
+        self.assertEqual(runs[0][-3:], ["rm", "-rf", "/install/storage"])
+
+    def test_the_gateway_goes_first_and_the_sandboxes_label_is_read_before_down(self):
+        done, _, _, _, calls = self.run_guide("tqa")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        changes = [" ".join(call) for call in calls if call[:1] in (["rm"], ["compose"], ["run"])
+                   or call[:2] == ["network", "rm"]]
+        self.assertTrue(changes[0].startswith("rm -f") and "tqa-gateway-x1" in changes[0], changes)
+        down = next(i for i, call in enumerate(calls) if call[:1] == ["compose"])
+        label_read = next(i for i, call in enumerate(calls) if call[:2] == ["network", "ls"]
+                          and "label=com.docker.compose.network=sandboxes" in call)
+        self.assertLess(label_read, down)
+        order = [change.split()[0] + " " + change.split()[1] for change in changes]
+        self.assertEqual(order[-2:], ["network rm", "run --rm"], changes)
+
+    def test_a_name_with_no_installation_stops_before_any_removal(self):
+        done, chosen, other, left, calls = self.run_guide("nobody")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse([call for call in calls if call[:1] in (["rm"], ["compose"], ["run"])
+                          or call[:2] == ["network", "rm"]], calls)
+        self.assertTrue(chosen.exists() and other.exists())
+
+    def test_the_section_s_words(self):
+        text = self.removing()
+        flat = " ".join(text.split())
+        commands = "\n".join(shell_blocks(text))
+        self.assertNotIn("compose.env", commands, "a half-deleted folder has none")
+        self.assertIn("label=com.docker.compose.service=gateway", commands)
+        for variable in re.findall(r"rm -rf \"?(\$\{?TQA_[A-Z_]*[^\s\"]*)", commands):
+            self.assertTrue(variable.endswith(":?}"), variable)
+        self.assertIn('source=${TQA_INSTALL_DIR:?}', commands)
+        restore = re.search(r"tianon/toybox:[^\s]+", section(self.guide, "**To go back,**")).group(0)
+        self.assertIn(restore + " rm -rf /install/storage", " ".join(commands.split()))
+        for stays in ("images", "backups", "keys"):
+            self.assertIn(stays, flat)
+        stop = " ".join(section(self.guide, "To stop the installation").split())
+        for left in ("sandboxes", "test model"):
+            self.assertIn(left, stop)
+
+
+if __name__ == "__main__":
+    unittest.main()

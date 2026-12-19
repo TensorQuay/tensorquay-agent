@@ -283,5 +283,38 @@ class AnotherInstallation(Case):
                         self.fail("a command inside the words: " + line)
 
 
+    def test_a_folder_without_its_compose_env_points_to_the_guide_and_offers_no_command(self):
+        # INST-U-014: half deleted by hand (storage/ can't go without the guide's helper); the folder is still there.
+        half = self.home / "half"
+        (half / "storage").mkdir(parents=True)
+        ps = self.tqa_stack("running", env=str(half / "compose.env"))
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps))
+        self.assert_refused_before_anything(code, out, system)
+        self.assertIn("its compose.env is gone", out.text)
+        self.assertIn('"Removing an installation" in deploy/README.md', out.text)
+        self.assertEqual(printed_commands(out.text), [])
+        self.assert_no_removal(out)
+
+    def test_a_removal_names_only_its_own_project_s_model_sandboxes_and_networks(self):
+        # Names that don't follow the pattern: this project's were made by hand, and another installation's test
+        # model and sandboxes carry the names a pattern makes for tqa. Their networks tell whose they are.
+        gone = str(self.home / "gone" / "compose.env")
+        ps = self.tqa_stack("exited", env=gone) + containers(
+            ("tqa-fake-model-x1", "running", "", "", "", "", "tqa_control"),
+            ("tqa-sbx-aa", "exited", "", "", "", "own-sbx", "tqa-sbx-n1"),
+            ("tqa-gateway-review", "running", "review", str(self.first_env), "", "", "review_control,review-sbx"),
+            ("tqa-fake-model", "running", "", "", "", "", "review_control"),
+            ("tqa-sbx-bb", "running", "", "", "", "tqa-sandboxes", "tqa-sbx-n2"))
+        # name, Compose project, TensorQuay instance, the project's own key for it
+        networks = ("tqa_control\ttqa\t\tcontrol\nown-sbx\ttqa\town-sbx\tsandboxes\ntqa-sbx-n1\t\town-sbx\t\n"
+                    "review_control\treview\t\tcontrol\ntqa-sandboxes\treview\ttqa-sandboxes\tsandboxes\n"
+                    "tqa-sbx-n2\t\ttqa-sandboxes\t\n")
+        code, out, system = self.run_installer(self.yes(), system=self.system(ps=ps, networks=networks))
+        self.assert_refused_before_anything(code, out, system)
+        self.assertEqual(printed_commands(out.text), ["docker rm -f tqa-gateway", "docker rm -f tqa-fake-model-x1 tqa-sbx-aa",
+                                                      "docker compose -p tqa down --volumes",
+                                                      "docker network rm tqa-sbx-n1"])
+
+
 if __name__ == "__main__":
     unittest.main()
