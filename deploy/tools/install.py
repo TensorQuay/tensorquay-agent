@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,9 +51,10 @@ UNFINISHED = ".install-unfinished"
 # The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
 # and the next start goes on from there.
 MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
-MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept in "
-                    "{}, so run deploy/install.sh again{}: it goes on from where it stopped (more than once if it "
-                    "stops again).")
+# The database is in Docker's volume, not in the folder: the words never send anyone to the folder for it.
+MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept. "
+                    "Run deploy/install.sh again{1}: it goes on from where it stopped (more than once if it stops "
+                    "again).")
 FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
               "creates the administrator, keeping the answers given.")
 CONTAINER_UID = 1000
@@ -651,11 +653,21 @@ class Installer:
                 error if isinstance(error, SystemExit) else error.strerror or error)) from None
         # The administrator as it was given: the email, and the password file's full path, never the password
         # (INST-U-008), so the rerun the installer prints finishes without asking again.
+        # Only a regular file is kept: a pipe (--admin-password-file <(pass show x)) can't be read again, and a rerun
+        # asks for the password instead.
         password_file = self.args.admin_password_file
+        kept_file = None
+        if password_file:
+            path = Path(password_file).expanduser()
+            try:
+                if stat.S_ISREG(path.stat().st_mode):
+                    kept_file = str(path.resolve())
+            except OSError:
+                pass
         self.unfinished.write_text(json.dumps({
             "origin": self.address.origin, "port": self.address.port, "https": self.address.https,
             "fake": self.fake, "name": self.args.name, "admin_email": self.email,
-            "admin_password_file": str(Path(password_file).expanduser().resolve()) if password_file else None}) + "\n")
+            "admin_password_file": kept_file}) + "\n")
         self.unfinished.chmod(0o600)
         if self.args.network_pool:
             with (self.install_dir / "gateway.toml").open("a") as toml:
@@ -729,18 +741,26 @@ class Installer:
                     "({}).".format(self.install_dir, self.address.origin))
         # The administrator the first run was given, unless this run gives its own (INST-U-008); a mark an 18.5
         # installer wrote has neither, and the rerun asks as it did.
-        if self.args.admin_email is None and state.get("admin_email"):
+        kept_email = self.args.admin_email is None and bool(state.get("admin_email"))
+        if kept_email:
             self.args.admin_email = state["admin_email"]
         if self.args.admin_password_file is None and state.get("admin_password_file"):
             self.args.admin_password_file = state["admin_password_file"]
             self.kept_password_file = True
-        if self.args.admin_email == state.get("admin_email") and state.get("admin_email"):
-            if self.kept_password_file:
-                self.io.say("Kept from the first run: the administrator {}, with the password in {}.".format(
-                    state["admin_email"], state["admin_password_file"]))
-            elif self.args.admin_password_file is None:
-                self.io.say("Kept from the first run: the administrator {}; the password was typed, so it is asked "
-                            "again.".format(state["admin_email"]))
+        # Every answer taken from the mark is said; a password that wasn't kept is asked again.
+        if kept_email and self.kept_password_file:
+            kept = "the administrator {}, with the password in {}.".format(state["admin_email"],
+                                                                         state["admin_password_file"])
+        elif kept_email and self.args.admin_password_file is None:
+            kept = "the administrator {}; the password isn't kept, so it is asked again.".format(state["admin_email"])
+        elif kept_email:
+            kept = "the administrator {}.".format(state["admin_email"])
+        elif self.kept_password_file:
+            kept = "the password in {}.".format(state["admin_password_file"])
+        else:
+            kept = None
+        if kept:
+            self.io.say("Kept from the first run: " + kept)
         for line in self.compose_env.read_text().splitlines():
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:
