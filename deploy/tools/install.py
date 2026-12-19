@@ -266,6 +266,11 @@ def engine_time(system, elapsed):
     return int(now - elapsed) - 2
 
 
+# A failed migration the gateway names (GW-I-513): SQLSTATE 53100 only, not its class (53200 is memory), and sqlx's
+# record of a migration this release doesn't know.
+DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
+
+
 def gateway_says(system, compose, elapsed, env, extra=()):
     """Why the gateway stopped, read from its log of a start that failed `elapsed` seconds after it began:
     "\nThe gateway says: …" with the cause and its fields, else its last words ("tqa-gateway: …"); and, for a sandbox
@@ -304,6 +309,11 @@ def gateway_says(system, compose, elapsed, env, extra=()):
     if not said:
         return ""
     words = "\nThe gateway says: " + shell.redact(said, env, extra)[:500]
+    if fields.get("sqlstate") == DISK_FULL:
+        words += "\nThat means the database's disk is full: free space on it, then run the installer again."
+    if fields.get("reason") == NEWER_DATABASE:
+        words += ('\nA newer release made this database: restore the backup taken before that upgrade, as "To go back" '
+                  'under "Upgrading to a new release" in deploy/README.md says.')
     conflict = fields.get("conflict") if said.startswith(POOL_CLASH) else None
     network = docker_network(system, conflict) if conflict else None
     if network:

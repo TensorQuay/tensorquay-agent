@@ -155,8 +155,80 @@ pub(crate) async fn migrate(
     .await
 }
 
-/// What a failed migration run ends as.
-pub(crate) fn migration_failed(_error: &sqlx::migrate::MigrateError) -> GatewayError {
+/// The SQLSTATE condition names the gateway logs beside a failed migration's state; any other state is logged by
+/// its SQLSTATE alone (GW-I-513).
+const CONDITIONS: &[(&str, &str)] = &[
+    ("53100", "disk_full"),
+    ("53200", "out_of_memory"),
+    ("53300", "too_many_connections"),
+    ("53400", "configuration_limit_exceeded"),
+    ("57P01", "admin_shutdown"),
+    ("57P02", "crash_shutdown"),
+    ("57P03", "cannot_connect_now"),
+    ("57014", "query_canceled"),
+    ("58030", "io_error"),
+    ("40P01", "deadlock_detected"),
+    ("55P03", "lock_not_available"),
+    ("42501", "insufficient_privilege"),
+    ("25006", "read_only_sql_transaction"),
+    ("XX001", "data_corrupted"),
+    ("XX002", "index_corrupted"),
+];
+
+/// A failed migration run, logged at ERROR with the migration's version when there is one, the SQLSTATE and its
+/// condition name, and a reason of fixed words; never the server's message or the error's own text, which can carry
+/// values (GW-I-513). The installer reads the line: a full disk and a newer release's database get their own words.
+pub(crate) fn migration_failed(error: &sqlx::migrate::MigrateError) -> GatewayError {
+    use sqlx::migrate::MigrateError;
+    const ENDED: &str = "the connection to the database ended";
+    const UNMATCHED: &str = "the database's record doesn't match this release";
+    let (version, cause, reason) = match error {
+        MigrateError::Execute(cause) => (None, Some(cause), ""),
+        MigrateError::ExecuteMigration(cause, version) => (Some(*version), Some(cause), ""),
+        MigrateError::Source(_) => (None, None, "this release's migrations couldn't be read"),
+        // Back to an older release without restoring the database first: the installer points to the restore.
+        MigrateError::VersionMissing(version) => (Some(*version), None, "a newer release made it"),
+        MigrateError::VersionMismatch(version) => {
+            (Some(*version), None, "it changed after it was applied")
+        }
+        MigrateError::Dirty(version) => {
+            (Some(*version), None, "an earlier start left it unfinished")
+        }
+        MigrateError::VersionNotPresent(version)
+        | MigrateError::VersionTooOld(version, _)
+        | MigrateError::VersionTooNew(version, _) => (Some(*version), None, UNMATCHED),
+        // The drivers' refusals, and whatever a later sqlx adds: still a line.
+        _ => (None, None, "sqlx refused the migrations"),
+    };
+    let sqlstate = match cause {
+        Some(sqlx::Error::Database(database)) => database.code().map(|code| code.into_owned()),
+        _ => None,
+    };
+    let condition = sqlstate.as_deref().and_then(|state| {
+        CONDITIONS
+            .iter()
+            .find(|(known, _)| *known == state)
+            .map(|(_, name)| *name)
+    });
+    let reason = match cause {
+        None => reason,
+        Some(sqlx::Error::Io(_)) => ENDED,
+        // The server ended the session: a shutdown, a crash (a full disk can stop PostgreSQL itself) or a restart.
+        Some(sqlx::Error::Database(_))
+            if sqlstate.as_deref().is_some_and(|s| s.starts_with("57P0")) =>
+        {
+            ENDED
+        }
+        Some(sqlx::Error::Database(_)) => "the database refused it",
+        Some(_) => "the migration failed",
+    };
+    tracing::error!(
+        version,
+        sqlstate,
+        condition,
+        reason,
+        "a database migration failed"
+    );
     GatewayError::StoreUnavailable
 }
 

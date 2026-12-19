@@ -702,20 +702,78 @@ fn failed_migration(log: &str) -> Option<serde_json::Value> {
         .map(|entry| entry["fields"].clone())
 }
 
+/// An event trigger that runs `body` at every DDL statement once `after` migrations are recorded: a failure inside a
+/// migration's own SQL, which sqlx names by the migration's version.
+async fn on_ddl_after(pool: &PgPool, after: i64, body: &str) -> TestResult {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION test_on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF (SELECT count(*) FROM _sqlx_migrations) >= {after} THEN
+                 {body}
+             END IF;
+         END $$;
+         CREATE EVENT TRIGGER test_on_ddl ON ddl_command_start EXECUTE FUNCTION test_on_ddl();"
+    )))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The migration that runs next: the first one sqlx hasn't recorded.
+async fn next_migration(pool: &PgPool) -> Result<i64, Box<dyn std::error::Error>> {
+    let done = usize::try_from(applied(pool).await?)?;
+    Ok(MIGRATOR
+        .migrations
+        .get(done)
+        .ok_or("a migration is left")?
+        .version)
+}
+
 // TEST: GW-I-513
 #[sqlx::test(migrations = false)]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
     pool: PgPool,
 ) -> TestResult {
-    // The middle migration fails as on a full disk; the server's message carries a made-up value that is never logged.
+    // A migration past the middle fails as on a full disk, in its own SQL; the server's message carries a made-up
+    // value that is never logged.
     slow_migrations(&pool, "0", -1, "0").await?;
-    let version = middle()?;
+    let half = all()? / 2;
+    on_ddl_after(
+        &pool,
+        half,
+        "RAISE EXCEPTION 'could not extend file for value f62-made-up-7' USING ERRCODE = 'disk_full';",
+    )
+    .await?;
+    let (started, log) = log_of(connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    ))
+    .await?;
+    assert!(
+        started.is_err(),
+        "the migration failed, so the start can't succeed"
+    );
+    let fields =
+        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
+    assert_eq!(fields["version"], next_migration(&pool).await?, "{fields}");
+    assert_eq!(fields["sqlstate"], "53100", "{fields}");
+    assert_eq!(fields["condition"], "disk_full", "{fields}");
+    assert_eq!(fields["reason"], "the database refused it", "{fields}");
+    assert!(
+        !log.contains("f62-made-up-7"),
+        "the server's message was logged"
+    );
+
+    // The same state in sqlx's own record of the next migration: sqlx gives no version there, so none is logged.
+    let next = next_migration(&pool).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "CREATE FUNCTION test_full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
+        "DROP EVENT TRIGGER test_on_ddl;
+         CREATE FUNCTION test_full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN
-             IF NEW.version = {version} THEN
-                 RAISE EXCEPTION 'could not extend file for value f62-made-up-7' USING ERRCODE = 'disk_full';
+             IF NEW.version = {next} THEN
+                 RAISE EXCEPTION 'could not extend file for value f62-made-up-8' USING ERRCODE = 'disk_full';
              END IF;
              RETURN NEW;
          END $$;
@@ -732,16 +790,15 @@ async fn gw_i_513_a_migration_that_fails_names_its_version_and_sqlstate(
     .await?;
     assert!(
         started.is_err(),
-        "the migration failed, so the start can't succeed"
+        "sqlx's record failed, so the start can't succeed"
     );
     let fields =
-        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
-    assert_eq!(fields["version"], version, "{fields}");
+        failed_migration(&log).ok_or_else(|| format!("no line names the record: {log}"))?;
+    assert!(fields.get("version").is_none(), "{fields}");
     assert_eq!(fields["sqlstate"], "53100", "{fields}");
     assert_eq!(fields["condition"], "disk_full", "{fields}");
-    assert_eq!(fields["reason"], "the database refused it", "{fields}");
     assert!(
-        !log.contains("f62-made-up-7"),
+        !log.contains("f62-made-up-8"),
         "the server's message was logged"
     );
     Ok(())
@@ -832,9 +889,9 @@ async fn gw_i_513_a_database_a_newer_release_made_is_named(pool: PgPool) -> Test
 #[sqlx::test(migrations = false)]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -> TestResult {
-    // The server ends the migrating session while the middle migration runs (as at a shutdown or a crash).
-    let middle = middle()?;
-    slow_migrations(&pool, "0", middle, "30").await?;
+    // The server ends the migrating session inside a migration past the middle (as at a shutdown or a crash).
+    slow_migrations(&pool, "0", -1, "0").await?;
+    on_ddl_after(&pool, all()? / 2, "PERFORM pg_sleep(30);").await?;
     let watched = pool.clone();
     let ender = tokio::spawn(async move {
         let began = Instant::now();
@@ -866,7 +923,7 @@ async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -
     assert!(started.is_err(), "the migration's connection ended");
     let fields =
         failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
-    assert_eq!(fields["version"], middle, "{fields}");
+    assert_eq!(fields["version"], next_migration(&pool).await?, "{fields}");
     assert_eq!(fields["sqlstate"], "57P01", "{fields}");
     assert_eq!(fields["condition"], "admin_shutdown", "{fields}");
     assert_eq!(

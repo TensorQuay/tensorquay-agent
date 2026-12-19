@@ -404,7 +404,8 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    ```
 
 **To go back,** to the release you upgraded from, in a new terminal with only `TQA_INSTALL_DIR` set (the first
-line of step 0 shows it):
+line of step 0 shows it). Restore the database before the earlier release starts: on the newer release's database its
+gateway stops at once, and its log says "a database migration failed" with "a newer release made it":
 
 1. Stop the new gateway and web app, so nothing writes to the database while it is restored:
 
