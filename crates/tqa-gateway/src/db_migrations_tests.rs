@@ -66,7 +66,10 @@ fn secrets(
         url.set_port(Some(proxy.port()))
             .map_err(|()| "the proxy's port")?;
     }
-    Ok(GatewaySecrets::new(SecretString::from(String::from(url)), None)?)
+    Ok(GatewaySecrets::new(
+        SecretString::from(String::from(url)),
+        None,
+    )?)
 }
 
 /// Where the test's database server listens.
@@ -148,7 +151,11 @@ async fn gw_i_504_migrations_slow_together_each_making_progress_let_the_gateway_
     let began = Instant::now();
     let started = tokio::time::timeout(
         START_BOUND,
-        connect(&config(1)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(1)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?;
     let took = began.elapsed();
@@ -201,21 +208,32 @@ async fn gw_i_505_a_start_cut_off_part_way_is_taken_up_where_it_stopped(
         .fetch_one(&pool)
         .await?;
     assert_eq!(failed, 0);
-    assert!(done.len() >= 10 && i64::try_from(done.len())? < all()?, "{}", done.len());
+    assert!(
+        done.len() >= 10 && i64::try_from(done.len())? < all()?,
+        "{}",
+        done.len()
+    );
     let order: Vec<i64> = MIGRATOR
         .migrations
         .iter()
         .take(done.len())
         .map(|migration| migration.version)
         .collect();
-    assert_eq!(done.iter().map(|(version, _)| *version).collect::<Vec<_>>(), order);
+    assert_eq!(
+        done.iter().map(|(version, _)| *version).collect::<Vec<_>>(),
+        order
+    );
     // The next start, on a disk that is quick again, goes on from there.
     sqlx::raw_sql("DROP TRIGGER test_slow_migration ON _sqlx_migrations")
         .execute(&pool)
         .await?;
     let second = tokio::time::timeout(
         START_BOUND,
-        connect(&config(10)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(10)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?
     .map_err(|error| format!("the start after a cut-off one exited: {error:?}"))?;
@@ -227,7 +245,10 @@ async fn gw_i_505_a_start_cut_off_part_way_is_taken_up_where_it_stopped(
     .bind(done.last().map_or(0, |(version, _)| *version))
     .fetch_all(&pool)
     .await?;
-    assert_eq!(kept, done, "the first start's migrations are kept as they were, never run again");
+    assert_eq!(
+        kept, done,
+        "the first start's migrations are kept as they were, never run again"
+    );
     Ok(())
 }
 
@@ -241,7 +262,11 @@ async fn gw_i_506_one_migration_longer_than_io_timeout_lets_the_gateway_start(
     slow_migrations(&pool, "0", middle()?, "2.5").await?;
     let started = tokio::time::timeout(
         START_BOUND,
-        connect(&config(1)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(1)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?;
     let gateway = started.map_err(|error| {
@@ -292,7 +317,11 @@ async fn pass(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, frozen: Arc<Atomi
         if frozen.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
-        if to.write_all(buffer.get(..read).unwrap_or_default()).await.is_err() {
+        if to
+            .write_all(buffer.get(..read).unwrap_or_default())
+            .await
+            .is_err()
+        {
             return;
         }
     }
@@ -307,7 +336,10 @@ fn named_migrations(started: Result<PgPool, GatewayError>) -> TestResult {
         matches!(error, GatewayError::StartupTimeout("database migrations")),
         "{error:?}"
     );
-    assert_eq!(error.to_string(), "start-up step 'database migrations' timed out");
+    assert_eq!(
+        error.to_string(),
+        "start-up step 'database migrations' timed out"
+    );
     Ok(())
 }
 
@@ -347,7 +379,11 @@ async fn gw_i_507_a_lock_that_its_holder_never_gives_back_ends_the_start_by_name
         .await?;
     let started = tokio::time::timeout(
         START_BOUND,
-        connect(&config(1)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(1)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?;
     sqlx::raw_sql("ROLLBACK").execute(&mut holder).await?;
@@ -388,13 +424,19 @@ async fn gw_i_508_another_gateway_migrating_for_longer_than_io_timeout_is_waited
     // A migrates, 0.1 s a migration, with time enough; B starts once A is part-way, with an `io_timeout` of 1 s, and
     // waits for A's lock while A's rows grow.
     slow_migrations(&pool, "0.1", -1, "0").await?;
-    let first = connect(&config(120)?, &secrets(&pool, None)?, &CancellationToken::new());
+    let (first_config, first_secrets) = (config(120)?, secrets(&pool, None)?);
+    let first_cancel = CancellationToken::new();
+    let first = connect(&first_config, &first_secrets, &first_cancel);
     let second = async {
         until_applied(&pool, 3).await?;
         let began = Instant::now();
         let started = tokio::time::timeout(
             START_BOUND,
-            connect(&config(1)?, &secrets(&pool, None)?, &CancellationToken::new()),
+            connect(
+                &config(1)?,
+                &secrets(&pool, None)?,
+                &CancellationToken::new(),
+            ),
         )
         .await
         .map_err(|_| "B never ended".to_owned())?;
@@ -442,11 +484,19 @@ async fn gw_i_508_a_holder_of_the_migrations_lock_that_makes_no_progress_ends_th
         .await?;
     let started = tokio::time::timeout(
         START_BOUND,
-        connect(&config(1)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(1)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?;
     holder.close().await?;
-    assert_eq!(applied(&pool).await?, 0, "nothing migrated past the held lock");
+    assert_eq!(
+        applied(&pool).await?,
+        0,
+        "nothing migrated past the held lock"
+    );
     named_migrations(started)
 }
 
@@ -493,7 +543,11 @@ async fn gw_i_509_a_start_cut_off_during_a_long_statement_stops_it(pool: PgPool)
     let began = Instant::now();
     let second = tokio::time::timeout(
         START_BOUND,
-        connect(&config(10)?, &secrets(&pool, None)?, &CancellationToken::new()),
+        connect(
+            &config(10)?,
+            &secrets(&pool, None)?,
+            &CancellationToken::new(),
+        ),
     )
     .await?;
     let took = began.elapsed();
