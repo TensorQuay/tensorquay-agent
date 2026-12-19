@@ -108,14 +108,16 @@ fn gateway(pool: &PgPool, dir: &Path) -> Result<tokio::process::Child, Box<dyn s
             dir.join("storage").display()
         ),
     )?;
+    // Its log (stdout) and its last error line (stderr), together.
+    let log = std::fs::File::create(dir.join("gateway.log"))?;
     Ok(
         tokio::process::Command::new(env!("CARGO_BIN_EXE_tqa-gateway"))
             .arg(dir.join("gateway.toml"))
             .env("TQA_DATABASE_URL", String::from(url))
             .env("TQA_INSTALL_KEY_FILE", dir.join("install.key"))
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(std::fs::File::create(dir.join("gateway.log"))?)
+            .stdout(log.try_clone()?)
+            .stderr(log)
             .kill_on_drop(true)
             .spawn()?,
     )
@@ -184,8 +186,9 @@ async fn gw_i_512_sigterm_during_the_start_ends_it(pool: PgPool) -> TestResult {
     );
     let log = std::fs::read_to_string(dir.path().join("gateway.log"))?;
     assert!(
-        !log.lines().any(|line| line.starts_with("tqa-gateway:")),
-        "the stop wrote an error line"
+        !log.lines()
+            .any(|line| line.starts_with("tqa-gateway:") || line.contains(r#""level":"ERROR""#)),
+        "the stop wrote an error line: {log}"
     );
     Ok(())
 }

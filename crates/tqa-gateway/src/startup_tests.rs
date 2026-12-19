@@ -72,6 +72,21 @@ fn gw_u_071_every_failed_step_is_logged_at_error_with_its_name_and_cause()
     Ok(())
 }
 
+// TEST: GW-I-512
+#[test]
+fn gw_i_512_a_step_stopped_by_a_stop_isn_t_a_failure() -> Result<(), Box<dyn std::error::Error>> {
+    // A stop during the start cancels the step it is in: that is logged as a stop, at INFO, and stays `Cancelled`.
+    let (mapped, text) = logged(GatewayError::Cancelled)?;
+    assert_eq!(mapped, GatewayError::Cancelled);
+    assert!(!text.contains("ERROR"), "{text}");
+    assert!(!text.contains("failed"), "{text}");
+    assert!(
+        text.contains("INFO") && text.contains("sandbox backend"),
+        "{text}"
+    );
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn gw_u_071_a_timed_out_connect_is_retried_until_it_succeeds() {
     let attempts = AtomicU32::new(0);
