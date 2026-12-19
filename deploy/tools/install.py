@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
 import install_mark  # noqa: E402
 import install_progress  # noqa: E402
+import install_project  # noqa: E402
 import shell  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
@@ -48,6 +49,7 @@ FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
 UNFINISHED = install_mark.UNFINISHED
+PROJECT_NETWORKS_FORMAT = install_project.NETWORKS_FORMAT
 # The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
 # and the next start goes on from there.
 MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
@@ -492,6 +494,12 @@ class Installer:
     def left_unfinished(self):
         return install_mark.read(self.unfinished, self.compose_env)
 
+    def refuse_taken_name(self, own_env=None):
+        """Another installation's name is never taken (INST-U-010): before any question, pull, file or start."""
+        said = install_project.refusal(self.system, commands_environment(), self.args.name, own_env)
+        if said:
+            raise Refused(said)
+
     def refuse_existing(self):
         if self.compose_env.exists():
             port = DEFAULT_PORT
@@ -529,6 +537,8 @@ class Installer:
             if pool.version != 4 or not 8 <= pool.prefixlen <= 24 or pool.overlaps(DEFAULT_POOL):
                 raise Refused("--network-pool takes an IPv4 network from /8 to /24 that isn't the first "
                               "installation's 10.213.0.0/16, such as 10.214.0.0/16.")
+        # After the checks of the flags alone, before the first question.
+        self.refuse_taken_name()
         self.address = self.answer(
             args.address, "Where will people open TensorQuay Agent? [http://localhost:{}]".format(
                 args.port or DEFAULT_PORT),
@@ -708,6 +718,7 @@ class Installer:
         self.fake = bool(state["fake"])
         if state["name"] != self.args.name:
             self.args.name = state["name"]
+        self.refuse_taken_name(self.compose_env)
         self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
                     "({}).".format(self.install_dir, self.address.origin))
         kept, self.kept_password_file = install_mark.take(self.args, state)  # INST-U-008

@@ -33,6 +33,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
   of one brought back, now takes the task before its workspace, as a message does.
+- **A second installation can't take the first one's name any more (INST-U-010).** An installation is its Compose
+  project, named by `--name`, or `tqa` without it. A second installation with a name already used replaced the first
+  one's containers and met its database with another password, so neither answered until the first was brought back
+  by hand. Now the installer refuses before any question, download or file, and says which folder and port the name
+  belongs to, also when that installation is stopped, or when only its database volume or networks are left.
 - **A first start that ran out of time on the database's set-up says so (INST-U-009).** On a busy or slow disk the
   gateway's first start can stop at its time limit for the database migrations. The installer then said "Once the
   cause is fixed, run deploy/install.sh again", though there was nothing to fix. Now it says that the set-up didn't
