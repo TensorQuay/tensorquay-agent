@@ -1,23 +1,23 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT pg_terminate_backend($1) AS \"ended!\"",
+  "query": "SELECT set_config('statement_timeout', $1, false)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "ended!",
-        "type_info": "Bool",
+        "name": "set_config",
+        "type_info": "Text",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int4"
+        "Text"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "5ae559ef09b8d8637cbf3f7bd4514183de6f31b8547588c11aa9759315447be1"
+  "hash": "4b67bef69c4cd78e55607fcfbb858e936661c7d5c32502066ea2312506d0f24d"
 }

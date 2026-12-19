@@ -177,18 +177,31 @@ async fn migrate_alone(
         let pid = sqlx::query_scalar!(r#"SELECT pg_backend_pid() AS "pid!""#)
             .fetch_one(&mut connection)
             .await?;
+        // A start that ends before its migrations do (stopped, killed, cut) leaves a statement the server would run
+        // to its end, keeping sqlx's lock for the next start: the server notices a gone client only when it next
+        // writes to it, or, with this, within 2 s (GW-I-509, GW-I-512). A server without it still migrates.
+        if sqlx::query!("SELECT set_config('client_connection_check_interval', '2000', false)")
+            .fetch_one(&mut connection)
+            .await
+            .is_err()
+        {
+            tracing::warn!("the database server doesn't check for gone clients; a cut start's migration runs to its end");
+        }
         Ok((connection, pid))
     })
     .await?;
-    let ending = EndBackend::new(pool, pid, io);
     tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(GatewayError::Cancelled),
         stalled = watch(pool, pid, io) => return Err(stalled),
         result = MIGRATOR.run(&mut connection) => result.map_err(|error| migration_failure(&error))?,
     }
-    ending.disarm();
     crate::io::bounded(io, cancel, async {
+        // The statement bound again, so that a fill cut at its I/O bound doesn't go on holding its rows (GW-I-511).
+        let bound = io.as_millis().to_string();
+        sqlx::query!("SELECT set_config('statement_timeout', $1, false)", bound)
+            .fetch_one(&mut connection)
+            .await?;
         // Workspaces an earlier release made, that no task used, run where that release ran them (migration 0112).
         crate::workspaces::backend::fill(&mut connection, config.backend).await?;
         connection.close().await.map_err(GatewayError::from)
@@ -196,56 +209,9 @@ async fn migrate_alone(
     .await
 }
 
-/// A start that ends before its migrations do (cancelled, or without progress) ends their backend too (GW-I-509).
-/// A dropped connection's backend would otherwise run its statement to the end, since the server notices a gone
-/// client only when it next writes to it, and keep sqlx's lock for the next start meanwhile.
-struct EndBackend {
-    pool: PgPool,
-    pid: Option<i32>,
-    io: Duration,
-}
-
-impl EndBackend {
-    fn new(pool: &PgPool, pid: i32, io: Duration) -> Self {
-        Self {
-            pool: pool.clone(),
-            pid: Some(pid),
-            io,
-        }
-    }
-
-    fn disarm(mut self) {
-        self.pid = None;
-    }
-}
-
-impl Drop for EndBackend {
-    fn drop(&mut self) {
-        let Some(pid) = self.pid.take() else {
-            return;
-        };
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let (pool, io) = (self.pool.clone(), self.io);
-        runtime.spawn(async move {
-            let ended = tokio::time::timeout(
-                io,
-                sqlx::query_scalar!(r#"SELECT pg_terminate_backend($1) AS "ended!""#, pid).fetch_one(&pool),
-            )
-            .await;
-            match ended {
-                Ok(Ok(true)) => tracing::info!(pid, "the cut start's migration session was ended"),
-                Ok(Ok(false)) => {}
-                _ => tracing::warn!(pid, "the cut start's migration session could not be ended"),
-            }
-        });
-    }
-}
-
 /// What one look at the migrations saw: how many are recorded (none while sqlx's table is missing, locked or
-/// unreadable), and whether the migration session works (running, and not waiting for a lock, for its client or
-/// for an extension; waits on I/O, the WAL, a buffer or a sleep count as work).
+/// unreadable), and whether the migration session is at work, or a session it waits for is (another gateway in one
+/// long migration, GW-I-508).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Look {
     done: Option<i64>,
@@ -253,11 +219,20 @@ struct Look {
     wait: Option<String>,
 }
 
+/// A session at work: running, and not waiting for a lock, for its client or for an extension. Waits on I/O, the
+/// WAL, a buffer or a sleep are work: a slow disk is exactly that.
+fn at_work(state: Option<&str>, wait_event_type: Option<&str>) -> bool {
+    state == Some("active") && !matches!(wait_event_type, Some("Lock" | "Client" | "Extension"))
+}
+
 async fn look(pool: &PgPool, pid: i32, io: Duration) -> Look {
     let activity = tokio::time::timeout(
         io,
         sqlx::query!(
-            "SELECT state, wait_event_type, wait_event FROM pg_stat_activity WHERE pid = $1",
+            r#"SELECT a.state, a.wait_event_type, a.wait_event,
+                      ARRAY(SELECT coalesce(b.state, '') || ':' || coalesce(b.wait_event_type, '')
+                            FROM pg_stat_activity b WHERE b.pid = ANY (pg_blocking_pids(a.pid))) AS "holders!"
+               FROM pg_stat_activity a WHERE a.pid = $1"#,
             pid
         )
         .fetch_optional(pool),
@@ -265,11 +240,11 @@ async fn look(pool: &PgPool, pid: i32, io: Duration) -> Look {
     .await;
     let (working, wait) = match activity {
         Ok(Ok(Some(row))) => (
-            row.state.as_deref() == Some("active")
-                && !matches!(
-                    row.wait_event_type.as_deref(),
-                    Some("Lock" | "Client" | "Extension")
-                ),
+            at_work(row.state.as_deref(), row.wait_event_type.as_deref())
+                || row.holders.iter().any(|holder| {
+                    let (state, kind) = holder.split_once(':').unwrap_or((holder, ""));
+                    at_work(Some(state), Some(kind).filter(|kind| !kind.is_empty()))
+                }),
             row.wait_event_type
                 .map(|kind| format!("{kind}:{}", row.wait_event.unwrap_or_default())),
         ),

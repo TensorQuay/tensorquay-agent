@@ -142,7 +142,20 @@ async fn serve(path: PathBuf) -> Result<(), GatewayError> {
     let address = config.listen();
     let metrics_address = config.metrics_listen();
     let egress_address = config.egress_listen();
-    let gateway = Gateway::connect(config, GatewaySecrets::from_env()?, cancel.clone()).await?;
+    // A stop during the start ends it at once (GW-I-512): in its container the gateway is process 1, and a SIGTERM
+    // nobody listens for is ignored there until the grace period's SIGKILL.
+    let connecting = Gateway::connect(config, GatewaySecrets::from_env()?, cancel.clone());
+    tokio::pin!(connecting);
+    let gateway = tokio::select! {
+        gateway = &mut connecting => gateway?,
+        signal = shutdown_signal() => {
+            signal?;
+            tracing::info!("stopped during the start");
+            cancel.cancel();
+            let _ = tokio::time::timeout(Duration::from_secs(10), &mut connecting).await;
+            return Err(GatewayError::Cancelled);
+        }
+    };
     let listener = bind(address).await?;
     let metrics = if let Some(address) = metrics_address {
         Some(bind(address).await?)
