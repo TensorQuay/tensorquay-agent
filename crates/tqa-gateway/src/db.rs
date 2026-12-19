@@ -104,7 +104,11 @@ pub(crate) async fn connect(
         })),
     )
     .await?;
-    named("database migrations", migrate_alone(config, &base, &pool, cancel)).await?;
+    named(
+        "database migrations",
+        migrate_alone(config, &base, &pool, cancel),
+    )
+    .await?;
     // A second connect in the same process (tests) keeps the first pool here; the report then says it couldn't read.
     let _ = HOLDERS.set(pool.clone());
     Ok(pool)
@@ -288,7 +292,12 @@ async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
             moved = now;
             if now.duration_since(said) >= io {
                 said = now;
-                tracing::info!(done, total, wait = seen.wait.as_deref(), "a database migration is still working");
+                tracing::info!(
+                    done,
+                    total,
+                    wait = seen.wait.as_deref(),
+                    "a database migration is still working"
+                );
             }
         }
         if now.duration_since(moved) >= stall {

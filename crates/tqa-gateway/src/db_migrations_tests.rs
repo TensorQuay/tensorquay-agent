@@ -519,13 +519,19 @@ async fn gw_i_508_another_gateway_in_one_long_migration_is_waited_for(pool: PgPo
 // TEST: GW-I-511
 #[sqlx::test(migrations = false)]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_511_the_fill_after_the_migrations_keeps_its_statement_bound(pool: PgPool) -> TestResult {
+async fn gw_i_511_the_fill_after_the_migrations_keeps_its_statement_bound(
+    pool: PgPool,
+) -> TestResult {
     // The migrations are done; another session holds `workspaces` and does nothing, so the fill's UPDATE waits. The
     // start ends at its I/O bound, and the server ends that UPDATE with it: no gateway session is left waiting.
-    connect(&config(10)?, &secrets(&pool, None)?, &CancellationToken::new())
-        .await?
-        .close()
-        .await;
+    connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    )
+    .await?
+    .close()
+    .await;
     let mut holder = PgConnection::connect_with(&pool.connect_options()).await?;
     sqlx::raw_sql("BEGIN; LOCK TABLE workspaces IN EXCLUSIVE MODE")
         .execute(&mut holder)
@@ -539,7 +545,10 @@ async fn gw_i_511_the_fill_after_the_migrations_keeps_its_statement_bound(pool: 
         ),
     )
     .await?;
-    assert!(started.is_err(), "the fill waited for a held table, so the start can't succeed");
+    assert!(
+        started.is_err(),
+        "the fill waited for a held table, so the start can't succeed"
+    );
     tokio::time::sleep(Duration::from_millis(500)).await;
     let waiting: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_stat_activity
