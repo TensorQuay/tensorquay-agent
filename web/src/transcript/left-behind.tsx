@@ -11,7 +11,7 @@ import {
   failureSentence,
   notSentMessage,
 } from "./action-failure";
-import { notStarted } from "./not-started";
+import { keptUnstarted } from "./not-started";
 import { givenUp, unanswered, unclear, type Unanswered } from "./unanswered";
 
 import "../i18n/deferred-catalogue";
@@ -97,7 +97,7 @@ export async function giveBack(
   if (id && unclear(last))
     say(t("left.failed", { action: t("composer.send") }), page(id), t);
   // It is on its card in the task, which empties the box for it (WEB-U-637): the card's words, true in both places.
-  else if (id && last instanceof ApiError && notStarted(last.code))
+  else if (id && last instanceof ApiError && keptUnstarted(last))
     say(
       notSentMessage(failureSentence(actionFailure(last.code), t), t),
       page(id),
