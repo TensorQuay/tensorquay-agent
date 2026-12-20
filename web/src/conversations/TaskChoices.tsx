@@ -19,6 +19,7 @@ import { OpenedBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
+import { keepAnswered } from "./answered";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { ModelPicker } from "./ModelPicker";
 import { useModels } from "./use-models";
@@ -121,7 +122,7 @@ function Choices({
       }
     });
     if (!result.ok) return false;
-    cache.setQueryData(["conversation", conversation.id], result.value);
+    keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
     return true;

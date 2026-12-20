@@ -154,6 +154,12 @@ pub(crate) async fn send(
     // turn the stored one doesn't match (review of #270, F7).
     let key = format!("task-message:{}", keyed.key());
     if !stored(&state, person.id, &key).await? {
+        // Before any file is placed: the person may have lost the target's workspace (GW-I-461).
+        crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+            let mut connection = state.pool.acquire().await?;
+            crate::workspaces::may_run::refuse(&mut connection, target).await
+        })
+        .await?;
         let attachments = carry(&state, (sender, target), &request.attachments).await?;
         let turn = turn(&me, sender, &request.text, attachments, hop)?;
         crate::actions::send_turn(&state, &person, &to_id, (&key, turn), None).await?;

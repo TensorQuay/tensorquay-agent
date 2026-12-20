@@ -273,6 +273,7 @@ pub(crate) async fn post(
         {
             return Ok((status, Json(body)));
         }
+        store::lock(&mut transaction, id).await?;
         if !member_role(&mut transaction, id, conversation)
             .await?
             .may_post()
@@ -318,6 +319,7 @@ pub(crate) async fn claim(
     let id = api::channel_id(&raw_id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
+        store::lock(&mut transaction, id).await?;
         if !member_role(&mut transaction, id, conversation)
             .await?
             .may_post()

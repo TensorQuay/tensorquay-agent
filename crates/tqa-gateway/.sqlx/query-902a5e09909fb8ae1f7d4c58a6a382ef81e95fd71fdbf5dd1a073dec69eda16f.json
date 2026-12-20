@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
+  "query": "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds,u.disabled_at IS NULL AS \"enabled!\",(w.owner_id=c.owner_id OR EXISTS (SELECT 1 FROM workspace_shares h WHERE h.workspace_id=w.id AND h.user_id=c.owner_id AND h.access='write')) AS \"edits!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace_id WHERE s.conversation_id=$1",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,18 @@
             "name": "max_lifetime_seconds"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "edits!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -76,8 +88,10 @@
       false,
       null,
       true,
-      true
+      true,
+      null,
+      null
     ]
   },
-  "hash": "7f1498cb6f173a844f3a02e0d6cece39628b2b2d2f0498e82bdd3b4535f54cf7"
+  "hash": "902a5e09909fb8ae1f7d4c58a6a382ef81e95fd71fdbf5dd1a073dec69eda16f"
 }

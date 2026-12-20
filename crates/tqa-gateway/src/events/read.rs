@@ -69,6 +69,26 @@ impl EventStore {
         .await
     }
 
+    /// A page after `after` read in the caller's transaction, under its locks; blob-backed rows resolved.
+    ///
+    /// # Errors
+    /// Corrupt rows or unavailable storage.
+    pub(super) async fn page_in(
+        &self,
+        transaction: &mut sqlx::PgConnection,
+        id: Uuid,
+        after: i64,
+        limit: u32,
+    ) -> Result<Vec<ServerFrame>, GatewayError> {
+        let watermark = i64::MAX;
+        let rows = sqlx::query_as!(Record, "SELECT seq,frame,blob_key FROM events WHERE conversation_id=$1 AND seq>$2 AND seq<=$3 ORDER BY seq LIMIT $4", id, after, watermark, i64::from(limit)).fetch_all(transaction).await?;
+        let mut result = Vec::with_capacity(rows.len());
+        for record in rows {
+            result.push(self.decode(id, record).await?);
+        }
+        Ok(result)
+    }
+
     async fn decode(
         &self,
         conversation: Uuid,

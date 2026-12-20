@@ -8,6 +8,15 @@ use axum::{
 };
 use std::sync::Arc;
 
+/// After the commit that freed places (GW-I-463, GW-I-474), with the last notice's seq: open streams and the channel's
+/// agents hear of them, as of a place given back.
+pub(super) fn places_freed(state: &Arc<State>, channel: uuid::Uuid, last: Option<u64>) {
+    if let Some(seq) = last {
+        state.channels.published(channel, seq);
+        super::wake::soon(state, Some(channel));
+    }
+}
+
 /// `POST /api/v1/channels/{id}/tasks/{seq}/give-back`: a person gives back their place on a to-do before reporting on
 /// it (18.3.0, GW-I-401): the place is free again and the log says so; the channel's agents are woken as for a new
 /// to-do (GW-I-402). People only: an agent finishes or reports.

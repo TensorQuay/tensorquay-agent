@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH marked AS (SELECT DISTINCT x.channel_id, x.seq FROM channel_members m JOIN channel_messages x ON x.channel_id = m.channel_id AND x.seq > m.read_seq WHERE m.conversation_id = ANY($1) AND m.conversation_id = ANY(x.wakes)), held AS (SELECT x.channel_id, x.seq FROM channel_messages x JOIN marked USING (channel_id, seq) ORDER BY x.channel_id, x.seq FOR UPDATE OF x) UPDATE channel_messages x SET wakes = ARRAY(SELECT w FROM unnest(x.wakes) AS w WHERE w <> ALL($1)) FROM held WHERE x.channel_id = held.channel_id AND x.seq = held.seq",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5fcff0e9d5a4985f6a1da4aa6a6f213e09bedb41079cf81a70d474fb99e6c18"
+}

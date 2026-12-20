@@ -2,6 +2,7 @@
 
 mod gate;
 mod hub;
+mod outside;
 mod persist;
 mod read;
 mod runs;

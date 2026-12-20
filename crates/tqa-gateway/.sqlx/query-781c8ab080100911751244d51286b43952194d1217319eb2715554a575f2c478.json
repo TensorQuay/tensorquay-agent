@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.key,i.user_id FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') OR (i.execution_status='delivered' AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) ORDER BY i.conversation_id,i.ordinal FOR UPDATE OF i",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "781c8ab080100911751244d51286b43952194d1217319eb2715554a575f2c478"
+}

@@ -7,6 +7,7 @@ mod endpoints;
 pub(crate) mod fork;
 mod image_copy;
 mod listing;
+pub(crate) mod may_run;
 pub(crate) mod share_rate;
 mod upkeep;
 

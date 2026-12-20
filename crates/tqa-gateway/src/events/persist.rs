@@ -14,6 +14,14 @@ struct Context {
     call_id: Option<String>,
 }
 
+/// What a stored frame leaves for after its transaction's commit.
+pub(super) struct Stored {
+    /// A woken run's end said in its channel (C-6).
+    said: Option<(Uuid, u64)>,
+    /// The agent-team reads it advanced, and the run it ended.
+    team: (Vec<String>, Option<String>),
+}
+
 impl EventStore {
     pub(super) async fn persist(
         &self,
@@ -22,6 +30,25 @@ impl EventStore {
         frame: &ServerFrame,
     ) -> Result<(), GatewayError> {
         let mut transaction = self.pool.begin().await?;
+        let stored = self
+            .persist_in(&mut transaction, id, sequence, frame)
+            .await?;
+        // A failed or cancelled commit may have reached PostgreSQL. Keep its immutable blob;
+        // deleting it here could corrupt an acknowledged commit after a connection failure.
+        transaction.commit().await?;
+        self.committed(id, stored);
+        Ok(())
+    }
+
+    /// Stores exactly the next sequence in the caller's transaction, under the conversation's row lock; the caller
+    /// commits, then hands the answer to [`Self::committed`].
+    pub(super) async fn persist_in(
+        &self,
+        transaction: &mut sqlx::PgConnection,
+        id: Uuid,
+        sequence: i64,
+        frame: &ServerFrame,
+    ) -> Result<Stored, GatewayError> {
         let state =
             sqlx::query_scalar!("SELECT state FROM conversations WHERE id=$1 FOR UPDATE", id)
                 .fetch_optional(&mut *transaction)
@@ -56,21 +83,21 @@ impl EventStore {
         sqlx::query!("INSERT INTO events (conversation_id,seq,run_id,step,ts,frame,blob_key,lifecycle,call_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
             id, sequence, context.run_id, context.step, context.timestamp, inline, blob, context.lifecycle, context.call_id)
             .execute(&mut *transaction).await?;
-        let team = self.team_frame(&mut transaction, id, frame).await?;
+        let team = self.team_frame(transaction, id, frame).await?;
         let mut said = None;
         // A run's placeholders are bound at its start and removed at its end, with the event (ADR-0037 §3); a resume
         // keeps the ones its start bound.
         match (context.lifecycle, context.run_id.as_deref()) {
             (Some("run.started"), Some(run)) => {
-                crate::host_keys::bind_run(&mut transaction, id, run).await?;
+                crate::host_keys::bind_run(transaction, id, run).await?;
                 // A run a channel's wake started is charged to that channel (ADR-0014's amendment, A5).
-                crate::channels::wake::run_started(&mut transaction, id).await?;
+                crate::channels::wake::run_started(transaction, id).await?;
             }
             (Some(ended @ ("run.completed" | "run.failed" | "run.cancelled")), Some(run)) => {
-                crate::host_keys::end_run(&mut transaction, id, run).await?;
+                crate::host_keys::end_run(transaction, id, run).await?;
                 // A woken run that failed or was stopped is said in its channel (C-6).
                 let ending = crate::channels::wake::Ending::of(ended, frame);
-                said = crate::channels::wake::run_ended(&mut transaction, id, ending).await?;
+                said = crate::channels::wake::run_ended(transaction, id, ending).await?;
             }
             _ => {}
         }
@@ -90,20 +117,21 @@ impl EventStore {
             .execute(&mut *transaction)
             .await?;
         }
-        // A failed or cancelled commit may have reached PostgreSQL. Keep its immutable blob;
-        // deleting it here could corrupt an acknowledged commit after a connection failure.
-        transaction.commit().await?;
-        if let Some((channel, seq)) = said {
+        Ok(Stored { said, team })
+    }
+
+    /// The work a stored frame leaves for after its commit.
+    pub(super) fn committed(&self, id: Uuid, stored: Stored) {
+        if let Some((channel, seq)) = stored.said {
             self.channels.published(channel, seq);
         }
         if let Some(pending) = &self.team_reads {
-            let (reads, ended) = team;
+            let (reads, ended) = stored.team;
             pending.remove(id, &reads);
             if let Some(run) = &ended {
                 pending.run_ended(id, run);
             }
         }
-        Ok(())
     }
 
     /// One frame's agent-team work in the transaction that stores it: the reads its `tool.result` ends advance, and a

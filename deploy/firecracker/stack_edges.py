@@ -316,8 +316,9 @@ def fourth_in_a_row(stack):
     a = task(stack, "Edge HA", "EDGE-HA start an exchange")
     stored_b = runs(stack, b, 3, seconds=300)
     stored_a = runs(stack, a, 2, seconds=120)
-    refused = [result for result in tool_results(stored_b) if "4 agent-to-agent messages in a row" in
-               result.get("content", "")]
+    # The refusal as 18.5.1 words it (GW-I-471): what the limit is, and not to send it again.
+    refused = [result for result in tool_results(stored_b) if result.get("content", "").startswith(
+        "hop_limit: not sent: tasks may send each other at most 3 messages in a row")]
     assert refused, tool_results(stored_b)
     assert [turn["origin"]["hop"] for turn in origin_turns(stored_b, "task")] == [1, 3], origin_turns(stored_b, "task")
     assert [turn["origin"]["hop"] for turn in origin_turns(stored_a, "task")] == [2], origin_turns(stored_a, "task")

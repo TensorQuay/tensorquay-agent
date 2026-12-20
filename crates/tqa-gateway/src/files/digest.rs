@@ -230,6 +230,15 @@ async fn task(state: &State, conversation: Uuid) -> Result<Option<Task>, Gateway
     let Some(row) = row.filter(|row| !row.helper) else {
         return Ok(None);
     };
+    // Nothing is written into files that the person may no longer edit, not even a title (GW-I-461).
+    let refused = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        crate::workspaces::may_run::why_not(&mut connection, conversation).await
+    })
+    .await?;
+    if refused.is_some() {
+        return Ok(None);
+    }
     let workspace = crate::io::bounded(
         state.config.io_timeout(),
         &state.cancel,

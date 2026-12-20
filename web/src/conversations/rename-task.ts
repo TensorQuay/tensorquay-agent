@@ -8,6 +8,8 @@ import { useT } from "../i18n/I18nProvider";
 import type { Conversation } from "../protocol/generated/api";
 import { toastStore } from "../ui/toast-store";
 
+import { keepAnswered } from "./answered";
+
 /** Renames a task from its sidebar row; a failure says so in a toast and resolves false, so the row keeps the text. */
 export function useRenameTask(conversation: Conversation) {
   const cache = useQueryClient();
@@ -21,7 +23,7 @@ export function useRenameTask(conversation: Conversation) {
       toastStore.push({ tone: "error", message: t("list.renameFailed") });
       return false;
     }
-    cache.setQueryData(["conversation", conversation.id], result.value);
+    keepAnswered(cache, result.value);
     await cache.invalidateQueries({ queryKey: ["conversations"] });
     return true;
   };

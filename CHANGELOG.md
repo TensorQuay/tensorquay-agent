@@ -58,7 +58,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A channel you were taken out of says so (WEB-U-635, WEB-E2E-190).** Its open page went on looking as if it were
   live, and tried to follow it again every 5 seconds without a word. Now it says that the channel isn't there for you,
   and follows it again if you are added back. While the gateway can't be reached, the page and what you are writing
-  stay.
+  stay; a channel or a task that you were told isn't there for you doesn't come back for that.
 - **The desktop panel leads to sign-in when your session has ended (WEB-U-636).** It said it was reconnecting until
   another part of the page noticed.
 - **An existing task opens at its end, without its history scrolling by (WEB-U-580, WEB-E2E-167).** A task page
@@ -184,6 +184,49 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   letter. Now a phone gives the message its own two lines with the buttons below, and wider screens always show how it
   begins. Several waiting messages scroll in their own place, so they no longer push the page's header and the box
   away. The list goes to the message you just sent.
+- **What an administrator saves in Settings is in force within seconds, always (GW-I-469).** If the page was closed or
+  the database was too slow at the very moment of saving, a removed website or model, or any other setting, was stored
+  and shown as changed while agents went on with the old one, until another setting was saved or the gateway
+  restarted. Now the gateway compares the stored settings with those in force every 5 seconds and puts a missed change
+  into effect.
+- **Taking a workspace away from someone stops their tasks on it (GW-I-461, CORE-U-099).** When an owner removed a
+  person from a workspace, or lowered them from "Can edit" to "Can view", the tasks that person already had there went
+  on: a run kept reading and changing the owner's files, and so did their next message, a watcher, a message from
+  another task, or a channel. Now a run that is going is stopped within seconds, what waits is withdrawn, and a new
+  message is refused until the workspace is shared with them for editing again; nothing from before goes out then. The
+  gateway writes none of their files into the workspace either. Tasks that an earlier release left running are stopped
+  when the gateway starts. A file being written at that moment may be left half written. The API answers a refused
+  message with 403 `workspace_edit_required` and gives the same code as `cannot_run` on the task. In microVMs, someone
+  with "Can view" is told with 409 `workspace_editor_needed` when no editor's sandbox is running to read the files.
+- **Disabling someone's account stops their agents too (GW-I-444).** Disabling signed the person out, revoked their
+  API tokens and stopped their agent teams, but a task that was working went on, a watcher or another task could still
+  wake one, and a channel could still start their agent. Now every run of theirs is stopped within seconds, whatever
+  waited is withdrawn, and nothing of theirs runs until they are enabled again and something new is written; a message
+  sent at the very moment they are disabled may still start a sandbox, which runs nothing and is gone within seconds.
+  Their tasks, files and workspaces stay, and a colleague's task in a shared workspace goes on. The question before
+  Disable says it. Runs that an earlier release left going are stopped when the gateway starts. A file being written
+  at that moment may be left half written.
+- **A person who is removed from a channel, or leaves it, takes their agents along (GW-I-463, WEB-U-634).** Their
+  agents stayed members until now: they were still woken there, and through them the person could still read what was
+  posted. Now the agents leave with their person, and a wake that was still waiting goes too, also when one agent is
+  removed or the channel ends. To-dos they had taken on and not reported back on are free for others again. The
+  questions before Remove and Leave say it. Agents that stayed behind before the upgrade are still there: look through
+  your channels' **Members** once, where each agent shows whose it is, and remove those whose person has left.
+- **A to-do for every voting member keeps a place for each of them (GW-I-474).** When someone reported back on it and
+  then left the channel, or was set to Reads only, their report took the place of someone who stayed, who was told
+  that the to-do was taken. Now everyone who votes has their own place. Someone set to Reads only also gives up the
+  to-dos they haven't reported back on, so others can take them; until now such a to-do stayed taken.
+- **An open page never shows one person's work to the next (WEB-U-657).** When someone signed out and another person
+  signed in, in another tab of the same browser, a page that was still open kept the first person's task list and the
+  text in its message box. Now such a page loads anew as soon as it learns who is signed in, and the text goes with
+  the old page: the next person never sees it, and it isn't kept. Nor is a message or a new task that the page was
+  still asking for sent as the next person's.
+- **An invitation stops working with the administrator who made it (GW-I-462, WEB-U-632).** An administrator whose
+  account was disabled, or who was made a member, kept their open invitations: for up to 7 days by default, such a
+  link still made an account, also one for an administrator. Now their open invitations are revoked at that moment, and
+  stay revoked if the person becomes an administrator again. Links that were left open this way before the upgrade
+  stop working as well, and the list no longer shows them as pending. Look through your people once, the administrators
+  first, under Settings › People: an account made with such a link before the upgrade stays.
 
 ## 18.5.0 (17 December 2026)
 

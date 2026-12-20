@@ -314,11 +314,12 @@ pub(crate) async fn end(
         } else {
             store::close_open(&mut transaction, id).await?
         };
-        store::end(&mut transaction, id).await?;
+        let unqueued = store::end(&mut transaction, id).await?;
         let view = store::visible(&mut transaction, caller(&user), id).await?;
         transaction.commit().await?;
         // Wakes open streams too, so they send the channel's new state.
         state.channels.published(id, last.unwrap_or(0));
+        super::wake::withdrawn(&state, unqueued);
         tracing::info!(user_id = %user.id, channel_id = %id, "channel ended");
         Ok(Json(view.into()))
     })
@@ -342,7 +343,7 @@ pub(crate) async fn delete(
         if !owner && user.role != Role::Admin {
             return Err(GatewayError::Denied("not_owner"));
         }
-        store::delete(&mut transaction, id).await?;
+        let unqueued = store::delete(&mut transaction, id).await?;
         let item = id.to_string();
         if owner {
             crate::settings::audit_user(&mut transaction, user.id, "channels", &item, "delete")
@@ -360,6 +361,7 @@ pub(crate) async fn delete(
             crate::settings::audit(&mut transaction, &change).await?;
         }
         transaction.commit().await?;
+        super::wake::withdrawn(&state, unqueued);
         // Its files go with it (A9); a failure leaves bytes no row names, logged.
         if let Err(error) = state.storage.remove_channel_files(id).await {
             tracing::warn!(code = error.code(), channel_id = %id, "a deleted channel's files weren't removed");
@@ -449,13 +451,11 @@ pub(crate) async fn put_member(
     let member = member_id(&kind, &member)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
-        let seen = store::visible(&mut transaction, caller(&user), id).await?;
-        may_manage(&mut transaction, (&seen, &user), member, Some(body.role)).await?;
         // Names are checked, then written: the channel's row is locked first, as claims and posts lock it, so two
         // members given one name at once get it and a worded refusal (or the next default), never a constraint error.
-        sqlx::query!("SELECT id FROM channels WHERE id = $1 FOR UPDATE", id)
-            .fetch_one(&mut *transaction)
-            .await?;
+        store::lock(&mut transaction, id).await?;
+        let seen = store::visible(&mut transaction, caller(&user), id).await?;
+        may_manage(&mut transaction, (&seen, &user), member, Some(body.role)).await?;
         let exists = match member {
             MemberId::Conversation(conversation) => {
                 store::conversation_owner(&mut transaction, conversation)
@@ -504,7 +504,8 @@ pub(crate) async fn put_member(
             }
             (MemberId::User(_), None) => None,
         };
-        store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
+        let freed =
+            store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
         if let (MemberId::Conversation(conversation), Some((name, default))) = (member, name) {
             // A default name takes a number when another member has it; a chosen one is refused instead.
             let name = if default {
@@ -516,6 +517,7 @@ pub(crate) async fn put_member(
         }
         let listed = store::members(&mut transaction, id, caller(&user)).await?;
         transaction.commit().await?;
+        super::give_back::places_freed(&state, id, freed);
         listed
             .into_iter()
             .find(|view| view.id == member)
@@ -525,7 +527,8 @@ pub(crate) async fn put_member(
     .await
 }
 
-/// `DELETE /api/v1/channels/{id}/members/{kind}/{member}`.
+/// `DELETE /api/v1/channels/{id}/members/{kind}/{member}`: a person goes with their agents, unless the channel is theirs,
+/// and the places on to-dos they haven't reported on are free again (GW-I-463).
 ///
 /// # Errors
 /// `404`, `403 not_owner`, storage failure.
@@ -537,12 +540,19 @@ pub(crate) async fn remove_member(
     let id = channel_id(&id)?;
     let member = member_id(&kind, &member)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        let mut connection = state.pool.acquire().await?;
-        let seen = store::visible(&mut connection, caller(&user), id).await?;
-        may_manage(&mut connection, (&seen, &user), member, None).await?;
-        if !store::remove_member(&mut connection, id, member).await? {
-            return Err(GatewayError::NotFound);
+        let mut transaction = state.pool.begin().await?;
+        let seen = store::visible(&mut transaction, caller(&user), id).await?;
+        may_manage(&mut transaction, (&seen, &user), member, None).await?;
+        let removed = store::remove_member(&mut transaction, id, member)
+            .await?
+            .ok_or(GatewayError::NotFound)?;
+        transaction.commit().await?;
+        // Wakes open streams and waiting agents too: those who left end now, not at the next post.
+        state.channels.published(id, removed.last.unwrap_or(0));
+        if removed.last.is_some() {
+            super::wake::soon(&state, Some(id));
         }
+        super::wake::withdrawn(&state, removed.unqueued);
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -736,6 +746,7 @@ pub(crate) async fn post(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok((status, Json(body)));
         }
+        store::lock(&mut transaction, id).await?;
         let seen = store::visible(&mut transaction, caller(&user), id).await?;
         match seen.role {
             None => return Err(GatewayError::Denied("not_member")),
@@ -786,6 +797,7 @@ pub(crate) async fn claim(
     let id = channel_id(&id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
+        store::lock(&mut transaction, id).await?;
         let seen = store::visible(&mut transaction, caller(&user), id).await?;
         match seen.role {
             None => return Err(GatewayError::Denied("not_member")),
@@ -969,9 +981,11 @@ pub(crate) async fn put_member_by_email(
             ));
         }
         let member = MemberId::User(person);
-        store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
+        let freed =
+            store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
         let listed = store::members(&mut transaction, id, caller(&user)).await?;
         transaction.commit().await?;
+        super::give_back::places_freed(&state, id, freed);
         listed
             .into_iter()
             .find(|view| view.id == member)

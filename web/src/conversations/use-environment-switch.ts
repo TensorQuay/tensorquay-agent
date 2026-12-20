@@ -9,6 +9,8 @@ import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n/translate";
 import type { Conversation } from "../protocol/generated/api";
+
+import { keepAnswered } from "./answered";
 import "../i18n/deferred-catalogue";
 
 function failure(error: unknown, t: Translate): Error {
@@ -58,7 +60,7 @@ export function useEnvironmentSwitch(
       }
     });
     if (!result.ok) return false;
-    cache.setQueryData(["conversation", conversation.id], result.value);
+    keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
     return true;

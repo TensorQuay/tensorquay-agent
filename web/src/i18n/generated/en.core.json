@@ -295,6 +295,8 @@
     "files.close": "Close panel",
     "files.unavailable": "Files are not available in this environment.",
     "files.failed": "The files could not be loaded.",
+    "files.noAccess": "You no longer have access to this workspace's files.",
+    "files.needsEditor": "These files can be shown only while someone who can edit the workspace is working in it. Try again later.",
     "files.waitingForSlot": "Waiting for a free slot to open the files…",
     "files.busy": "All slots are in use, so the files can't open yet. Try again in a moment.",
     "files.fullWidth": "Full width",

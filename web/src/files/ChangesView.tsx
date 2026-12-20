@@ -16,7 +16,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { ChangeRow } from "./ChangeRow";
 import { DiffView } from "./DiffView";
 import "./changes-catalogue";
-import { filesRetry, waitingForSlot } from "./file-errors";
+import { filesRetry, mayLoadLater, waitingForSlot } from "./file-errors";
 import { previewKind } from "./file-kind";
 import { SlotWait } from "./SlotWait";
 
@@ -123,6 +123,8 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
   not_found: "changes.unavailable",
   files_unavailable: "files.unavailable",
   busy: "files.busy",
+  forbidden: "files.noAccess",
+  workspace_editor_needed: "files.needsEditor",
 };
 
 function ChangeList({
@@ -154,7 +156,7 @@ function ChangeList({
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(key ?? "changes.failed")}</p>
-        {(!key || code === "busy") && (
+        {(!key || mayLoadLater(key)) && (
           <Button variant="secondary" onClick={() => void changes.refetch()}>
             {t("common.tryAgain")}
           </Button>

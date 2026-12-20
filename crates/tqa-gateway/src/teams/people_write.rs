@@ -55,6 +55,7 @@ pub(super) async fn answer(
         if let Some((_, cached)) = keyed.begin(state, &mut transaction).await? {
             return Ok((cached, None));
         }
+        crate::workspaces::may_run::hold_person(&mut transaction, user.id).await?;
         running(&mut transaction, team.id).await?;
         let question = i64::try_from(answer.question_seq).map_err(|_| invalid("question_seq"))?;
         let row = sqlx::query!(
@@ -119,6 +120,7 @@ pub(super) async fn stop(
         if let Some((_, cached)) = keyed.begin(state, &mut transaction).await? {
             return Ok((cached, After::Nothing));
         }
+        crate::workspaces::may_run::hold_person(&mut transaction, user.id).await?;
         let (body, after) = if task == team.lead {
             stop_team(&mut transaction, team.id).await?
         } else {

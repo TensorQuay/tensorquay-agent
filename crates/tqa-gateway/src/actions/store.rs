@@ -33,19 +33,8 @@ pub(super) async fn dispatch_copying(
     (action, mut copy): (Action, Option<&mut Copied>),
 ) -> Result<Response, GatewayError> {
     conversations::authorize(state, user, id, false).await?;
-    // Outside the transaction below, which holds the task's row: a sandbox for the check may be started here.
-    if let tqa_types::ClientFrame::UserMessage { attachments, .. } = &action.frame {
-        // The person comes first: a title call holding the route's only slot gives it up.
-        crate::relay::title::interrupt(state, id);
-        Box::pin(crate::files::prepare_attachments(
-            state,
-            user,
-            id,
-            attachments,
-        ))
-        .await;
-    }
     let conversation = conversations::uuid(id)?;
+    prepare(state, user, id, &action.frame).await?;
     let hash = token::digest(&format!("{}:{}", user.id, action.key));
     let lock = i64::from_be_bytes(hash[..8].try_into().map_err(|_| GatewayError::Io)?);
     let retention = f64::from(state.config.limits.idempotency_hours) * 3600.0;
@@ -65,6 +54,9 @@ pub(super) async fn dispatch_copying(
             let body = serde_json::from_slice(&cached.response_body).map_err(|_| GatewayError::StoreUnavailable)?;
             return response(status,body,&cached.execution_status);
         }
+        // The person may still run this task, and that stays so until this commits (GW-I-461). Before the team's rows:
+        // switching the person off holds theirs and then wants the team's (GW-I-444).
+        crate::workspaces::may_run::hold(&mut transaction, conversation).await?;
         // A team's own turn goes only while its team runs with this task in it, read under the team's and the member's
         // row locks: a stop (`stopping`, or a helper's `stopped`) that comes now waits for this to commit, and its drop
         // then finds the turn; one that came first refuses it here. Read before and stored after the stop's drop, a
@@ -128,6 +120,40 @@ pub(super) async fn dispatch_copying(
         }
         self::response(StatusCode::ACCEPTED,response,"queued")
     }).await
+}
+
+/// Readies a message's attachments for the check in the transaction, which holds the task's row: a sandbox may be
+/// started here, so only for a task that may run (GW-I-461). The refusal itself comes after the replay lookup, so a
+/// replayed key keeps its answer.
+async fn prepare(
+    state: &State,
+    user: &User,
+    id: &ConversationId,
+    frame: &tqa_types::ClientFrame,
+) -> Result<(), GatewayError> {
+    let tqa_types::ClientFrame::UserMessage { attachments, .. } = frame else {
+        return Ok(());
+    };
+    let conversation = conversations::uuid(id)?;
+    let may_not = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        crate::workspaces::may_run::why_not(&mut connection, conversation).await
+    })
+    .await?;
+    // Spares a useless attempt for a message that is refused in a moment anyway. What keeps a sandbox from starting for
+    // such a person is `SandboxManager::create`'s own question (GW-I-461).
+    if may_not.is_none() {
+        // The person comes first: a title call holding the route's only slot gives it up.
+        crate::relay::title::interrupt(state, id);
+        Box::pin(crate::files::prepare_attachments(
+            state,
+            user,
+            id,
+            attachments,
+        ))
+        .await;
+    }
+    Ok(())
 }
 
 /// Records the accepted action as queued: its response and whether it is a message held behind the run (GW-I-129).

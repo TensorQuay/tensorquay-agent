@@ -198,7 +198,7 @@ describe("WEB-U-023 users", () => {
       name: `Disable ${colleague.email}?`,
     });
     expect(dialog).toHaveTextContent(
-      "They are signed out at once and their API tokens stop working. Their tasks stay.",
+      "They are signed out at once, their API tokens stop working and their agents stop. Their tasks and files stay.",
     );
     on(
       "GET /api/v1/users",
@@ -447,6 +447,32 @@ describe("WEB-U-023 users", () => {
     await vi.waitFor(() =>
       expect(calls.some((call) => call.key.startsWith("DELETE"))).toBe(true),
     );
+  });
+
+  // GW-I-462: an administrator's open invitations go with their role, so the list must not go on showing them.
+  it("WEB-U-632 reads the invitations again once somebody's role has changed", async () => {
+    const omar: Account = { ...colleague, role: "admin" };
+    standard();
+    on("GET /api/v1/users", json({ items: [accounts[0], omar] }));
+    on(
+      "GET /api/v1/invitations",
+      json({ items: [{ ...pending, created_by: omar.id }] }),
+      json({
+        items: [{ ...pending, created_by: omar.id, status: "revoked" }],
+      }),
+    );
+    on("PATCH /api/v1/users/" + omar.id, json(colleague));
+    show();
+    expect(await screen.findByText(pending.email)).toBeVisible();
+    fireEvent.click(
+      (await row(omar.email)).getByRole("button", {
+        name: `Role for ${omar.email}: Administrator`,
+      }),
+    );
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Member/ }));
+    await vi.waitFor(() => {
+      expect(screen.queryByText(pending.email)).toBeNull();
+    });
   });
 
   // Closed invitations stay listed forever. Pending ones stay, and an expired one for a week so it can be sent again;

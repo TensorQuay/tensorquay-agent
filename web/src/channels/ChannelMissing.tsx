@@ -19,13 +19,15 @@ import { Button } from "../ui/Button";
  */
 export function ChannelMissing({
   error,
+  gone = isGone(error),
   retry,
 }: {
   error: unknown;
+  /** The gateway said so before, and only fails since. */
+  gone?: boolean;
   retry: () => void;
 }) {
   const t = useT();
-  const gone = isGone(error);
   return (
     <div className="channel-missing">
       <TabTitle>{t("channels.tab", { product: APP_NAME })}</TabTitle>

@@ -407,6 +407,12 @@
         "screen_notices": {
           "type": "boolean"
         },
+        "cannot_run": {
+          "type": "string",
+          "enum": [
+            "workspace_edit_required"
+          ]
+        },
         "title_source": {
           "type": "string",
           "enum": [

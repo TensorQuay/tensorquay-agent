@@ -186,6 +186,54 @@ impl Settings {
     }
 }
 
+/// How often [`follow`] looks: a change nobody finished is in force within a few seconds, for one read of one row.
+const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Puts into effect every settings change that was stored and isn't in force. A settings write commits and then calls
+/// [`Settings::refresh`]; when its sender went away in between, or that refresh failed, the change was stored and
+/// shown as done while the gateway went on with the old settings until the next write or restart (GW-I-469). A failure
+/// is logged once, and looked at again until it works. Stops with the gateway.
+pub(crate) fn follow(state: &Arc<crate::app::State>) {
+    let owned = state.clone();
+    state.tasks.spawn(async move {
+        let mut every = tokio::time::interval(FOLLOW_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut failing = false;
+        loop {
+            tokio::select! {
+                () = owned.cancel.cancelled() => break,
+                _ = every.tick() => {}
+            }
+            let result = catch_up(&owned).await;
+            if let Err(error) = &result
+                && !failing
+            {
+                tracing::warn!(
+                    code = error.code(),
+                    "the stored settings couldn't be compared with those in force; trying again"
+                );
+            }
+            failing = result.is_err();
+        }
+    });
+}
+
+/// Refreshes when the stored generation is newer than the one in force.
+async fn catch_up(state: &crate::app::State) -> Result<(), crate::GatewayError> {
+    let timeout = state.config.io_timeout();
+    let stored = crate::io::bounded(timeout, &state.cancel, async {
+        generation(&mut *state.pool.acquire().await?).await
+    })
+    .await?;
+    if stored <= state.settings.current().generation {
+        return Ok(());
+    }
+    state
+        .settings
+        .refresh(&state.pool, timeout, &state.cancel)
+        .await
+}
+
 /// Serialises every settings write and rebuild across the settings areas and gateway processes.
 ///
 /// # Errors

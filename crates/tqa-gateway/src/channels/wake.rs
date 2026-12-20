@@ -28,20 +28,19 @@ pub(crate) enum Waiting {
     Report(i64),
 }
 
+/// How every wake's key begins.
+pub(crate) const KEY: &str = "channel-wake:";
+
 /// The idempotency key of `member`'s wake in `channel` for what follows `after` (A3), naming its failure count once a
 /// run failed, as a team's wake does. The ids without hyphens, so the longest key fits an idempotency key's 128 bytes.
 pub(crate) fn key(channel: Uuid, member: Uuid, after: i64, failed: Option<i64>) -> String {
     match failed {
         Some(failed) => format!(
-            "channel-wake:{}:{}:{after}:failed-{failed}",
+            "{KEY}{}:{}:{after}:failed-{failed}",
             channel.simple(),
             member.simple()
         ),
-        None => format!(
-            "channel-wake:{}:{}:{after}",
-            channel.simple(),
-            member.simple()
-        ),
+        None => format!("{KEY}{}:{}:{after}", channel.simple(), member.simple()),
     }
 }
 
@@ -156,6 +155,8 @@ async fn addressees(
     .filter(|member| Some(member.conversation) != writer)
     .map(|member| (member.conversation, member.name))
     .collect();
+    // An agent whose person may not run it is an addressee too (GW-I-461): left out here, a post naming it alone would
+    // read as naming no one and wake all the others. `due` never wakes it, and takes its mark back.
     let mut wakes: Vec<Uuid> = Vec::new();
     let mut add = |id: Option<Uuid>| {
         if let Some(id) = id
@@ -285,6 +286,48 @@ pub(crate) async fn mark(
         sqlx::query!(
             "UPDATE channels SET wakes_bounded = false WHERE id = $1 AND wakes_bounded",
             channel
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Takes the agents `members` out of what their unread messages wake, in every channel: their person may no longer run
+/// them (GW-I-461). The messages stay unread, for the agent's next read. All their rows are locked in one order, the
+/// channels' and then the messages', not agent by agent: another call, or a channel's deletion, wants the same ones.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn forget(
+    connection: &mut PgConnection,
+    members: &[Uuid],
+) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "WITH marked AS (SELECT DISTINCT x.channel_id, x.seq FROM channel_members m \
+           JOIN channel_messages x ON x.channel_id = m.channel_id AND x.seq > m.read_seq \
+           WHERE m.conversation_id = ANY($1) AND m.conversation_id = ANY(x.wakes)), \
+         held AS (SELECT x.channel_id, x.seq FROM channel_messages x JOIN marked USING (channel_id, seq) \
+           ORDER BY x.channel_id, x.seq FOR UPDATE OF x) \
+         UPDATE channel_messages x SET wakes = ARRAY(SELECT w FROM unnest(x.wakes) AS w WHERE w <> ALL($1)) FROM held \
+         WHERE x.channel_id = held.channel_id AND x.seq = held.seq",
+        members
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// [`forget`] for a pass over everyone's wakes: a row that someone holds is left, never waited for.
+async fn forget_free(connection: &mut PgConnection, members: &[Uuid]) -> Result<(), GatewayError> {
+    for member in members {
+        sqlx::query!(
+            "WITH unread AS (SELECT x.channel_id, x.seq FROM channel_members m \
+               JOIN channel_messages x ON x.channel_id = m.channel_id AND x.seq > m.read_seq \
+               WHERE m.conversation_id = $1 AND $1 = ANY(x.wakes) FOR UPDATE OF x SKIP LOCKED) \
+             UPDATE channel_messages x SET wakes = array_remove(x.wakes, $1) FROM unread \
+             WHERE x.channel_id = unread.channel_id AND x.seq = unread.seq",
+            member
         )
         .execute(&mut *connection)
         .await?;
@@ -455,7 +498,7 @@ struct Due {
 
 /// The members with an unread message that wakes them, in `only`'s channel or in all.
 async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError> {
-    Ok(sqlx::query!(
+    let due: Vec<Due> = sqlx::query!(
         "SELECT m.channel_id AS \"channel!\", m.conversation_id AS \"conversation!\", m.read_seq, cv.owner_id, \
                 cv.runtime_revision, ch.budget, ch.spent_tokens, \
                 (SELECT min(x.hop) FROM channel_messages x WHERE x.channel_id = m.channel_id AND x.seq > m.read_seq \
@@ -486,7 +529,29 @@ async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError
         hop: row.hop,
         failed: row.failed,
     })
-    .collect())
+    .collect();
+    let members: Vec<Uuid> = due.iter().map(|due| due.member).collect();
+    let mut connection = state.pool.acquire().await?;
+    let refused: Vec<Uuid> = crate::workspaces::may_run::refused(&mut connection, &members)
+        .await?
+        .into_iter()
+        .map(|(member, _)| member)
+        .collect();
+    if refused.is_empty() {
+        return Ok(due);
+    }
+    // Marked before the person lost the agent's workspace to an earlier release, which left the marks (GW-I-461).
+    // One message's row that is held, or fails, never keeps the others' wakes waiting; the next pass takes it.
+    if let Err(error) = forget_free(&mut connection, &refused).await {
+        tracing::warn!(
+            code = error.code(),
+            "a channel's old wake marks stay for the next pass"
+        );
+    }
+    Ok(due
+        .into_iter()
+        .filter(|due| !refused.contains(&due.member))
+        .collect())
 }
 
 /// Whether `due`'s wake is held back now; `None` when it may go, with its hop. Busy (a run or a turn on its way, A3),
@@ -763,6 +828,9 @@ pub(crate) async fn run_started(
 #[path = "wake_ended.rs"]
 mod ended;
 pub(crate) use ended::{Ending, run_ended};
+#[path = "wake_leaving.rs"]
+mod leaving;
+pub(crate) use leaving::{gone, withdraw, withdrawn};
 
 /// The member's reads were answered up to `seq`: its place moves there, never back (A2).
 ///

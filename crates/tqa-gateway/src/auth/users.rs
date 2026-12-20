@@ -1,7 +1,7 @@
 //! User administration (GW-I-046): list, change role, disable or enable. Users are never deleted, and the last enabled
 //! administrator can be neither demoted nor disabled. Session only.
 use super::{Role, SessionAuthz};
-use crate::{GatewayError, app::State, request::ApiJson};
+use crate::{GatewayError, app::State, request::ApiJson, workspaces::may_run::MayNot};
 use axum::{
     Json,
     extract::{Path, State as AppState},
@@ -62,7 +62,8 @@ pub(crate) async fn list(
 }
 
 /// `PATCH /api/v1/users/{id}` (administrator, session) `{role?, disabled?}`. Disabling deletes the user's sessions
-/// and revokes their tokens in the same transaction, so every credential stops at once.
+/// and revokes their tokens in the same transaction, so every credential stops at once, and their agents' too: every
+/// task's sandbox token, and every turn that waits (GW-I-444). Their sandboxes and runs end right after it.
 ///
 /// # Errors
 /// Not an administrator, an empty change, `404`, `409 last_admin`, or a store failure.
@@ -83,7 +84,7 @@ pub(crate) async fn change(
         Role::Admin => "admin",
         Role::Member => "member",
     });
-    let (account, stopping) = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+    let (account, stopping, ended) = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
         // Lock every enabled administrator: concurrent demotions cannot both pass the last-admin check.
         let admins = sqlx::query_scalar!("SELECT id FROM users WHERE role='admin' AND disabled_at IS NULL ORDER BY id FOR UPDATE")
@@ -98,17 +99,27 @@ pub(crate) async fn change(
         let account = sqlx::query_as!(Account,
             "UPDATE users SET role=COALESCE($2,role), disabled_at=CASE WHEN $3::boolean IS NULL THEN disabled_at WHEN $3 THEN COALESCE(disabled_at,CURRENT_TIMESTAMP) ELSE NULL END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at",
             id, role, body.disabled).fetch_one(&mut *transaction).await?;
-        let mut stopping = Vec::new();
+        if !(enabled_admin && account.role == "admin" && !account.disabled) {
+            // An invitation is worth no more than the administrator who made it (GW-I-462): the open ones end for good
+            // with that role, and again when the person gets it back, as an earlier release left them open. Accepting
+            // one waits for this person's row, held here, and then finds the invitation revoked.
+            sqlx::query!("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE created_by=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP", id)
+                .execute(&mut *transaction).await?;
+        }
+        let (mut stopping, mut ended) = (Vec::new(), Vec::new());
         if body.disabled == Some(true) {
             sqlx::query!("DELETE FROM sessions WHERE user_id=$1", id).execute(&mut *transaction).await?;
             sqlx::query!("UPDATE api_tokens SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL", id)
                 .execute(&mut *transaction).await?;
             // Their agent teams stop too, through the one stop path (ADR-0034 point 10).
             stopping = crate::teams::stop::person_disabled(&mut transaction, id).await?;
+            ended = crate::manager::access::end_person(&mut transaction, id).await?;
         }
         transaction.commit().await?;
-        Ok((account, stopping))
+        Ok((account, stopping, ended))
     }).await?;
+    // Before the teams, whose stop takes its time: no agent of theirs works on meanwhile.
+    state.manager.access_ended(ended, MayNot::PersonOff);
     for team in stopping {
         if let Err(error) = crate::teams::stop::finish(&state, team).await {
             tracing::warn!(team = %team, code = error.code(), "a disabled person's team is left to the reconciler to end");

@@ -53,6 +53,7 @@ import {
   failureSentence,
   requestFailureMessage,
 } from "./action-failure";
+import { CannotRun } from "./CannotRun";
 import { useArrivedFocus } from "./carried-focus";
 import { Composer } from "./Composer";
 import { DesktopSwitchContext, type DesktopSwitch } from "./desktop-switch";
@@ -159,6 +160,20 @@ export function LiveConversation({
     }
     was.current = connection;
   }, [connection, cache, conversation.id]);
+  const readAgain = useCallback(
+    () =>
+      void cache.invalidateQueries({
+        queryKey: ["conversation", conversation.id],
+      }),
+    [cache, conversation.id],
+  );
+  // A run ends as cancelled too when its person lost the workspace: the task's own read says so (GW-I-461).
+  const runWas = useRef(transcript.run.status);
+  useEffect(() => {
+    if (runWas.current === "running" && transcript.run.status === "cancelled")
+      readAgain();
+    runWas.current = transcript.run.status;
+  }, [transcript.run.status, readAgain]);
   const templates = useTemplates();
   const [switching, setSwitching] = useState(false);
   const session = useSession().data;
@@ -387,6 +402,8 @@ export function LiveConversation({
     setSentBefore(new Set(unsentCards.map(({ id }) => id)));
     const sent = await actions.send(text, attachments.paths);
     if (sent) attachments.clear();
+    // Refused, or let through again: the task's own read says whether it can run (GW-I-461).
+    if (!sent || conversation.cannot_run) readAgain();
     return sent;
   };
   const {
@@ -657,6 +674,7 @@ export function LiveConversation({
             {team.outputs.answerProblem}
           </p>
         )}
+        <CannotRun code={conversation.cannot_run} />
         <PanelBoundary>
           <Composer
             focusOnArrival={arrival.arrived}

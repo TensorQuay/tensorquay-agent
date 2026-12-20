@@ -50,6 +50,9 @@ APIs are built.
   across an `.await`; it uses that `Arc` for its whole operation, and no request sees half a change. No new dependency is needed. The
   snapshot is coherent for one gateway process, which is the supported deployment; several processes would need a change notification
   (for example PostgreSQL LISTEN/NOTIFY), decided if that deployment is ever supported.
+  *(Amended 16 Dec 2026, GW-I-469.)* The request that wrote a setting puts it into effect before it answers. When its sender goes away
+  after the commit, or the rebuild fails, nobody is left to do that, so every 5 seconds the gateway compares the stored generation with
+  the one in force (one row) and rebuilds when the stored one is newer.
 - **What a change affects.** New conversations, new sessions (a sandbox created or woken) and new admission decisions use the
   current snapshot. A running sandbox keeps the route its `session.config` carried, and the CPU, memory and pids limits it was created with
   (limit overrides apply at the next admission or creation only); a route change reaches it at the

@@ -297,7 +297,7 @@
     "users.roleFor": "Role for {email}",
     "users.ownRole": "You can't change your own role. Another administrator can.",
     "users.disableTitle": "Disable {email}?",
-    "users.disableBody": "They are signed out at once and their API tokens stop working. Their tasks stay.",
+    "users.disableBody": "They are signed out at once, their API tokens stop working and their agents stop. Their tasks and files stay.",
     "users.disableConfirm": "Disable account",
     "users.lastAdmin": "At least one administrator must stay active.",
     "users.emailTaken": "This email already has an account.",

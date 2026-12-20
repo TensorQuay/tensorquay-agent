@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
-import { isGone } from "../api/error";
 import { pathFor } from "../api/operations";
+import { useGone } from "../api/use-gone";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
@@ -186,7 +186,7 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
     void cache.invalidateQueries({ queryKey: ["channel", id] });
   // Only the gateway's word that it isn't there, or isn't theirs, takes the page away: while it can't answer, the log
   // and what the person is writing stay (WEB-U-622, WEB-U-635).
-  const gone = isGone(channel.error);
+  const gone = useGone(id, channel);
   const log = useChannelLog(api, id, gone, { ended: again, closed: again });
   // The page opens at the newest message and follows new ones while the reader is at the bottom (WEB-U-541).
   const pageRef = useRef<HTMLDivElement>(null);
@@ -258,6 +258,7 @@ export function ChannelPage({ api, id }: { api: ChannelsApi; id: string }) {
     return (
       <ChannelMissing
         error={channel.error}
+        gone={gone}
         retry={() => {
           void channel.refetch();
         }}

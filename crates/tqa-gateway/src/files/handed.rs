@@ -30,15 +30,19 @@ pub(crate) enum Workspace {
     Runtime(ConversationId),
 }
 
-/// The workspace of `conversation`, a task that is running now.
+/// The workspace of `conversation`, a task that is running now and still may (GW-I-461): every file that a channel, a
+/// team or another task hands over passes here before it is read or placed.
 ///
 /// # Errors
-/// `409 files_unavailable` for a microVM workspace whose runtime isn't linked; `404` for a deleted task; store failures.
+/// `403 workspace_edit_required` or `401` for a task that may not run; `409 files_unavailable` for a microVM workspace whose runtime isn't linked; `404` for a deleted task; store failures.
 pub(crate) async fn workspace(
     state: &State,
     conversation: Uuid,
 ) -> Result<Workspace, GatewayError> {
     let binding = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        crate::workspaces::may_run::refuse(&mut connection, conversation).await?;
+        drop(connection);
         crate::workspaces::of_conversation(&state.pool, conversation).await
     })
     .await?;

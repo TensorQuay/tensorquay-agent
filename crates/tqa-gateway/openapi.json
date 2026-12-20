@@ -6263,7 +6263,7 @@
       "get": {
         "operationId": "listFiles",
         "summary": "List one directory of the task's workspace",
-        "description": "Directories first, then names; links listed but never followed; .tqa/ left out; names that are not UTF-8 are omitted. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a runtime reply outside the request's bounds is 502 upstream_invalid. A link anywhere in the path is 400 path_invalid.",
+        "description": "Directories first, then names; links listed but never followed; .tqa/ left out; names that are not UTF-8 are omitted. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a task whose person can no longer edit the workspace starts none and gets 409 workspace_editor_needed until someone who can edit runs a task on it (GW-I-461); a runtime reply outside the request's bounds is 502 upstream_invalid. A link anywhere in the path is 400 path_invalid.",
         "parameters": [
           {
             "name": "id",
@@ -6421,7 +6421,7 @@
       "get": {
         "operationId": "readFile",
         "summary": "Preview one file",
-        "description": "Metadata and, for UTF-8 text, up to files.preview_bytes (default 512 KiB). If-None-Match with the ETag answers 304. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a runtime reply outside the request's bounds is 502 upstream_invalid, and a file that changes while it is read in chunks is 409 file_changed (retryable). A link anywhere in the path is 400 path_invalid.",
+        "description": "Metadata and, for UTF-8 text, up to files.preview_bytes (default 512 KiB). If-None-Match with the ETag answers 304. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a task whose person can no longer edit the workspace starts none and gets 409 workspace_editor_needed until someone who can edit runs a task on it (GW-I-461); a runtime reply outside the request's bounds is 502 upstream_invalid, and a file that changes while it is read in chunks is 409 file_changed (retryable). A link anywhere in the path is 400 path_invalid.",
         "parameters": [
           {
             "name": "id",
@@ -6568,7 +6568,7 @@
       "get": {
         "operationId": "downloadFile",
         "summary": "Download one file",
-        "description": "The bytes as application/octet-stream with Content-Disposition: attachment and X-Content-Type-Options: nosniff, never rendered by the browser; above files.download_bytes (default 100 MiB) 413 body_too_large. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a runtime reply outside the request's bounds is 502 upstream_invalid, and a file that changes while it is read in chunks is 409 file_changed (retryable). A link anywhere in the path is 400 path_invalid.",
+        "description": "The bytes as application/octet-stream with Content-Disposition: attachment and X-Content-Type-Options: nosniff, never rendered by the browser; above files.download_bytes (default 100 MiB) 413 body_too_large. Authorization is workspace access: the owner or a share (read to list and read, write to upload); the administrator role grants no content. On a Firecracker installation the workspace is read through its runtime (ADR-0030): with no live sandbox on the workspace, the task owner's request starts theirs, first asking an idle sandbox to retire when every slot is held, and is refused 429 busy when no slot comes within half the request's bound; uploads the gateway kept for the workspace go in before it is answered (ADR-0030's amendment of 6 Dec 2026) and anyone else gets 409 sandbox_not_ready; a task whose person can no longer edit the workspace starts none and gets 409 workspace_editor_needed until someone who can edit runs a task on it (GW-I-461); a runtime reply outside the request's bounds is 502 upstream_invalid, and a file that changes while it is read in chunks is 409 file_changed (retryable). A link anywhere in the path is 400 path_invalid.",
         "parameters": [
           {
             "name": "id",
@@ -21861,6 +21861,13 @@
           "screen_notices": {
             "type": "boolean",
             "description": "Whether the task has notices to read at /conversations/{id}/screen/notices (a desktop's screen, or an administrator's stop of its sandbox); present only on one task's own read, so the task's page asks for them only when there is one (GW-U-218)."
+          },
+          "cannot_run": {
+            "type": "string",
+            "enum": [
+              "workspace_edit_required"
+            ],
+            "description": "Why the task can't run now; absent when it can. workspace_edit_required: its person can no longer edit its workspace, so a message is refused with 403 and the same code until the workspace's owner shares it with them for writing again (GW-I-461). Present only on one task's own read."
           },
           "title_source": {
             "type": "string",

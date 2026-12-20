@@ -146,6 +146,14 @@ impl SandboxManager {
             if state != "active" {
                 return Err(GatewayError::Conflict("conversation_deleted"));
             }
+            // Whichever path asks: its person may have lost the workspace since (GW-I-461). Waiting work is withdrawn by
+            // the next admission pass. This spares a place; what keeps the sandbox from starting is `create`'s question.
+            let refused = crate::workspaces::may_run::why_not(&mut tx, id).await?;
+            match refused {
+                Some(_) if needs_work => return Ok(false),
+                Some(why) => return Err(why.refusal()),
+                None => {}
+            }
             if needs_work && !self.still_waiting(&mut tx, id).await? {
                 return Ok(false);
             }

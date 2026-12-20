@@ -6,7 +6,7 @@ use super::{
 use crate::{CoreError, EventContext, RunOutcome};
 use std::collections::BTreeSet;
 use tqa_context::ResumePoint;
-use tqa_types::{ErrorCode, Event, ToolStatus};
+use tqa_types::{ErrorCode, Event, ServerFrame, ToolStatus};
 
 impl Execution<'_> {
     pub(super) async fn execute(
@@ -192,15 +192,9 @@ impl Execution<'_> {
             .is_some_and(|attempt| attempt.complete && attempt.calls.is_empty())
     }
     async fn close_dangling(&mut self) -> Result<(), Stop> {
-        let calls = journal::attempts(&self.frames)
-            .into_iter()
-            .filter(|attempt| attempt.complete)
-            .flat_map(|attempt| attempt.calls)
-            .filter(|call| call.result.is_none())
-            .collect::<Vec<_>>();
-        for call in calls {
-            self.close_call(&call, ToolStatus::Interrupted, &interrupted(&call))
-                .await?;
+        for (context, event) in close_open_calls(&self.frames) {
+            self.context = context;
+            self.append(event).await?;
         }
         Ok(())
     }
@@ -214,6 +208,21 @@ impl Execution<'_> {
         }
         Ok(())
     }
+}
+/// The events that answer, as interrupted, every call the ended runs in `frames` left open (a sandbox that was cut, or a
+/// run that the gateway ended), each with the context it belongs in. No later turn is valid before them.
+pub(super) fn close_open_calls(frames: &[ServerFrame]) -> Vec<(EventContext, Event)> {
+    journal::attempts(frames)
+        .into_iter()
+        .filter(|attempt| attempt.complete)
+        .flat_map(|attempt| attempt.calls)
+        .filter(|call| call.result.is_none())
+        .flat_map(|call| {
+            journal::closing(&call, ToolStatus::Interrupted, &interrupted(&call))
+                .into_iter()
+                .map(move |event| (call.context.clone(), event))
+        })
+        .collect()
 }
 fn interrupted(call: &journal::Call) -> String {
     if call.started && call.name == "git_push" {

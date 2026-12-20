@@ -6,6 +6,7 @@ import {
   BUSY_RETRIES,
   filesFailure,
   filesRetry,
+  mayLoadLater,
   waitingForSlot,
 } from "./file-errors";
 
@@ -45,5 +46,33 @@ describe("WEB-U-564 the files reads' retry", () => {
     expect(
       filesFailure(new ApiError(500, "internal", "Broken."), "files.goneFile"),
     ).toEqual({ key: "files.failed", gone: false });
+  });
+});
+
+// WEB-U-628 (backs GW-I-461): the files of a workspace whose share was taken back, or lowered to "Can view".
+describe("WEB-U-628 the files page says why it shows nothing", () => {
+  it("says that the reader has no access any more, and offers no useless Try again", () => {
+    const { key, gone } = filesFailure(
+      new ApiError(403, "forbidden", "No."),
+      "files.goneFolder",
+    );
+    expect({ key, gone }).toEqual({ key: "files.noAccess", gone: false });
+    expect(mayLoadLater(key)).toBe(false);
+  });
+
+  it("says that the files need someone who can edit to be working, with Try again", () => {
+    const { key, gone } = filesFailure(
+      new ApiError(409, "workspace_editor_needed", "No."),
+      "files.goneFolder",
+    );
+    expect({ key, gone }).toEqual({ key: "files.needsEditor", gone: false });
+    expect(mayLoadLater(key)).toBe(true);
+  });
+
+  it("keeps Try again for a slot and for anything unknown, not for what is gone", () => {
+    expect(mayLoadLater("files.busy")).toBe(true);
+    expect(mayLoadLater("files.failed")).toBe(true);
+    expect(mayLoadLater("files.goneFolder")).toBe(false);
+    expect(mayLoadLater("files.unavailable")).toBe(false);
   });
 });

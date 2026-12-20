@@ -176,6 +176,16 @@ describe("WEB-U-017 a task that could not load", () => {
       "This task doesn't exist, or you can't open it.",
     );
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+    // Nor while the gateway can't answer after that: only a read that shows it brings it back.
+    refuse = 502;
+    await readAgain(cache, ["conversation", conversation.id]);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This task doesn't exist, or you can't open it.",
+    );
+    expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+    refuse = null;
+    await readAgain(cache, ["conversation", conversation.id]);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
   });
 
   it("keeps the task header and says so in the transcript's place, with Try again", async () => {

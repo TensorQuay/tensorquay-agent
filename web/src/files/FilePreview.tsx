@@ -98,7 +98,8 @@ export function FilePreview({
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(failure.key)}</p>
-        {failure.key === "files.busy" && (
+        {(failure.key === "files.busy" ||
+          failure.key === "files.needsEditor") && (
           <Button variant="secondary" onClick={() => void content.refetch()}>
             {t("common.tryAgain")}
           </Button>

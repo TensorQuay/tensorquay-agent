@@ -5,8 +5,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { api } from "../api/client";
-import { isGone } from "../api/error";
 import { cutReadDelay, retryCutRead } from "../api/retry";
+import { useGone } from "../api/use-gone";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
@@ -43,7 +43,7 @@ export function ConversationPage({ id }: { id: string }) {
   const t = useT();
   // A task that doesn't exist, or isn't the viewer's (a 403, as a shared workspace's task is to a member), says so in
   // the same words, never hinting that it exists; trying again would not help.
-  const gone = isGone(failed);
+  const gone = useGone(id, conversation);
   // A task that is open stays as it is, with what the person typed, when a later read of it fails (WEB-U-622).
   const error = gone || !conversation.data ? failed : null;
   const shell = useShell();

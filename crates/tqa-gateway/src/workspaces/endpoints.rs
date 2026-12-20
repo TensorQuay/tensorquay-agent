@@ -1,5 +1,5 @@
 //! `/api/v1/workspaces`. Personal API tokens may call every operation: this is user work, not account administration.
-use super::{Access, access, valid_name};
+use super::{Access, access, may_run::MayNot, valid_name};
 use crate::{
     GatewayError,
     app::State,
@@ -676,10 +676,7 @@ pub(crate) async fn share(
     ApiJson(body): ApiJson<ShareBody>,
 ) -> Result<Json<Share>, GatewayError> {
     let (workspace, member) = (id(&workspace)?, id(&member)?);
-    let level = match body.access {
-        ShareAccess::Read => "read",
-        ShareAccess::Write => "write",
-    };
+    let level = level(body.access);
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         owned(&state, &user, workspace).await?;
         if member == user.id {
@@ -687,8 +684,7 @@ pub(crate) async fn share(
         }
         let email = sqlx::query_scalar!("SELECT email::text AS \"email!\" FROM users WHERE id=$1 AND disabled_at IS NULL", member)
             .fetch_optional(&state.pool).await?.ok_or(GatewayError::NotFound)?;
-        sqlx::query!("INSERT INTO workspace_shares (workspace_id,user_id,access,created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,user_id) DO UPDATE SET access=EXCLUDED.access, updated_at=CURRENT_TIMESTAMP",
-            workspace, member, level, user.id).execute(&state.pool).await?;
+        set_share(&state, (workspace, member), (body.access, user.id)).await?;
         tracing::info!(user_id = %user.id, workspace_id = %workspace, member_id = %member, access = level, "workspace shared");
         Ok(Json(Share { user_id: member, email, access: level.to_owned() }))
     }).await
@@ -708,10 +704,7 @@ pub(crate) async fn share_by_email(
     ApiJson(body): ApiJson<ShareByEmail>,
 ) -> Result<Json<Share>, GatewayError> {
     let workspace = id(&workspace)?;
-    let level = match body.access {
-        ShareAccess::Read => "read",
-        ShareAccess::Write => "write",
-    };
+    let level = level(body.access);
     super::share_rate::SHARE_RATE.check(user.id, std::time::Instant::now())?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         owned(&state, &user, workspace).await?;
@@ -725,11 +718,53 @@ pub(crate) async fn share_by_email(
         if member.id == user.id {
             return Err(GatewayError::BadRequest("the owner already has access"));
         }
-        sqlx::query!("INSERT INTO workspace_shares (workspace_id,user_id,access,created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,user_id) DO UPDATE SET access=EXCLUDED.access, updated_at=CURRENT_TIMESTAMP",
-            workspace, member.id, level, user.id).execute(&state.pool).await?;
+        set_share(&state, (workspace, member.id), (body.access, user.id)).await?;
         tracing::info!(user_id = %user.id, workspace_id = %workspace, member_id = %member.id, access = level, "workspace shared by email");
         Ok(Json(Share { user_id: member.id, email: member.email, access: level.to_owned() }))
     }).await
+}
+
+const fn level(access: ShareAccess) -> &'static str {
+    match access {
+        ShareAccess::Read => "read",
+        ShareAccess::Write => "write",
+    }
+}
+
+/// Gives `member` this access to `workspace`. Less than "Can edit" ends what their tasks do there (GW-I-461); "Can edit"
+/// said again ends nothing.
+async fn set_share(
+    state: &Arc<State>,
+    (workspace, member): (Uuid, Uuid),
+    (access, by): (ShareAccess, Uuid),
+) -> Result<(), GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query!("INSERT INTO workspace_shares (workspace_id,user_id,access,created_by) VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,user_id) DO UPDATE SET access=EXCLUDED.access, updated_at=CURRENT_TIMESTAMP",
+        workspace, member, level(access), by).execute(&mut *transaction).await?;
+    let tasks = match access {
+        ShareAccess::Read => end_tasks_of(&mut transaction, (workspace, member)).await?,
+        ShareAccess::Write => Vec::new(),
+    };
+    transaction.commit().await?;
+    state.manager.access_ended(tasks, MayNot::WorkspaceEdit);
+    Ok(())
+}
+
+/// Ends what `member`'s tasks on `workspace` could still do there, the share's row having been changed first in this
+/// transaction: a message that is being sent holds that row, so its turn is stored by now, and a later one is refused.
+async fn end_tasks_of(
+    connection: &mut sqlx::PgConnection,
+    (workspace, member): (Uuid, Uuid),
+) -> Result<Vec<Uuid>, GatewayError> {
+    let tasks = sqlx::query_scalar!(
+        "SELECT id FROM conversations WHERE workspace_id=$1 AND owner_id=$2 AND state='active' ORDER BY id",
+        workspace,
+        member
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    crate::manager::access::end_access(connection, &tasks).await?;
+    Ok(tasks)
 }
 
 /// `DELETE /api/v1/workspaces/{id}/shares/{user_id}` (owner).
@@ -744,11 +779,15 @@ pub(crate) async fn unshare(
     let (workspace, member) = (id(&workspace)?, id(&member)?);
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         owned(&state, &user, workspace).await?;
+        let mut transaction = state.pool.begin().await?;
         let removed = sqlx::query!("DELETE FROM workspace_shares WHERE workspace_id=$1 AND user_id=$2", workspace, member)
-            .execute(&state.pool).await?;
+            .execute(&mut *transaction).await?;
         if removed.rows_affected() == 0 {
             return Err(GatewayError::NotFound);
         }
+        let tasks = end_tasks_of(&mut transaction, (workspace, member)).await?;
+        transaction.commit().await?;
+        state.manager.access_ended(tasks, MayNot::WorkspaceEdit);
         tracing::info!(user_id = %user.id, workspace_id = %workspace, member_id = %member, "workspace unshared");
         Ok(StatusCode::NO_CONTENT)
     }).await

@@ -79,6 +79,8 @@
     "refuse.waitThenSendNext": "Wait a moment, then send the message again.",
     "refuse.workspaceBusy": "Another task is using these files",
     "refuse.workspaceBusyNext": "Wait for its run to finish, then send the message again.",
+    "refuse.workspaceEdit": "You can no longer edit this workspace, so this task can't run here",
+    "refuse.workspaceEditNext": "Ask the workspace's owner for Can edit.",
     "refuse.tooLong": "The message is too long",
     "refuse.tooLongNext": "Shorten it, or attach the text as a file.",
     "refuse.signedOut": "You're signed out",

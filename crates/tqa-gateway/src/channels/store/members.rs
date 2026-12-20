@@ -15,7 +15,8 @@ pub(crate) struct Listed {
     pub role: Option<ChannelRole>,
     /// Proposals not yet decided (GW-I-400).
     pub open_votes: i64,
-    /// To-dos whose places aren't all taken by members whose latest report is completed (GW-I-400).
+    /// To-dos whose places aren't all taken by members whose latest report is completed (GW-I-400); one for every voting
+    /// member, while someone who votes now has no such report (GW-I-474).
     pub todos_open: i64,
 }
 
@@ -39,13 +40,15 @@ pub(crate) async fn listed(
            AND NOT EXISTS (SELECT 1 FROM channel_messages d WHERE d.channel_id = c.id AND d.type = 'decision' \
                            AND d.proposal_seq = p.seq)) AS \"open_votes!\", \
          (SELECT count(*) FROM channel_messages t WHERE t.channel_id = c.id AND t.type = 'task' \
-           AND (SELECT count(*) FROM (SELECT DISTINCT ON (r.author_kind, r.author_id) r.body->>'status' AS status \
-                  FROM channel_messages r WHERE r.channel_id = c.id AND r.type = 'report' AND r.task_seq = t.seq \
-                  ORDER BY r.author_kind, r.author_id, r.seq DESC) latest WHERE latest.status = 'completed') \
-             < CASE WHEN t.body->'claims' IS NULL THEN 1 \
-                    WHEN jsonb_typeof(t.body->'claims') = 'number' THEN (t.body->>'claims')::bigint \
-                    ELSE (SELECT count(*) FROM channel_members v WHERE v.channel_id = c.id \
-                          AND v.role IN ('lead', 'member')) END) AS \"todos_open!\" \
+           AND CASE WHEN t.body->'claims' IS NULL OR jsonb_typeof(t.body->'claims') = 'number' \
+             THEN (SELECT count(*) FROM (SELECT DISTINCT ON (r.author_kind, r.author_id) r.body->>'status' AS status \
+                    FROM channel_messages r WHERE r.channel_id = c.id AND r.type = 'report' AND r.task_seq = t.seq \
+                    ORDER BY r.author_kind, r.author_id, r.seq DESC) latest WHERE latest.status = 'completed') \
+               < COALESCE((t.body->>'claims')::bigint, 1) \
+             ELSE EXISTS (SELECT 1 FROM channel_members v WHERE v.channel_id = c.id AND v.role IN ('lead', 'member') \
+               AND (SELECT r.body->>'status' FROM channel_messages r WHERE r.channel_id = c.id AND r.type = 'report' \
+                      AND r.task_seq = t.seq AND r.author_id = COALESCE(v.user_id, v.conversation_id)::text \
+                    ORDER BY r.seq DESC LIMIT 1) IS DISTINCT FROM 'completed') END) AS \"todos_open!\" \
          FROM channels c JOIN users o ON o.id = c.owner_id \
          WHERE c.kind = 'channel' AND ($3::uuid IS NULL OR c.id = $3) AND ($2 OR c.owner_id = $1 \
            OR EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = $1) \
@@ -97,6 +100,19 @@ pub(crate) async fn visible(
         .await?
         .pop()
         .ok_or(GatewayError::NotFound)
+}
+
+/// Holds the channel's row until the caller's transaction ends, as every write to a channel does. Taken before asking
+/// who may write: whoever is being removed in this moment is out by the answer (GW-I-463).
+///
+/// # Errors
+/// `404` for an unknown channel, storage failure.
+pub(crate) async fn lock(connection: &mut PgConnection, channel: Uuid) -> Result<(), GatewayError> {
+    sqlx::query_scalar!("SELECT id FROM channels WHERE id = $1 FOR UPDATE", channel)
+        .fetch_optional(connection)
+        .await?
+        .ok_or(GatewayError::NotFound)?;
+    Ok(())
 }
 
 /// An agent member's run as the lifecycle projection sees it (ADR-0016), as the conversation page reads it: a run that
@@ -209,7 +225,20 @@ pub(crate) async fn members(
         .collect()
 }
 
-/// Removes a member; whether it was one.
+/// What a member's removal changed, for after the commit.
+pub(crate) struct Removed {
+    /// The tasks a queued wake of this channel was withdrawn from.
+    pub unqueued: Vec<Uuid>,
+    /// The last notice of a place given back, if there was one.
+    pub last: Option<u64>,
+}
+
+/// Removes a member, a person with the agents of theirs in the channel: an agent reads for its person (GW-I-463). The
+/// channel's owner may stop being a member and keeps the channel, so their agents stay. With them go what wakes their
+/// agents had queued from here, and their places on to-dos they haven't reported on. `None` when there was no such
+/// member.
+///
+/// Locked as a claim or a post is: the channel's row first. Runs in the caller's transaction.
 ///
 /// # Errors
 /// Storage failure.
@@ -217,7 +246,14 @@ pub(crate) async fn remove_member(
     connection: &mut PgConnection,
     channel: Uuid,
     member: MemberId,
-) -> Result<bool, GatewayError> {
+) -> Result<Option<Removed>, GatewayError> {
+    let found = sqlx::query!(
+        "SELECT owner_id, state FROM channels WHERE id = $1 FOR UPDATE",
+        channel
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(GatewayError::NotFound)?;
     let (user, conversation) = match member {
         MemberId::User(id) => (Some(id), None),
         MemberId::Conversation(id) => (None, Some(id)),
@@ -229,38 +265,76 @@ pub(crate) async fn remove_member(
         user,
         conversation
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?
     .rows_affected();
-    Ok(removed > 0)
+    if removed == 0 {
+        return Ok(None);
+    }
+    let agents = match member {
+        MemberId::Conversation(id) => vec![id],
+        MemberId::User(id) if id == found.owner_id => Vec::new(),
+        MemberId::User(id) => {
+            sqlx::query_scalar!(
+                "DELETE FROM channel_members m USING conversations c WHERE m.channel_id = $1 \
+                 AND c.id = m.conversation_id AND c.owner_id = $2 RETURNING c.id",
+                channel,
+                id
+            )
+            .fetch_all(&mut *connection)
+            .await?
+        }
+    };
+    let unqueued = crate::channels::wake::withdraw(connection, channel, Some(&agents)).await?;
+    // An ended channel takes no notice, and its places are nobody's to take.
+    let last = if found.state == "open" {
+        super::claims::free_places(connection, channel, (user, &agents)).await?
+    } else {
+        None
+    };
+    Ok(Some(Removed { unqueued, last }))
 }
 
-/// Ends an open channel; ending an ended one changes nothing.
+/// Ends an open channel; ending an ended one changes nothing. Answers the tasks whose queued wake from it is withdrawn
+/// (GW-I-463).
 ///
 /// # Errors
 /// Storage failure.
-pub(crate) async fn end(connection: &mut PgConnection, channel: Uuid) -> Result<(), GatewayError> {
+pub(crate) async fn end(
+    connection: &mut PgConnection,
+    channel: Uuid,
+) -> Result<Vec<Uuid>, GatewayError> {
     sqlx::query!(
         "UPDATE channels SET state = 'ended', ended_at = CURRENT_TIMESTAMP WHERE id = $1 AND state = 'open'",
         channel
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
-    Ok(())
+    crate::channels::wake::withdraw(connection, channel, None).await
 }
 
-/// Deletes a channel with its members, messages and claims.
+/// Deletes a channel with its members, messages and claims. Answers as [`end`].
 ///
 /// # Errors
-/// Storage failure.
+/// `404` when it is gone already, storage failure.
 pub(crate) async fn delete(
     connection: &mut PgConnection,
     channel: Uuid,
-) -> Result<(), GatewayError> {
+) -> Result<Vec<Uuid>, GatewayError> {
+    // The channel's row first, as a removal takes it, then the wakes, whose own record goes with the channel.
+    lock(connection, channel).await?;
+    let unqueued = crate::channels::wake::withdraw(connection, channel, None).await?;
+    // Its marked messages in their order, as `wake::forget` takes them; the cascade has none of its own (GW-I-444).
+    sqlx::query!(
+        "SELECT seq FROM channel_messages WHERE channel_id = $1 AND wakes <> '{}' ORDER BY seq FOR UPDATE",
+        channel
+    )
+    .fetch_all(&mut *connection)
+    .await?;
     sqlx::query!("DELETE FROM channels WHERE id = $1", channel)
         .execute(connection)
         .await?;
-    Ok(())
+    Ok(unqueued)
 }
 
 /// Whether `author` holds a claim on the task.

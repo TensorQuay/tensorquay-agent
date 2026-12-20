@@ -149,13 +149,21 @@ impl SandboxManager {
         .await
     }
 
-    /// Admits waiting work while slots are free, publishes positions, and evicts one idle sandbox when none is.
-    async fn admission_pass(self: &Arc<Self>) -> Result<(), GatewayError> {
-        let _pass = self.admission.pass.lock().await;
+    /// What waits, in service order, once what must come first is done: stored work whose request is gone gets its
+    /// worker (GW-I-467), the work of an engine that is gone fails (ADR-0013), and a turn that never goes is withdrawn
+    /// before the order is read, so it keeps no later one behind it (GW-I-461). Called under the pass's lock.
+    async fn tidied_waiting(self: &Arc<Self>) -> Result<Vec<Waiting>, GatewayError> {
         self.begin_unbegun().await?;
         let engines = self.enabled_engines();
         self.fail_missing_engines(&engines).await?;
-        let waiting = self.waiting(&engines).await?;
+        self.withdraw_refused().await?;
+        self.waiting(&engines).await
+    }
+
+    /// Admits waiting work while slots are free, publishes positions, and evicts one idle sandbox when none is.
+    async fn admission_pass(self: &Arc<Self>) -> Result<(), GatewayError> {
+        let _pass = self.admission.pass.lock().await;
+        let waiting = self.tidied_waiting().await?;
         let backends: HashMap<Uuid, tqa_types::SandboxBackend> = waiting
             .iter()
             .map(|entry| (entry.conversation, entry.backend))
@@ -393,7 +401,7 @@ impl SandboxManager {
         Ok(())
     }
 
-    fn forget_position(&self, id: &ConversationId) -> Result<(), GatewayError> {
+    pub(super) fn forget_position(&self, id: &ConversationId) -> Result<(), GatewayError> {
         self.admission
             .published
             .lock()
