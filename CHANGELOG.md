@@ -54,6 +54,19 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   run it in a terminal or give the answers with their options; an installation left unfinished keeps its files and
   says how to finish it.
 
+- **A first installation that meets something odd says what it is (INST-U-016 to INST-U-021).** Reported by a person
+  who followed the guide as a new customer.
+  - `--model` (or `--key-file`, `--context`) without `--model-url` installed the scripted test model with `--yes`, and
+    `--fake-model` silently won over a model server's address. Both are refused now, naming the option.
+  - Ctrl+C ended in a traceback. Now it says what is left and how to go on; a folder half written goes.
+  - A folder that can't be used (a file in its place, a parent you can't write in) is refused at once, not with a
+    traceback or after the download. An empty `compose.env` isn't called an installation any more.
+  - Printed commands work for a folder with a space in its name.
+  - A taken `--port` is refused before the first question, which couldn't change it; and a port that was just released is
+    free at once, not after a minute.
+  - The guide's step 1 no longer replaces the image lines that step 0 printed, names the runtime's right revision, and
+    says that a model server isn't needed to try it.
+
 ## 18.5.1 (20 December 2026)
 
 A fix release: a Desktop you take over stays yours until you hand it back, and taking access away stops that person's

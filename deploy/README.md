@@ -1,7 +1,7 @@
 # One-box Docker deployment
 
 The stack runs PostgreSQL, the gateway and the web application. Supply a content-pinned runtime image that
-implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 16). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
+implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 17). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
 uses that binary's `healthcheck` command. The integration suite uses Toybox only to test image presence, not to run
 an agent.
 
@@ -11,8 +11,9 @@ Desktop's).
 Published runtimes use `name@sha256:<64 lowercase hex digits>`. For a runtime built on the same Docker host,
 `runtime.image` also accepts the bare local ID reported by `docker image inspect --format '{{.Id}}' tqa-runtime:base`.
 Local IDs are immutable and are never pulled from a registry. A tag by itself remains invalid.
-Use Linux containers or Docker Desktop; Python 3 and a model endpoint are also required (on a Mac, the first
-`python3` offers to install Apple's Command Line Tools: accept it). The integration contract
+Use Linux containers or Docker Desktop; Python 3 is also required (on a Mac, the first `python3` offers to install
+Apple's Command Line Tools: accept it). Real work needs a model endpoint; to try the stack without one, the
+release has a scripted test model (`--fake-model`). The integration contract
 checks the Engine and Compose versions before creating files, pulling images or starting containers.
 The gateway has normal networking for the model endpoint and an internal bridge shared with its sandboxes.
 The read-only Docker socket still grants daemon control: the gateway is a trusted control-plane component.
@@ -159,9 +160,9 @@ image `tqa-env:<name>` for the Environments page (the admin guide's Environments
 [Two or more installations on one host](#two-or-more-installations-on-one-host). Without them the new one's `up`
 replaces or collides with the first.
 
-Keep the provider key in a private, mode 0600 UTF-8 file outside this repository. Set these values in the shell; the
-model URL and model name are placeholders for the operator's actual model server, and the image lines take the images
-from step 0:
+Keep the provider key in a private, mode 0600 UTF-8 file outside this repository. First paste the three `export` lines
+step 0 printed (`TQA_RUNTIME_IMAGE`, `TQA_GATEWAY_IMAGE` and `TQA_WEB_IMAGE`) into the shell. Then set these values in
+the same shell; the model URL and model name are placeholders for the operator's actual model server:
 
 ```sh
 umask 077
@@ -170,9 +171,6 @@ export TQA_PROVIDER_KEY_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/tensorquay/model
 export TQA_MODEL_BASE_URL='https://models.example/v1'
 export TQA_MODEL='example-model'
 export TQA_MODEL_CONTEXT=32768
-export TQA_RUNTIME_IMAGE="$(docker image inspect --format '{{.Id}}' tqa-runtime:base)"
-export TQA_GATEWAY_IMAGE='tqa-gateway:local'
-export TQA_WEB_IMAGE='tqa-web:local'
 export TQA_HTTP_PORT=8080
 # The Docker socket the gateway mounts: a rootless daemon's own (docker info lists name=rootless; see Rootless Docker
 # below), else the root daemon's /var/run/docker.sock. Then the socket's group as containers see it, which the gateway
@@ -186,9 +184,9 @@ export TQA_DOCKER_GID="$(docker run --rm --network none \
   stat -c %g /var/run/docker.sock)"
 ```
 
-- **Images.** The three image lines take step 0's images: the gateway and web app by their `:local` tags, the runtime by
-  its bare local ID (a runtime tag by itself is refused). Once there are published releases, use one release's images
-  instead, each pinned by digest (`name@sha256:...`).
+- **Images.** Step 0's lines name the gateway and web app by digest (`name@sha256:...`) after a pull and by their
+  `:local` tags after a build, and the runtime by its bare local ID (a runtime tag by itself is refused). If that shell
+  is closed, run step 0's command again: it prints the lines again.
 - **Model endpoint.** `TQA_MODEL_BASE_URL` is called from inside the gateway's container, so `localhost` there is the
   container itself. Use an address the container can reach:
   - a model server on the same Mac (with Docker Desktop): `http://host.docker.internal:<port>/v1`, for example

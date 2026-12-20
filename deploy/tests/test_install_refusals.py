@@ -19,7 +19,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_install import ADMIN_PASSWORD, ROOT, Case, FakeIO, FakeSystem, probe  # noqa: E402
 
 import install  # noqa: E402
-import shell  # noqa: E402
 
 
 def printed_commands(text):
@@ -159,7 +158,7 @@ class ModelOptions(Case):
                                            "--admin-password-file", str(self.password_file)], out,
                                           FakeSystem(probe=probe()))
         self.assertEqual(code, 0, out.text)
-        self.assertIn("--model names a model on a server", out.text)
+        self.assertIn("--model is for a model server", out.text)
         self.assertEqual(len([prompt for prompt in out.prompts if prompt.startswith("Which model server?")]), 2)
         self.assertIn('"example-model"', (self.install_dir / "models.toml").read_text())
 
