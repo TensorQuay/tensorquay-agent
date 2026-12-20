@@ -30,7 +30,7 @@ def config(system, folder):
         name, _, value = line.partition("=")
         if name in ("TQA_INSTALL_DIR", "COMPOSE_PROJECT_NAME", "TQA_GATEWAY_IMAGE", "TQA_WEB_IMAGE", "TQA_HTTP_PORT"):
             require(name not in env, f"Keep exactly one {name} in compose.env.")
-            env[name] = value
+            env[name] = re.split(r"[ \t]+#", value, 1)[0].strip() if name.endswith("_IMAGE") else value
     require(same_path(env.get("TQA_INSTALL_DIR"), folder), "Check TQA_INSTALL_DIR in compose.env and --install-dir.")
     text = system.read(folder / "gateway.toml")
     require(not re.search(r"(?m)^\s*\[\s*firecracker\b", text), "For microVMs follow deploy/firecracker/README.md.")
@@ -92,8 +92,9 @@ def networks(system, folder, project, settings):
     print("Running task sandboxes:", len(tasks.split()))
     routes = system.read(folder / "models.toml")
     hosts = re.findall(r'''(?m)^\s*base_url\s*=\s*["']http://([\w.-]+):8080/v1/?["']''', routes)
-    return any(c["Name"] in hosts and system.run("docker", "inspect", "--format", "{{.Config.Image}}", cid)
-               == "tqa-fake-model:local" for cid, c in find("control")["Containers"].items())
+    models = [cid for cid, c in find("control")["Containers"].items() if c["Name"] in hosts and
+              system.run("docker", "inspect", "--format", "{{.Config.Image}}", cid) == "tqa-fake-model:local"]
+    return instance, models
 
 
 def image(system, reference, service, expected=None):
@@ -152,10 +153,12 @@ def amount(size, *, required=False):
     return f"{hundredths // 100:,}.{hundredths % 100:02} {unit}"
 
 
+def pin(text):
+    match = re.search(r"(?m)^\s*image:\s*(postgres:(\d+)[^\s@]*@sha256:[0-9a-f]{64})\s*$", text)
+    return match.groups() if match else (None, "unknown")
+
+
 def database(system, compose, postgres, old, backup):
-    def pin(text):
-        match = re.search(r"(?m)^\s*image:\s*(postgres:(\d+)[^\s@]*@sha256:[0-9a-f]{64})\s*$", text)
-        return match.groups() if match else (None, "unknown")
     previous, earlier = pin(old)
     _, target = pin(system.read(system.repository / FILE))
     if previous:
@@ -183,7 +186,7 @@ def database(system, compose, postgres, old, backup):
     minimum = amount(needed, required=True)
     require(free >= needed, f"The backup folder needs {minimum} free. Free space or choose --backup-dir.")
     require(volume >= needed, f"The database volume needs {minimum} free. Free space and retry.")
-    found = set()
+    found = {}
     for row in templates:
         name, ref, edited = row.split("|")
         if edited == "t":
@@ -191,8 +194,8 @@ def database(system, compose, postgres, old, backup):
         else:
             labels = image(system, ref, name)["Config"].get("Labels") or {}
             require(labels.get("org.tensorquay.environment") == name, "Check the registered environment images.")
-        found.add(name)
-    return found
+        found[name] = ref
+    return found, version, int(number)
 
 
 def discover(system, folder, backup, args):
@@ -212,12 +215,15 @@ def discover(system, folder, backup, args):
     current, target, old = releases(system, services, env, args)
     labels = image(system, minimal, "minimal")["Config"].get("Labels") or {}
     require(labels.get("org.tensorquay.environment") == "minimal", "Check the minimal runtime image.")
-    fake = networks(system, folder, project, settings) or args.fake_model
-    found = database(system, compose, services["postgres"], old, backup)
+    instance, models = networks(system, folder, project, settings)
+    fake = bool(models) or args.fake_model
+    found, version, number = database(system, compose, services["postgres"], old, backup)
     desktop = args.desktop or ("desktop" in found and not args.no_workstation)
     workstation = desktop or args.workstation or ("workstation" in found and not args.no_workstation)
     print("Environments: Minimal" + (", Workstation" if workstation else "") + (", Desktop" if desktop else ""))
     print("Test model: yes (a running model keeps its image until recreated)" if fake else "Test model: no")
     print("Finish tasks before the pause. A running task may be interrupted.")
     options = [flag for flag, yes in (("--workstation", workstation), ("--desktop", desktop), ("--fake-model", fake)) if yes]
-    return current, target, options
+    return current, target, options, dict(project=project, services=services, env=env, runtime=minimal, old=old,
+                                          instance=instance, models=models, environments=found, version=version,
+                                          number=number, port=port, address=address.origin, compose=compose)
