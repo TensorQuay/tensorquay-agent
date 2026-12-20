@@ -302,6 +302,10 @@ impl SandboxManager {
         tracing::warn!(conversation_id = %id, "the VM host died before its runtime registered; starting it once more");
         self.clear_lost(slot, dead).await?;
         self.reset_record(crate::conversations::uuid(id)?).await?;
+        // A new sandbox: no age to take over, and no turn among the overdue to hold.
+        slot.adopted
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.overdue()?.done(id);
         self.ensure_for(id, super::Create::StartAgain).await
     }
 
