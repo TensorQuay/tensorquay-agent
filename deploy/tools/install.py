@@ -380,7 +380,8 @@ class HostSystem:
     def port_free(self, port):
         """Whether nothing listens there. A closed connection keeps its port for a minute (TIME-WAIT), which stops
         neither Docker nor this probe (SO_REUSEADDR); a Mac would then allow 127.0.0.1 beside a listener on every
-        address, so a listener is looked for first."""
+        address, so a listener is looked for first. A program that shares the port and doesn't listen yet can't be
+        told from a closed connection's: Docker says so at the start."""
         with socket.socket() as caller:
             caller.settimeout(1)
             if caller.connect_ex(("127.0.0.1", port)) == 0:
@@ -896,8 +897,10 @@ class Installer:
     def interrupted(self):
         """What Ctrl+C left, and how to go on (INST-U-019)."""
         if self.ready_for_use:
-            return "The installation is ready at {}. Add microVMs with deploy/microvms.sh{}.".format(
-                self.address.origin, self.install_dir_flag().removeprefix(" with"))
+            # It was adding microVMs, which restarts the gateway.
+            return ("The installation at {} stays. To go on adding microVMs, run deploy/microvms.sh{}: it repeats what "
+                    "was done, finishes it and brings the gateway back if it was just restarting.".format(
+                        self.address.origin, self.install_dir_flag().removeprefix(" with")))
         if self.unfinished.exists():
             return ("The files stay in {}. To go on, run deploy/install.sh again{}: it does what is left and creates "
                     "the administrator, keeping the answers given.".format(self.install_dir, self.install_dir_flag()))

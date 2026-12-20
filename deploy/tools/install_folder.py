@@ -1,5 +1,6 @@
 """The folder an installation goes into: the words that refuse one the installer can't use, before any question,
 download or file (INST-U-017)."""
+import errno
 import os
 from pathlib import Path
 import re
@@ -18,8 +19,13 @@ def unusable(folder):
             continue
         except PermissionError:
             return "This account can't look into {}. {}".format(place.parent, CHOOSE)
-        if not place.is_dir():
-            return "{} is a file, not a folder. {}".format(place, CHOOSE)
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                continue  # below a link that leads to itself, which is found next
+            raise
+        if not os.path.isdir(place):
+            return "{} is {}. {}".format(
+                place, "a link that leads to no folder" if place.is_symlink() else "a file, not a folder", CHOOSE)
         needed = os.X_OK if place == folder else os.W_OK | os.X_OK
         if not os.access(place, needed):
             return "This account can't {} {}. {}".format(
