@@ -52,6 +52,9 @@ class Capture(unittest.TestCase):
         cmd = tuple(command)
         self.commands.append(cmd)
         if cmd == self.exec + ("pg_dump", "-U", "tqa", "-d", "gateway", "--format=custom"):
+            if self.failure == "disk":
+                dest.write(DUMP[:5])
+                raise OSError(28, "disk full")
             if self.failure == "writer":
                 raise StepFailed("hidden-writer")
             dest.write(DUMP[:5] if self.failure == "truncated" else DUMP)
@@ -96,7 +99,7 @@ class Capture(unittest.TestCase):
             path.write_bytes(self.payload[path.name])
 
     def test_inst_u_035_must_read_the_dump_before_publication(self):
-        for self.failure in ("writer", "truncated", "reader", "full"):
+        for self.failure in ("writer", "truncated", "reader", "disk", "full"):
             with self.subTest(failure=self.failure):
                 journal = self.journal()
                 with contextlib.ExitStack() as stack:
