@@ -104,9 +104,15 @@ pub(crate) async fn retention(state: &State) -> Result<u64, GatewayError> {
     .await?;
     let mut deleted = 0;
     for workspace in candidates {
-        // Checked again under the row lock: a task may have been bound since the list was read.
+        // Checked again under the row lock: a task may have been bound since the list was read. The row first, in a
+        // statement of its own, then the conditions in the next, which sees what was committed while it waited: a task
+        // made on it holds the row (bind's share lock) until its commit, and a lock alone changes no row version, so an
+        // UPDATE that waited for it would go on with what it read before (GW-I-538).
         let gone = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
             let mut transaction = state.pool.begin().await?;
+            sqlx::query!("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", workspace)
+                .fetch_optional(&mut *transaction)
+                .await?;
             let changed = sqlx::query!(
                 "UPDATE workspaces w SET state='deleted', updated_at=CURRENT_TIMESTAMP WHERE w.id=$1 AND w.state='ready' AND w.lease_conversation_id IS NULL AND COALESCE(w.last_used_at, w.created_at) < CURRENT_TIMESTAMP - make_interval(secs=>$2) AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.workspace_id=w.id AND c.state='active')",
                 workspace,

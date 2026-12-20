@@ -363,7 +363,15 @@ pub(super) async fn remove(
         .await?;
         // A helper's own copy goes with its task (GW-I-108), whichever delete removes the task: its own, its lead's,
         // or a retry of either. The purge removes the copy's files and row once the task is gone. A copy another task
-        // still works in is that task's person's now, and stays.
+        // still works in is that task's person's now, and stays. Its row first, in a statement of its own (after the
+        // task's, as every delete takes them), so that the next sees a task made on it meanwhile (GW-I-539).
+        sqlx::query!(
+            "SELECT w.id FROM workspaces w JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1 AND w.kind='helper_copy' \
+             FOR UPDATE OF w",
+            value
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
         sqlx::query!(
             "UPDATE workspaces w SET state='deleted',updated_at=CURRENT_TIMESTAMP \
              FROM conversations c JOIN agent_team_members m ON m.conversation_id=c.id \

@@ -189,3 +189,34 @@ pub async fn until_done_or_waiting(pool: &PgPool, done: &AtomicBool, count: i64)
     }
     Ok(())
 }
+
+/// A pool of the test's own, beside the gateway's: a hold of the test's and its looks at what waits never take the
+/// connections the requests and the gateway's sweeps wait in (a shared pool ran dry, and a look timed out).
+pub async fn side_pool(f: &super::support::Fixture) -> Result<PgPool, sqlx::Error> {
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await
+}
+
+/// Waits until a statement like one of `patterns` waits for a lock: the same request's statement before and after a
+/// change, so a test's wait holds on both.
+pub async fn until_one_waits(pool: &PgPool, patterns: &[&str]) -> TestResult {
+    let started = Instant::now();
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
+         AND wait_event_type = 'Lock' AND query LIKE ANY ($1))",
+    )
+    .bind(patterns)
+    .fetch_one(pool)
+    .await?
+    {
+        if started.elapsed() > DEADLINE {
+            return Err(
+                format!("no statement like one of {patterns:?} came to wait for a lock").into(),
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+}
