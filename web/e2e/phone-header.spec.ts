@@ -129,6 +129,11 @@ async function faults(
   const top = ["menu", "title", "state", "folder", "more"];
   const gone = (name: string) => whole && name === "title";
   const shown = Object.entries(parts).flatMap(([name, box]) => {
+    // From 768 px the side list is always on the screen, so the header has no menu button (decided on 20 Dec 2026).
+    if (name === "menu" && width >= 768) {
+      if (box && box.width > 1) found.push("a menu button at 768 px");
+      return [];
+    }
     if (!box) {
       found.push(`${name} is missing`);
       return [];
