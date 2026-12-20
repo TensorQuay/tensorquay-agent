@@ -650,6 +650,52 @@ async fn gw_i_498_a_desktop_taken_over_is_not_retired_at_its_lifetime_until_hand
     .await
 }
 
+// TEST: GW-I-498
+/// A message that waited through a Take over reaches the agent when the Desktop is handed back past its lifetime: the
+/// sandbox is retired, its replacement starts, and the message goes to it once.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_498_a_message_held_by_a_take_over_goes_on_when_handed_back_past_the_lifetime(
+    pool: PgPool,
+) -> TestResult {
+    use std::time::Duration;
+    const LIFETIME: &str = "[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400";
+    support::run_configured(pool, None, LIFETIME, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        desktop(f, &task.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        ran_and_reset(f, &mut runtime, &task.id, (1, "r-1"), true).await?;
+        let (mut page, _bridge) = taken_over(f, &task.id, &cookie).await?;
+        message(f, &task.id, &cookie, "while-held").await?;
+        not_retired(f, "taken over, within the lifetime").await?;
+        f.clock.advance(Duration::from_secs(61));
+        not_retired(f, "taken over, past its lifetime").await?;
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        tokio::time::timeout(DEADLINE * 4, async {
+            while f.backend.destroys.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .map_err(
+            |_| "handed back past its lifetime, the Desktop is never retired and the message waits",
+        )?;
+        f.forget_runtime(&task.id)?;
+        let mut replacement = f.runtime_for(&task.id).await?;
+        assert!(matches!(
+            replacement.action().await?,
+            tqa_types::ClientFrame::UserMessage { .. }
+        ));
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+    .await
+}
+
 /// A Desktop task and a second task on one workspace, made as the person does; the Desktop's sandbox holds the
 /// workspace, its run ended and its reset seen. Returns the workspace too.
 async fn desktop_holds_a_workspace(
@@ -750,6 +796,77 @@ async fn gw_i_499_a_desktop_taken_over_keeps_its_workspace_until_handed_back(
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;
         until_holder(&mut page, "none").await?;
+        gives_way(f, &second).await?;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+    .await
+}
+
+/// `workspace`'s lease ends `seconds` from now. Only a run sends heartbeats, so it ends 90 s after the holder's run did.
+async fn lease_ends_in(f: &Fixture, workspace: &str, seconds: f64) -> TestResult {
+    sqlx::query(
+        "UPDATE workspaces SET lease_expires_at=CURRENT_TIMESTAMP+make_interval(secs=>$2) WHERE id=$1",
+    )
+    .bind(Uuid::parse_str(workspace)?)
+    .bind(seconds)
+    .execute(&f.pool)
+    .await?;
+    Ok(())
+}
+
+// TEST: GW-I-499
+/// Nor once its lease has run out, which is the ordinary case: a Take over outlasts the 90 s after the run's end, and a
+/// Desktop with no run sends no heartbeats. The person holds its screen, so it isn't dead; handed back, it gives way.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_499_a_desktop_taken_over_keeps_its_workspace_after_its_lease_ran_out(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (workspace, first, _runtime, second, cookie) = desktop_holds_a_workspace(f).await?;
+        let (mut page, _bridge) = taken_over(f, &first, &cookie).await?;
+        lease_ends_in(f, &workspace, -1.0).await?;
+        message(f, &second, &cookie, "second").await?;
+        keeps_its_place(f, &second, "taken over, its lease run out").await?;
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        gives_way(f, &second).await?;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-499
+/// What the person wrote to the Desktop's own task during a long Take over goes first at the hand-back, before the other
+/// task that waits: the lease is kept while they hold the screen, so the task isn't taken for dead with its turn.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_499_a_message_held_through_a_long_take_over_goes_before_the_task_that_waits(
+    pool: PgPool,
+) -> TestResult {
+    const LEASE: &str = "[workspaces]\nlease_ttl_seconds=10";
+    support::run_configured(pool, None, LEASE, async |f| {
+        let (workspace, first, mut runtime, second, cookie) = desktop_holds_a_workspace(f).await?;
+        // As the run's last heartbeat leaves it: a new sandbox's first lease is longer, for its start.
+        lease_ends_in(f, &workspace, 10.0).await?;
+        let (mut page, _bridge) = taken_over(f, &first, &cookie).await?;
+        message(f, &first, &cookie, "its-own").await?;
+        // Past that lease by the clock: only the gateway can have renewed it.
+        tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+        message(f, &second, &cookie, "second").await?;
+        keeps_its_place(f, &second, "taken over for longer than the lease").await?;
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        keeps_its_place(f, &second, "its own message goes first").await?;
+        assert!(matches!(
+            runtime.action().await?,
+            tqa_types::ClientFrame::UserMessage { .. }
+        ));
+        ran_and_reset(f, &mut runtime, &first, (3, "r-2"), true).await?;
         gives_way(f, &second).await?;
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
         Ok(())
