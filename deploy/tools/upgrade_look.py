@@ -16,6 +16,11 @@ def require(condition, message):
         raise Refused(message)
 
 
+def same_path(value, expected):
+    path = Path(value or "")
+    return path.is_absolute() and path.resolve() == expected.resolve()
+
+
 def config(system, folder):
     env = {}
     for line in system.read(folder / "compose.env").splitlines():
@@ -23,7 +28,7 @@ def config(system, folder):
         if name in ("TQA_INSTALL_DIR", "COMPOSE_PROJECT_NAME", "TQA_GATEWAY_IMAGE", "TQA_WEB_IMAGE", "TQA_HTTP_PORT"):
             require(name not in env, f"Keep exactly one {name} in compose.env.")
             env[name] = value
-    require(env.get("TQA_INSTALL_DIR") == str(folder), "Check TQA_INSTALL_DIR in compose.env and --install-dir.")
+    require(same_path(env.get("TQA_INSTALL_DIR"), folder), "Check TQA_INSTALL_DIR in compose.env and --install-dir.")
     text = system.read(folder / "gateway.toml")
     require(not re.search(r"(?m)^\s*\[\s*firecracker\b", text), "For microVMs follow deploy/firecracker/README.md.")
     require(not re.search(r"(?m)^[^#\n]*\bbuiltin_images\b", text),
@@ -41,17 +46,19 @@ def stack(system, folder, project):
     ids = system.run("docker", "ps", "-q", "--filter", "label=" + LABEL + "project").split()
     require(ids, "No running installation. Check Docker and --install-dir.")
     services, files, others = {}, set(), set()
-    env = str(folder / "compose.env")
+    env = folder / "compose.env"
     for item in json.loads(system.run("docker", "container", "inspect", *ids)):
         labels = item["Config"]["Labels"]
         owner, name = labels[LABEL + "project"], labels.get(LABEL + "service")
         source = labels.get(LABEL + "project.environment_file", "")
         if owner != project:
-            require(env not in source.split(","), "Another project claims this folder. Check COMPOSE_PROJECT_NAME.")
+            require(not any(same_path(p, env) for p in source.split(",")),
+                    "Another project claims this folder. Check COMPOSE_PROJECT_NAME.")
             if name == "gateway" and source.endswith("compose.env") and re.fullmatch(r"[a-z0-9_-]+", owner):
                 others.add(owner)
             continue
-        require(source == env, "Check that the project uses only this folder's compose.env.")
+        require("," not in source and same_path(source, env),
+                "Check that the project uses only this folder's compose.env.")
         files.update(labels.get(LABEL + "project.config_files", "").split(","))
         require(name not in services, "Resolve duplicate services in this project.")
         services[name] = item
@@ -61,10 +68,10 @@ def stack(system, folder, project):
     gateway = services["gateway"]
     mounts = {m["Destination"]: m["Source"] for m in gateway["Mounts"]}
     for name in ("gateway.toml", "models.toml"):
-        require(mounts.get("/etc/tqa/" + name) == str(folder / name), "Check the gateway mounts and --install-dir.")
+        require(same_path(mounts.get("/etc/tqa/" + name), folder / name), "Check the gateway mounts and --install-dir.")
     if others:
         print("Other installations:", ", ".join(sorted(others)), "use shared tqa-runtime:* tags at their next start.")
-    return services, ["docker", "compose", "-p", project, "--env-file", env, "-f", files.pop()]
+    return services, ["docker", "compose", "-p", project, "--env-file", str(env), "-f", files.pop()]
 
 
 def networks(system, folder, project, settings):
@@ -100,8 +107,13 @@ def releases(system, services, env, args):
     ref = env["TQA_GATEWAY_IMAGE"]
     gateway = image(system, ref, "gateway", services["gateway"]["Image"])
     repository = re.sub(r":[^/]+$", "", ref.split("@")[0])
-    known = {tag.rsplit(":", 1)[1] for tag in gateway.get("RepoTags") or []
-             if re.fullmatch(re.escape(repository) + ":" + VERSION, tag)}
+    # A bare image ID selects the image, without restricting its release tags to one repository.
+    by_id = re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}", ref)
+    known = set()
+    for tag in gateway.get("RepoTags") or []:
+        name, _, version = tag.rpartition(":")
+        if (by_id or name == repository) and re.fullmatch(VERSION, version):
+            known.add(version)
     source = args.source or (next(iter(known)) if len(known) == 1 else "")
     require(re.fullmatch(VERSION, source), "Cannot identify the running release. Supply --from VERSION.")
     require(not known or source in known, "The image and --from conflict. Check the running gateway.")
@@ -110,7 +122,7 @@ def releases(system, services, env, args):
     require(not system.run("git", "--no-optional-locks", "status", "--porcelain"), "Use a clean release checkout.")
     target = tags[0]
     print("Running:", source, "Target:", target)
-    require(tuple(map(int, source.split("."))) <= tuple(map(int, target.split("."))), "Use --back for an older release.")
+    require(tuple(map(int, source.split("."))) <= tuple(map(int, target.split("."))), "For an older release see deploy/README.md, To go back.")
     if source.split(".")[0] != target.split(".")[0]:
         log = system.read(system.repository / "CHANGELOG.md")
         entry = re.search(r"(?ms)^## " + re.escape(target) + r"\b(.*?)(?=^## |\Z)", log)
@@ -125,6 +137,15 @@ def releases(system, services, env, args):
     return source, target, old
 
 
+def amount(size, *, required=False):
+    if size < 1_000_000:
+        return f"{size:,} bytes"
+    scale, unit = (1_000_000_000, "GB") if size >= 1_000_000_000 else (1_000_000, "MB")
+    # Round requirements up and available space down. Compare exact byte counts below.
+    hundredths = (100 * size + (scale - 1 if required else 0)) // scale
+    return f"{hundredths // 100:,}.{hundredths % 100:02} {unit}"
+
+
 def database(system, compose, postgres, old, backup):
     def pin(text):
         match = re.search(r"(?m)^\s*image:\s*(postgres:(\d+)[^\s@]*@sha256:[0-9a-f]{64})\s*$", text)
@@ -136,8 +157,8 @@ def database(system, compose, postgres, old, backup):
     command = (compose + ["exec", "-T", "postgres"] if Path(compose[-1]).is_file()
                else ["docker", "exec", postgres["Id"]])
     sql = ("SHOW server_version; SHOW server_version_num; SELECT pg_database_size('gateway'), "
-           "EXISTS (SELECT FROM workspaces WHERE state='forking'); SELECT name,image FROM templates "
-           "WHERE name IN ('workstation','desktop') AND last_set_by='builtin'")
+           "EXISTS (SELECT FROM workspaces WHERE state='forking'); SELECT name,image,customised_builtin FROM templates "
+           "WHERE name IN ('workstation','desktop') AND (last_set_by='builtin' OR customised_builtin)")
     try:
         version, number, row, *templates = system.run(*command, "psql", "-XAt", "-U", "tqa", "-d", "gateway",
                                                      "-c", sql).splitlines()
@@ -151,15 +172,19 @@ def database(system, compose, postgres, old, backup):
     require(copying == "f", "Wait for the workspace copy to finish.")
     size, volume = int(size), int(df.splitlines()[-1].split()[-3]) * 1024
     free, host_device = system.space(backup)
-    print("Database:", size, "bytes. Backup free:", free, "bytes. Volume free:", volume, "bytes.")
+    print(f"Database: {amount(size)}. Backup free: {amount(free)}. Volume free: {amount(volume)}.")
     needed = (11 * size + 9) // 10 * (2 if device == host_device else 1)
-    require(free >= needed, "Free space in the backup folder or choose --backup-dir.")
-    require(volume >= needed, "Free space on the database volume.")
+    minimum = amount(needed, required=True)
+    require(free >= needed, f"The backup folder needs {minimum} free. Free space or choose --backup-dir.")
+    require(volume >= needed, f"The database volume needs {minimum} free. Free space and retry.")
     found = set()
     for row in templates:
-        name, ref = row.split("|")
-        labels = image(system, ref, name)["Config"].get("Labels") or {}
-        require(labels.get("org.tensorquay.environment") == name, "Check the registered environment images.")
+        name, ref, edited = row.split("|")
+        if edited == "t":
+            print(f"{name.title()} was edited and keeps its own image.")
+        else:
+            labels = image(system, ref, name)["Config"].get("Labels") or {}
+            require(labels.get("org.tensorquay.environment") == name, "Check the registered environment images.")
         found.add(name)
     return found
 

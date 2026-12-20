@@ -110,6 +110,8 @@ def preview(options, backup):
 
 
 def main(argv=None, system=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     system = system or System(ROOT)
     parser = Arguments(prog="deploy/upgrade.sh", allow_abbrev=False,
                        description="Check an installation or preview the upgrade. No changes yet.")
@@ -129,7 +131,8 @@ def main(argv=None, system=None):
         backup = args.backup_dir.expanduser().resolve()
         require(folder.is_dir(), "No installation here. Check --install-dir.")
         with system.locked(folder, os.O_RDONLY | os.O_DIRECTORY):
-            require(not os.path.lexists(folder / ".tqa-upgrade.json"), "Resolve the unfinished upgrade first.")
+            require(not os.path.lexists(folder / ".tqa-upgrade.json"),
+                    "Resolve the unfinished upgrade recorded in .tqa-upgrade.json first.")
             system.prerequisites()
             current, target, options = discover(system, folder, backup, args)
             if current == target:
@@ -137,8 +140,9 @@ def main(argv=None, system=None):
             elif args.dry_run:
                 preview(options, backup)
             elif not args.check:
-                require(args.yes or sys.stdin.isatty(), "No terminal for confirmation. Use --yes or --dry-run.")
-                raise Refused("This release only previews upgrades. Use --check or --dry-run.")
+                message = "This release only previews upgrades. Use --check or --dry-run."
+                require(args.yes or sys.stdin.isatty(), "No terminal for confirmation. " + message)
+                raise Refused(message)
         return 0
     except (Refused, StepFailed) as error:
         message = str(error)

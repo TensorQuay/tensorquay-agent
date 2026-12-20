@@ -54,7 +54,8 @@ For a newer release, a request to make changes exits 2 until the upgrade step is
 2. Inspect containers by the labels `com.docker.compose.project`, `com.docker.compose.project.environment_file`,
    `com.docker.compose.project.config_files` and `com.docker.compose.service`. Match the one absolute
    `compose.env`, its configured folder, the gateway's actual binds and the project's services. Reject missing,
-   ambiguous or crossed ownership, including multiple env files. Never guess names. Find the project's network
+   ambiguous or crossed ownership, including multiple env files. Check the file count before resolving paths.
+   Compare both sides of each folder, env file and bind path after resolving symlinks. Never guess names. Find the project's network
    with `com.docker.compose.network=sandboxes` and read its `tqa.instance`. Count running containers with that
    value and a task's `tqa.conversation` label. Ignore helpers. Refuse ambiguous network ownership.
 3. Every Compose invocation passes `-p PROJECT --env-file ABSOLUTE_ENV` and one `-f` per file in order, even for
@@ -65,7 +66,8 @@ For a newer release, a request to make changes exits 2 until the upgrade step is
 4. For a forward upgrade, compare the container `.Image` IDs of gateway and web with the IDs obtained by
    resolving both `compose.env` references locally.
    Refuse any mismatch. Read the unique release in the running gateway image's `RepoTags` for its repository.
-   If absent or ambiguous, require `--from VERSION`. It can disambiguate an unknown version only. Compare numeric
+   For an image ID with no repository, use the distinct release versions across all its tags.
+   If absent or ambiguous, require `--from VERSION`. A supplied version must match any available evidence. Compare numeric
    major, minor and patch components with the exact release tag at HEAD. Refuse an untagged or modified release,
    a downgrade (point to `--back`) or conflicting evidence. Equal gives “Already on …” and 0 without pulling.
    Minor and patch releases upgrade in place. On a major change quote that release's **Upgrade notes** and
@@ -73,7 +75,10 @@ For a newer release, a request to make changes exits 2 until the upgrade step is
    the operator to the guide and stop.
 5. Recognise Minimal from the configured runtime, Workstation and Desktop from registered images and their
    built-in labels, and the test model from its route and the image attached to this project's control network.
-   A shared tag alone proves nothing about this install. Apply `--workstation`, `--no-workstation`, `--desktop`
+   A shared tag alone proves nothing about this install. Count edited Workstation and Desktop
+   when choosing which bases to pull by default. This makes the new bases available for rebuilding. Report
+   each edited environment by name even when its base is excluded. It keeps its own image.
+   Apply `--workstation`, `--no-workstation`, `--desktop`
    and `--fake-model` before reporting the plan. Desktop includes Workstation. Reject conflicting flags.
    Pass only the positive selections to `deploy/pull-images.sh`. Pulling the test model updates its alias.
    Its separate running container keeps its image until recreated. Say so. Name other projects on the engine and warn
@@ -86,6 +91,8 @@ For a newer release, a request to make changes exits 2 until the upgrade step is
    service, available space on its data volume there, and space at the backup parent on the host. Require
    `ceil(1.1 × database bytes)` at each destination, adding the reservations on a shared filesystem. Recheck
    before use. Refuse an active workspace copy (`workspaces.state = 'forking'`) and check again after the stop.
+   Show decimal MB or GB and the required amount on refusal. Compare exact bytes and round requirements up
+   for display. Flush each report line so a piped refusal follows the report.
    Describe the pause and the tasks at risk before asking to proceed.
 
 ### Which Compose file goes into the backup? (Question 1)
