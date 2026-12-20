@@ -14,8 +14,10 @@ TASK = "01a11659-8e25-7654-8f88-57a661328c41"
 ENV = {"TQA_SANDBOX_NETWORK": "tqa-sandboxes-test", "TQA_TEST_DEADLINE_SCALE": "1"}
 
 
-def wait_for(path, seconds=5):
-    limit = time.monotonic() + seconds
+def wait_for(path, seconds=30):
+    """The marker's text, once the killer wrote it. The bound is only ever reached on a failure, so it is generous, and
+    scaled as the harness's deadlines are (TQA_TEST_DEADLINE_SCALE)."""
+    limit = time.monotonic() + seconds * recovery.scale(os.environ)
     while not path.exists():
         if time.monotonic() > limit:
             raise AssertionError("no {}".format(path.name))
