@@ -39,8 +39,10 @@ class FullDisk(Case):
         code, out, _ = self.run_installer(self.yes(), system=LoggedSystem(migration_failed(
             reason="a newer release made it")))
         self.assertEqual(code, 3, out.text)
-        self.assertIn('A newer release made this database: restore the backup taken before that upgrade, as "To go '
-                      'back" under "Upgrading to a new release" in deploy/README.md says.', out.text)
+        # Both ways, the safe one first.
+        self.assertIn('A newer release made this database: start the newer release again, or restore the backup made '
+                      'before the upgrade, as "To go back" under "Upgrading to a new release" in deploy/README.md says.',
+                      out.text)
         self.assertNotIn("disk is full", out.text)
 
     def test_a_record_that_doesn_t_match_is_not_a_newer_release_s(self):
