@@ -46,7 +46,8 @@ class MigrationsCut(Case):
         self.assertNotIn("set-up didn't finish in time", out.text)
 
     def test_the_gateway_still_says_both_parts_of_the_words_the_installer_looks_for(self):
-        # A change of the gateway's words (F43's bound included) would make the installer say the generic line unseen.
+        # A change of the gateway's words (the migrations' bound included) would make the installer say the generic
+        # line unseen.
         self.assertEqual(install.MIGRATIONS_CUT, "a start-up step timed out (step database migrations)")
         sources = "".join(path.read_text() for path in (ROOT / "crates" / "tqa-gateway" / "src").rglob("*.rs"))
         self.assertIn('tracing::error!(step, "a start-up step timed out")', sources)
