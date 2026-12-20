@@ -51,10 +51,18 @@ def diagnostics(plan):
         safe = shell.redact(raw, os.environ, extra=sensitive)
         known = ("connection refused", "permission denied", "no space left on device", "migration failed",
                  "invalid configuration", "address already in use", "no such file or directory", "out of memory")
-        lines = [next((word for word in known if word in line.lower()), "[details withheld]")
-                 for line in safe.splitlines()[-40:]]
-        for line in lines:
-            print("Gateway:", line)
+        reported = set()
+        withheld = 0
+        for line in safe.lower().splitlines()[-40:]:
+            matches = [phrase for phrase in known if phrase in line]
+            if not matches:
+                withheld += 1
+            for phrase in matches:
+                if phrase not in reported:
+                    print("Gateway:", phrase)
+                    reported.add(phrase)
+        if withheld:
+            print("Gateway:", withheld, "line withheld." if withheld == 1 else "lines withheld.")
     except FAILED:
         print("Gateway logs are unavailable.")
 

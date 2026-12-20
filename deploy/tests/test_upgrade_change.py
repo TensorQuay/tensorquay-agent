@@ -186,6 +186,25 @@ class Change(Fixture):
         self.assertEqual(["pull", "check"], h.order)
         self.original(h)
 
+    def test_inst_u_045_summarise_gateway_logs_without_repeating_or_disclosing_lines(self):
+        refused = "Connection refused " + PRIVATE
+        both = "CONNECTION REFUSED and permission denied " + PRIVATE
+        cases = [
+            ([PRIVATE] * 40, ["40 lines withheld."]),
+            ([refused, both, refused] + [PRIVATE] * 37,
+             ["connection refused", "permission denied", "37 lines withheld."]),
+            ([PRIVATE, both], ["connection refused", "permission denied", "1 line withheld."]),
+            ([refused] * 40, ["connection refused"]),
+        ]
+        for logs, expected in cases:
+            with self.subTest(expected=expected):
+                h = self.host("check")
+                h.commands[h.compose + ("logs", "--no-color", "--tail", "40", "gateway")] = "\n".join(logs)
+                text = self.invoke(h, 3)
+                self.assertEqual([line for line in text.splitlines() if line.startswith("Gateway:")],
+                                 ["Gateway: " + message for message in expected])
+                self.original(h)
+
     def test_inst_u_037_keep_diagnosis_without_the_file_value(self):
         h = self.host()
         run = h.run
