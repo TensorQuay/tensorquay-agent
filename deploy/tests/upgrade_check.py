@@ -239,6 +239,7 @@ def main():
         restored, _ = check.teardown()
         check.say("Shared image tags restored: " + str(restored))
         require(restored, "engine tags not restored")
+        require(not check.scratch.exists(), "the test installation was not removed")
 
 
 if __name__ == "__main__":
