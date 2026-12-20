@@ -7,6 +7,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
+  moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
+  pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
