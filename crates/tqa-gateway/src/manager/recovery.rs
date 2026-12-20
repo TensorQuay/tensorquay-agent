@@ -302,6 +302,10 @@ impl SandboxManager {
         tracing::warn!(conversation_id = %id, "the VM host died before its runtime registered; starting it once more");
         self.clear_lost(slot, dead).await?;
         self.reset_record(crate::conversations::uuid(id)?).await?;
+        // A new sandbox: no age to take over, and no turn among the overdue to hold.
+        slot.adopted
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.overdue()?.done(id);
         self.ensure_for(id, super::Create::StartAgain).await
     }
 
@@ -412,6 +416,9 @@ impl SandboxManager {
             .into_iter()
             .map(|record| (found(&record, &live, &unlisted), record))
             .partition(|(found, _)| !matches!(found, Found::Gone));
+        // Before the overdue are read: a Desktop held at the stop isn't one of them.
+        self.restart_held_at_the_stop().await?;
+        self.line_up_overdue(&known).await?;
         for (found, record) in known.into_iter().chain(gone) {
             self.reconcile_record(found, &record).await?;
         }
@@ -426,6 +433,80 @@ impl SandboxManager {
             }
         }
         Ok(())
+    }
+
+    /// The sandboxes that run past their lifetime with work going, a run or a watcher: they stand in a line before any
+    /// worker starts, oldest first by the database's clock. An idle one doesn't, and goes at once.
+    async fn line_up_overdue(&self, known: &[(Found, Record)]) -> Result<(), GatewayError> {
+        let lifetime = self.services.settings.current().limits.max_lifetime_seconds;
+        let rows = self
+            .bounded(async {
+                Ok(sqlx::query!(
+                    "SELECT s.conversation_id,COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'),false) AS \"working!\" FROM sandbox_instances s WHERE s.started_at<=CURRENT_TIMESTAMP-make_interval(secs=>COALESCE(s.max_lifetime_seconds,$1)::float8) ORDER BY s.started_at,s.conversation_id",
+                    i32::try_from(lifetime).map_err(|_| GatewayError::StoreUnavailable)?
+                )
+                .fetch_all(&self.services.pool)
+                .await?)
+            })
+            .await?;
+        let mut line = Vec::new();
+        for row in rows {
+            let runs = known.iter().any(|(found, record)| {
+                record.conversation_id == row.conversation_id && matches!(found, Found::Running(_))
+            });
+            if runs
+                && (row.working
+                    || crate::watchers::watching(&self.services.pool, row.conversation_id).await?)
+            {
+                line.push(
+                    row.conversation_id
+                        .to_string()
+                        .parse()
+                        .map_err(|_| GatewayError::StoreUnavailable)?,
+                );
+            }
+        }
+        if !line.is_empty() {
+            tracing::info!(
+                count = line.len(),
+                "sandboxes at work are past their lifetime; they are replaced one at a time"
+            );
+        }
+        self.overdue()?.line_up(line);
+        Ok(())
+    }
+
+    /// The Desktops whose screen a person held when the gateway stopped (the latest of their Take overs has no hand-back
+    /// yet; the start records one later, [`crate::screen::hand_back_at_start`]) count their lifetime from this start, in
+    /// their records: the stop ended the Take over, as it ended the page's connection, and the Desktop stays for the
+    /// person to take over again (ADR-0039 section 6), also across a later restart that finds it handed back (GW-I-524,
+    /// GW-I-543). Its runtime's credential keeps its time, so the host keys CA it gets is the same.
+    async fn restart_held_at_the_stop(&self) -> Result<(), GatewayError> {
+        let restarted = self
+            .bounded(async {
+                Ok(sqlx::query!(
+                    "UPDATE sandbox_instances s SET started_at=CURRENT_TIMESTAMP WHERE (SELECT n.kind FROM screen_notices n WHERE n.conversation_id=s.conversation_id AND n.kind IN ('screen.taken_over','screen.handed_back') ORDER BY n.at DESC,n.id DESC LIMIT 1)='screen.taken_over'"
+                )
+                .execute(&self.services.pool)
+                .await?
+                .rows_affected())
+            })
+            .await?;
+        if restarted > 0 {
+            tracing::info!(
+                count = restarted,
+                "Desktops held at the stop count their lifetime from this start"
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn overdue(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, super::overdue::Overdue>, GatewayError> {
+        self.overdue
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)
     }
 
     /// One record at the start, by what became of its sandbox.
@@ -446,7 +527,13 @@ impl SandboxManager {
                 return Ok(());
             }
             Found::Retiring => return self.finish_retirement(&id, sandbox).await,
-            Found::Running(handle) => (self.slot_of_running(&id)?, Some(handle)),
+            Found::Running(handle) => {
+                let slot = self.slot_of_running(&id)?;
+                // Its worker takes the sandbox's age from its record (a Desktop held at the stop: from this start).
+                slot.adopted
+                    .store(true, std::sync::atomic::Ordering::Release);
+                (slot, Some(handle))
+            }
             Found::Gone => {
                 // Gone across the restart: its running watchers went with it (GW-I-428).
                 let end = crate::watchers::SandboxEnd::Restart;

@@ -15,6 +15,7 @@ mod live_quota;
 mod live_usage;
 mod losses;
 mod networks;
+mod overdue;
 mod recovery;
 mod sampler;
 pub(crate) use sampler::Usage;
@@ -182,6 +183,8 @@ struct Slot {
     lifecycle: Semaphore,
     notify: Notify,
     running: AtomicBool,
+    // Set when the gateway's start found the sandbox running; its worker then takes the sandbox's age from its record.
+    adopted: AtomicBool,
     // Set by an environment switch; the worker retires the sandbox at its next pass.
     switch: AtomicBool,
     // Why the switch was asked for (a hand-over, an eviction, an environment change), for the teardown's log line.
@@ -211,6 +214,7 @@ impl Slot {
             lifecycle: Semaphore::new(1),
             notify: Notify::new(),
             running: AtomicBool::new(false),
+            adopted: AtomicBool::new(false),
             switch: AtomicBool::new(false),
             switch_reason: Mutex::new(Teardown::EnvironmentSwitch),
             refused: std::sync::atomic::AtomicU8::new(0),
@@ -342,6 +346,8 @@ pub struct SandboxManager {
     backend: Backend,
     services: Services,
     slots: Mutex<HashMap<ConversationId, Arc<Slot>>>,
+    /// The sandboxes at work that this start found past their lifetime: they go one at a time.
+    overdue: Mutex<overdue::Overdue>,
     admission: admission::Queue,
     networks: networks::Sweeper,
     // At most this many live workspace measurements at once, gateway-wide.
@@ -384,6 +390,7 @@ impl SandboxManager {
             backend,
             services,
             slots: Mutex::new(HashMap::new()),
+            overdue: Mutex::new(overdue::Overdue::default()),
             admission: admission::Queue::default(),
             networks: networks::Sweeper::default(),
             measurements: Arc::new(Semaphore::new(live_quota::CONCURRENT_MEASUREMENTS)),

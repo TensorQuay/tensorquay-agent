@@ -30,6 +30,9 @@ pub(super) struct Idle {
     active: Option<RunId>,
     since: std::time::Duration,
     started: std::time::Duration,
+    /// How old the sandbox was when this worker took it over from an earlier gateway's. Kept beside `started`, as the
+    /// clock begins with the gateway: an age taken off it would stop at its zero.
+    before: std::time::Duration,
     /// The lifetime the sandbox was admitted with, once a pass has read it.
     cap: Option<std::time::Duration>,
     /// This worker's replacements of a sandbox that stopped unexpectedly.
@@ -55,6 +58,7 @@ impl Idle {
             active: None,
             since: clock.now(),
             started: clock.now(),
+            before: std::time::Duration::ZERO,
             cap: None,
             losses: super::losses::Losses::default(),
             watching: std::collections::BTreeSet::new(),
@@ -165,14 +169,28 @@ impl Idle {
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.
     pub fn started_now(&mut self) {
         self.started = self.clock.now();
+        self.before = std::time::Duration::ZERO;
         self.cap = None;
         self.watching.clear();
     }
 
+    /// The sandbox was found running at the gateway's start, `age` old. One past its lifetime reaches it now: a busy one
+    /// gets the whole grace, and it takes no new work from this worker's first pass on.
+    pub fn adopted(&mut self, age: std::time::Duration, lifetime: std::time::Duration) {
+        self.started = self.clock.now();
+        self.before = age.min(lifetime);
+        self.cap = Some(lifetime);
+    }
+
+    /// The sandbox's age, across restarts of the gateway.
+    fn age(&self) -> std::time::Duration {
+        self.before
+            .saturating_add(self.clock.now().saturating_sub(self.started))
+    }
+
     /// Whether the last lifetime check found the sandbox past its cap (it then takes no new work).
     pub fn past_lifetime(&self) -> bool {
-        self.cap
-            .is_some_and(|cap| self.clock.now().saturating_sub(self.started) >= cap)
+        self.cap.is_some_and(|cap| self.age() >= cap)
     }
 
     /// Where the sandbox stands against its max lifetime (ARCHITECTURE §4.4, reaper rule 1), measured from its start.
@@ -184,7 +202,7 @@ impl Idle {
         if self.held {
             return Lifetime::Within;
         }
-        let age = self.clock.now().saturating_sub(self.started);
+        let age = self.age();
         if age < lifetime {
             return Lifetime::Within;
         }

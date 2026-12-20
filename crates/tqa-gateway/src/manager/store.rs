@@ -24,7 +24,7 @@ pub(crate) enum Admission {
 impl SandboxManager {
     pub(super) async fn reset_record(&self, id: Uuid) -> Result<(), GatewayError> {
         self.bounded(async {
-            sqlx::query!("UPDATE sandbox_instances SET sandbox_id=NULL,phase='starting',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1", id)
+            sqlx::query!("UPDATE sandbox_instances SET sandbox_id=NULL,phase='starting',started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1", id)
                 .execute(&self.services.pool).await?;
             Ok(())
         }).await

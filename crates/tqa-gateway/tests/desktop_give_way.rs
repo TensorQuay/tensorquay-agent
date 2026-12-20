@@ -6,34 +6,24 @@
 //! giving way unasked; an administrator's Stop takes an idle desktop that may hold a sign-in, and is refused only while
 //! a person holds its screen. GW-I-499: nor does a Desktop taken over hand its workspace's lease to another task of
 //! that workspace; deleting the workspace, its owner's own act, still retires it.
+#[path = "support/held_desktop.rs"]
+mod held_desktop;
 #[path = "support/fixture.rs"]
 mod support;
 
 use std::sync::atomic::Ordering;
 
 use futures::SinkExt;
+use held_desktop::{bridge, desktop, taken_over, until_holder, viewer};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{DEADLINE, Fixture, TestResult};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use tokio_tungstenite::tungstenite::Message;
 use tqa_types::{ConversationId, Event, ServerFrame};
 use uuid::Uuid;
 
 const CONFIG: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=1";
-
-/// A Desktop template, and `conversation` bound to it.
-async fn desktop(f: &Fixture, conversation: &ConversationId) -> TestResult {
-    sqlx::query("INSERT INTO templates (name,display_name,image,capabilities,is_default,version,last_set_by) VALUES ('desktop','Desktop',$1,'{shell,browser,desktop}',false,1,'admin') ON CONFLICT (name) DO NOTHING")
-        .bind(format!("sha256:{}", "4".repeat(64)))
-        .execute(&f.pool)
-        .await?;
-    sqlx::query("UPDATE conversations SET template='desktop' WHERE id=$1")
-        .bind(Uuid::parse_str(conversation.as_str())?)
-        .execute(&f.pool)
-        .await?;
-    Ok(())
-}
 
 /// One run event at `seq`, waited for: frames on the link are handled in order, so what was sent before it is too.
 async fn event(
@@ -307,66 +297,6 @@ async fn gw_i_305_a_running_or_pinned_desktop_or_a_failed_reset_keeps_its_place(
         gives_way(f, &second).await
     })
     .await
-}
-
-type Socket =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-/// The task's screen, opened as its page does.
-async fn viewer(
-    f: &Fixture,
-    id: &ConversationId,
-    cookie: &str,
-) -> Result<Socket, Box<dyn std::error::Error>> {
-    let mut request = f
-        .url(&format!("/api/v1/conversations/{id}/screen"))
-        .replacen("http:", "ws:", 1)
-        .into_client_request()?;
-    request.headers_mut().insert("cookie", cookie.parse()?);
-    request.headers_mut().insert("origin", f.origin().parse()?);
-    Ok(tokio_tungstenite::connect_async(request).await?.0)
-}
-
-/// The runtime's bridge dial for the task's screen.
-async fn bridge(f: &Fixture, id: &ConversationId) -> Result<Socket, Box<dyn std::error::Error>> {
-    use secrecy::ExposeSecret;
-    let token = f.backend.token(id).ok_or("a runtime token")?;
-    let mut request = f
-        .url("/runtime/screen")
-        .replacen("http:", "ws:", 1)
-        .into_client_request()?;
-    request.headers_mut().insert(
-        "authorization",
-        format!("Bearer {}", token.expose_secret()).parse()?,
-    );
-    Ok(
-        tokio::time::timeout(DEADLINE * 4, tokio_tungstenite::connect_async(request))
-            .await??
-            .0,
-    )
-}
-
-/// Reads control frames until one names `holder`.
-async fn until_holder(page: &mut Socket, holder: &str) -> TestResult {
-    use futures::StreamExt;
-    tokio::time::timeout(DEADLINE * 4, async {
-        while let Some(message) = page.next().await {
-            if names_holder(&message?, holder)? {
-                return Ok(());
-            }
-        }
-        Err::<(), Box<dyn std::error::Error>>("the screen closed".into())
-    })
-    .await?
-}
-
-/// Whether `message` is a control frame naming `holder`.
-fn names_holder(message: &Message, holder: &str) -> Result<bool, Box<dyn std::error::Error>> {
-    let Message::Text(text) = message else {
-        return Ok(false);
-    };
-    let value: serde_json::Value = serde_json::from_str(text)?;
-    Ok(value["type"] == "control" && value["holder"] == holder)
 }
 
 // TEST: GW-I-308
@@ -756,20 +686,6 @@ async fn desktop_holds_a_workspace(
     let mut runtime = f.runtime_for(&first).await?;
     ran_and_reset(f, &mut runtime, &first, (1, "r-1"), true).await?;
     Ok((workspace, first, runtime, second, cookie))
-}
-
-/// The person takes over `id`'s screen: the page that holds it, and the runtime's bridge, kept open by the caller.
-async fn taken_over(
-    f: &Fixture,
-    id: &ConversationId,
-    cookie: &str,
-) -> Result<(Socket, Socket), Box<dyn std::error::Error>> {
-    let mut page = viewer(f, id, cookie).await?;
-    let bridge = bridge(f, id).await?;
-    page.send(Message::Text(r#"{"type":"take_over"}"#.into()))
-        .await?;
-    until_holder(&mut page, "you").await?;
-    Ok((page, bridge))
 }
 
 // TEST: GW-I-499

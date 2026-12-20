@@ -120,20 +120,34 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
 /// The viewer is gone: when it held the screen, Take over ends (`socket_closed`) and the held turns may start.
 async fn leave(state: &Arc<State>, user: &User, id: &ConversationId, viewer: ViewerId) {
     let held = SCREENS
-        .with(id, |screen| screen.close(viewer, Instant::now()))
+        .with(id, |screen| {
+            let noticed = screen.take_notice(viewer);
+            screen
+                .close(viewer, Instant::now())
+                .map(|held| (held, noticed))
+        })
         .flatten();
-    if let Some(held) = held {
-        handed_back(state, user, id, held, ScreenEnded::SocketClosed).await;
+    if let Some((held, noticed)) = held {
+        handed_back(state, user, id, (held, noticed), ScreenEnded::SocketClosed).await;
     }
 }
 
+/// Records the end of a Take over, after its Take over's notice (`noticed`): a hand-back before control came, or a page
+/// closed right after the press, was recorded first while that notice still waited behind the run's cancel, so the page
+/// showed them the wrong way round and the next start took the Desktop for one still held (GW-I-544). The wait is
+/// bounded by the reset's; the screen is free meanwhile.
 async fn handed_back(
     state: &Arc<State>,
     user: &User,
     id: &ConversationId,
-    held: Duration,
+    (held, noticed): (Duration, Option<tokio::sync::oneshot::Receiver<()>>),
     ended: ScreenEnded,
 ) {
+    if let Some(noticed) = noticed
+        && tokio::time::timeout(RESET_WAIT, noticed).await.is_err()
+    {
+        tracing::info!("a hand-back recorded before its Take over's notice was stored");
+    }
     let notice = Notice::HandedBack {
         seconds: held.as_secs(),
         ended,
@@ -166,14 +180,21 @@ fn taken_over(state: &Arc<State>, user: &User, id: &ConversationId, viewer: View
         (resets, before)
     });
     let (sent, cancelled) = tokio::sync::oneshot::channel();
+    let (stored, noticed) = tokio::sync::oneshot::channel();
+    SCREENS.with(id, |screen| screen.notice_coming(viewer, noticed));
     let (state, user, id) = (state.clone(), user.clone(), id.clone());
     let conversation = id.clone();
-    // The cancel and the notice always finish, even past the deadline.
+    // The cancel and the notice always finish, even past the deadline. Control waits for both: given before the notice
+    // was stored, a stop in between left no notice, and the next start didn't know the screen was held (GW-I-542). The
+    // cancel comes first, so the notice still follows it in the transcript; one that can't be stored refuses nothing.
+    // A hand-back waits for the notice too (`stored`), so it is never recorded before it (GW-I-544).
     tokio::spawn(async move {
-        let _ = sent.send(cancel_run(&state, &id).await);
+        let cancelled = cancel_run(&state, &id).await;
         if let Err(error) = record(&state, &id, &user, Notice::TakenOver).await {
             tracing::warn!(code = error.code(), "a Take over's notice wasn't recorded");
         }
+        let _ = stored.send(());
+        let _ = sent.send(cancelled);
     });
     tokio::spawn(async move {
         let over = async {
@@ -277,7 +298,12 @@ async fn command(
         }
         r#"{"type":"hand_back"}"# => {
             let held = SCREENS
-                .with(id, |screen| screen.hand_back(viewer, Instant::now()))
+                .with(id, |screen| {
+                    let noticed = screen.take_notice(viewer);
+                    screen
+                        .hand_back(viewer, Instant::now())
+                        .map(|held| (held, noticed))
+                })
                 .flatten();
             if let Some(held) = held {
                 handed_back(state, user, id, held, ScreenEnded::HandBack).await;

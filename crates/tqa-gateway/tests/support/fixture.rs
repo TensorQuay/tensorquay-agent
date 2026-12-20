@@ -419,6 +419,17 @@ impl Fixture {
     }
 
     pub async fn restart(&mut self) -> TestResult {
+        self.restart_on(false).await
+    }
+
+    /// `restart`, keeping the fixture's clock as the gateway's: a test that froze it and moved it on goes on from the
+    /// same time, as a real restart does (the wall clock doesn't start again). Plain `restart` gives the new gateway
+    /// the real clock, so ages measured on the frozen one are lost across it.
+    pub async fn restart_keeping_clock(&mut self) -> TestResult {
+        self.restart_on(true).await
+    }
+
+    async fn restart_on(&mut self, keep_clock: bool) -> TestResult {
         let options = self.pool.connect_options();
         self.gateway.shutdown().await?;
         let replaced = self.gateway.contract_violations();
@@ -434,14 +445,28 @@ impl Fixture {
                 .connect_with((*options).clone()),
         )
         .await??;
-        self.gateway = Gateway::from_pool_with_backend(
-            self.config.clone(),
-            self.secrets.clone(),
-            self.pool.clone(),
-            self.registry.clone(),
-            self.backend.clone(),
-        )
-        .await?;
+        self.gateway = if keep_clock {
+            Gateway::from_pool_with_dependencies(
+                self.config.clone(),
+                self.secrets.clone(),
+                self.pool.clone(),
+                self.registry.clone(),
+                tqa_gateway::SandboxDependencies {
+                    backend: self.backend.clone(),
+                    idle_clock: self.clock.clone(),
+                },
+            )
+            .await?
+        } else {
+            Gateway::from_pool_with_backend(
+                self.config.clone(),
+                self.secrets.clone(),
+                self.pool.clone(),
+                self.registry.clone(),
+                self.backend.clone(),
+            )
+            .await?
+        };
         let address = url::Url::parse(&self.origin)?
             .socket_addrs(|| None)?
             .into_iter()

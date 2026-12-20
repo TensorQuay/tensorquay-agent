@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sandbox_instances s SET started_at=CURRENT_TIMESTAMP WHERE (SELECT n.kind FROM screen_notices n WHERE n.conversation_id=s.conversation_id AND n.kind IN ('screen.taken_over','screen.handed_back') ORDER BY n.at DESC,n.id DESC LIMIT 1)='screen.taken_over'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "faf579c1b1756df890d6088f5cc1ea2c208ca49ea34d10247d5844db5dbe92ac"
+}

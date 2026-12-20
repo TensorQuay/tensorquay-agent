@@ -76,6 +76,9 @@ impl SandboxManager {
             return self.teardown_first(id, slot).await;
         }
         let mut handle = self.start(id, slot).await?;
+        if !slot.adopted.load(Ordering::Acquire) {
+            self.overdue()?.done(id);
+        }
         let mut idle = super::idle::Idle::new(self.services.idle_clock.clone());
         let mut timer = tokio::time::interval(Duration::from_millis(250));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -174,6 +177,8 @@ impl SandboxManager {
             super::recovery::Recovery::Replaced(replacement) => {
                 *handle = replacement;
                 idle.started_now();
+                slot.adopted.store(false, Ordering::Release);
+                self.overdue()?.done(id);
             }
             super::recovery::Recovery::Waiting => {
                 // This pass ends before the question below: a lost sandbox waits for a replacement that may never come.
@@ -182,6 +187,7 @@ impl SandboxManager {
             }
             super::recovery::Recovery::Stopped => return Ok(true),
         }
+        self.take_age(id, slot, idle).await?;
         // A sandbox past its lifetime takes no new work: queued actions wait for its replacement.
         if !idle.past_lifetime() {
             // Boxed: holding and joining make this future large (clippy::large_futures).
@@ -454,6 +460,8 @@ impl SandboxManager {
         self.state_notice(id, tqa_types::SandboxState::Destroyed)?;
         if self.has_queued(id).await? {
             self.schedule(id)?;
+        } else {
+            self.overdue()?.done(id);
         }
         Ok(())
     }
@@ -471,6 +479,39 @@ impl SandboxManager {
             })
             .await?;
         Ok(queued.unwrap_or(false))
+    }
+
+    /// The age of a sandbox that the gateway's start found running, read once from its record by the database's clock,
+    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1). Never below 0, should that clock have been set back.
+    /// One at work past its lifetime takes it when its turn comes, and works on as if within it until then.
+    async fn take_age(
+        &self,
+        id: &ConversationId,
+        slot: &Arc<Slot>,
+        idle: &mut super::idle::Idle,
+    ) -> Result<(), GatewayError> {
+        if !slot.adopted.load(Ordering::Acquire)
+            || !self.overdue()?.may_go(id, self.services.idle_clock.now())
+        {
+            return Ok(());
+        }
+        let conversation = crate::conversations::uuid(id)?;
+        let row = self
+            .bounded(async {
+                Ok(sqlx::query!(
+                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-started_at)::float8 AS \"age!\",max_lifetime_seconds FROM sandbox_instances WHERE conversation_id=$1",
+                    conversation
+                )
+                .fetch_one(&self.services.pool)
+                .await?)
+            })
+            .await?;
+        let current = self.services.settings.current().limits.max_lifetime_seconds;
+        let lifetime = admitted_with(row.max_lifetime_seconds, current);
+        let age = Duration::try_from_secs_f64(row.age.max(0.0)).unwrap_or(lifetime);
+        idle.adopted(age, lifetime);
+        slot.adopted.store(false, Ordering::Release);
+        Ok(())
     }
 
     pub(super) async fn observe_activity(
@@ -501,22 +542,14 @@ impl SandboxManager {
         for frame in frames {
             idle.observe(&frame)?;
         }
-        // The timers the sandbox was admitted with; one admitted before they were recorded follows the current settings.
         let current = self.services.settings.current().limits;
-        let seconds = |captured: Option<i32>, fallback: u32| {
-            std::time::Duration::from_secs(
-                captured
-                    .and_then(|value| u64::try_from(value).ok())
-                    .unwrap_or(u64::from(fallback)),
-            )
-        };
         Ok(Activity {
             refused: crate::workspaces::may_run::answer(row.enabled, row.edits),
             pinned: row.pinned,
             keep_sign_in: row.keep_sign_in,
             timers: Timers {
-                idle: seconds(row.idle_seconds, current.idle_seconds),
-                max_lifetime: seconds(row.max_lifetime_seconds, current.max_lifetime_seconds),
+                idle: admitted_with(row.idle_seconds, current.idle_seconds),
+                max_lifetime: admitted_with(row.max_lifetime_seconds, current.max_lifetime_seconds),
             },
         })
     }
@@ -618,6 +651,15 @@ pub(super) struct Activity {
     /// it, as a pin; without a desktop the switch keeps nothing alive.
     pub keep_sign_in: bool,
     pub timers: Timers,
+}
+
+/// A timer the sandbox was admitted with; one admitted before they were recorded follows the current setting.
+fn admitted_with(captured: Option<i32>, current: u32) -> Duration {
+    Duration::from_secs(
+        captured
+            .and_then(|value| u64::try_from(value).ok())
+            .unwrap_or(u64::from(current)),
+    )
 }
 
 /// A sandbox's idle and lifetime delays, fixed when it was admitted (ADR-0028 slice 5).
