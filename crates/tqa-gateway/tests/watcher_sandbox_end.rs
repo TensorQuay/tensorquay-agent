@@ -468,3 +468,53 @@ async fn gw_i_428_stopping_the_new_sandbox_s_w1_keeps_the_old_sandbox_s_turn(
     })
     .await
 }
+
+// TEST: GW-I-523
+/// A watcher's sandbox past its lifetime when the gateway starts ends then, and tells its task once: not again at the
+/// next start.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_523_a_watcher_s_sandbox_past_its_lifetime_at_a_start_tells_its_task_once(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        // The sandbox is two hours old, its watcher an hour.
+        let hour_ago = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
+        let ServerFrame::Event { seq, event, .. } = started(1, "w1", "tail -f chat.log")? else {
+            return Err("an event".into());
+        };
+        runtime
+            .send(&ServerFrame::Event {
+                seq,
+                run_id: None,
+                step: None,
+                ts: hour_ago.format(&time::format_description::well_known::Rfc3339)?,
+                event,
+            })
+            .await?;
+        f.until_sequence(&task.id, 1).await?;
+        drop(runtime);
+        sqlx::query(
+            "UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '2 hours', \
+             created_at = CURRENT_TIMESTAMP - interval '2 hours' WHERE conversation_id = $1",
+        )
+        .bind(Uuid::parse_str(task.id.as_str())?)
+        .execute(&f.pool)
+        .await?;
+        f.restart_keeping_clock().await?;
+        let _runtime = f.runtime(&task).await?;
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, Some(from("w1")));
+        assert!(text.contains("tail -f chat.log"), "{text}");
+        assert!(text.contains("lifetime"), "{text}");
+        f.restart_keeping_clock().await?;
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(end_turns(f, &task.id).await?.len(), 1, "told once");
+        Ok(())
+    })
+    .await
+}
