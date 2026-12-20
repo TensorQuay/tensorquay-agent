@@ -245,6 +245,7 @@ class Plan:
             if self.args.yes or self.system.ask("Go back to the verified backup?"):
                 return go_back(self)
         else:
+            self.journal.compensating = True
             images.restore_tags(self.system, self.journal)
             if self.stopped:
                 self.system.run(*self.compose, "start", "web", "gateway")

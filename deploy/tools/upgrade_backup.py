@@ -1,6 +1,7 @@
 """Private snapshots and the durable upgrade journal (ADR-0046)."""
 import ctypes
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -132,6 +133,7 @@ def validate(directory, record):
 
 class Journal:
     def __init__(self, folder, parent, identity):
+        self.compensating = False
         self.folder = folder
         self.locator = folder / LOCATOR
         started = now()
@@ -153,7 +155,15 @@ class Journal:
                                  journal=str(self.directory / "backup.json")), exclusive=exclusive)
 
     def save(self):
-        store(self.directory / "backup.json", self.data)
+        try:
+            store(self.directory / "backup.json", self.data)
+        except OSError as error:
+            # A full dump disk must not strand stopped services. Record undo work on the installation disk.
+            if error.errno not in (errno.ENOSPC, errno.EDQUOT) or not self.compensating:
+                raise
+            store(self.locator, dict(operation="compensate", run_id=self.id, partial=str(self.partial),
+                                     finished=str(self.finished), journal=str(self.directory / "backup.json"),
+                                     recovery=self.data))
 
     def intent(self, step, **facts):
         self.data["pending"] = dict(step=step, **facts)
@@ -170,6 +180,14 @@ class Journal:
         sync_dir(self.folder)
 
     def capture(self, stream, postgres, compose_blob):
+        # Release these real blocks on every exit so recovery can journal changes on a shared filesystem.
+        with tempfile.TemporaryFile(dir=self.partial) as space:
+            space.write(bytes(256 * 1024))
+            space.flush()
+            os.fsync(space.fileno())
+            self._capture(stream, postgres, compose_blob)
+
+    def _capture(self, stream, postgres, compose_blob):
         self.intent("capture")
         self.data["snapshot_at"] = now()
         helper = ("docker", "run", "--rm", "--network", "none", "--mount",

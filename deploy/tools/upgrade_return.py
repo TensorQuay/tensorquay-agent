@@ -246,6 +246,7 @@ def interrupted(folder):
         require(attempt["fresh"] == "gateway_restore_" + suffix and attempt["prior"] == "gateway_before_" + suffix and
                 attempt["state"] == "runtime-state-before-" + suffix, message)
         journal = backup.Journal.__new__(backup.Journal)
+        journal.compensating = False
         journal.folder, journal.locator, journal.id = folder, folder / backup.LOCATOR, run
         journal.partial, journal.finished, journal.directory = Path(record["partial"]), finished, finished
         journal.data, journal.attempt = data, attempt
