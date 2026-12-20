@@ -47,6 +47,9 @@ FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
 UNFINISHED = ".install-unfinished"
+# The first start's own override (the database-stops design, D2): no restart for the database and the gateway, so a
+# start that fails is read at once. Used until the installer has finished once; the guide's `up` follows without it.
+FIRST_START = ["-f", "deploy/compose/first-start.yml"]
 CONTAINER_UID = 1000
 BOOTSTRAP_TRIES = 3
 DEFAULT_POOL = ipaddress.ip_network("10.213.0.0/16")
@@ -469,6 +472,12 @@ class Installer:
             except Refused as refused:
                 self.io.say(str(refused))
 
+    def starts_said(self):
+        """The two starts, as a preview says them."""
+        return "{}, then, once it is ready, {}".format(
+            " ".join(self.compose(*FIRST_START, "up", "-d", "--no-build", "--wait")),
+            " ".join(self.compose("up", "-d", "--no-build", "--wait")))
+
     def compose(self, *more):
         return ["docker", "compose", "--env-file", str(self.compose_env), "-f", "deploy/compose/docker.yml", *more]
 
@@ -659,8 +668,7 @@ class Installer:
         if args.dry_run:
             self.io.say("Would write in {}: install.key, secrets.toml, models.toml, gateway.toml, compose.env and "
                         "storage/.".format(self.install_dir))
-            self.io.say("Would run: " + " ".join(self.pull_command()) + ", " + " ".join(
-                self.compose("up", "-d", "--no-build", "--wait")) + ".")
+            self.io.say("Would run: " + " ".join(self.pull_command()) + ", " + self.starts_said() + ".")
             if args.microvms:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
@@ -711,8 +719,8 @@ class Installer:
             if name == "TQA_MODEL_BASE_URL":
                 self.model_url = value
         if self.args.dry_run:
-            self.io.say("Would run: " + " ".join(self.compose("up", "-d", "--no-build", "--wait"))
-                        + (", the test model" if self.fake else "") + ", then create the administrator.")
+            self.io.say("Would run: " + self.starts_said() + (", the test model" if self.fake else "")
+                        + ", then create the administrator.")
             return 0
         return self.start(self.images_written())
 
@@ -798,7 +806,8 @@ class Installer:
                 shown[0] = count
                 self.io.say("Updating the database: {} of {}".format(*count))
         try:
-            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)
+            self.step("Starting the stack", self.compose(*FIRST_START, "up", "-d", "--no-build", "--wait"), 900,
+                      watch=migrations)
         except StepFailed as failed:
             elapsed = time.monotonic() - started
             said = gateway_says(self.system, self.compose, elapsed, self.secrets_env, self.extra)
@@ -831,6 +840,17 @@ class Installer:
         if self.address.https:
             self.io.say("Behind your TLS proxy, send {} to http://127.0.0.1:{} and pass the Host and Origin headers "
                         "through.".format(self.address.origin, self.address.port))
+        # Ready: the guide's own start, without the first start's file, gives the database and the gateway their
+        # restart policy (D2). Compose recreates the two, migrations done, before anyone uses the installation; a
+        # failure here leaves the installation unfinished, and a rerun does it again.
+        self.step("Keeping the stack running by itself", self.compose("up", "-d", "--no-build", "--wait"), 900)
+        waited = 0
+        while not self.ready(base):
+            if waited >= READY_SECONDS:
+                raise StepFailed("The gateway didn't answer ready within 3 minutes. Its log: {}".format(
+                    " ".join(self.compose("logs", "gateway"))))
+            self.system.sleep(2)
+            waited += 2
         # Finished: what is left is exactly step 2's files, as an installation made by hand.
         self.unfinished.unlink(missing_ok=True)
         self.io.say("Ready. Open {} and sign in as {}.".format(self.address.origin, self.email))
