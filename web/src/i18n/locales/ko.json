@@ -300,7 +300,7 @@
     "fail.gwConfigurationNext": "관리자에게 설정에서 모델 주소를 확인해 달라고 요청하세요.",
     "fail.gwRefused": "에이전트 서버가 모델 호출을 거부했습니다",
     "summary.code": "코드: {code}",
-    "budget.steps": "{limit, number}단계 중 {used, number}단계째: 단계 한도에 가까워졌습니다",
+    "budget.steps": "{limit, number}단계 중 {used, number}번째 단계: 단계 한도에 가까워졌습니다",
     "budget.wallClock": "{limit, number}초 중 {used, number}초 시점: 시간 한도에 가까워졌습니다",
     "budget.outputTokens": "답장 길이: 이 작업 한도의 {percent}%",
     "budget.noProgress": "에이전트가 마지막 {used, number}단계에서 진행이 없었습니다",
