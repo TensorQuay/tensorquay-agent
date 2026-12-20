@@ -1,0 +1,175 @@
+//! GW-I-535: a task created on a workspace while that workspace is deleted (by its person, or by retention) is never
+//! left active on the deleted workspace. Each case holds the delete between its checks and its commit with a lock on the workspace's share, which the delete
+//! removes last.
+#[path = "support/same_instant.rs"]
+mod same_instant;
+#[path = "support/fixture.rs"]
+mod support;
+
+use reqwest::Method;
+use same_instant::{until_another_waits, until_done_or_waiting, until_this_waits};
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Transaction};
+use std::sync::atomic::{AtomicBool, Ordering};
+use support::{Fixture, TestResult};
+use uuid::Uuid;
+
+type Error = Box<dyn std::error::Error>;
+
+const SHARES: &str = "%DELETE FROM workspace_shares%";
+
+/// A workspace of the person's own, with no task on it, shared with another person.
+async fn shared_workspace(f: &Fixture, cookie: &str, owner: Uuid) -> Result<Uuid, Error> {
+    let (created, body) = support::call(
+        f,
+        Method::POST,
+        "/api/v1/workspaces",
+        cookie,
+        (Some(json!({"name": "Order book"})), None),
+    )
+    .await?;
+    assert_eq!(created, 201, "{body}");
+    let workspace: Uuid = body["id"].as_str().ok_or("id")?.parse()?;
+    let (other, _) = f.member("other@example.invalid").await?;
+    sqlx::query(
+        "INSERT INTO workspace_shares (workspace_id, user_id, access, created_by) VALUES ($1, $2::uuid, 'read', $3::uuid)",
+    )
+    .bind(workspace)
+    .bind(other.id.to_string())
+    .bind(owner.to_string())
+    .execute(&f.pool)
+    .await?;
+    Ok(workspace)
+}
+
+/// The workspace's share, held: a delete of the workspace waits there, after its checks and before its commit.
+async fn hold_share(
+    pool: &PgPool,
+    workspace: Uuid,
+) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut held = pool.begin().await?;
+    sqlx::query("SELECT 1 FROM workspace_shares WHERE workspace_id = $1 FOR UPDATE")
+        .bind(workspace)
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// A new task on the workspace, made once the delete waits at the share.
+async fn task_on(f: &Fixture, cookie: &str, workspace: Uuid) -> Result<(u16, Value), Error> {
+    until_this_waits(&f.pool, SHARES).await?;
+    let body = json!({"title": "Second table", "model_route": "local", "workspace_id": workspace});
+    let key = Uuid::now_v7().to_string();
+    support::call(
+        f,
+        Method::POST,
+        "/api/v1/conversations",
+        cookie,
+        (Some(body), Some(&key)),
+    )
+    .await
+}
+
+/// Active tasks on the workspace, whatever its state.
+async fn active_tasks(pool: &PgPool, workspace: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM conversations WHERE workspace_id = $1 AND state = 'active'",
+    )
+    .bind(workspace)
+    .fetch_one(pool)
+    .await
+}
+
+async fn state_of(pool: &PgPool, workspace: Uuid) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT state FROM workspaces WHERE id = $1")
+        .bind(workspace)
+        .fetch_one(pool)
+        .await
+}
+
+fn refused_not_ready(created: &(u16, Value)) {
+    assert_eq!(created.0, 409, "the task: {}", created.1);
+    assert!(
+        created.1.to_string().contains("workspace_not_ready"),
+        "{}",
+        created.1
+    );
+}
+
+// TEST: GW-I-535
+/// The task's request read the workspace as ready and then waited for it; the delete committed first. The task is
+/// refused, and none stands on the deleted workspace.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_535_a_task_made_while_its_workspace_is_deleted_is_refused(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (person, cookie) = f.admin().await?;
+        let workspace = shared_workspace(f, &cookie, person.id).await?;
+        let held = hold_share(&f.pool, workspace).await?;
+        let path = format!("/api/v1/workspaces/{workspace}");
+        let delete = support::call(f, Method::DELETE, &path, &cookie, (None::<Value>, None));
+        let release = async {
+            // The task's request waits too (for the workspace's row, or its insert for the workspace's key).
+            until_another_waits(&f.pool, SHARES).await?;
+            held.rollback().await?;
+            Ok::<_, Error>(())
+        };
+        let (delete, created, release) =
+            tokio::join!(delete, task_on(f, &cookie, workspace), release);
+        release?;
+        let (delete, created) = (delete?, created?);
+        assert_eq!(delete.0, 204, "the delete: {}", delete.1);
+        refused_not_ready(&created);
+        assert_eq!(state_of(&f.pool, workspace).await?, "deleted");
+        assert_eq!(
+            active_tasks(&f.pool, workspace).await?,
+            0,
+            "a task stands on the deleted workspace"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-535
+/// The same with retention's delete of an unused workspace.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_535_a_task_made_while_retention_deletes_its_workspace_is_refused(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(pool, None, "[workspaces]\nretention_days=30\n", async |f| {
+        let (person, cookie) = f.admin().await?;
+        let workspace = shared_workspace(f, &cookie, person.id).await?;
+        sqlx::query("UPDATE workspaces SET last_used_at = CURRENT_TIMESTAMP - make_interval(days => 31) WHERE id = $1")
+            .bind(workspace)
+            .execute(&f.pool)
+            .await?;
+        let held = hold_share(&f.pool, workspace).await?;
+        // Retention's update doesn't stop the task's insert, which may go through at once: released when the task's
+        // request is answered, or when it waits too.
+        let done = AtomicBool::new(false);
+        let created = async {
+            let created = task_on(f, &cookie, workspace).await;
+            done.store(true, Ordering::SeqCst);
+            created
+        };
+        let release = async {
+            until_this_waits(&f.pool, SHARES).await?;
+            until_done_or_waiting(&f.pool, &done, 2).await?;
+            held.rollback().await?;
+            Ok::<_, Error>(())
+        };
+        let (swept, created, release) = tokio::join!(f.gateway.workspace_retention_now(), created, release);
+        release?;
+        let created = created?;
+        assert_eq!(swept?, 1, "retention deleted the workspace");
+        refused_not_ready(&created);
+        assert_eq!(state_of(&f.pool, workspace).await?, "deleted");
+        assert_eq!(active_tasks(&f.pool, workspace).await?, 0, "a task stands on the deleted workspace");
+        Ok(())
+    }))
+    .await
+}
