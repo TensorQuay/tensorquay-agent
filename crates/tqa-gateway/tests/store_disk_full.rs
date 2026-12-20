@@ -1,12 +1,12 @@
 //! GW-I-545: while the database's disk is full, a `503 store_unavailable` says so in its `reason`, plain `/readyz` too
 //! once the database is gone, and the gateway logs it once, never with the database's own text (the database-stops
 //! design, D4 and D5).
-#[path = "support/fixture.rs"]
-mod support;
 #[path = "support/log_capture.rs"]
 mod log_capture;
 #[path = "support/outage.rs"]
 mod outage;
+#[path = "support/fixture.rs"]
+mod support;
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -92,6 +92,9 @@ async fn gw_i_545_a_full_disk_is_named_in_the_answer_and_in_readyz(pool: PgPool)
         .collect();
     assert_eq!(warned.len(), 1, "once, not per refusal: {warned:?}");
     assert!(warned[0].contains("53100"), "{warned:?}");
-    assert!(!log.contains("f63-made-up"), "never the database's own text");
+    assert!(
+        !log.contains("f63-made-up"),
+        "never the database's own text"
+    );
     Ok(())
 }

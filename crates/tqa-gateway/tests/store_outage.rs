@@ -1,8 +1,8 @@
 //! GW-E-020: an isolated database outage preserves the sandbox and the runtime's replay tail.
-#[path = "support/fixture.rs"]
-mod support;
 #[path = "support/outage.rs"]
 mod outage;
+#[path = "support/fixture.rs"]
+mod support;
 
 use secrecy::ExposeSecret;
 use sqlx::PgPool;

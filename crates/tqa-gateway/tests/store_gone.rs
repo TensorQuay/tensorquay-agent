@@ -1,9 +1,9 @@
 //! GW-I-546: a database gone after the gateway started: answers say `unreachable`, and once it is back they answer again
 //! without a restart (the database-stops design, D4).
-#[path = "support/fixture.rs"]
-mod support;
 #[path = "support/outage.rs"]
 mod outage;
+#[path = "support/fixture.rs"]
+mod support;
 
 use serde_json::Value;
 use sqlx::PgPool;

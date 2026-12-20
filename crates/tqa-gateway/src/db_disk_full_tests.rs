@@ -16,7 +16,7 @@ impl fmt::Display for Refused {
 }
 impl Error for Refused {}
 impl sqlx::error::DatabaseError for Refused {
-    fn message(&self) -> &str {
+    fn message(&self) -> &'static str {
         "could not write init file f63-made-up-9"
     }
     fn code(&self) -> Option<Cow<'_, str>> {
@@ -47,8 +47,8 @@ async fn answered(error: GatewayError) -> Result<serde_json::Value, Box<dyn Erro
 
 // TEST: GW-U-279
 #[tokio::test]
-async fn gw_u_279_a_disk_full_error_from_the_database_makes_answers_say_disk_full() -> Result<(), Box<dyn Error>>
-{
+async fn gw_u_279_a_disk_full_error_from_the_database_makes_answers_say_disk_full()
+-> Result<(), Box<dyn Error>> {
     // PostgreSQL's connect-time FATAL "could not write init file" carries 53100, as a write on a full disk does.
     let error = GatewayError::from(sqlx::Error::Database(Box::new(Refused("53100"))));
     let body = answered(error).await?;
@@ -80,7 +80,7 @@ fn gw_u_280_the_disk_full_mark_says_so_for_ten_minutes_then_unreachable() {
     assert!(!other.recent(start));
     other.note_error(&sqlx::Error::Database(Box::new(Refused("53100"))), start);
     assert!(other.recent(start));
-    assert_eq!(MARK_FOR, Duration::from_secs(600));
+    assert_eq!(MARK_FOR, Duration::from_mins(10));
 }
 
 // TEST: GW-U-281
@@ -98,6 +98,9 @@ async fn gw_u_281_a_newer_database_and_an_unreachable_one_say_so() -> Result<(),
         GatewayError::StoreUnavailable.store_reason_with(&mark, Instant::now()),
         Some("unreachable")
     );
-    assert_eq!(GatewayError::NotFound.store_reason_with(&mark, Instant::now()), None);
+    assert_eq!(
+        GatewayError::NotFound.store_reason_with(&mark, Instant::now()),
+        None
+    );
     Ok(())
 }
