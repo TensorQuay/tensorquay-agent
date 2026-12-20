@@ -1,6 +1,7 @@
 """WEB-E2E-042's sandbox killer (demo_task_page_recovery.py), with Docker mocked: it kills only the named task's one
 sandbox, reports the replacement, refuses anything but a task id, and says when no replacement came."""
 
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -13,13 +14,50 @@ TASK = "01a11659-8e25-7654-8f88-57a661328c41"
 ENV = {"TQA_SANDBOX_NETWORK": "tqa-sandboxes-test", "TQA_TEST_DEADLINE_SCALE": "1"}
 
 
-def wait_for(path, seconds=5):
-    limit = time.monotonic() + seconds
+def wait_for(path, seconds=30):
+    """The marker's text, once the killer wrote it. The bound is only ever reached on a failure, so it is generous, and
+    scaled as the harness's deadlines are (TQA_TEST_DEADLINE_SCALE)."""
+    limit = time.monotonic() + seconds * recovery.scale(os.environ)
     while not path.exists():
         if time.monotonic() > limit:
             raise AssertionError("no {}".format(path.name))
         time.sleep(0.05)
     return path.read_text()
+
+
+class Clock:
+    """A fake clock for wait_for: every look at the time is one second later, and a sleep takes none."""
+
+    def __init__(self, path, appears_at):
+        self.now, self.path, self.appears_at = 0.0, path, appears_at
+
+    def monotonic(self):
+        self.now += 1
+        if self.now >= self.appears_at and not self.path.exists():
+            self.path.write_text("there")
+        return self.now
+
+
+class WaitTests(unittest.TestCase):
+    """The waits outlast a loaded host: a marker the killer writes late still counts (a 5 s bound failed under load)."""
+
+    def wait(self, appears_at, scale):
+        path = Path(tempfile.mkdtemp()) / "marker"
+        clock = Clock(path, appears_at)
+        env = {} if scale is None else {"TQA_TEST_DEADLINE_SCALE": scale}
+        with patch.object(time, "monotonic", clock.monotonic), patch.object(time, "sleep", lambda _: None), \
+                patch.dict("os.environ", env, clear=False):
+            if scale is None:
+                os.environ.pop("TQA_TEST_DEADLINE_SCALE", None)
+            return wait_for(path)
+
+    def test_a_marker_written_after_twenty_seconds_counts(self):
+        self.assertEqual(self.wait(20, None), "there")
+
+    def test_the_bound_follows_the_deadline_scale(self):
+        self.assertEqual(self.wait(50, "2"), "there")
+        with self.assertRaises(AssertionError):
+            self.wait(50, None)
 
 
 class Docker:
