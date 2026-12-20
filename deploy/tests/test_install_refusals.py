@@ -109,6 +109,15 @@ class FolderRefused(Case):
         self.assertIn("{} is a file, not a folder".format(file), self.refused(file / "data" / "tensorquay"))
         self.assertEqual(file.read_text(), "mine")
 
+    def test_a_link_that_leads_to_no_folder(self):
+        link = self.home / "link"
+        for target in (self.home / "gone", link):
+            with self.subTest(target.name):
+                link.symlink_to(target)
+                for folder in (link, link / "tensorquay"):
+                    self.assertIn("{} is a link that leads to no folder".format(link), self.refused(folder))
+                link.unlink()
+
     @unittest.skipIf(os.geteuid() == 0, "root can write everywhere")
     def test_a_folder_this_account_can_t_write_or_look_into(self):
         parent = self.home / "another's"
@@ -236,12 +245,15 @@ class Interrupted(Case):
         code, out, _ = self.run_installer(["--yes"])
         self.assertEqual(code, 0, out.text)
 
-    def test_after_it_is_ready_the_installation_stays(self):
+    def test_while_microvms_are_added_the_installation_stays(self):
         added = mock.Mock(side_effect=KeyboardInterrupt)
         with mock.patch.object(install.Installer, "microvms", return_value=mock.Mock(run=added)):
             said, _ = self.interrupt(self.yes("--microvms"))
         added.assert_called_once()
-        self.assertIn("The installation is ready at http://localhost:8080", said)
+        # The gateway may have been restarting just then: not "is ready", but what brings it back.
+        self.assertNotIn("is ready", said)
+        self.assertIn("The installation at http://localhost:8080 stays", said)
+        self.assertIn("brings the gateway back", said)
         self.assertIn("deploy/microvms.sh --install-dir " + shlex.quote(str(self.install_dir)), said)
         self.assertNotIn("Nothing was installed", said)
 
@@ -297,7 +309,9 @@ class Ports(Case):
                     plain.bind(("127.0.0.1", port))
                 self.assertTrue(system.port_free(port), "nothing listens there any more")
 
-    def test_a_port_another_program_holds_without_listening_yet_is_taken(self):
+    def test_a_port_held_for_one_program_alone_is_taken(self):
+        """Bound, not listening yet, and not shared (no SO_REUSEADDR); one that shares it can't be told from a closed
+        connection's."""
         with socket.socket() as holder:
             holder.bind(("127.0.0.1", 0))
             self.assertFalse(install.HostSystem(ROOT).port_free(holder.getsockname()[1]))
