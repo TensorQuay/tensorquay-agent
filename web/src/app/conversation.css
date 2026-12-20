@@ -1571,6 +1571,31 @@ textarea.composer-input {
     margin-inline-start: auto;
   }
 }
+/*
+ * Large text on a phone (WEB-E2E-192, text at twice its size): the header takes more rows, and nothing is cut. The
+ * state has a row of its own under the first, whole, its words wrapping if they must; the model, the environment and
+ * Screen wrap too. The em is the header's own text size, so this holds only with large text: at its normal size even a
+ * 320 px phone is 20em wide, and keeps its two rows.
+ */
+@container task-header (max-width: 16em) {
+  .conversation-bar-main:has(.task-choices) > .conversation-status {
+    order: 1;
+    flex: 0 0 100%;
+    max-width: none;
+    margin-inline-start: 0;
+    white-space: normal;
+  }
+  .conversation-bar-main:has(.task-choices)
+    > .conversation-status
+    > [role="group"] {
+    overflow-wrap: anywhere;
+  }
+  .conversation-pickers > .task-choices {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}
 /* A task's running watchers (ADR-0042): one line under the controls, its commands cut to the width, with Stop
    watchers beside it; on a narrow screen the button wraps under the line. */
 .watchers-bar {
