@@ -1,8 +1,8 @@
 //! The install CA for host keys (ADR-0037 §6): an ECDSA P-256 CA whose private key is a 0600 file beside the install
 //! key, made at the first start. Only sandboxes trust it. The proxy completes TLS with a sandbox using a leaf for exactly
 //! the keyed host, issued on demand, valid for 24 hours and cached. Rotation is on demand only ([`rotate`], taking
-//! effect at the next start): the new CA issues from then on, and the previous one keeps issuing to sandboxes made before
-//! the rotation, and stays in their bundle, for one sandbox lifetime.
+//! effect at the next start): the new CA issues from that start on, and the previous one keeps issuing to the sandboxes
+//! made before it, and stays in every bundle, until a start finds none of them left.
 use crate::GatewayError;
 use base64::Engine as _;
 use rcgen::{
@@ -19,11 +19,17 @@ use std::{
 use time::OffsetDateTime;
 use tokio::io::AsyncWriteExt as _;
 
+mod repair;
+
 const KEY: &str = "host-ca-key.pem";
 const CERTIFICATE: &str = "host-ca.pem";
 const PREVIOUS_KEY: &str = "host-ca-previous-key.pem";
 const PREVIOUS_CERTIFICATE: &str = "host-ca-previous.pem";
+/// When the current CA was made by a rotation, by the gateway's clock: for an administrator, and for a release before
+/// this one, which doesn't start without it.
 const ROTATED: &str = "host-ca-rotated";
+/// When the current CA began to issue, by the database's clock: the first start that read it.
+const ISSUING: &str = "host-ca-issuing";
 /// The longest file the CA reads: a PEM key or certificate is far shorter.
 const MAX_FILE_BYTES: usize = 16 * 1024;
 /// A leaf lasts a day, and is issued anew in its last hour.
@@ -96,6 +102,16 @@ impl Authority {
         ))
     }
 
+    /// Whether the certificate is the key's own: it holds the key's public half.
+    async fn belongs_together(key: &Path, certificate: &Path) -> Result<bool, GatewayError> {
+        let authority = Self::read(key, certificate).await?;
+        let public = authority.key.public_key_raw();
+        Ok(authority
+            .certificate
+            .windows(public.len())
+            .any(|bytes| bytes == public))
+    }
+
     async fn read(key: &Path, certificate: &Path) -> Result<Self, GatewayError> {
         let key = crate::secrets::read_private(key, MAX_FILE_BYTES).await?;
         let key = std::str::from_utf8(key.expose_secret())
@@ -141,55 +157,84 @@ impl Authority {
     }
 }
 
-/// The install CA and, for one sandbox lifetime after a rotation, the previous one.
+/// What a start reads of the sandboxes, all by the database's clock: the times it compares then come from one clock,
+/// whatever the gateway's own says.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sandboxes {
+    /// The time of the start.
+    pub now: OffsetDateTime,
+    /// When the oldest sandbox there is was made, by its runtime's credential; None without one.
+    pub oldest: Option<OffsetDateTime>,
+}
+
+impl Sandboxes {
+    /// # Errors
+    /// Storage failure.
+    pub(crate) async fn read(pool: &sqlx::PgPool) -> Result<Self, GatewayError> {
+        Ok(sqlx::query_as!(
+            Self,
+            "SELECT CURRENT_TIMESTAMP AS \"now!\", \
+             (SELECT min(created_at) FROM runtime_tokens WHERE sandbox_id IS NOT NULL) AS oldest"
+        )
+        .fetch_one(pool)
+        .await?)
+    }
+}
+
+/// The install CA and, while a sandbox made before it began to issue is there, the previous one.
 pub(crate) struct HostCa {
     current: Authority,
-    /// The previous CA and when it was rotated out.
+    /// The previous CA, and since when the current one issues.
     previous: Option<(Authority, OffsetDateTime)>,
     leaves: Mutex<HashMap<(bool, String), Leaf>>,
 }
 
 impl HostCa {
-    /// Reads the CA from `directory` (the install key's), making it at the first start; drops a previous CA whose
-    /// sandbox `lifetime` since the rotation has passed.
+    /// [`Self::load`] at a gateway's start, for the sandboxes there are.
     ///
     /// # Errors
-    /// Unreadable or unsafe files, or a key that isn't P-256.
+    /// Storage failure, or as [`Self::load`].
+    pub(crate) async fn start(
+        pool: &sqlx::PgPool,
+        config: &crate::GatewayConfig,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<Self, GatewayError> {
+        let wait = config.io_timeout();
+        let sandboxes = crate::io::bounded(wait, cancel, Sandboxes::read(pool)).await?;
+        let now = OffsetDateTime::now_utc();
+        Self::load(&config.host_ca_directory, sandboxes, now, wait).await
+    }
+
+    /// Reads the CA from `directory`, making it at the first start, and finishing or undoing a rotation that stopped
+    /// part-way; drops a previous CA once no sandbox made before the current one began to issue is left. `now` is the
+    /// gateway's clock, for the certificates; `wait` bounds the wait for a rotation that runs at this moment.
+    ///
+    /// # Errors
+    /// Unreadable or unsafe files, a key that isn't P-256, or a rotation that doesn't end.
     pub(crate) async fn load(
         directory: &Path,
-        lifetime: std::time::Duration,
+        sandboxes: Sandboxes,
         now: OffsetDateTime,
+        wait: std::time::Duration,
     ) -> Result<Self, GatewayError> {
         private_directory(directory).await?;
+        let _lock = repair::lock(directory, wait).await?;
+        repair::repair(directory, now).await?;
         let path = |name: &str| directory.join(name);
         if !exists(&path(KEY)).await? {
             create(directory, now).await?;
         }
         let current = Authority::read(&path(KEY), &path(CERTIFICATE)).await?;
         let previous = if exists(&path(PREVIOUS_KEY)).await? {
-            let rotated = tokio::fs::read_to_string(path(ROTATED))
-                .await
-                .ok()
-                .and_then(|text| {
-                    OffsetDateTime::parse(
-                        text.trim(),
-                        &time::format_description::well_known::Rfc3339,
-                    )
-                    .ok()
-                })
-                .ok_or(GatewayError::Configuration(
-                    "the host keys CA's rotation time is unreadable",
-                ))?;
-            let lifetime = time::Duration::try_from(lifetime)
-                .map_err(|_| GatewayError::Configuration("the sandbox lifetime is too long"))?;
-            if now >= rotated + lifetime {
-                forget_previous(directory).await?;
-                None
-            } else {
+            let since = issuing_since(&path(ISSUING), sandboxes.now).await?;
+            if sandboxes.oldest.is_some_and(|oldest| oldest < since) {
                 Some((
                     Authority::read(&path(PREVIOUS_KEY), &path(PREVIOUS_CERTIFICATE)).await?,
-                    rotated,
+                    since,
                 ))
+            } else {
+                forget_previous(directory).await?;
+                None
             }
         } else {
             None
@@ -235,8 +280,9 @@ impl HostCa {
             .collect()
     }
 
-    /// A leaf for `host` for a sandbox made at `sandbox_made`: from the previous CA when the sandbox predates the
-    /// rotation, otherwise from the current one; cached until its last hour.
+    /// A leaf for `host` for a sandbox made at `sandbox_made`: from the previous CA when the sandbox was made before the
+    /// current one began to issue (a run that goes on trusts only what it started with), otherwise from the current one;
+    /// cached until its last hour.
     ///
     /// # Errors
     /// The certificate can't be made.
@@ -247,7 +293,7 @@ impl HostCa {
         now: OffsetDateTime,
     ) -> Result<Leaf, GatewayError> {
         let (older, authority) = match &self.previous {
-            Some((previous, rotated)) if sandbox_made < *rotated => (true, previous),
+            Some((previous, since)) if sandbox_made < *since => (true, previous),
             _ => (false, &self.current),
         };
         let mut leaves = self
@@ -266,17 +312,46 @@ impl HostCa {
     }
 }
 
-/// Rotates the CA in `directory`: the current one becomes the previous (replacing an earlier previous) and a new one
-/// is made. The running gateway reads it at its next start.
+/// What [`rotate`] did.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Rotated {
+    /// The CA was rotated.
+    New,
+    /// An earlier rotation had stopped part-way; it is finished, so there is nothing more to rotate.
+    Finished,
+}
+
+/// Rotates the CA in `directory`: the current one becomes the previous and a new one is made. The running gateway reads
+/// it at its next start. While an earlier previous CA is kept it refuses, as sandboxes may still need it; with
+/// `forget_older` it goes ahead, and they lose their keyed addresses.
 ///
 /// # Errors
-/// No CA to rotate, or the files can't be written.
-pub async fn rotate(directory: &Path, now: OffsetDateTime) -> Result<(), GatewayError> {
+/// No CA to rotate, a previous one still kept, a gateway that starts at this moment, or files that can't be written.
+pub async fn rotate(
+    directory: &Path,
+    now: OffsetDateTime,
+    forget_older: bool,
+    wait: std::time::Duration,
+) -> Result<Rotated, GatewayError> {
     private_directory(directory).await?;
+    let _lock = repair::lock(directory, wait).await?;
+    if repair::repair(directory, now)
+        .await?
+        .contains(&repair::FINISHED)
+    {
+        return Ok(Rotated::Finished);
+    }
     let path = |name: &str| directory.join(name);
     if !exists(&path(KEY)).await? {
         return Err(GatewayError::Configuration(
             "there is no host keys CA to rotate yet",
+        ));
+    }
+    if !forget_older && exists(&path(PREVIOUS_KEY)).await? {
+        return Err(GatewayError::Configuration(
+            "the CA before the last rotation is still kept for sandboxes made under it: start the gateway again, which \
+             forgets it once they have ended, or give --now, and their tasks can't use keyed addresses until they get \
+             a new sandbox",
         ));
     }
     forget_previous(directory).await?;
@@ -286,11 +361,37 @@ pub async fn rotate(directory: &Path, now: OffsetDateTime) -> Result<(), Gateway
     tokio::fs::rename(path(KEY), path(PREVIOUS_KEY))
         .await
         .map_err(|_| GatewayError::SecretUnavailable)?;
-    let rotated = now
+    write_time(&path(ROTATED), now).await?;
+    create(directory, now).await?;
+    Ok(Rotated::New)
+}
+
+/// Since when the current CA issues: what the first start with it wrote, or `now`, written by this one. A file that
+/// can't be understood is written again: every sandbox there is now trusts the previous CA too.
+async fn issuing_since(path: &Path, now: OffsetDateTime) -> Result<OffsetDateTime, GatewayError> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(text) => {
+            if let Ok(since) =
+                OffsetDateTime::parse(text.trim(), &time::format_description::well_known::Rfc3339)
+            {
+                return Ok(since);
+            }
+            tracing::warn!(
+                "the time the host keys CA began to issue was unreadable; it is written again"
+            );
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(GatewayError::SecretUnavailable),
+    }
+    write_time(path, now).await?;
+    Ok(now)
+}
+
+async fn write_time(path: &Path, at: OffsetDateTime) -> Result<(), GatewayError> {
+    let text = at
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|_| GatewayError::SecretUnavailable)?;
-    write_private(&path(ROTATED), rotated.as_bytes()).await?;
-    create(directory, now).await
+    write_private(path, text.as_bytes()).await
 }
 
 async fn create(directory: &Path, now: OffsetDateTime) -> Result<(), GatewayError> {
@@ -303,14 +404,18 @@ async fn create(directory: &Path, now: OffsetDateTime) -> Result<(), GatewayErro
 }
 
 async fn forget_previous(directory: &Path) -> Result<(), GatewayError> {
-    for name in [PREVIOUS_KEY, PREVIOUS_CERTIFICATE, ROTATED] {
-        match tokio::fs::remove_file(directory.join(name)).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(GatewayError::SecretUnavailable),
-        }
+    for name in [PREVIOUS_KEY, PREVIOUS_CERTIFICATE, ROTATED, ISSUING] {
+        remove(&directory.join(name)).await?;
     }
     sync_directory(directory).await
+}
+
+async fn remove(path: &Path) -> Result<(), GatewayError> {
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(GatewayError::SecretUnavailable),
+    }
 }
 
 /// The CA's directory, made 0700 when missing; an existing one others can read is refused (it holds a private key).

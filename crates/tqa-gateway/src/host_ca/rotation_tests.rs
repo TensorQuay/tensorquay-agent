@@ -1,5 +1,5 @@
 //! A rotation of the install CA that stops part-way, and which sandboxes the previous CA is kept for (ADR-0037 §6).
-use super::{HostCa, rotate};
+use super::{HostCa, Rotated, Sandboxes, rotate};
 use crate::GatewayError;
 use std::{
     path::{Path, PathBuf},
@@ -14,17 +14,19 @@ const CERTIFICATE: &str = "host-ca.pem";
 const PREVIOUS_KEY: &str = "host-ca-previous-key.pem";
 const PREVIOUS_CERTIFICATE: &str = "host-ca-previous.pem";
 const ROTATED: &str = "host-ca-rotated";
+const ISSUING: &str = "host-ca-issuing";
+const WAIT: Duration = Duration::from_secs(5);
 
 /// A start of the gateway that finds one sandbox, made an hour ago.
 async fn start(directory: &Path) -> Result<HostCa, GatewayError> {
     let now = OffsetDateTime::now_utc();
-    HostCa::load(directory, Duration::from_hours(8), now).await
+    let oldest = Some(now - time::Duration::hours(1));
+    HostCa::load(directory, Sandboxes { now, oldest }, now, WAIT).await
 }
 
 /// `rotate-host-ca`: whether a new CA was made by this call.
 async fn command(directory: &Path) -> Result<bool, GatewayError> {
-    rotate(directory, OffsetDateTime::now_utc()).await?;
-    Ok(true)
+    Ok(rotate(directory, OffsetDateTime::now_utc(), false, WAIT).await? == Rotated::New)
 }
 
 fn read(directory: &Path, name: &str) -> Option<Vec<u8>> {
@@ -342,5 +344,169 @@ async fn gw_u_275_a_second_rotation_waits_until_the_first_one_s_ca_is_gone() -> 
     assert!(said.to_string().contains("--now"), "{said}");
     assert_eq!(files(&after)?, there);
     assert_eq!(read(&after, PREVIOUS_CERTIFICATE), old);
+    // With --now it goes ahead, and the CA it replaces is the one kept.
+    let current = read(&after, CERTIFICATE);
+    let did = rotate(&after, OffsetDateTime::now_utc(), true, WAIT).await?;
+    assert_eq!(did, Rotated::New);
+    assert_eq!(read(&after, PREVIOUS_CERTIFICATE), current);
+    Ok(())
+}
+
+/// A rotated CA in `root`, and the CA before it.
+async fn rotated(root: &Path) -> Result<(PathBuf, Vec<u8>), Box<dyn std::error::Error>> {
+    let (before, after) = before_and_after(root).await?;
+    let old = start(&before).await?.certificates().remove(0);
+    Ok((after, old))
+}
+
+// TEST: GW-U-272
+/// The previous CA is there for exactly the sandboxes made before the new one began to issue, however long they live.
+#[tokio::test]
+async fn gw_u_272_the_previous_ca_is_kept_while_a_sandbox_needs_it() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (place, old) = rotated(temporary.path()).await?;
+    let first = OffsetDateTime::now_utc();
+    let made = first - time::Duration::hours(1);
+    for later in [0, 1, 7 * 24, 365 * 24] {
+        let now = first + time::Duration::hours(later);
+        let sandboxes = Sandboxes {
+            now,
+            oldest: Some(made),
+        };
+        let ca = HostCa::load(&place, sandboxes, now, WAIT).await?;
+        assert_eq!(ca.certificates().last(), Some(&old), "{later} hours later");
+    }
+    // Only sandboxes made since are left.
+    let now = first + time::Duration::days(366);
+    let oldest = Some(first + time::Duration::minutes(1));
+    let ca = HostCa::load(&place, Sandboxes { now, oldest }, now, WAIT).await?;
+    assert_eq!(ca.certificates().len(), 1);
+    assert_eq!(files(&place)?, [KEY, CERTIFICATE], "nothing of it stays");
+    Ok(())
+}
+
+// TEST: GW-U-273
+/// Both times come from the database's clock: the gateway's own, wrong by an hour, changes no sandbox's CA.
+#[tokio::test]
+async fn gw_u_273_the_gateway_s_own_clock_chooses_no_ca() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (whole, old) = rotated(temporary.path()).await?;
+    let issuing = OffsetDateTime::now_utc();
+    let second = time::Duration::seconds(1);
+    for (n, wrong) in [-1, 0, 1].into_iter().enumerate() {
+        let place = temporary.path().join(format!("clock-{n}"));
+        copy(&whole, &place)?;
+        let gateway = issuing + time::Duration::hours(wrong);
+        let sandboxes = Sandboxes {
+            now: issuing,
+            oldest: Some(issuing - second),
+        };
+        let ca = HostCa::load(&place, sandboxes, gateway, WAIT).await?;
+        let new = ca.certificates().remove(0);
+        for (made, its) in [(issuing - second, &old), (issuing + second, &new)] {
+            let leaf = ca.leaf("api.example.com", made, gateway)?;
+            assert!(
+                chains(its, leaf.certificate(), gateway)?,
+                "{wrong} h, made {made}"
+            );
+        }
+    }
+    Ok(())
+}
+
+// TEST: GW-U-274
+/// The first start with a new CA says since when it issues; later ones keep to it.
+#[tokio::test]
+async fn gw_u_274_when_the_new_ca_began_to_issue_is_written_once() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (place, _) = rotated(temporary.path()).await?;
+    let first = OffsetDateTime::now_utc();
+    let at = async |hours: i64| {
+        let now = first + time::Duration::hours(hours);
+        let oldest = Some(first - time::Duration::hours(1));
+        HostCa::load(&place, Sandboxes { now, oldest }, now, WAIT).await
+    };
+    let noted = || -> Result<OffsetDateTime, Box<dyn std::error::Error>> {
+        let text = std::fs::read_to_string(place.join(ISSUING))?;
+        Ok(OffsetDateTime::parse(
+            &text,
+            &time::format_description::well_known::Rfc3339,
+        )?)
+    };
+    at(0).await?;
+    assert_eq!(noted()?, first);
+    at(1).await?;
+    assert_eq!(noted()?, first, "a later start doesn't move it");
+    // Unreadable: the sandboxes there are trust the previous CA too, so it is written again and the gateway starts.
+    std::fs::write(place.join(ISSUING), "yesterday")?;
+    assert_eq!(at(2).await?.certificates().len(), 2);
+    assert_eq!(noted()?, first + time::Duration::hours(2));
+    // Another rotation: its CA begins to issue at the start after it.
+    rotate(&place, first, true, WAIT).await?;
+    assert!(!place.join(ISSUING).exists());
+    at(3).await?;
+    assert_eq!(noted()?, first + time::Duration::hours(3));
+    Ok(())
+}
+
+// TEST: GW-U-277
+/// A start and the command keep off each other's files: the one that can't get them says so and changes nothing.
+#[tokio::test]
+async fn gw_u_277_a_start_and_the_command_wait_for_each_other() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (before, _) = before_and_after(temporary.path()).await?;
+    let held = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(before.join("host-ca.lock"))?;
+    held.lock()?;
+    let (there, certificate) = (files(&before)?, read(&before, CERTIFICATE));
+    let now = OffsetDateTime::now_utc();
+    let short = Duration::from_millis(200);
+    let started = HostCa::load(&before, Sandboxes { now, oldest: None }, now, short).await;
+    let commanded = rotate(&before, now, false, short).await;
+    for said in [started.err(), commanded.err()] {
+        let said = said.ok_or("it went on beside the other")?;
+        assert!(said.to_string().contains("in use"), "{said}");
+    }
+    assert_eq!(files(&before)?, there);
+    assert_eq!(read(&before, CERTIFICATE), certificate);
+    // Let go of while it waits, the files are its.
+    let (waited, ()) = tokio::join!(start(&before), async {
+        tokio::time::sleep(short).await;
+        drop(held);
+    });
+    waited?;
+    Ok(())
+}
+
+// TEST: GW-U-277
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn gw_u_277_a_start_and_the_command_at_once_leave_whole_pairs() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (before, _) = before_and_after(temporary.path()).await?;
+    let old = start(&before).await?.certificates();
+    for round in 0..40 {
+        let place = temporary.path().join(format!("round-{round}"));
+        copy(&before, &place)?;
+        let (one, other) = (place.clone(), place.clone());
+        let started = tokio::spawn(async move { start(&one).await.map(|ca| ca.certificates()) });
+        let commanded = tokio::spawn(async move { command(&other).await });
+        let (started, commanded) = (started.await??, commanded.await??);
+        assert!(commanded, "round {round}");
+        assert_eq!(started.last(), old.first(), "round {round}");
+        let ca = start(&place).await?;
+        let now = OffsetDateTime::now_utc();
+        let certificates = ca.certificates();
+        assert_eq!(certificates.len(), 2, "round {round}");
+        for (made, its) in [(now - time::Duration::minutes(5), 1), (now, 0)] {
+            let leaf = ca.leaf("api.example.com", made, now)?;
+            assert!(
+                chains(&certificates[its], leaf.certificate(), now)?,
+                "round {round}, CA {its}"
+            );
+        }
+    }
     Ok(())
 }

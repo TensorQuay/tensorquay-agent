@@ -16,21 +16,23 @@ fn place(f: &Fixture) -> PathBuf {
 }
 
 async fn rotate(f: &Fixture) -> TestResult {
-    tqa_gateway::rotate_host_ca(&place(f), time::OffsetDateTime::now_utc()).await?;
+    let now = time::OffsetDateTime::now_utc();
+    tqa_gateway::rotate_host_ca(&place(f), now, false, support::DEADLINE).await?;
     Ok(())
 }
 
-/// The gateway starts again and the run's runtime dials it again, the run still going: the egress proxy's new address.
+/// The gateway starts again and the run's runtime dials it again, the run still going: the egress proxy's new address, and
+/// the runtime (kept, so the run stays).
 async fn started_again(
     f: &mut Fixture,
     hosts: &Hosts,
-    run: &mut Run,
-) -> Result<std::net::SocketAddr, Error> {
+    run: &Run,
+) -> Result<(std::net::SocketAddr, support::runtime::Runtime), Error> {
     f.restart().await?;
     f.gateway.trust_upstream_root(&hosts.ca)?;
-    run._runtime = f.runtime_for(&run.conversation.parse()?).await?;
+    let runtime = f.runtime_for(&run.conversation.parse()?).await?;
     let (proxy, _task) = f.egress(hosts.resolver.clone()).await?;
-    Ok(proxy)
+    Ok((proxy, runtime))
 }
 
 /// A fresh keyed connection of the run, trusting only what the run started with.
@@ -55,10 +57,10 @@ async fn gw_i_529_a_run_keeps_its_keyed_connections_after_a_rotation(pool: PgPoo
         None,
         &config(5),
         async |f| {
-            let mut run = keyed_run(f, &hosts).await?;
+            let run = keyed_run(f, &hosts).await?;
             assert!(calls(&run, run.proxy).await?.contains("you sent"));
             rotate(f).await?;
-            let proxy = started_again(f, &hosts, &mut run).await?;
+            let (proxy, _runtime) = started_again(f, &hosts, &run).await?;
             let first = calls(&run, proxy)
                 .await
                 .map_err(|error| format!("after the first start: {error}"))?;
@@ -67,7 +69,7 @@ async fn gw_i_529_a_run_keeps_its_keyed_connections_after_a_rotation(pool: PgPoo
             let long_ago = (time::OffsetDateTime::now_utc() - time::Duration::hours(10))
                 .format(&time::format_description::well_known::Rfc3339)?;
             std::fs::write(place(f).join("host-ca-rotated"), long_ago)?;
-            let proxy = started_again(f, &hosts, &mut run).await?;
+            let (proxy, _runtime) = started_again(f, &hosts, &run).await?;
             let later = calls(&run, proxy)
                 .await
                 .map_err(|error| format!("after a later start: {error}"))?;
@@ -102,9 +104,9 @@ async fn gw_i_530_a_sandbox_made_between_a_rotation_and_the_start_keeps_its_ca(
         &config(5),
         async |f| {
             rotate(f).await?;
-            let mut run = keyed_run(f, &hosts).await?;
+            let run = keyed_run(f, &hosts).await?;
             assert!(calls(&run, run.proxy).await?.contains("you sent"));
-            let proxy = started_again(f, &hosts, &mut run).await?;
+            let (proxy, _runtime) = started_again(f, &hosts, &run).await?;
             let after = calls(&run, proxy)
                 .await
                 .map_err(|error| format!("after the start: {error}"))?;
@@ -146,11 +148,11 @@ async fn gw_i_531_an_upgrade_after_a_rotation_keeps_the_running_sandboxes_ca(
         None,
         &config(5),
         async |f| {
-            let mut run = keyed_run(f, &hosts).await?;
+            let run = keyed_run(f, &hosts).await?;
             rotate(f).await?;
-            started_again(f, &hosts, &mut run).await?;
+            let _earlier = started_again(f, &hosts, &run).await?;
             let _ = std::fs::remove_file(place(f).join("host-ca-issuing"));
-            let proxy = started_again(f, &hosts, &mut run).await?;
+            let (proxy, _runtime) = started_again(f, &hosts, &run).await?;
             let after = calls(&run, proxy)
                 .await
                 .map_err(|error| format!("after the upgrade: {error}"))?;
