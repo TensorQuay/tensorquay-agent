@@ -206,6 +206,20 @@ def exercise(check, case):
     check.say("History, existing login, file, setting, credential, old and new turns and readiness verified")
 
 
+def clean_scratch(check):
+    """Some rootless engines map container root to a different account from the test runner."""
+    if not check.scratch.exists():
+        return
+    require(check.install_dir.parent == check.scratch and not check.install_dir.is_symlink(), "unexpected test folder")
+    helper = ["docker", "run", "--rm", "--network", "none", "--user", "0:0", "--mount",
+              f"type=bind,source={check.scratch},target=/test", fixture.TOYBOX]
+    owner = run([*helper, "stat", "-c", "%u:%g", "/test"]).stdout.strip()
+    require(re.fullmatch("[0-9]+:[0-9]+", owner), "unknown test folder owner")
+    if check.install_dir.exists():
+        run([*helper, "chown", "-R", owner, "/test/" + check.install_dir.name])
+    shutil.rmtree(check.scratch)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
@@ -237,6 +251,7 @@ def main():
             if prior and fixture.image_id(tag) != prior:
                 run(["docker", "tag", prior, tag], check=False)
         restored, _ = check.teardown()
+        clean_scratch(check)
         check.say("Shared image tags restored: " + str(restored))
         require(restored, "engine tags not restored")
         require(not check.scratch.exists(), "the test installation was not removed")
