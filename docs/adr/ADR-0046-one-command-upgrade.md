@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Date
 
@@ -16,11 +16,11 @@ the database. Starting the old binary against that database can fail even if bot
 
 We want a short pause, a backup we have actually read and a way back even after the checkout has changed.
 [Issue #284](https://github.com/TensorQuay/tensorquay-agent/issues/284) specifies the safety rules. Follow
-`deploy/README.md` at **v18.5.1**, “Upgrading to a new release” and “To go back”. Check the exact wording
-against the released guide before writing code. As the [maintainer explains](https://github.com/TensorQuay/tensorquay-agent/issues/284#issuecomment-7878231797),
+`deploy/README.md` at **v18.5.1**, “Upgrading to a new release” and “To go back”. The guide checks both image references,
+reads the custom dump back before proceeding and moves the tasks’ logs aside on return. As the [maintainer explains](https://github.com/TensorQuay/tensorquay-agent/issues/284#issuecomment-7878231797),
 the manual procedure replaces the database with `dropdb` and `createdb`. R5 deliberately keeps the current
 database until a fresh one has restored successfully, then retains it under another name. A failed restore
-must leave the operator a working copy. Implementation waits for acceptance of this design.
+must leave the operator a working copy.
 
 ## Decision
 
@@ -100,6 +100,8 @@ lock first, then an exclusive non-blocking `flock` on `/var/tmp/tqa-upgrade-<eng
 host. Use the validated Docker daemon ID from `docker info`. Socket aliases and different home directories
 must lead to the same file. Take both locks before creating a journal, pulling or moving tags. Recheck the
 observed IDs under lock and hold both descriptors through verification and any recovery. Close them on exit.
+After taking the lock, refresh the file’s timestamp to discourage age-based cleanup and refuse if the open
+file and its path no longer have the same device and inode.
 Never unlink the lock file or steal a lock after a timeout. A process exit releases the lock.
 
 If absent, create the empty file exclusively with mode 0600. Only its owner may reopen it. For a shared
