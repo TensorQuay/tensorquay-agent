@@ -775,7 +775,9 @@ before it removes anything.
      : "${TQA_GATEWAY:?run step 2 first}" "${TQA_INSTALL_DIR:?run step 2 first}" "${TQA_SANDBOXES:?run step 2 first}"
      docker rm -f "$TQA_GATEWAY"
      docker ps -aq --filter "network=${TQA_NAME}_control" --filter name=tqa-fake-model | xargs -r docker rm -f
-     docker ps -aq --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker rm -f
+     for tqa_label in "$TQA_SANDBOXES" $(docker network ls --filter "label=tqa.instance=$TQA_SANDBOXES" --format '{{.Name}}'); do
+       docker ps -aq --filter "label=tqa.instance=$tqa_label" | xargs -r docker rm -f
+     done
      docker compose -p "$TQA_NAME" down --volumes
      docker network ls -q --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker network rm
      docker run --rm --network none --user 0:0 --mount "type=bind,source=${TQA_INSTALL_DIR:?},target=/install" \
@@ -799,7 +801,12 @@ In a new shell after a removal that stopped part way, step 2 finds no gateway on
 names it printed by hand (`TQA_GATEWAY`, `TQA_INSTALL_DIR`, `TQA_SANDBOXES`, with `TQA_NAME`) and paste steps 3 and
 4 again.
 
-On microVM hosts the sandboxes carry the same label, so step 3 finds them too.
+A microVM sandbox is labelled with its network's name. Beside Docker sandboxes the gateway makes that network itself
+(the sandbox network's name with `-vm`, or the name `[firecracker] network` gives it) and gives it the sandboxes'
+label, so step 3 finds those sandboxes through it. One exception: beside Docker sandboxes with `[firecracker]
+gateway_address` set, the microVM network is one of your own and carries no label. Remove its sandboxes before step
+3, with `docker ps -aq --filter label=tqa.instance=NETWORK | xargs -r docker rm -f` (`NETWORK` as `[firecracker]
+network` names it); the network stays yours.
 
 ## Upgrade notes
 
