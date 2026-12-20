@@ -74,6 +74,17 @@ class Discovery(unittest.TestCase):
         for _, env in self.h.calls:
             self.assertEqual({k: v for k, v in env.items() if k.startswith(("COMPOSE_", "TQA_"))}, keep)
 
+    def test_inst_u_031_other_project_with_an_unresolvable_label(self):
+        import upgrade_look
+        loop = self.root / "loop"
+        loop.symlink_to(loop)
+        self.h.containers.append(dict(Config=dict(Labels={COMPOSE + "project": "red",
+            COMPOSE + "service": "gateway", COMPOSE + "project.environment_file": str(loop / "compose.env")})))
+        self.check(words=["Running: 18.5.0"])
+        for error in (OSError, RuntimeError):
+            with self.subTest(error=error), patch.object(Path, "resolve", side_effect=error):
+                self.assertFalse(upgrade_look.same_path(str(loop), self.env))
+
     def test_inst_u_031_installation_and_labels_through_a_symlink(self):
         h = self.h
         alias = self.root / "home"
