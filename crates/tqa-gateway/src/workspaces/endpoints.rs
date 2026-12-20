@@ -585,6 +585,10 @@ pub(crate) async fn delete(
         let seen = sqlx::query_scalar!("SELECT id FROM conversations WHERE workspace_id=$1 AND state='active' ORDER BY id FOR UPDATE", workspace)
             .fetch_all(&mut *transaction).await?;
         let current = sqlx::query_scalar!("SELECT state FROM workspaces WHERE id=$1 FOR UPDATE", workspace).fetch_one(&mut *transaction).await?;
+        // Deleted while this one waited for its row (another delete, or retention): gone, and audited once (GW-I-536).
+        if current == "deleted" {
+            return Err(GatewayError::NotFound);
+        }
         // A fork still copying into this directory finishes (or fails) first.
         if current == "forking" {
             return Err(GatewayError::Conflict("workspace_not_ready"));

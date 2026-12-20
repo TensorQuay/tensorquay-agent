@@ -10,6 +10,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
   person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
   workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
+- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
+  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
