@@ -15,9 +15,9 @@ mod support;
 use reqwest::Method;
 use serde_json::json;
 use shared_files::{
-    CODE, Change, ENDS, Result, World, api, as_task, creates, end_run, gets_sandbox, has_sandbox,
-    lifecycle, message, next_turn, none_went_on, passes, reason, sandbox_ends, say, start_run,
-    still_runs, task, turns, world,
+    CODE, Change, ENDS, Result, World, api, as_task, creates, end_run, expected_turn, gets_sandbox,
+    has_sandbox, lifecycle, message, next_turn, none_went_on, passes, reason, sandbox_ends, say,
+    start_run, still_runs, task, turns, world,
 };
 use sqlx::PgPool;
 use std::time::Instant;
@@ -248,7 +248,7 @@ async fn gw_i_461_a_turn_waiting_for_the_files_is_withdrawn_and_the_owner_s_goes
         end_run(&mut sams, (2, "run-1")).await?;
         if !gets_sandbox(f, &w.kims).await? {
             wrong.push("Kim's own task still waits for the files".into());
-        } else if next_turn(&mut f.runtime_of_sandbox(&w.kims).await?)
+        } else if expected_turn(&mut f.runtime_of_sandbox(&w.kims).await?)
             .await
             .as_deref()
             != Some("add the new chairs")
@@ -291,7 +291,7 @@ async fn gw_i_461_a_kept_sandbox_ends_and_the_owner_s_waiting_task_gets_the_file
         }
         if !gets_sandbox(f, &w.kims).await? {
             wrong.push("Kim's task still waits for the files".into());
-        } else if next_turn(&mut f.runtime_of_sandbox(&w.kims).await?)
+        } else if expected_turn(&mut f.runtime_of_sandbox(&w.kims).await?)
             .await
             .as_deref()
             != Some("add the new chairs")
@@ -363,7 +363,7 @@ async fn gw_i_461_shared_again_the_next_message_works_and_nothing_old_goes(
         if creates(f) > made {
             runtime = f.runtime_of_sandbox(&w.lees).await?;
         }
-        let next = next_turn(&mut runtime).await;
+        let next = expected_turn(&mut runtime).await;
         if next.as_deref() != Some("hello again") {
             wrong.push(format!("what Lee wrote reached the task as {next:?}"));
         }
@@ -423,7 +423,7 @@ async fn gw_i_461_lee_s_other_tasks_the_copy_and_the_others_go_on(pool: PgPool) 
                 wrong.push(format!("{whose} task lost its sandbox"));
             }
             end_run(runtime, (2, "run-1")).await?;
-            let next = next_turn(runtime).await;
+            let next = expected_turn(runtime).await;
             if next.as_deref() != Some(held) {
                 wrong.push(format!("{whose} held message: {next:?}"));
             }
@@ -461,7 +461,7 @@ async fn gw_i_461_can_edit_said_again_ends_nothing(pool: PgPool) -> TestResult {
         assert!(has_sandbox(f, &w.lees).await?, "the run lost its sandbox");
         end_run(&mut runtime, (2, "run-1")).await?;
         assert_eq!(
-            next_turn(&mut runtime).await.as_deref(),
+            expected_turn(&mut runtime).await.as_deref(),
             Some("then the chairs")
         );
         Ok(())

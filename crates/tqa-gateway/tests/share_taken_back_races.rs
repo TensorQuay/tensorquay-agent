@@ -15,9 +15,9 @@ use same_instant::{
     hold_start, hold_stored_turns, hold_task, until_done_or_waiting, until_waiting,
 };
 use shared_files::{
-    CODE, Change, Result, World, creates, end_run, gets_sandbox, has_sandbox, lifecycle, message,
-    next_turn, none_went_on, passes, reason, sandbox_ends, say, start_run, still_runs, task, turns,
-    waiting, world,
+    CODE, Change, Result, World, creates, end_run, expected_turn, gets_sandbox, has_sandbox,
+    lifecycle, message, next_turn, none_went_on, passes, reason, sandbox_ends, say, start_run,
+    still_runs, task, turns, waiting, world,
 };
 use sqlx::PgPool;
 use std::{
@@ -53,14 +53,14 @@ async fn states(f: &Fixture, id: &ConversationId) -> Result<Vec<String>> {
 async fn handed_over(f: &Fixture, w: &World, runtime: &mut Runtime) -> TestResult {
     message(f, &w.lee, &w.lees, "what does the oak table cost?").await?;
     assert_eq!(
-        next_turn(runtime).await.as_deref(),
+        expected_turn(runtime).await.as_deref(),
         Some("what does the oak table cost?")
     );
     start_run(f, (&w.lees, runtime), (1, "run-1")).await?;
     end_run(runtime, (2, "run-1")).await?;
     f.until_sequence(&w.lees, 2).await?;
     message(f, &w.lee, &w.lees, HANDED).await?;
-    assert_eq!(next_turn(runtime).await.as_deref(), Some(HANDED));
+    assert_eq!(expected_turn(runtime).await.as_deref(), Some(HANDED));
     let started = Instant::now();
     while states(f, &w.lees).await? != ["delivered", "delivered"] {
         assert!(started.elapsed() < DEADLINE, "the turn isn't recorded");
@@ -351,7 +351,7 @@ async fn a_step_cut(pool: PgPool, moment: Moment) -> TestResult {
         if ended {
             runtime = f.runtime_of_sandbox(&w.lees).await?;
         }
-        let next = next_turn(&mut runtime).await;
+        let next = expected_turn(&mut runtime).await;
         if next.as_deref() != Some("hello again") {
             wrong.push(format!("what Lee wrote reached the task as {next:?}"));
         }
