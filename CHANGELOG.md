@@ -7,6 +7,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
+  used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
+  when it came, "At step 80 of 100: the step limit is near", in every language.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
