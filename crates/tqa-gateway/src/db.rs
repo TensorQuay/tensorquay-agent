@@ -4,7 +4,7 @@ use crate::{GatewayConfig, GatewayError, GatewaySecrets};
 use secrecy::ExposeSecret;
 use sqlx::{
     Connection, PgConnection, PgPool,
-    migrate::MigrateError,
+    migrate::{Migrate, MigrateError},
     postgres::{PgConnectOptions, PgDatabaseError, PgPoolOptions},
 };
 use std::{
@@ -345,14 +345,42 @@ async fn look(pool: &PgPool, pid: i32, io: Duration) -> Look {
     }
 }
 
+/// Reads the migration in work into `migration`, by version and description: the first of this release's that
+/// sqlx's table doesn't record, or none once every one is (GW-I-494). Left as it was when the table can't be read
+/// within `io` (not made yet, or held by another session).
+async fn in_work(pool: &PgPool, io: Duration, migration: &mut Option<(i64, &'static str)>) {
+    let applied = tokio::time::timeout(io, async {
+        let mut connection = pool.acquire().await.ok()?;
+        connection
+            .list_applied_migrations(&MIGRATOR.table_name)
+            .await
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(applied) = applied {
+        *migration = MIGRATOR
+            .iter()
+            .find(|candidate| {
+                !candidate.migration_type.is_down_migration()
+                    && !applied.iter().any(|done| done.version == candidate.version)
+            })
+            .map(|candidate| (candidate.version, &*candidate.description));
+    }
+}
+
 /// Watches the migrations until they go [`migrations_stall`] without progress, and then gives the timeout that
 /// names the step. Progress is a migration recorded (also by another gateway whose lock this one waits for), or the
-/// migration session at work. Each one done is logged, and a long one every I/O bound.
+/// migration session at work. Each one done is logged, and a long one every I/O bound, with the migration in work
+/// by version and description, as is the line that ends the start (GW-I-494). The migration in work is read only
+/// for those two lines, and only while sqlx's table answers; otherwise the last one read is named.
 async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
     let stall = migrations_stall(io);
     let every = (io / 4).max(Duration::from_millis(100));
     let total = MIGRATOR.migrations.len();
     let mut done = None;
+    let mut migration = None;
     let mut moved = Instant::now();
     let mut said = moved;
     loop {
@@ -369,18 +397,30 @@ async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
             moved = now;
             if now.duration_since(said) >= io {
                 said = now;
+                if seen.done.is_some() {
+                    in_work(pool, io, &mut migration).await;
+                }
+                let (version, description) = migration.unzip();
                 tracing::info!(
                     done,
                     total,
+                    version,
+                    description,
                     wait = seen.wait.as_deref(),
                     "a database migration is still working"
                 );
             }
         }
         if now.duration_since(moved) >= stall {
+            if seen.done.is_some() {
+                in_work(pool, io, &mut migration).await;
+            }
+            let (version, description) = migration.unzip();
             tracing::warn!(
                 done,
                 total,
+                version,
+                description,
                 wait = seen.wait.as_deref(),
                 seconds = stall.as_secs(),
                 "the database migrations made no progress"

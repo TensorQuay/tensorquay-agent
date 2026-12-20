@@ -699,9 +699,11 @@ when the host is less busy.
 The database's migrations come first, and have no bound on their total: on a busy disk, or after an upgrade of a
 large installation, they can take minutes. Every quarter of `io_timeout` the gateway looks: the log says how many are
 done, of how many, when that number moved ("database migrations done so far"), and every `io_timeout` that one is
-still working. Only a start that makes no progress for three `io_timeout`s (30 seconds by default), for example
-because another session holds the database's tables and does nothing, ends with "a start-up step timed out" and the
-step `database migrations`; a next start goes on where it stopped. The image's health check has a 10-minute start
+still working, with the migration in work by its `version` and `description`. Only a start that makes no progress for
+three `io_timeout`s (30 seconds by default), for example because another session holds the database's tables and
+does nothing, ends with "a start-up step timed out" and the step `database migrations`; its line before that, "the
+database migrations made no progress", names the migration in work the same way. A next start goes on where it
+stopped. The image's health check has a 10-minute start
 period for this, so `docker compose up --wait` waits until the gateway serves; a stop (`docker compose stop`) during
 the migrations ends the start at once.
 
