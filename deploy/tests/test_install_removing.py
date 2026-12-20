@@ -107,6 +107,8 @@ elif args[:2] == ["network", "ls"]:
 elif args[:1] == ["inspect"]:
     form = args[args.index("-f") + 1]
     for name in args[args.index("-f") + 2:]:
+        if not name:
+            sys.exit("invalid container name or ID: value is empty")  # the real engine's words for an empty name
         found = [c for c in state["containers"] if c["name"] == name]
         if not found:
             sys.exit("Error: No such object: " + name)
@@ -303,6 +305,11 @@ class RemovingAnInstallation(unittest.TestCase):
         # Pasted into an open shell without -e: the lines after a failed check would go on.
         done, chosen, other, _, calls = self.run_guide("nobody")
         self.assert_nothing_removed("nobody", done, chosen, other, calls)
+
+    def test_a_name_with_no_installation_says_only_the_guide_s_sentence(self):
+        # The engine's own error for the empty name it was given isn't for the person to read (INST-U-015).
+        done, _, _, _, _ = self.run_guide("nobody", blocks=2)
+        self.assertEqual(done.stderr, "No gateway of an installation named nobody: nothing removed.\n")
 
     def test_another_product_s_compose_project_is_never_removed(self):
         done, chosen, other, left, calls = self.run_guide("shop")
