@@ -11,7 +11,7 @@ mod same_instant;
 mod support;
 use agent_team::*;
 use reqwest::Method;
-use same_instant::until_this_waits;
+use same_instant::{side_pool, until_one_waits, until_this_waits};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use support::{Fixture, TestResult};
@@ -30,27 +30,6 @@ const OLD_COPY: [&str; 2] = [
     "%UPDATE workspaces SET state = 'deleted'%NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id = $1 AND state = 'active')%",
     "SELECT id FROM workspaces WHERE id = $1 FOR UPDATE",
 ];
-
-/// Waits until a statement like one of `patterns` waits for a lock.
-async fn until_one_waits(side: &PgPool, patterns: &[&str]) -> Result<()> {
-    let started = std::time::Instant::now();
-    while !sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
-         AND wait_event_type = 'Lock' AND query LIKE ANY ($1))",
-    )
-    .bind(patterns)
-    .fetch_one(side)
-    .await?
-    {
-        if started.elapsed() > std::time::Duration::from_secs(30) {
-            return Err(
-                format!("no statement like one of {patterns:?} came to wait for a lock").into(),
-            );
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    Ok(())
-}
 
 async fn workspace_of(f: &Fixture, task: &tqa_types::ConversationId) -> Result<Uuid> {
     Ok(
@@ -92,15 +71,6 @@ async fn others_on(
     .bind(besides.as_str())
     .fetch_one(&f.pool)
     .await?)
-}
-
-/// A pool of the test's own, beside the gateway's: the hold and the looks at what waits must not take the connections
-/// the requests and the gateway's sweeps wait in.
-async fn side_pool(f: &Fixture) -> Result<PgPool> {
-    Ok(sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
-        .connect_with((*f.pool.connect_options()).clone())
-        .await?)
 }
 
 /// The person's task request under `key` is held at its answer: an uncommitted answer under the same key.

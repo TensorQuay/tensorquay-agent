@@ -8,7 +8,9 @@ mod same_instant;
 mod support;
 
 use reqwest::Method;
-use same_instant::{until_another_waits, until_done_or_waiting, until_this_waits};
+use same_instant::{
+    side_pool, until_another_waits, until_done_or_waiting, until_one_waits, until_this_waits,
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -219,36 +221,6 @@ const SWEEP: [&str; 2] = [
     "%UPDATE workspaces w SET state='deleted', updated_at=%",
     "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE",
 ];
-
-/// A pool of the test's own, beside the gateway's: the hold and the looks at what waits must not take the connections
-/// the requests and the gateway's sweeps wait in.
-async fn side_pool(f: &Fixture) -> Result<PgPool, Error> {
-    Ok(sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
-        .connect_with((*f.pool.connect_options()).clone())
-        .await?)
-}
-
-/// Waits until a statement like one of `patterns` waits for a lock.
-async fn until_one_waits(side: &PgPool, patterns: &[&str]) -> Result<(), Error> {
-    let started = std::time::Instant::now();
-    while !sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
-         AND wait_event_type = 'Lock' AND query LIKE ANY ($1))",
-    )
-    .bind(patterns)
-    .fetch_one(side)
-    .await?
-    {
-        if started.elapsed() > std::time::Duration::from_secs(30) {
-            return Err(
-                format!("no statement like one of {patterns:?} came to wait for a lock").into(),
-            );
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    Ok(())
-}
 
 // TEST: GW-I-538
 /// The task first, retention second: the task's request holds the workspace's row and has stored its task, not yet
