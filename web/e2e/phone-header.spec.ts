@@ -179,8 +179,10 @@ async function faults(
         found.push(`${part.name} lies over ${next.name}`);
     });
   }
-  // At 320 px a running or waiting state may be cut; from 390 px on, and where it says that something is wrong, never.
-  if (stateCut && (whole || width >= 390)) found.push("the state is cut");
+  // At 320 px a running or waiting state may be cut; from 390 px on, where it says that something is wrong, and at
+  // twice the text size, where the header may take more rows, never (decided on 20 Dec 2026).
+  if (stateCut && (whole || tall || width >= 390))
+    found.push("the state is cut");
   if (namesCut) found.push("a model's or environment's name is cut");
   if (sideways > 0) found.push(`the page scrolls ${sideways} px sideways`);
   return found;
