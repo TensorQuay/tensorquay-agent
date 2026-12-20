@@ -4,6 +4,7 @@ use crate::{GatewayConfig, GatewayError, GatewaySecrets};
 use secrecy::ExposeSecret;
 use sqlx::{
     Connection, PgConnection, PgPool,
+    migrate::{Migrate, MigrateError},
     postgres::{PgConnectOptions, PgDatabaseError, PgPoolOptions},
 };
 use std::{
@@ -103,7 +104,11 @@ pub(crate) async fn connect(
         })),
     )
     .await?;
-    named("database migrations", migrate_alone(config, &base, cancel)).await?;
+    named(
+        "database migrations",
+        migrate_alone(config, &base, &pool, cancel),
+    )
+    .await?;
     // A second connect in the same process (tests) keeps the first pool here; the report then says it couldn't read.
     let _ = HOLDERS.set(pool.clone());
     Ok(pool)
@@ -128,30 +133,311 @@ pub(crate) async fn migrate(
         MIGRATOR
             .run(pool)
             .await
-            .map_err(|_| GatewayError::StoreUnavailable)?;
+            .map_err(|error| migration_failed(&error))?;
         crate::workspaces::backend::fill(pool, config.backend).await?;
         Ok(())
     })
     .await
 }
 
-/// The migrations on a connection of their own, without the pool's lock bound.
+/// The SQLSTATE condition names the gateway logs beside a failed migration's state; any other state is logged by
+/// its SQLSTATE alone (GW-I-513).
+const CONDITIONS: &[(&str, &str)] = &[
+    ("53100", "disk_full"),
+    ("53200", "out_of_memory"),
+    ("53300", "too_many_connections"),
+    ("53400", "configuration_limit_exceeded"),
+    ("57P01", "admin_shutdown"),
+    ("57P02", "crash_shutdown"),
+    ("57P03", "cannot_connect_now"),
+    ("57014", "query_canceled"),
+    ("58030", "io_error"),
+    ("40P01", "deadlock_detected"),
+    ("55P03", "lock_not_available"),
+    ("42501", "insufficient_privilege"),
+    ("25006", "read_only_sql_transaction"),
+    ("XX001", "data_corrupted"),
+    ("XX002", "index_corrupted"),
+];
+
+/// A failed migration run, logged at ERROR with the migration's version when there is one, the SQLSTATE and its
+/// condition name, and a reason of fixed words; never the server's message or the error's own text, which can carry
+/// values (GW-I-513). The installer reads the line: a full disk and a newer release's database get their own words.
+/// A recorded migration past this release's newest is a newer release's, and so is the error (GW-I-485); one below it
+/// is a record that doesn't match, and the error stays the store's failure, without the statement or the address an
+/// `sqlx` error may hold.
+pub(crate) fn migration_failed(error: &MigrateError) -> GatewayError {
+    const ENDED: &str = "the connection to the database ended";
+    const UNMATCHED: &str = "the database's record doesn't match this release";
+    let newest = MIGRATOR.iter().map(|migration| migration.version).max();
+    let newer = match error {
+        MigrateError::VersionMissing(applied) => newest.filter(|known| applied > known),
+        _ => None,
+    };
+    let (version, cause, reason) = match error {
+        MigrateError::Execute(cause) => (None, Some(cause), ""),
+        MigrateError::ExecuteMigration(cause, version) => (Some(*version), Some(cause), ""),
+        MigrateError::Source(_) => (None, None, "this release's migrations couldn't be read"),
+        // Back to an older release without restoring the database first: the installer points to the restore.
+        MigrateError::VersionMissing(version) if newer.is_some() => {
+            (Some(*version), None, "a newer release made it")
+        }
+        MigrateError::VersionMismatch(version) => {
+            (Some(*version), None, "it changed after it was applied")
+        }
+        MigrateError::Dirty(version) => {
+            (Some(*version), None, "an earlier start left it unfinished")
+        }
+        // Below this release's newest: a record that doesn't match, not a newer release's (GW-I-485).
+        MigrateError::VersionMissing(version)
+        | MigrateError::VersionNotPresent(version)
+        | MigrateError::VersionTooOld(version, _)
+        | MigrateError::VersionTooNew(version, _) => (Some(*version), None, UNMATCHED),
+        // The drivers' refusals, and whatever a later sqlx adds: still a line.
+        _ => (None, None, "sqlx refused the migrations"),
+    };
+    let sqlstate = match cause {
+        Some(sqlx::Error::Database(database)) => database.code().map(std::borrow::Cow::into_owned),
+        _ => None,
+    };
+    let condition = sqlstate.as_deref().and_then(|state| {
+        CONDITIONS
+            .iter()
+            .find(|(known, _)| *known == state)
+            .map(|(_, name)| *name)
+    });
+    let reason = match cause {
+        None => reason,
+        Some(sqlx::Error::Io(_)) => ENDED,
+        // The server ended the session: a shutdown, a crash (a full disk can stop PostgreSQL itself) or a restart.
+        Some(sqlx::Error::Database(_))
+            if sqlstate.as_deref().is_some_and(|s| s.starts_with("57P0")) =>
+        {
+            ENDED
+        }
+        Some(sqlx::Error::Database(_)) => "the database refused it",
+        Some(_) => "the migration failed",
+    };
+    tracing::error!(
+        version,
+        sqlstate,
+        condition,
+        reason,
+        "a database migration failed"
+    );
+    match (error, newer) {
+        (MigrateError::VersionMissing(applied), Some(known)) => GatewayError::NewerDatabase {
+            applied: *applied,
+            known,
+        },
+        _ => GatewayError::StoreUnavailable,
+    }
+}
+
+/// How long the start-up migrations may go without progress before the start ends by name: three I/O bounds. A
+/// slow disk is progress, however long it takes (GW-I-504, GW-I-506); a session that holds the migrations' table or
+/// sqlx's lock and does nothing is not (GW-I-507, GW-I-508).
+pub(crate) fn migrations_stall(io: Duration) -> Duration {
+    io.saturating_mul(3)
+}
+
+/// The migrations on a connection of their own, without the pool's lock bound and without a statement bound: no
+/// bound on their total either, only on going without progress ([`migrations_stall`]), which a watcher on the pool
+/// reads. `backend::fill` after them keeps its own I/O bound.
 async fn migrate_alone(
     config: &GatewayConfig,
     options: &PgConnectOptions,
+    pool: &PgPool,
     cancel: &CancellationToken,
 ) -> Result<(), GatewayError> {
-    crate::io::bounded(config.io_timeout(), cancel, async {
+    let io = config.io_timeout();
+    let (mut connection, pid) = crate::io::bounded(io, cancel, async {
         let mut connection = PgConnection::connect_with(options).await?;
-        MIGRATOR
-            .run(&mut connection)
+        // A migration may run long, and sqlx's lock is waited for on purpose: the watcher bounds both.
+        sqlx::query!("SELECT set_config('statement_timeout', '0', false)")
+            .fetch_one(&mut connection)
+            .await?;
+        let pid = sqlx::query_scalar!(r#"SELECT pg_backend_pid() AS "pid!""#)
+            .fetch_one(&mut connection)
+            .await?;
+        // A start that ends before its migrations do (stopped, killed, cut) leaves a statement the server would run
+        // to its end, keeping sqlx's lock for the next start: the server notices a gone client only when it next
+        // writes to it, or, with this, within 2 s (GW-I-509, GW-I-512). A server without it still migrates.
+        if sqlx::query!("SELECT set_config('client_connection_check_interval', '2000', false)")
+            .fetch_one(&mut connection)
             .await
-            .map_err(|_| GatewayError::StoreUnavailable)?;
+            .is_err()
+        {
+            tracing::warn!("the database server doesn't check for gone clients; a cut start's migration runs to its end");
+        }
+        Ok((connection, pid))
+    })
+    .await?;
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(GatewayError::Cancelled),
+        stalled = watch(pool, pid, io) => return Err(stalled),
+        result = MIGRATOR.run(&mut connection) => result.map_err(|error| migration_failed(&error))?,
+    }
+    crate::io::bounded(io, cancel, async {
+        // The statement bound again, so that a fill cut at its I/O bound doesn't go on holding its rows (GW-I-511).
+        let bound = io.as_millis().to_string();
+        sqlx::query!("SELECT set_config('statement_timeout', $1, false)", bound)
+            .fetch_one(&mut connection)
+            .await?;
         // Workspaces an earlier release made, that no task used, run where that release ran them (migration 0112).
         crate::workspaces::backend::fill(&mut connection, config.backend).await?;
         connection.close().await.map_err(GatewayError::from)
     })
     .await
+}
+
+/// What one look at the migrations saw: how many are recorded (none while sqlx's table is missing, locked or
+/// unreadable), and whether the migration session is at work, or a session it waits for is (another gateway in one
+/// long migration, GW-I-508).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Look {
+    done: Option<i64>,
+    working: bool,
+    wait: Option<String>,
+}
+
+/// A session at work: running, and not waiting for a lock, for its client or for an extension. Waits on I/O, the
+/// WAL, a buffer or a sleep are work: a slow disk is exactly that.
+fn at_work(state: Option<&str>, wait_event_type: Option<&str>) -> bool {
+    state == Some("active") && !matches!(wait_event_type, Some("Lock" | "Client" | "Extension"))
+}
+
+async fn look(pool: &PgPool, pid: i32, io: Duration) -> Look {
+    let activity = tokio::time::timeout(
+        io,
+        sqlx::query!(
+            r#"SELECT a.state, a.wait_event_type, a.wait_event,
+                      ARRAY(SELECT coalesce(b.state, '') || ':' || coalesce(b.wait_event_type, '')
+                            FROM pg_stat_activity b WHERE b.pid = ANY (pg_blocking_pids(a.pid))) AS "holders!"
+               FROM pg_stat_activity a WHERE a.pid = $1"#,
+            pid
+        )
+        .fetch_optional(pool),
+    )
+    .await;
+    let (working, wait) = match activity {
+        Ok(Ok(Some(row))) => (
+            at_work(row.state.as_deref(), row.wait_event_type.as_deref())
+                || row.holders.iter().any(|holder| {
+                    let (state, kind) = holder.split_once(':').unwrap_or((holder, ""));
+                    at_work(Some(state), Some(kind).filter(|kind| !kind.is_empty()))
+                }),
+            row.wait_event_type
+                .map(|kind| format!("{kind}:{}", row.wait_event.unwrap_or_default())),
+        ),
+        _ => (false, None),
+    };
+    let done = tokio::time::timeout(
+        io,
+        sqlx::query_scalar!(r#"SELECT count(*) AS "done!" FROM _sqlx_migrations"#).fetch_one(pool),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok);
+    Look {
+        done,
+        working,
+        wait,
+    }
+}
+
+/// Reads the migration in work into `migration`, by version and description: the first of this release's that
+/// sqlx's table doesn't record, or none once every one is (GW-I-494). Left as it was when the table can't be read
+/// within `io` (not made yet, or held by another session).
+async fn in_work(pool: &PgPool, io: Duration, migration: &mut Option<(i64, &'static str)>) {
+    let applied = tokio::time::timeout(io, async {
+        let mut connection = pool.acquire().await.ok()?;
+        connection
+            .list_applied_migrations(&MIGRATOR.table_name)
+            .await
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(applied) = applied {
+        *migration = MIGRATOR
+            .iter()
+            .find(|candidate| {
+                !candidate.migration_type.is_down_migration()
+                    && !applied.iter().any(|done| done.version == candidate.version)
+            })
+            .map(|candidate| (candidate.version, &*candidate.description));
+    }
+}
+
+/// The migration in work for a line, by version and description: read again while the count answered (`seen`), else
+/// the last one read (GW-I-494).
+async fn migration_named(
+    pool: &PgPool,
+    io: Duration,
+    seen: &Look,
+    migration: &mut Option<(i64, &'static str)>,
+) -> (Option<i64>, Option<&'static str>) {
+    if seen.done.is_some() {
+        in_work(pool, io, migration).await;
+    }
+    migration.unzip()
+}
+
+/// Watches the migrations until they go [`migrations_stall`] without progress, and then gives the timeout that
+/// names the step. Progress is a migration recorded (also by another gateway whose lock this one waits for), or the
+/// migration session at work. Each one done is logged, and a long one every I/O bound, with the migration in work
+/// by version and description, as is the line that ends the start (GW-I-494). The migration in work is read only
+/// for those two lines, and only while sqlx's table answers; otherwise the last one read is named.
+async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
+    let stall = migrations_stall(io);
+    let every = (io / 4).max(Duration::from_millis(100));
+    let total = MIGRATOR.migrations.len();
+    let mut done = None;
+    let mut migration = None;
+    let mut moved = Instant::now();
+    let mut said = moved;
+    loop {
+        tokio::time::sleep(every).await;
+        let seen = look(pool, pid, io).await;
+        let now = Instant::now();
+        if seen.done.is_some() && seen.done != done {
+            done = seen.done;
+            (moved, said) = (now, now);
+            tracing::info!(done, total, "database migrations done so far");
+            continue;
+        }
+        if seen.working {
+            moved = now;
+            if now.duration_since(said) >= io {
+                said = now;
+                let (version, description) = migration_named(pool, io, &seen, &mut migration).await;
+                tracing::info!(
+                    done,
+                    total,
+                    version,
+                    description,
+                    wait = seen.wait.as_deref(),
+                    "a database migration is still working"
+                );
+            }
+        }
+        if now.duration_since(moved) >= stall {
+            let (version, description) = migration_named(pool, io, &seen, &mut migration).await;
+            tracing::warn!(
+                done,
+                total,
+                version,
+                description,
+                wait = seen.wait.as_deref(),
+                seconds = stall.as_secs(),
+                "the database migrations made no progress"
+            );
+            return GatewayError::Timeout;
+        }
+    }
 }
 
 /// A statement that waited past `lock_timeout`, with the row it waited for when the server named one.
@@ -407,3 +693,7 @@ pub(crate) async fn queue(connection: &mut PgConnection, queue: Queue) -> Result
 #[cfg(test)]
 #[path = "db_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "db_migrations_tests.rs"]
+mod migrations_tests;

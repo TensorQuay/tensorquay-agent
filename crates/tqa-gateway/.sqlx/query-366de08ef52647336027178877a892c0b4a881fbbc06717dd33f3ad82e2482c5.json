@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.state, a.wait_event_type, a.wait_event,\n                      ARRAY(SELECT coalesce(b.state, '') || ':' || coalesce(b.wait_event_type, '')\n                            FROM pg_stat_activity b WHERE b.pid = ANY (pg_blocking_pids(a.pid))) AS \"holders!\"\n               FROM pg_stat_activity a WHERE a.pid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "wait_event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "wait_event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "wait_event",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_stat_activity",
+            "name": "wait_event"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "holders!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "366de08ef52647336027178877a892c0b4a881fbbc06717dd33f3ad82e2482c5"
+}

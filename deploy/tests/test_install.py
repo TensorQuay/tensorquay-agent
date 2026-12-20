@@ -109,6 +109,9 @@ class FakeSystem:
         self.detail = detail
         self.slept = 0.0
 
+    def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
+        return self.run(args, env=env, capture=True, timeout=timeout)
+
     def run(self, args, *, env=None, capture=False, timeout=None):
         self.commands.append(list(args))
         self.environments.append(env)
