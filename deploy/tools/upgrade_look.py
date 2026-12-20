@@ -18,7 +18,10 @@ def require(condition, message):
 
 def same_path(value, expected):
     path = Path(value or "")
-    return path.is_absolute() and path.resolve() == expected.resolve()
+    try:
+        return path.is_absolute() and path.resolve() == expected.resolve()
+    except (OSError, RuntimeError):
+        return False
 
 
 def config(system, folder):
