@@ -112,11 +112,14 @@ def releases(system, services, env, args):
     repository = re.sub(r":[^/]+$", "", ref.split("@")[0])
     # A bare image ID selects the image, without restricting its release tags to one repository.
     by_id = re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}", ref)
-    known = set()
+    evidence = {}
     for tag in gateway.get("RepoTags") or []:
         name, _, version = tag.rpartition(":")
         if (by_id or name == repository) and re.fullmatch(VERSION, version):
-            known.add(version)
+            evidence[tag] = version
+    if by_id and evidence:
+        print("Release tags on the running gateway image:", ", ".join(sorted(evidence)))
+    known = set(evidence.values())
     source = args.source or (next(iter(known)) if len(known) == 1 else "")
     require(re.fullmatch(VERSION, source), "Cannot identify the running release. Supply --from VERSION.")
     require(not known or source in known, "The image and --from conflict. Check the running gateway.")
