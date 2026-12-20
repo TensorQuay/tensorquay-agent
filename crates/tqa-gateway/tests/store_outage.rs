@@ -1,12 +1,13 @@
 //! GW-E-020: an isolated database outage preserves the sandbox and the runtime's replay tail.
 #[path = "support/fixture.rs"]
 mod support;
+#[path = "support/outage.rs"]
+mod outage;
 
-use futures::FutureExt;
 use secrecy::ExposeSecret;
-use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::{panic::AssertUnwindSafe, sync::atomic::Ordering, time::Duration};
-use support::{Fixture, TestResult};
+use sqlx::PgPool;
+use std::{sync::atomic::Ordering, time::Duration};
+use support::TestResult;
 use tqa_types::{ErrorCode, Event, ServerFrame};
 
 #[sqlx::test]
@@ -36,7 +37,7 @@ async fn gw_e_020_database_outage_notifies_once_and_redial_replays_the_unacknowl
         let wal: Vec<_> = (2..=32)
             .map(|seq| support::frame(seq, "buffered in runtime WAL"))
             .collect();
-        unavailable(f, async {
+        outage::unavailable(f, async {
             for frame in &wal {
                 runtime.send(frame).await?;
             }
@@ -112,7 +113,7 @@ async fn gw_e_020_relay_answers_retryable_503_never_an_auth_error_during_a_store
         let last = if unknown.ends_with('a') { 'b' } else { 'a' };
         unknown.pop();
         unknown.push(last);
-        unavailable(f, async {
+        outage::unavailable(f, async {
             // A valid token cannot be confirmed and an unknown one cannot be refuted while the store is down.
             for bearer in [token.expose_secret().to_owned(), unknown.clone()] {
                 let response = f
@@ -136,51 +137,6 @@ async fn gw_e_020_relay_answers_retryable_503_never_an_auth_error_during_a_store
         .await
     })
     .await
-}
-
-async fn unavailable(f: &Fixture, operation: impl Future<Output = TestResult>) -> TestResult {
-    let name = f
-        .pool
-        .connect_options()
-        .get_database()
-        .ok_or("database name")?
-        .to_owned();
-    assert!(
-        name.bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    );
-    let admin = tokio::time::timeout(
-        support::DEADLINE,
-        PgPoolOptions::new()
-            .max_connections(1)
-            .connect_with((*f.pool.connect_options()).clone().database("postgres")),
-    )
-    .await??;
-    let outcome = AssertUnwindSafe(async {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ALTER DATABASE \"{name}\" ALLOW_CONNECTIONS false"
-        )))
-        .execute(&admin)
-        .await?;
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
-            .bind(&name)
-            .execute(&admin)
-            .await?;
-        operation.await
-    })
-    .catch_unwind()
-    .await;
-    let restore = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "ALTER DATABASE \"{name}\" ALLOW_CONNECTIONS true"
-    )))
-    .execute(&admin)
-    .await;
-    admin.close().await;
-    restore?;
-    match outcome {
-        Ok(result) => result,
-        Err(payload) => std::panic::resume_unwind(payload),
-    }
 }
 
 fn event(seq: u64, event: Event) -> ServerFrame {
