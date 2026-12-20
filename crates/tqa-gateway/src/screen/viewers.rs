@@ -57,6 +57,8 @@ pub(super) struct Screen<T> {
     holder: Option<(ViewerId, Instant)>,
     /// Whether the holder has control yet: a Take over waits for the run's end reset (GW-U-155).
     granted: bool,
+    /// Ends when the holder's Take over notice is stored or given up: its hand-back's notice waits for it (GW-I-544).
+    noticed: Option<oneshot::Receiver<()>>,
     resets: watch::Sender<Resets>,
     bridges: usize,
     /// The runtime's dials held now, waiting for a viewer to ask.
@@ -72,6 +74,7 @@ impl<T> Default for Screen<T> {
             viewers: Vec::new(),
             holder: None,
             granted: false,
+            noticed: None,
             resets: watch::channel(Resets::default()).0,
             bridges: 0,
             holding: 0,
@@ -144,8 +147,25 @@ impl<T> Screen<T> {
             None => {
                 self.holder = Some((viewer, now));
                 self.granted = false;
+                self.noticed = None;
                 Ok(true)
             }
+        }
+    }
+
+    /// The holder's Take over notice is on its way: `noticed` ends when it is stored or given up.
+    pub(super) fn notice_coming(&mut self, viewer: ViewerId, noticed: oneshot::Receiver<()>) {
+        if self.holder.is_some_and(|(holder, _)| holder == viewer) {
+            self.noticed = Some(noticed);
+        }
+    }
+
+    /// What the hand-back's notice of `viewer`'s Take over waits for, taken before the Take over ends.
+    pub(super) fn take_notice(&mut self, viewer: ViewerId) -> Option<oneshot::Receiver<()>> {
+        if self.holder.is_some_and(|(holder, _)| holder == viewer) {
+            self.noticed.take()
+        } else {
+            None
         }
     }
 
