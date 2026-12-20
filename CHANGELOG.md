@@ -7,6 +7,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
+  could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
+  delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
+  that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
+  `workspace_in_use`.
 - **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also

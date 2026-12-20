@@ -580,6 +580,10 @@ pub(crate) async fn delete(
     let removed = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         owned(&state, &user, workspace).await?;
         let mut transaction = state.pool.begin().await?;
+        // The tasks' rows before the workspace's, as a message to a task, a sandbox's admission and a helper's start take
+        // them: the other way round, the delete and one of those could each wait for the other (GW-I-534).
+        let seen = sqlx::query_scalar!("SELECT id FROM conversations WHERE workspace_id=$1 AND state='active' ORDER BY id FOR UPDATE", workspace)
+            .fetch_all(&mut *transaction).await?;
         let current = sqlx::query_scalar!("SELECT state FROM workspaces WHERE id=$1 FOR UPDATE", workspace).fetch_one(&mut *transaction).await?;
         // A fork still copying into this directory finishes (or fails) first.
         if current == "forking" {
@@ -588,8 +592,12 @@ pub(crate) async fn delete(
         let Some(holders) = crate::manager::lease::retirable(&mut transaction, workspace, state.config.io_timeout() * 3).await? else {
             return Err(GatewayError::Conflict("workspace_in_use"));
         };
-        let bound = sqlx::query!("SELECT id, owner_id FROM conversations WHERE workspace_id=$1 AND state='active' FOR UPDATE", workspace)
+        let bound = sqlx::query!("SELECT id, owner_id FROM conversations WHERE workspace_id=$1 AND state='active'", workspace)
             .fetch_all(&mut *transaction).await?;
+        // A task that came onto it meanwhile isn't one the person agreed to delete.
+        if bound.iter().any(|task| !seen.contains(&task.id)) {
+            return Err(GatewayError::Conflict("workspace_in_use"));
+        }
         let others = bound.iter().any(|task| task.owner_id != user.id);
         if !bound.is_empty() && (!query.with_conversations || others) {
             return Err(GatewayError::Conflict("workspace_in_use"));

@@ -25,9 +25,20 @@ async fn workspace_of(
         .await
 }
 
+/// How many tasks are on a workspace that is still there.
+async fn tasks_on(pool: &PgPool, workspace: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM conversations c JOIN workspaces w ON w.id = c.workspace_id \
+         WHERE w.id = $1 AND w.state <> 'deleted' AND c.state = 'active'",
+    )
+    .bind(workspace)
+    .fetch_one(pool)
+    .await
+}
+
 // TEST: GW-I-534
 /// The message has its task's row and waits for its place; the delete has come to wait for that row. Then the place is
-/// free: the message is stored, and the delete takes the workspace with its task, as asked.
+/// free: the message is stored, so the workspace is in use, and the delete says so. Nothing is gone.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_534_a_workspace_s_delete_and_a_message_to_its_task_in_one_instant_both_get_their_answer(
@@ -63,11 +74,17 @@ async fn gw_i_534_a_workspace_s_delete_and_a_message_to_its_task_in_one_instant_
         let (message, delete) = (message?, delete?);
         assert_eq!(
             (message.0, delete.0),
-            (202, 204),
+            (202, 409),
             "the message: {}; the delete: {}",
             message.1,
             delete.1
         );
+        assert!(
+            delete.1.to_string().contains("workspace_in_use"),
+            "{}",
+            delete.1
+        );
+        assert_eq!(tasks_on(&f.pool, workspace).await?, 1, "the task is gone");
         Ok(())
     }))
     .await
@@ -114,13 +131,11 @@ async fn gw_i_534_a_task_that_comes_onto_the_workspace_meanwhile_is_never_delete
             "{}",
             delete.1
         );
-        let left: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM conversations WHERE workspace_id = $1 AND state = 'active'",
-        )
-        .bind(workspace)
-        .fetch_one(&f.pool)
-        .await?;
-        assert_eq!(left, 2, "a task went with the workspace");
+        assert_eq!(
+            tasks_on(&f.pool, workspace).await?,
+            2,
+            "a task went with the workspace"
+        );
         Ok(())
     }))
     .await
