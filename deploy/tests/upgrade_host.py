@@ -63,14 +63,16 @@ class Host:
             self.df: "Filesystem blocks used available capacity mounted\nvol 20 10 10 50% /",
             self.device: "123456",
         }
-        for image, name in (("work", "workstation"), ("desk", "desktop")):
+        for image, name in (("work", "workstation"), ("desk", "desktop"), ("sha256:" + "b" * 64, "minimal")):
             self.commands["docker", "image", "inspect", image] = [dict(Config=dict(Labels={
                 "org.tensorquay.environment": name}))]
         self.free = 10240
 
     def run(self, args, *, env, **kwargs):
         self.calls.append((args, env))
-        answer = self.commands[tuple(args)]  # Any unexpected command fails the test.
+        if tuple(args) not in self.commands:
+            raise AssertionError(f"Unexpected command: {args}")
+        answer = self.commands[tuple(args)]
         if answer is None:
             return subprocess.CompletedProcess(args, 1, "", "database password hidden")
         return subprocess.CompletedProcess(args, 0, answer if isinstance(answer, str) else json.dumps(answer), "")

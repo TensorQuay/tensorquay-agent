@@ -149,6 +149,15 @@ class Discovery(unittest.TestCase):
             env.write("TQA_WEB_IMAGE=web:stable\n")
         self.refuse("TQA_WEB_IMAGE")
 
+    def test_inst_u_032_incomplete_metadata_and_moved_runtime(self):
+        with self.subTest("port"), patch.dict(self.h.gateway["NetworkSettings"], Ports={}):
+            self.refuse("port")
+        with self.subTest("runtime"), patch.dict(self.h.commands, {("docker", "image", "inspect", "sha256:" + "b" * 64): None}):
+            self.refuse("minimal")
+        self.h.networks[1]["Containers"] = {}
+        self.h.containers.append(dict(Config=dict(Labels={COMPOSE + "project": "other"})))
+        self.check(words=["Test model: no"])
+
     def test_inst_u_033_same_release(self):
         self.h.commands["git", "tag", "--points-at", "HEAD"] = "v18.5.0"
         self.check("--yes", words=["Already on 18.5.0"])
@@ -169,7 +178,8 @@ class Discovery(unittest.TestCase):
         def lock():
             return upgrade.System(self.root).engine_lock(self.root)
         with patch("subprocess.run", self.h.run):
-            with lock():
+            with patch("os.open", wraps=os.open) as opened, lock():
+                self.assertTrue(opened.call_args[0][1] & os.O_EXCL)
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 with patch.dict(os.environ, DOCKER_HOST="unix://alias"), self.assertRaises(Refused):
                     with lock():
@@ -223,6 +233,12 @@ class Discovery(unittest.TestCase):
         self.check("--dry-run", "--backup-dir", str(self.root), words=[str(self.root), "pull-images.sh",
                    "tqa-gateway check", "stop", "pg_dump", "pg_restore", "compose.env", "gateway.toml",
                    "--no-build", "/readyz", "image IDs", "go back", "runtime-state"])
+
+    def test_inst_u_032_invalid_arguments_are_not_echoed(self):
+        done = subprocess.run([str(ROOT / "deploy/upgrade.sh"), "--hidden"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertNotIn("hidden", done.stderr)
+        self.assertIn("Nothing was changed", done.stderr)
 
     def test_help_needs_no_docker(self):
         done = subprocess.run([str(ROOT / "deploy/upgrade.sh"), "--help"], capture_output=True, text=True,
