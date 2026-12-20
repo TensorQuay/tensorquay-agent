@@ -7,6 +7,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
+  could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
+  delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
+  that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
+  `workspace_in_use`.
+- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
+  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
+  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
+  of one brought back, now takes the task before its workspace, as a message does.
 - **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
   person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
   workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
@@ -18,15 +27,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
   helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
   their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
-- **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
-  could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
-  delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
-  that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
-  `workspace_in_use`.
-- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
-  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
-  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
-  of one brought back, now takes the task before its workspace, as a message does.
 
 ## 18.5.1 (20 December 2026)
 
