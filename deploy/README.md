@@ -1,7 +1,7 @@
 # One-box Docker deployment
 
 The stack runs PostgreSQL, the gateway and the web application. Supply a content-pinned runtime image that
-implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 16). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
+implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 17). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
 uses that binary's `healthcheck` command. The integration suite uses Toybox only to test image presence, not to run
 an agent.
 
@@ -11,8 +11,9 @@ Desktop's).
 Published runtimes use `name@sha256:<64 lowercase hex digits>`. For a runtime built on the same Docker host,
 `runtime.image` also accepts the bare local ID reported by `docker image inspect --format '{{.Id}}' tqa-runtime:base`.
 Local IDs are immutable and are never pulled from a registry. A tag by itself remains invalid.
-Use Linux containers or Docker Desktop; Python 3 and a model endpoint are also required (on a Mac, the first
-`python3` offers to install Apple's Command Line Tools: accept it). The integration contract
+Use Linux containers or Docker Desktop; Python 3 is also required (on a Mac, the first `python3` offers to install
+Apple's Command Line Tools: accept it). Real work needs a model endpoint; to try the stack without one, the
+release has a scripted test model (`--fake-model`). The integration contract
 checks the Engine and Compose versions before creating files, pulling images or starting containers.
 The gateway has normal networking for the model endpoint and an internal bridge shared with its sandboxes.
 The read-only Docker socket still grants daemon control: the gateway is a trusted control-plane component.
@@ -159,9 +160,9 @@ image `tqa-env:<name>` for the Environments page (the admin guide's Environments
 [Two or more installations on one host](#two-or-more-installations-on-one-host). Without them the new one's `up`
 replaces or collides with the first.
 
-Keep the provider key in a private, mode 0600 UTF-8 file outside this repository. Set these values in the shell; the
-model URL and model name are placeholders for the operator's actual model server, and the image lines take the images
-from step 0:
+Keep the provider key in a private, mode 0600 UTF-8 file outside this repository. First paste the three `export` lines
+step 0 printed (`TQA_RUNTIME_IMAGE`, `TQA_GATEWAY_IMAGE` and `TQA_WEB_IMAGE`) into the shell. Then set these values in
+the same shell; the model URL and model name are placeholders for the operator's actual model server:
 
 ```sh
 umask 077
@@ -170,9 +171,6 @@ export TQA_PROVIDER_KEY_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/tensorquay/model
 export TQA_MODEL_BASE_URL='https://models.example/v1'
 export TQA_MODEL='example-model'
 export TQA_MODEL_CONTEXT=32768
-export TQA_RUNTIME_IMAGE="$(docker image inspect --format '{{.Id}}' tqa-runtime:base)"
-export TQA_GATEWAY_IMAGE='tqa-gateway:local'
-export TQA_WEB_IMAGE='tqa-web:local'
 export TQA_HTTP_PORT=8080
 # The Docker socket the gateway mounts: a rootless daemon's own (docker info lists name=rootless; see Rootless Docker
 # below), else the root daemon's /var/run/docker.sock. Then the socket's group as containers see it, which the gateway
@@ -186,9 +184,9 @@ export TQA_DOCKER_GID="$(docker run --rm --network none \
   stat -c %g /var/run/docker.sock)"
 ```
 
-- **Images.** The three image lines take step 0's images: the gateway and web app by their `:local` tags, the runtime by
-  its bare local ID (a runtime tag by itself is refused). Once there are published releases, use one release's images
-  instead, each pinned by digest (`name@sha256:...`).
+- **Images.** Step 0's lines name the gateway and web app by digest (`name@sha256:...`) after a pull and by their
+  `:local` tags after a build, and the runtime by its bare local ID (a runtime tag by itself is refused). If that shell
+  is closed, run step 0's command again: it prints the lines again.
 - **Model endpoint.** `TQA_MODEL_BASE_URL` is called from inside the gateway's container, so `localhost` there is the
   container itself. Use an address the container can reach:
   - a model server on the same Mac (with Docker Desktop): `http://host.docker.internal:<port>/v1`, for example
@@ -685,6 +683,9 @@ docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docke
 
 Ordinary shutdown retains database and workspace data. Startup reconciles owned sandboxes and resumes durable
 queued actions. Removing volumes is appropriate only when intentionally discarding that installation's data.
+`down` stops the containers Compose made. It leaves the tasks' sandboxes, the test model (`--fake-model`) and the
+network they share, which Compose then reports as still in use; the next `up` uses them again. To remove an
+installation for good, see [Removing an installation](#removing-an-installation).
 
 Every start-up step that fails is logged at ERROR with the step's name and cause before the gateway exits, so an exit
 is never silent. With `backend = "firecracker"`, a busy container engine may answer one of the backend's start-up
@@ -713,6 +714,99 @@ append for up to `io_timeout` per attempt and three of them in all, so the link 
 write-ahead log. A heartbeat's workspace lease renewal that fails the same way is tried again on the next heartbeat
 while at least half the lease remains. Each case logs a WARN line naming the operation (`journal_append` or
 `lease_renewal`).
+
+### Removing an installation
+
+This removes one installation for good: its containers, its database, its sandboxes and their networks, and then its
+folder. Everything in it is lost: every task and workspace, the database, and the installation's keys. Back up the
+database first, with step 1 of [Upgrading to a new release](#upgrading-to-a-new-release), if any of it may be
+needed again. The dump alone can't bring the installation back: the keys saved in its database are encrypted with
+`install.key`, which step 4 deletes. To be able to come back, also copy install.key, secrets.toml and models.toml from
+the folder, privately; and the dump doesn't hold the workspaces' files: copy storage/ if they matter. What stays: the
+images, which other installations on this host may use (`docker image prune` is your own call), and your backups:
+keep them safe, or delete them yourself.
+
+The commands below find everything by Docker's labels, never by its name: an installation made by hand can have
+names of its own. Paste each block into the same shell; each one stops itself when something isn't as it should be,
+before it removes anything.
+
+1. List the installations on this host: the Compose project (the name to use below), the gateway, its state, and
+   the file that names its folder:
+
+   ```sh
+   docker ps -a --filter label=com.docker.compose.service=gateway --format '{{.Label "com.docker.compose.project"}}\t{{.Names}}\t{{.State}}\t{{.Label "com.docker.compose.project.environment_file"}}'
+   ```
+
+2. Set the project name (`tqa` without `--name`, else the name `--name` gave) and check it. The check reads the
+   installation's gateway, its folder (from the gateway's label: exactly one absolute path, never `/`), the label of
+   its sandboxes and its storage folder, and says what it found. A storage folder outside the installation's folder
+   (`TQA_STORAGE_ROOT` in `compose.env`) is never removed here: it is named, and it is yours to remove:
+
+   ```sh
+   TQA_NAME=tqa
+   tqa_stop() { echo "$1: nothing removed." >&2; TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=; return 1; }
+   tqa_check() {
+     TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=
+     gateway=$(docker ps -aq --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.service=gateway)
+     [ -n "$gateway" ] || { tqa_stop "No gateway of an installation named $TQA_NAME"; return 1; }
+     env_file=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$gateway") || { tqa_stop "No gateway of an installation named $TQA_NAME"; return 1; }
+     case "$env_file" in /?*/*) ;; *) tqa_stop "The gateway names no single folder ($env_file)"; return 1 ;; esac
+     case "$env_file" in *,*) tqa_stop "The gateway names more than one file"; return 1 ;; esac
+     sandboxes=$(docker network ls --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.network=sandboxes --format '{{.Label "tqa.instance"}}')
+     case "$sandboxes" in ""|*[!A-Za-z0-9_.-]*) tqa_stop "No single sandbox network of $TQA_NAME"; return 1 ;; esac
+     storage=$(docker inspect -f '{{range .Mounts}}{{if and (eq .Source .Destination) (ne .Destination "/var/run/docker.sock")}}{{println .Source}}{{end}}{{end}}' "$gateway")
+     case "$storage" in /?*) ;; *) tqa_stop "The gateway names no single storage folder"; return 1 ;; esac
+     [ "$(printf '%s\n' "$storage" | wc -l)" -eq 1 ] || { tqa_stop "The gateway names more than one storage folder"; return 1; }
+     TQA_GATEWAY=$gateway TQA_INSTALL_DIR=$(dirname "$env_file") TQA_SANDBOXES=$sandboxes
+     echo "$TQA_NAME: gateway $TQA_GATEWAY, folder $TQA_INSTALL_DIR, sandboxes $TQA_SANDBOXES"
+     case "$storage" in "$TQA_INSTALL_DIR/storage") ;; *) echo "Its storage folder $storage stays: it is yours to remove, once its workspaces aren't needed." ;; esac
+   }
+   tqa_check
+   ```
+
+3. Remove its containers, database and networks, and its `storage/` (which belongs to the containers' users, so it
+   goes through a container, as in the restore). The gateway goes first: while it runs, it can start a removed
+   sandbox again. Last, it lists what is left in the folder. It uses what step 2 found, so if it stops part way (a
+   network still in use, say), fix what it says and paste the same block again in the same shell:
+
+   ```sh
+   (
+     set -eu
+     : "${TQA_GATEWAY:?run step 2 first}" "${TQA_INSTALL_DIR:?run step 2 first}" "${TQA_SANDBOXES:?run step 2 first}"
+     docker rm -f "$TQA_GATEWAY"
+     docker ps -aq --filter "network=${TQA_NAME}_control" --filter name=tqa-fake-model | xargs -r docker rm -f
+     for tqa_label in "$TQA_SANDBOXES" $(docker network ls --filter "label=tqa.instance=$TQA_SANDBOXES" --format '{{.Name}}'); do
+       docker ps -aq --filter "label=tqa.instance=$tqa_label" | xargs -r docker rm -f
+     done
+     docker compose -p "$TQA_NAME" down --volumes
+     docker network ls -q --filter "label=tqa.instance=$TQA_SANDBOXES" | xargs -r docker network rm
+     docker run --rm --network none --user 0:0 --mount "type=bind,source=${TQA_INSTALL_DIR:?},target=/install" \
+       tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 rm -rf /install/storage
+     ls -A "$TQA_INSTALL_DIR"
+   )
+   ```
+
+4. Read that list. If the folder holds only the installation's files (`compose.env`, `gateway.toml`,
+   `secrets.toml`, `install.key` and such), remove it; if it holds anything else of yours, move that out first. This
+   never removes a folder that is your home folder or holds it (`/`, `/home`, a link to it), compared by their real
+   paths:
+
+   ```sh
+   tqa_dir=$(realpath -e -- "${TQA_INSTALL_DIR:-/}") && tqa_home=$(realpath -e -- "$HOME") || tqa_dir=/
+   tqa_dir="${tqa_dir%/}/"
+   case "$tqa_home/" in "$tqa_dir"*) echo "Not removing ${TQA_INSTALL_DIR:-a folder without a name}: it is or holds your home folder. Remove what is the installation's by hand." >&2 ;; *) rm -rf "${TQA_INSTALL_DIR:?}" ;; esac
+   ```
+
+In a new shell after a removal that stopped part way, step 2 finds no gateway once it is gone. Then set the three
+names it printed by hand (`TQA_GATEWAY`, `TQA_INSTALL_DIR`, `TQA_SANDBOXES`, with `TQA_NAME`) and paste steps 3 and
+4 again.
+
+A microVM sandbox is labelled with its network's name. Beside Docker sandboxes the gateway makes that network itself
+(the sandbox network's name with `-vm`, or the name `[firecracker] network` gives it) and gives it the sandboxes'
+label, so step 3 finds those sandboxes through it. One exception: beside Docker sandboxes with `[firecracker]
+gateway_address` set, the microVM network is one of your own and carries no label. Remove its sandboxes before step
+3, with `docker ps -aq --filter label=tqa.instance=NETWORK | xargs -r docker rm -f` (`NETWORK` as `[firecracker]
+network` names it); the network stays yours.
 
 ## Upgrade notes
 
