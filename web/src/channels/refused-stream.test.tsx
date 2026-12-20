@@ -110,6 +110,28 @@ describe("WEB-U-635 a channel's stream that is refused", () => {
     expect(fake.streams[1]?.after).toBe(1);
   });
 
+  it("stays away while the gateway can't answer after that, and is back once they are in it", async () => {
+    const { gateway, asked, stream } = await following();
+    const look = () =>
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+    gateway.refusal = new ApiError(404, "not_found", "refused");
+    act(() => stream.fail());
+    await screen.findByText(MISSING);
+    asked.mockClear();
+    gateway.refusal = new ApiError(503, "store_unavailable", "refused");
+    look();
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await later(100);
+    expect(screen.queryByText("Starting.")).toBeNull();
+    expect(screen.getByText(MISSING)).toBeVisible();
+    gateway.refusal = null;
+    look();
+    expect(await screen.findByText("Starting.")).toBeVisible();
+  });
+
   it("gives back what was being written, once they are back in it", async () => {
     const { gateway, stream } = await following();
     const box = () => screen.getByRole("textbox", { name: /message/i });

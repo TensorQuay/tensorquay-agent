@@ -493,3 +493,227 @@ async fn gw_i_401_a_person_gives_back_a_place_before_reporting(pool: PgPool) -> 
     })
     .await
 }
+
+/// The account `index` of [`channel`]'s members.
+async fn member_id(f: &Fixture, index: usize) -> Result<uuid::Uuid> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM users WHERE email = $1::text::citext")
+            .bind(format!("m{index}@example.invalid"))
+            .fetch_one(&f.pool)
+            .await?,
+    )
+}
+
+/// The to-do on the board, as `cookie`'s person gets it.
+async fn on_the_board(f: &Fixture, cookie: &str, id: &str, seq: u64) -> Result<Value> {
+    let path = format!("/api/v1/channels/{id}/tasks");
+    let (status, board) = call(f, Method::GET, &path, cookie, (None, None)).await?;
+    assert_eq!(status, 200, "{board}");
+    board["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["task_seq"] == json!(seq)))
+        .cloned()
+        .ok_or_else(|| "the to-do isn't on the board".into())
+}
+
+/// The places still free by the board's numbers.
+fn free_places(item: &Value) -> Option<u64> {
+    let taken = u64::try_from(item["claims"].as_array()?.len()).ok()?;
+    item["limit"].as_u64()?.checked_sub(taken)
+}
+
+/// Whether the page shows the to-do as still to finish: `unfinished` in `web/src/channels/task-state.ts`.
+fn unfinished(item: &Value) -> bool {
+    let latest = |author: &Value| {
+        let reports = item["reports"].as_array()?;
+        let theirs = reports
+            .iter()
+            .rfind(|one| one["author"]["id"] == author["id"])?;
+        theirs["status"].as_str()
+    };
+    let claims = item["claims"].as_array();
+    free_places(item) != Some(0)
+        || claims.is_none_or(|all| {
+            all.iter()
+                .any(|claim| latest(&claim["author"]) != Some("completed"))
+        })
+}
+
+fn report_on(todo: u64, status: &str) -> Value {
+    json!({"type": "report", "task_seq": todo, "status": status, "summary": "s"})
+}
+
+// TEST: GW-I-474
+/// GW-I-474 (found by reading on 16 Dec 2026): a to-do for every voting member. One reports it completed and leaves, one
+/// completed and is made an observer, one `blocked` and leaves, one `blocked` and is made an observer. Its places are
+/// those of whoever votes now, so the two who stay still have theirs: the board shows both free, each takes one, and the
+/// list and the page count the to-do as open until both have reported it completed, and no longer. One for a number of
+/// people stays full.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_474_those_who_stay_keep_their_places(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (_, lead) = f.admin().await?;
+        let (id, cookies) = channel(f, &lead, 5).await?;
+        let for_all = task(f, &lead, &id, json!("all"), "t-all").await?;
+        let for_two = task(f, &lead, &id, json!(2), "t-two").await?;
+        // The second one's first report says failed: the latest counts.
+        let reports = [
+            (0, for_all, "completed"),
+            (0, for_two, "completed"),
+            (1, for_all, "failed"),
+            (1, for_all, "completed"),
+            (1, for_two, "completed"),
+            (2, for_all, "blocked"),
+            (3, for_all, "blocked"),
+        ];
+        for (index, todo, status) in reports {
+            let (claimed, answer) = claim(f, &cookies[index], &id, todo).await?;
+            assert!([200, 201].contains(&claimed), "{answer}");
+            let key = format!("r-{todo}-{status}");
+            post_body(f, &cookies[index], &id, report_on(todo, status), &key).await?;
+        }
+        for (index, observer) in [(0, false), (1, true), (2, false), (3, true)] {
+            let path = format!(
+                "/api/v1/channels/{id}/members/user/{}",
+                member_id(f, index).await?
+            );
+            let (method, body, done) = if observer {
+                (Method::PUT, Some(json!({"role": "observer"})), 200)
+            } else {
+                (Method::DELETE, None, 204)
+            };
+            let (status, answer) = call(f, method, &path, &lead, (body, None)).await?;
+            assert_eq!(status, done, "{answer}");
+        }
+
+        let mut wrong = Vec::new();
+        for (todo, expected) in [(for_all, 2), (for_two, 0)] {
+            let item = on_the_board(f, &lead, &id, todo).await?;
+            let free = free_places(&item);
+            let taken = item["claims"].as_array().map(Vec::len);
+            if (free, taken) != (Some(expected), Some(2)) {
+                wrong.push(format!(
+                    "the board shows {free:?} places free, not {expected}, beside 2 taken: {item}"
+                ));
+            }
+        }
+        let open = work_left(f, &lead, &id).await?.1;
+        if open != json!(1) {
+            wrong.push(format!("the list counts {open} to-dos open, not 1"));
+        }
+        let stay = [("the lead", &lead), ("the member who stays", &cookies[4])];
+        for (name, cookie) in stay {
+            let (status, answer) = claim(f, cookie, &id, for_all).await?;
+            if status != 201 {
+                wrong.push(format!("{name} can't take a place: {status} {answer}"));
+            }
+            let (status, answer) = claim(f, cookie, &id, for_two).await?;
+            if status != 409 {
+                wrong.push(format!(
+                    "{name} took a third place of two: {status} {answer}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let steps = [(0, "completed", 1), (1, "blocked", 1), (1, "completed", 0)];
+        for (index, status, left) in steps {
+            let (name, cookie) = stay[index];
+            post_body(
+                f,
+                cookie,
+                &id,
+                report_on(for_all, status),
+                &format!("stays-{status}"),
+            )
+            .await?;
+            let item = on_the_board(f, &lead, &id, for_all).await?;
+            let listed = work_left(f, &lead, &id).await?.1;
+            assert_eq!(
+                (listed, unfinished(&item)),
+                (json!(left), left == 1),
+                "after {name}'s {status}: {item}"
+            );
+        }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-474
+/// An observer can't report, and an agent can't give a place back: one made an observer frees the place it hasn't
+/// reported on, or the to-do would stay taken for good. A person's goes the same way; one reported on stays theirs.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_474_made_an_observer_they_free_their_place(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (owner, lead) = f.admin().await?;
+        let agent = f.conversation(owner.id).await?;
+        let _runtime = f.runtime(&agent).await?;
+        let token = f
+            .backend
+            .token(&agent.id)
+            .ok_or("token")?
+            .expose_secret()
+            .to_owned();
+        let (id, cookies) = channel(f, &lead, 2).await?;
+        let role = async |member: &str, role: &str| -> TestResult {
+            let path = format!("/api/v1/channels/{id}/members/{member}");
+            let body = Some(json!({"role": role}));
+            let (status, answer) = call(f, Method::PUT, &path, &lead, (body, None)).await?;
+            assert_eq!(status, 200, "{answer}");
+            Ok(())
+        };
+        let agent = format!("conversation/{}", agent.id);
+        role(&agent, "member").await?;
+        let agents = task(f, &lead, &id, Value::Null, "t-agent").await?;
+        let persons = task(f, &lead, &id, Value::Null, "t-person").await?;
+        let reported = task(f, &lead, &id, Value::Null, "t-reported").await?;
+        assert_eq!(claim_as_run(f, &token, &id, agents).await?.0, 201);
+        for todo in [persons, reported] {
+            assert_eq!(claim(f, &cookies[0], &id, todo).await?.0, 201);
+        }
+        post_body(f, &cookies[0], &id, report_on(reported, "blocked"), "r").await?;
+
+        // From lead to member nothing is given up.
+        role(&agent, "lead").await?;
+        role(&agent, "member").await?;
+        assert_eq!(
+            free_places(&on_the_board(f, &lead, &id, agents).await?),
+            Some(0)
+        );
+
+        role(&agent, "observer").await?;
+        role(&format!("user/{}", member_id(f, 0).await?), "observer").await?;
+        let mut wrong = Vec::new();
+        for (whose, todo, free) in [
+            ("agent", agents, 1),
+            ("person", persons, 1),
+            ("reported", reported, 0),
+        ] {
+            let item = on_the_board(f, &lead, &id, todo).await?;
+            if free_places(&item) != Some(free) {
+                wrong.push(format!("{whose}: not {free} free: {item}"));
+            }
+            let (status, answer) = claim(f, &cookies[1], &id, todo).await?;
+            if status != if free == 1 { 201 } else { 409 } {
+                wrong.push(format!(
+                    "{whose}: someone else's claim answered {status} {answer}"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        // In an ended channel nobody takes a place any more, and a change of role still goes through.
+        let path = format!("/api/v1/channels/{id}/end");
+        let (status, answer) = call(f, Method::POST, &path, &lead, (None, Some("end"))).await?;
+        assert_eq!(status, 200, "{answer}");
+        role(&format!("user/{}", member_id(f, 1).await?), "observer").await?;
+        assert_eq!(
+            free_places(&on_the_board(f, &lead, &id, agents).await?),
+            Some(0)
+        );
+        Ok(())
+    })
+    .await
+}

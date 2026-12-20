@@ -11,7 +11,12 @@ import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 
-import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
+import {
+  filesFailure,
+  filesRetry,
+  mayLoadLater,
+  waitingForSlot,
+} from "./file-errors";
 import { FileRow } from "./FileRow";
 import { child } from "./FilesPanel";
 import { SlotWait } from "./SlotWait";
@@ -54,7 +59,7 @@ export function FileList({
             {t("files.backToRoot")}
           </Button>
         ) : (
-          (failure.key === "files.failed" || failure.key === "files.busy") && (
+          mayLoadLater(failure.key) && (
             <Button variant="secondary" onClick={() => void pages.refetch()}>
               {t("common.tryAgain")}
             </Button>

@@ -4,6 +4,7 @@ use crate::{
     app::State,
     auth::{Authz, Role},
     request::ApiJson,
+    workspaces::may_run,
 };
 use axum::{
     Json,
@@ -87,11 +88,19 @@ pub(crate) async fn get(
     .await?;
     let [conversation] = conversation;
     let screen_notices = Some(crate::screen::any_notices(&state, super::uuid(&id)?).await?);
+    let refused = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        may_run::why_not(&mut connection, super::uuid(&id)?).await
+    })
+    .await?;
+    // A switched-off person reads nothing, and an administrator's view of their task says nothing of it here.
+    let cannot_run = (refused == Some(may_run::MayNot::WorkspaceEdit)).then_some(may_run::CODE);
     Ok(Json(Listed {
         conversation,
         run_status,
         run_id,
         screen_notices,
+        cannot_run,
     }))
 }
 
@@ -168,6 +177,10 @@ pub(crate) struct Listed {
     /// Whether the task has notices to read (GW-U-218); on one task's own read only, absent from the list's rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     screen_notices: Option<bool>,
+    /// Why the task can't run now (GW-I-461): its person can no longer edit its workspace. Computed as it is read, so
+    /// sharing again clears it; on one task's own read only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cannot_run: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -235,6 +248,7 @@ pub(crate) async fn list(
                 run_status,
                 run_id: None,
                 screen_notices: None,
+                cannot_run: None,
             }
         })
         .collect();

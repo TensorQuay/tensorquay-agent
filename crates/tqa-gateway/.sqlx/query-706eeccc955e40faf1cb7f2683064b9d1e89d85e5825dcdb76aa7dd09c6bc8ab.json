@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "706eeccc955e40faf1cb7f2683064b9d1e89d85e5825dcdb76aa7dd09c6bc8ab"
+}

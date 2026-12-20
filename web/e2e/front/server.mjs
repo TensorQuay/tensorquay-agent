@@ -625,6 +625,13 @@ async function handle(request, response) {
     json(response, 200, { owner_id: conversation.owner_id });
     return;
   }
+  // Fixture only: the person lost "Can edit" on the task's workspace, or has it again (GW-I-461).
+  if (suffix === "/_fixture/share" && method === "POST") {
+    conversation.lost = (await body(request)).lost;
+    if (conversation.lost && conversation.run) cancel(conversation);
+    json(response, 200, { lost: conversation.lost });
+    return;
+  }
   // Fixture only: the gateway claims the waiting message for its turn before the stream says so, the race a Cancel
   // can lose (409 message_sent, GW-I-173).
   if (suffix === "/_fixture/claim" && method === "POST") {
@@ -660,6 +667,7 @@ async function handle(request, response) {
       ...task,
       ...(task.run_status === "running" ? { run_id: conversation.run } : {}),
       screen_notices: hasScreenNotices(conversation.id),
+      ...(conversation.lost ? { cannot_run: "workspace_edit_required" } : {}),
     });
     return;
   }
@@ -764,6 +772,10 @@ async function handle(request, response) {
     const key = request.headers["idempotency-key"];
     if (!key) {
       error(response, 400, "bad_request", "An idempotency key is required.");
+      return;
+    }
+    if (suffix === "/messages" && conversation.lost) {
+      error(response, 403, "workspace_edit_required", "Read only.");
       return;
     }
     if (

@@ -1,7 +1,7 @@
 # Settings: people
 
 ## People
-<!-- Tests: WEB-U-023, WEB-U-075, WEB-U-117, WEB-U-156, WEB-E2E-020. -->
+<!-- Tests: WEB-U-023, WEB-U-075, WEB-U-117, WEB-U-156, WEB-U-632, WEB-E2E-020, GW-I-462. -->
 Accounts are created by invitation only. Nobody can sign up on their own.
 
 ### Invite someone
@@ -13,6 +13,10 @@ The **Invitations** list shows the invitations still open, **Pending**, and thos
 one can be sent again. An accepted invitation's person is under **People**; revoked ones are no longer listed.
 Revoking a pending invitation stops its link from working.
 
+An invitation works only while the person who made it is an administrator. When you make them a **Member** or disable
+their account, their pending invitations are revoked, and stay so if they become an administrator again. Invite again
+those who should still join. People who have already joined keep their accounts.
+
 ### Manage people
 The **People** list shows each account's email, **Role**, when they **Joined**, how many **Tasks** they have, and
 whether the account is **Active** or **Disabled**.
@@ -22,8 +26,12 @@ whether the account is **Active** or **Disabled**.
   keeps at least one administrator active.
 - An email shows whole, on one line where there is room, and breaks only after its @ or a dot.
 - **Disable:** asks first, naming the email; the person is signed out at once and their API tokens stop working. Their
-  tasks stay. Your own row has no Disable.
-  **Enable** lets them sign in again.
+  agents stop within seconds: a run ends, and messages that waited are withdrawn. Nothing of theirs runs while they are
+  disabled, not from a watcher, another task or a channel either. A message sent at the very moment you disable them may
+  still start its sandbox, which runs nothing and is gone within seconds. Their tasks, files and workspaces stay, and
+  colleagues' tasks in a workspace they shared go on. Your own row has no Disable.
+  **Enable** lets them sign in again. Nothing from before goes on by itself: a task works again when they write to it,
+  and an agent in a channel with the next post there.
 - **Tasks:** opens the list of that person's tasks. Administrators see a task's details (owner, dates, environment,
   model and state), never its content.
 

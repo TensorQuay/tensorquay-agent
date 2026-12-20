@@ -43,6 +43,10 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.workspaceBusy",
     next: "refuse.workspaceBusyNext",
   },
+  workspace_edit_required: {
+    reason: "refuse.workspaceEdit",
+    next: "refuse.workspaceEditNext",
+  },
   body_too_large: { reason: "refuse.tooLong", next: "refuse.tooLongNext" },
   unauthorized: { reason: "refuse.signedOut", next: "refuse.signedOutNext" },
   session_required: {

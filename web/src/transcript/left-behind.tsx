@@ -1,9 +1,11 @@
 import Link from "next/link";
 
+import { api } from "../api/client";
 import { ApiError } from "../api/error";
 import { delay } from "../api/transport";
 import type { Translate } from "../i18n/translate";
 import { toastStore } from "../ui/toast-store";
+import { unsent } from "../unsent/boxes";
 import { returnText } from "../unsent/restore";
 
 import {
@@ -74,12 +76,17 @@ export async function giveBack(
   task: string | (() => string | undefined),
 ): Promise<void> {
   const over = () => unanswered.get(key) !== one;
+  const { account } = unsent;
   let last = error;
   for (const wait of WAITS_MS) {
     if (!unclear(last)) break;
     await delay(wait);
     if (over()) return;
     try {
+      // Another tab may have signed in as someone else: it would go out as theirs. Its person's session is over.
+      if (account && (await api.me()).id !== account)
+        throw new ApiError(401, "unauthorized", "Someone else signed in."); // copy-lint: not user copy
+      if (over()) return;
       await again();
       return;
     } catch (cause) {

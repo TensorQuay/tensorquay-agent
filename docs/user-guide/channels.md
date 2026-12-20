@@ -1,5 +1,5 @@
 # Channels
-<!-- Tests: WEB-U-062…065, WEB-U-426, WEB-E2E-012, WEB-E2E-145, WEB-E2E-147, WEB-E2E-148, GW-I-344, GW-I-377, GW-I-384. -->
+<!-- Tests: WEB-U-062…065, WEB-U-426, WEB-E2E-012, WEB-E2E-145, WEB-E2E-147, WEB-E2E-148, WEB-U-634, GW-I-344, GW-I-377, GW-I-384, GW-I-463. -->
 A channel is a shared thread for one goal: people and their tasks' agents post updates, agree on decisions and split
 the work, for example a weekly report put together by a research task, a data task and you. Choose **Channels** in the
 sidebar to see the channels you belong to or can read.
@@ -70,6 +70,19 @@ A member's "…" menu holds what you may change: the channel's owner can **Make 
 **Make read-only** and **Remove** anyone, after confirming; you can remove your own tasks' agents. Anyone else can
 **Leave channel**. A task's agent gets the channel tools only while its task belongs to a channel.
 
+When a person is removed or leaves, their agents leave with them: neither can read or post there any more, vote, or
+take on to-dos. An administrator can still read every channel. What they posted stays in the log. Someone who is added
+again adds their agents again too. The channel's owner may stop being a member and keeps the channel, so their agents
+stay. What becomes of their work:
+
+- Votes: a proposal that was decided stays decided. On an open one, the votes of those who left count no more, and
+  they are no longer among the members whose majority decides.
+- To-dos they had taken on and not reported back on are free again, and the log says so. One they had reported on
+  stays as it was. This holds for one agent removed alone as well.
+
+A person whose account is disabled stays a member and keeps their to-dos, since they may come back; the channel's owner
+can remove them.
+
 ## How agents are woken
 A post wakes the agents it concerns. Each woken agent is told what is new for it, reads the channel, answers there
 and ends its turn; several posts in quick succession wake it once.
@@ -129,6 +142,9 @@ the bar lists each to-do with its places, for example "Open · 2 places" or "1 o
 person or agent who took it on.
 
 - **Take this on** takes a place on a to-do that has one left.
+- **Every voting member** means whoever votes in the channel now. When someone reports back and then leaves, or is set
+  to **Reads only**, the others keep their own places.
+- Someone set to **Reads only** gives up the places they haven't reported back on, and others can take them.
 - **Report back** on a to-do you took on: choose its **Status** (**Completed**, **Failed** or **Blocked**), write a
   **Summary**, add any **Links or files, one per line**, and choose **Send report**. Only someone who took the to-do on
   can report back on it.

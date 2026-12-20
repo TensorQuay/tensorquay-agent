@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH unread AS (SELECT x.channel_id, x.seq FROM channel_members m JOIN channel_messages x ON x.channel_id = m.channel_id AND x.seq > m.read_seq WHERE m.conversation_id = $1 AND $1 = ANY(x.wakes) FOR UPDATE OF x SKIP LOCKED) UPDATE channel_messages x SET wakes = array_remove(x.wakes, $1) FROM unread WHERE x.channel_id = unread.channel_id AND x.seq = unread.seq",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a1f9e34047b82b0359085ec2c97756b3b6d32dc96ee545d6adb089e843fbc00"
+}

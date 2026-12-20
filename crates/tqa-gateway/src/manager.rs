@@ -3,6 +3,7 @@ mod backend;
 mod clock;
 pub use clock::IdleClock;
 pub(crate) use clock::SystemClock;
+pub(crate) mod access;
 mod admission;
 mod diagnostics;
 mod held;
@@ -109,6 +110,10 @@ pub(crate) enum Teardown {
     /// Its runtime is below the revision a channel's wake needs: it is replaced so the wake reaches a current one
     /// (decided on 21 Nov 2026, C-15).
     RuntimeUpdate,
+    /// Its person can no longer edit its workspace (GW-I-461).
+    WorkspaceAccess,
+    /// Its person was switched off (GW-I-444).
+    PersonOff,
 }
 
 impl Teardown {
@@ -134,6 +139,8 @@ impl Teardown {
             Self::Lost => "lost",
             Self::Stray => "stray",
             Self::RuntimeUpdate => "runtime_update",
+            Self::WorkspaceAccess => "workspace_access",
+            Self::PersonOff => "person_off",
         }
     }
 }

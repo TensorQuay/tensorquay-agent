@@ -27,6 +27,8 @@ fn teardowns() -> Vec<(Teardown, &'static str)> {
         (Teardown::Lost, "lost"),
         (Teardown::Stray, "stray"),
         (Teardown::RuntimeUpdate, "runtime_update"),
+        (Teardown::WorkspaceAccess, "workspace_access"),
+        (Teardown::PersonOff, "person_off"),
     ];
     for (reason, _) in &rows {
         match reason {
@@ -49,7 +51,9 @@ fn teardowns() -> Vec<(Teardown, &'static str)> {
             | Teardown::Reconcile
             | Teardown::Lost
             | Teardown::Stray
-            | Teardown::RuntimeUpdate => {}
+            | Teardown::RuntimeUpdate
+            | Teardown::WorkspaceAccess
+            | Teardown::PersonOff => {}
         }
     }
     rows
@@ -74,7 +78,7 @@ fn creates() -> Vec<(Create, &'static str)> {
 fn gw_u_167_each_reason_logs_its_own_fixed_value() {
     let teardowns = teardowns();
     let creates = creates();
-    assert_eq!(teardowns.len(), 20);
+    assert_eq!(teardowns.len(), 22);
     assert_eq!(creates.len(), 3);
     let mut seen = std::collections::HashSet::new();
     for (reason, value) in &teardowns {

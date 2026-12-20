@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFirstMessage } from "../conversations/use-first-message";
 import type { Conversation } from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
+import { me } from "../test/workspaces";
 import { emptyTranscript } from "../transcript/reducer";
 import { unanswered } from "../transcript/unanswered";
 import { useActions } from "../transcript/use-actions";
@@ -89,15 +90,27 @@ type Answer = number | "lost" | "taken" | "unstarted";
 /** What the gateway says to each request in turn; the last one goes on. "taken" is an acceptance, "unstarted" one whose sandbox failed. */
 let answers: Answer[];
 let asked: { path: string; key: string | null }[];
+/** Who is signed in on this browser: another tab may change it. "out" is nobody, "away" a gateway that can't say. */
+let who: string;
 
 beforeEach(() => {
   vi.useFakeTimers();
   push.mockClear();
   asked = [];
+  who = ANA;
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const path = typeof input === "string" ? input : "";
+      if (path === "/api/v1/auth/me")
+        return who === "out" || who === "away"
+          ? Response.json(
+              {
+                error: { code: "unauthorized", message: "", retryable: false },
+              },
+              { status: who === "out" ? 401 : 502 },
+            )
+          : Response.json({ ...me, id: who });
       asked.push({
         path,
         key: new Headers(init?.headers).get("idempotency-key"),
@@ -482,6 +495,41 @@ describe("WEB-U-626 New task, refused after its person left", () => {
     await start();
     expect(toasts()).toHaveLength(1);
     expect(await texts()).toEqual([TEXT, ""]);
+  });
+
+  // Another tab signed out and in: what is asked for now would be that person's.
+  it.each([
+    ["New task's", () => start()],
+    ["a task's", () => sendAndLeave()],
+  ])(
+    "%s isn't sent as someone else who has signed in meanwhile",
+    async (_, left) => {
+      answers = [502, "taken"];
+      await left();
+      expect(asked).toHaveLength(1);
+      who = BEN;
+      await pass(20_000);
+      expect(asked).toHaveLength(1);
+      expect(toasts()).toEqual([]);
+      const page = render(<Box name="new" account={BEN} />);
+      await pass(50);
+      expect(box()).toHaveValue("");
+      page.unmount();
+      await pass(50);
+      expect(stored()).toBe("");
+    },
+  );
+
+  it("waits for the gateway to say who is signed in", async () => {
+    answers = [502, "taken"];
+    await start();
+    who = "away";
+    await pass(1500);
+    expect(asked).toHaveLength(1);
+    who = ANA;
+    await pass(10_000);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(toasts()).toEqual([]);
   });
 
   it("its task is made once, however often the message is asked for", async () => {

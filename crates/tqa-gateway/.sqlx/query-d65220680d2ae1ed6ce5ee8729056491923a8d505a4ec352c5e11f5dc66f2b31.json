@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO invitations (id,email,role,token_hash,created_by,expires_at) VALUES ($1,$2::text::citext,$3,$4,$5,CURRENT_TIMESTAMP+make_interval(hours=>$6)) RETURNING created_at,expires_at",
+  "query": "INSERT INTO invitations (id,email,role,token_hash,created_by,expires_at) SELECT $1::uuid,$2::text::citext,$3::text,$4::bytea,id,CURRENT_TIMESTAMP+make_interval(hours=>$6::int4) FROM users WHERE id=$5 AND role='admin' AND disabled_at IS NULL FOR KEY SHARE RETURNING created_at,expires_at",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       false
     ]
   },
-  "hash": "796f2e97b5107833d3a64f6681be386c4fddafbfbb0a7778f36b5fe7c41a6a85"
+  "hash": "d65220680d2ae1ed6ce5ee8729056491923a8d505a4ec352c5e11f5dc66f2b31"
 }

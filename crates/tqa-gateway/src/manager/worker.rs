@@ -42,6 +42,7 @@ impl SandboxManager {
     async fn supervise(self: Arc<Self>, id: ConversationId, slot: Arc<Slot>) {
         let since = self.leaves_the_line(&id);
         let outcome = self.run(&id, &slot).await;
+        let outcome = self.refused_or(&id, &slot, outcome).await;
         let waits = matches!(outcome, Err(GatewayError::Busy));
         if waits {
             // Waiting for a slot, or for the retiring owner to leave: its messages stay queued, and a run of its own
@@ -174,7 +175,11 @@ impl SandboxManager {
                 *handle = replacement;
                 idle.started_now();
             }
-            super::recovery::Recovery::Waiting => return Ok(false),
+            super::recovery::Recovery::Waiting => {
+                // This pass ends before the question below: a lost sandbox waits for a replacement that may never come.
+                self.refuse_unless_may_run(id).await?;
+                return Ok(false);
+            }
             super::recovery::Recovery::Stopped => return Ok(true),
         }
         // A sandbox past its lifetime takes no new work: queued actions wait for its replacement.
@@ -183,6 +188,10 @@ impl SandboxManager {
             Box::pin(self.deliver_held(id, slot)).await?;
         }
         let activity = self.observe_activity(id, idle).await?;
+        // Asked each pass, so a stop that got lost heals itself (GW-I-461).
+        if let Some(why) = activity.refused {
+            return Err(why.refusal());
+        }
         // On Docker a running workspace is measured, and its run stopped past the quota plus a margin.
         if self.live_quota(id, slot, idle).await? {
             return Ok(true);
@@ -339,6 +348,13 @@ impl SandboxManager {
             .switch_reason
             .lock()
             .map_or(super::Teardown::EnvironmentSwitch, |why| *why);
+        // Its access ended, even if it is back by now: the run ends for good, and none replaces it.
+        if matches!(
+            why,
+            super::Teardown::WorkspaceAccess | super::Teardown::PersonOff
+        ) {
+            return self.end_refused(id, slot, why).await;
+        }
         if let Err(error) = self.retire(id, slot, why).await {
             // An evicted sandbox is idle, so its failed destroy is nobody's failure: retried in the background, and
             // released once found gone, instead of a second destroy on the spot and a slot left for a restart. Its
@@ -397,7 +413,10 @@ impl SandboxManager {
     }
 
     /// Clients show a retired sandbox as sleeping. Work accepted while it retired starts a new sandbox now.
-    async fn after_retirement(self: &Arc<Self>, id: &ConversationId) -> Result<(), GatewayError> {
+    pub(super) async fn after_retirement(
+        self: &Arc<Self>,
+        id: &ConversationId,
+    ) -> Result<(), GatewayError> {
         self.state_notice(id, tqa_types::SandboxState::Destroyed)?;
         if self.has_queued(id).await? {
             self.schedule(id)?;
@@ -429,7 +448,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 sqlx::query!(
-                    "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
+                    "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds,u.disabled_at IS NULL AS \"enabled!\",(w.owner_id=c.owner_id OR EXISTS (SELECT 1 FROM workspace_shares h WHERE h.workspace_id=w.id AND h.user_id=c.owner_id AND h.access='write')) AS \"edits!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace_id WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -458,6 +477,7 @@ impl SandboxManager {
             )
         };
         Ok(Activity {
+            refused: crate::workspaces::may_run::answer(row.enabled, row.edits),
             pinned: row.pinned,
             keep_sign_in: row.keep_sign_in,
             timers: Timers {
@@ -557,6 +577,8 @@ pub(super) fn failure_code(cause: &GatewayError) -> tqa_types::ErrorCode {
 /// What one pass observed of a sandbox: whether its conversation is pinned or keeps a desktop sign-in, and the timers
 /// it runs under.
 pub(super) struct Activity {
+    /// Why the task may not run any more, if it may not.
+    pub refused: Option<crate::workspaces::may_run::MayNot>,
     pub pinned: bool,
     /// The task keeps its desktop sign-in and has a desktop (ADR-0039 section 6, amended for 18.0): idle never retires
     /// it, as a pin; without a desktop the switch keeps nothing alive.

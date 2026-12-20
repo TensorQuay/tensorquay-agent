@@ -6,7 +6,7 @@ use std::time::Duration;
 use tqa_sandbox::ReadinessSource as _;
 use tqa_types::ConversationId;
 
-use crate::{GatewayError, app::State, auth::User};
+use crate::{GatewayError, app::State, auth::User, workspaces::may_run};
 
 /// How often a starting sandbox's link is looked for.
 const POLL: Duration = Duration::from_millis(50);
@@ -24,15 +24,22 @@ pub(super) async fn live(
     id: &ConversationId,
     workspace: uuid::Uuid,
 ) -> Result<Option<ConversationId>, GatewayError> {
-    if state.links.is_ready(id).await {
-        return Ok(Some(id.clone()));
-    }
-    let held = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+    let task = crate::conversations::uuid(id)?;
+    // Only a sandbox whose own person may still edit the workspace answers for its files (GW-I-461).
+    let (held, refused) = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut connection = state.pool.acquire().await?;
-        crate::manager::lease::held(&mut connection, &[workspace]).await
+        let held = crate::manager::lease::held(&mut connection, &[workspace]).await?;
+        let mut tasks: Vec<uuid::Uuid> = held.iter().map(|lease| lease.holder).collect();
+        tasks.push(task);
+        let refused = may_run::refused(&mut connection, &tasks).await?;
+        Ok((held, refused))
     })
     .await?;
-    for lease in held {
+    let may_answer = |task: uuid::Uuid| refused.iter().all(|(refused, _)| *refused != task);
+    if may_answer(task) && state.links.is_ready(id).await {
+        return Ok(Some(id.clone()));
+    }
+    for lease in held.into_iter().filter(|lease| may_answer(lease.holder)) {
         let holder: ConversationId = lease
             .holder
             .to_string()
@@ -51,6 +58,8 @@ pub(super) async fn live(
 ///
 /// # Errors
 /// `409 sandbox_not_ready` when no sandbox is live and none may be started, or it did not become ready in time;
+/// `409 workspace_editor_needed` when none is live and the task's person may not edit the workspace: someone who may
+/// has to run a task on it first;
 /// `429 busy` when no place came within [`start_wait`]; store failures.
 pub(super) async fn runtime(
     state: &State,
@@ -60,6 +69,9 @@ pub(super) async fn runtime(
 ) -> Result<ConversationId, GatewayError> {
     let link = match live(state, id, workspace).await? {
         Some(link) => link,
+        None if edit_ended(state, id).await? => {
+            return Err(GatewayError::Conflict("workspace_editor_needed"));
+        }
         None if !start
             || crate::conversations::authorize(state, user, id, false)
                 .await
@@ -75,6 +87,17 @@ pub(super) async fn runtime(
             .await;
     }
     Ok(link)
+}
+
+/// Whether the task's person can no longer edit its workspace.
+async fn edit_ended(state: &State, id: &ConversationId) -> Result<bool, GatewayError> {
+    let task = crate::conversations::uuid(id)?;
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        let why = may_run::why_not(&mut connection, task).await?;
+        Ok(why == Some(may_run::MayNot::WorkspaceEdit))
+    })
+    .await
 }
 
 /// How long a files request that must start its task's sandbox waits for a place, making room as queued work does,

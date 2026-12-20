@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_claims c USING channel_messages x WHERE c.channel_id = $1 AND x.channel_id = c.channel_id AND x.seq = c.claim_seq AND ((c.claimant_kind = 'user' AND c.claimant_id = $2) OR (c.claimant_kind = 'conversation' AND c.claimant_id = ANY($3))) AND NOT EXISTS (SELECT 1 FROM channel_messages r WHERE r.channel_id = c.channel_id AND r.type = 'report' AND r.task_seq = c.task_seq AND r.author_kind = c.claimant_kind AND r.author_id = c.claimant_id) RETURNING c.task_seq, c.claimant_id, x.author_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "channel_claims",
+            "name": "task_seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "claimant_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "channel_claims",
+            "name": "claimant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "author_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "channel_messages",
+            "name": "author_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "dadc3414f602dcca44fadf01b8d0f502db20a109a04e2d76e79046f6b5eb29f7"
+}

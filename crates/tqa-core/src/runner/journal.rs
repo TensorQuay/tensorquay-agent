@@ -137,6 +137,26 @@ fn apply(attempt: &mut Attempt, event: &Event) {
         _ => {}
     }
 }
+/// The events that answer an open `call`, to be written in its own context: its end if it started, then its result.
+pub(super) fn closing(call: &Call, status: ToolStatus, content: &str) -> Vec<Event> {
+    let mut events = Vec::with_capacity(2);
+    if call.started && !call.ended {
+        events.push(Event::ToolEnd {
+            call_id: call.id.clone(),
+            status,
+            exit_code: None,
+            failure: None,
+        });
+    }
+    events.push(Event::ToolResult {
+        call_id: call.id.clone(),
+        status,
+        content: content.into(),
+        target: None,
+        evidence: None,
+    });
+    events
+}
 /// Failures of one call (its tool and canonical arguments) in a run (CORE-E-012, CORE-E-041).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Failures {

@@ -154,7 +154,8 @@ pub(crate) async fn create(pool: &PgPool, new: &NewChannel<'_>) -> Result<Channe
 
 /// Adds `member` with `role`, or changes its role when it is a member already. A channel has at most
 /// [`tqa_types::MAX_CHANNEL_MEMBERS`], counted under the channel's row lock so two adds can't both take the last place;
-/// the caller's transaction holds it.
+/// the caller's transaction holds it. One made an observer can't report any more, and an agent can't give a place back, so
+/// their places on to-dos they haven't reported on are free again (GW-I-474): the last notice of it, to publish.
 ///
 /// # Errors
 /// `404` for an unknown channel, `409 channel_full`, storage failure.
@@ -163,11 +164,14 @@ pub(crate) async fn add_member(
     channel: Uuid,
     member: MemberId,
     (role, added_by): (ChannelRole, Option<Uuid>),
-) -> Result<(), GatewayError> {
-    sqlx::query_scalar!("SELECT id FROM channels WHERE id = $1 FOR UPDATE", channel)
-        .fetch_optional(&mut *connection)
-        .await?
-        .ok_or(GatewayError::NotFound)?;
+) -> Result<Option<u64>, GatewayError> {
+    let state = sqlx::query_scalar!(
+        "SELECT state FROM channels WHERE id = $1 FOR UPDATE",
+        channel
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(GatewayError::NotFound)?;
     let (user, conversation) = match member {
         MemberId::User(id) => (Some(id), None),
         MemberId::Conversation(id) => (None, Some(id)),
@@ -204,8 +208,14 @@ pub(crate) async fn add_member(
         )
         .execute(connection)
         .await?;
+        return Ok(None);
     }
-    Ok(())
+    // An ended channel takes no notice, and its places are nobody's to take.
+    if role.may_post() || state != "open" {
+        return Ok(None);
+    }
+    let agent = conversation.as_slice();
+    claims::free_places(connection, channel, (user, agent)).await
 }
 
 /// The member's role, or `None` when it isn't a member.
@@ -467,7 +477,7 @@ pub(crate) use decisions::{
 };
 pub(crate) use members::{
     Listed, MemberView, RunStatus, conversation_author, conversation_owner, delete, end, exists,
-    free_name, is_member, listed, member_name, members, memberships, name_in, remove_member,
+    free_name, is_member, listed, lock, member_name, members, memberships, name_in, remove_member,
     set_member_name, visible,
 };
 

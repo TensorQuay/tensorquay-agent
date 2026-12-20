@@ -284,6 +284,31 @@ mistake, or can't do the work, had no way to free it; it stayed "Working"). Poin
 **Test rows:** GW-I-401 (give back, refusals, the board), GW-I-402 (the agents' wake), WEB-U-552 (the board's Give
 back and its confirm), WEB-U-553 (the notice's words).
 
+## Amendment of 15 Dec 2026: an agent leaves with its person
+
+**Status: decided on 15 Dec 2026.** An agent reads for its person. A person who was removed, or who
+left, went on reading the channel through an agent of theirs that stayed a member.
+
+- **Who goes:** removing a person, and leaving, take that person's agents out in the same transaction. The channel's
+  owner may stop being a member and keeps the channel, so their agents stay. Being added again brings no agent back.
+- **Wakes:** an agent's wakes from that channel that are still queued are deleted, also when one agent is removed alone
+  and when the channel ends or is deleted. A wake stored in the same moment is found when its turn is claimed: the
+  agent must still be a member of an open channel.
+- **To-dos:** the places that those who leave hold and haven't reported on are free again, each with the notice
+  `place_given_back`. The gateway writes it, so a channel that had its messages for the day refuses no removal.
+  A person who is only disabled keeps theirs.
+- **Votes** stay in the log. Only voting members count (point 9), so on an open proposal theirs no longer do.
+
+- **A to-do for every voting member** (decided on 16 Dec 2026) has a place for whoever votes now, beside the claims of
+  those who don't vote any more: a place someone reported on, before leaving or being made an observer, is nobody
+  else's. It is open while someone who votes now has no latest report `completed`. The board leaves out the claim of
+  someone who doesn't vote any more and whose latest report isn't `completed`; the log keeps it.
+- **Made an observer**, a member can't report any more, so the places they haven't reported on are free again with the
+  same notice. In an ended channel nothing changes.
+
+**Test rows:** GW-I-463, GW-I-474 (the places of those who stay, and an observer's), WEB-U-634 (the words of Remove and
+Leave).
+
 ## Consequences
 
 - One new resource, four tools, one message schema and one evaluator. Humans and agents use the same log.

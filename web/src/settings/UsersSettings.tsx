@@ -122,6 +122,8 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
     const result = await change.run(() =>
       settingsApi.changeUser(account.id, body),
     );
+    // An administrator's open invitations end with their role (GW-I-462).
+    void cache.invalidateQueries({ queryKey: ["invitations"] });
     await cache.invalidateQueries({ queryKey: ["users"] });
     return result.ok;
   }

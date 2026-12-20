@@ -74,6 +74,8 @@ pub(crate) async fn stop(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok(((status, Json(body)), None));
         }
+        // The person's row before the team's, and refused once they are off (GW-I-444).
+        crate::workspaces::may_run::hold(&mut transaction, lead).await?;
         let Some(caller) = store::caller(&mut transaction, lead).await? else {
             if store::ended(&mut transaction, lead).await?.is_some() {
                 return Err(GatewayError::TeamEnded(None));

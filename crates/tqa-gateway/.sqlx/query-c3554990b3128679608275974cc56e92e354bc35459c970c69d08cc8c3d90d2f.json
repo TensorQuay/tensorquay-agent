@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.access FROM workspace_shares s JOIN conversations c ON c.workspace_id = s.workspace_id AND c.owner_id = s.user_id WHERE c.id = $1 FOR SHARE OF s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "access",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace_shares",
+            "name": "access"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c3554990b3128679608275974cc56e92e354bc35459c970c69d08cc8c3d90d2f"
+}

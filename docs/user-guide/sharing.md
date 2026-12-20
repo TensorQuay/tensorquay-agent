@@ -1,6 +1,6 @@
 # Sharing
 
-<!-- Tests: WEB-U-023, WEB-U-025. -->
+<!-- Tests: WEB-U-023, WEB-U-025, GW-I-461. -->
 You share workspaces, not tasks. Your tasks, with their messages and the agent's work, stay yours.
 
 ## Share a workspace
@@ -14,6 +14,16 @@ account on this installation and choose their **Access**:
 
 The **Members** list shows who has access; change a person's access there, or choose **Remove** to take it away. A
 shared workspace shows **Shared** with the number of people on its card.
+
+## Take access away
+When you choose **Remove**, or change **Can edit** to **Can view**, that person's tasks on the workspace stop within a
+few seconds: a run that is going is stopped, messages that wait are withdrawn, and their agents read and change nothing
+there any more. A file that their agent was writing at that moment may be left half written, and what it changed before
+stays as it is. Their tasks and messages stay theirs to read, but a new message is refused until you choose **Can edit**
+for them again. Then their next message works as before; nothing from before goes out by itself.
+
+With **Can view** they can still open the files. If the workspace runs in a microVM, that works only while a task of
+someone who can edit it has its sandbox running.
 
 People you share with never see your tasks, and you never see theirs. They see the files, which include anything your
 tasks wrote there. Anyone with **Can edit** can change the files through their own tasks, so make a copy of the

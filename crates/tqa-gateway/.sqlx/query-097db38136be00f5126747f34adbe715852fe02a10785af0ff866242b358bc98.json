@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email::text AS \"email!\", role, CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=CURRENT_TIMESTAMP THEN 'expired' ELSE 'pending' END AS \"status!\", created_by, created_at, expires_at FROM invitations ORDER BY created_at DESC, id DESC LIMIT $1",
+  "query": "SELECT id, email::text AS \"email!\", role, CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=CURRENT_TIMESTAMP THEN 'expired' WHEN NOT EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL) THEN 'revoked' ELSE 'pending' END AS \"status!\", created_by, created_at, expires_at FROM invitations ORDER BY created_at DESC, id DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -86,5 +86,5 @@
       false
     ]
   },
-  "hash": "793594d0a9ed183c935854dd9ff329014a0084ff4b7d08ffaa4da25a91d9c468"
+  "hash": "097db38136be00f5126747f34adbe715852fe02a10785af0ff866242b358bc98"
 }

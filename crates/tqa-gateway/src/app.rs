@@ -934,6 +934,7 @@ fn start_sweeps(state: &Arc<State>) {
     crate::actions::start_retention(state);
     crate::telemetry::start_upkeep(state.telemetry.clone(), state.cancel.clone(), &state.tasks);
     state.events.start_hub_sweep(&state.tasks);
+    crate::settings::follow(state);
     // Agent team members whose first turn a restart or a failed send cut short (ADR-0034): at start-up,
     // then every few seconds; a turn already sent replays, and one overdue fails with a notice.
     let owned = state.clone();

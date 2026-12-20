@@ -615,10 +615,29 @@ impl SandboxManager {
             let stops = sqlx::query!("SELECT frame->'event'->>'watcher' AS \"watcher!\",max(created_at) AS \"at!\" FROM events WHERE conversation_id=$1 AND frame->'event'->>'type'='watcher.ended' AND frame->'event'->>'reason' IN ('stopped_by_agent','stopped_by_person') GROUP BY 1", conversation)
                 .fetch_all(&mut *transaction).await?;
             let stops: Vec<(String, time::OffsetDateTime)> = stops.into_iter().map(|stop| (stop.watcher, stop.at)).collect();
+            // The person may have lost the task since (GW-I-461). Read without a lock: whoever takes the right away holds
+            // the share and then wants these rows; coming second, it finds the turn `sending`.
+            if !rows.is_empty() && crate::workspaces::may_run::why_not(&mut transaction, conversation).await?.is_some() {
+                let turns = rows.into_iter().map(|row| (row.key, row.user_id)).collect();
+                super::access::end_turns(&mut transaction, turns).await?;
+                transaction.commit().await?;
+                return Ok((None, true));
+            }
             let parts = rows.iter().map(|row| part(row.queued_frame.as_deref())).collect::<Result<Vec<_>, _>>()?;
-            let (gone, stay): (Vec<_>, Vec<_>) = rows
+            // A channel's wake whose agent isn't in that channel any more goes, deleted as `withdraw_wake` does (GW-I-463).
+            let wakes: Vec<_> = parts.iter().map(|part| part.channel_wake.as_deref()).collect();
+            let elsewhere = crate::channels::wake::gone(&mut transaction, conversation, &wakes).await?;
+            let (old_wakes, waiting): (Vec<_>, Vec<_>) =
+                rows.into_iter().zip(parts).zip(elsewhere).partition(|(_, elsewhere)| *elsewhere);
+            let (keys, users): (Vec<String>, Vec<uuid::Uuid>) =
+                old_wakes.into_iter().map(|((row, _), _)| (row.key, row.user_id)).unzip();
+            if !keys.is_empty() {
+                sqlx::query!("DELETE FROM idempotency WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &keys, &users)
+                    .execute(&mut *transaction).await?;
+            }
+            let (gone, stay): (Vec<_>, Vec<_>) = waiting
                 .into_iter()
-                .zip(parts)
+                .map(|(turn, _)| turn)
                 // A sandbox's end notice is no wake: a later sandbox's watcher of the same id never withdraws it.
                 .partition(|(row, part)| {
                     !row.key.starts_with(crate::watchers::ENDED_KEY) && stopped_watcher(part, row.created_at, &stops)
@@ -629,7 +648,7 @@ impl SandboxManager {
                 sqlx::query!("UPDATE idempotency SET execution_status='cancelled',execution_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &withdrawn.0, &withdrawn.1)
                     .execute(&mut *transaction).await?;
             }
-            let withdrew = !withdrawn.0.is_empty();
+            let withdrew = !withdrawn.0.is_empty() || !keys.is_empty();
             if parts.is_empty() {
                 transaction.commit().await?;
                 return Ok((None, withdrew));
@@ -714,9 +733,21 @@ impl SandboxManager {
         };
         self.drop_host_keys(turn.delivery).await;
         let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = turn.rows.into_iter().unzip();
+        let conversation = crate::conversations::uuid(id)?;
         self.bounded(async {
-            sqlx::query!("UPDATE idempotency SET execution_status='queued',held=true,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status IN ('sending','delivered')", &keys, &users)
-                .execute(&self.services.pool).await?;
+            let mut transaction = self.services.pool.begin().await?;
+            let turns: Vec<super::access::Turn> = sqlx::query!("SELECT key,user_id FROM idempotency WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status IN ('sending','delivered') ORDER BY ordinal FOR UPDATE", &keys, &users)
+                .fetch_all(&mut *transaction).await?.into_iter().map(|row| (row.key, row.user_id)).collect();
+            // Withdrawn for good, not kept for later, once the person may not run the task (GW-I-461). Taking the access away
+            // cancels this turn itself, except one with a run's start stored after it: that one ends here.
+            if crate::workspaces::may_run::why_not(&mut transaction, conversation).await?.is_some() {
+                super::access::end_turns(&mut transaction, turns).await?;
+            } else {
+                let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = turns.into_iter().unzip();
+                sqlx::query!("UPDATE idempotency SET execution_status='queued',held=true,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &keys, &users)
+                    .execute(&mut *transaction).await?;
+            }
+            transaction.commit().await?;
             Ok(())
         }).await?;
         tracing::info!(conversation_id = %id, "the runtime was busy; the messages wait for its run to end");
@@ -813,7 +844,7 @@ impl SandboxManager {
     }
 
     /// Tells the task's open streams; a notice that can't be delivered is logged, never a failure of the work.
-    async fn notify_queue(&self, id: &ConversationId, sent: Option<Vec<String>>) {
+    pub(super) async fn notify_queue(&self, id: &ConversationId, sent: Option<Vec<String>>) {
         let published = self
             .bounded(held::publish(
                 &self.services.pool,

@@ -201,14 +201,20 @@ closes the database pool. SIGINT and SIGTERM both initiate this shutdown.
     deletes workspaces unused for that long with no active task bound and no lease, rechecking each under its row
     lock; their files are removed.
 - Team accounts (task 063). Roles are `admin` and `member`; accounts are disabled, never deleted. Disabling deletes
-  the account's sessions and revokes its tokens at once, and later logins fail like a wrong password. The last
+  the account's sessions and revokes its tokens at once, and later logins fail like a wrong password. In the same
+  transaction its tasks lose their sandboxes' tokens and host-key grants, and their waiting turns are cancelled; after
+  it their sandboxes and runs end (`run.cancelled`), and no turn is accepted for them while the account is disabled
+  (GW-I-444): a message stored in the same instant as the disabling may still start a sandbox, which never runs and ends
+  within seconds. Whatever locks an agent team's row and stores something under its person takes the
+  person's row first, as disabling does. The last
   enabled administrator cannot be demoted or disabled (`409 last_admin`). The user list shows each account's `last_active_at`
   (its last authenticated request, written at most once a minute). Administrators see other users' task
   metadata only: never titles, events or files.
   - Invitations: `POST /api/v1/invitations {email, role}` returns a single-use token once (the join page is
     `/join/{token}`), valid for `limits.invitation_hours` (default 168, 1-720). The token is bound to the email and
     stored only hashed. Public `POST /api/v1/invitations/lookup` and `/accept` share the login limiter; every
-    unusable token gets the same `400 invitation_invalid`.
+    unusable token gets the same `400 invitation_invalid`. An invitation works only while the administrator who made it
+    is one: disabling or demoting them revokes their open invitations in the same transaction, for good (GW-I-462).
   - Personal API tokens: `POST /api/v1/tokens {name, expires_in_days}` (1-365, required) returns
     `tqa_pat_` + 43 base64url characters once; only the SHA-256 and the last four characters are stored. A token
     acts as its user on every `/api/v1` operation. A request with `Authorization` is authenticated only by that
@@ -597,7 +603,8 @@ Optional `[files]` settings (bytes and seconds):
 A channel (ADR-0014) is an append-only log per channel with a contiguous `seq`: a post takes the next number by
 incrementing `channels.last_seq` in its own transaction, so numbers never repeat or skip, even under concurrent posts or
 after a refused one. `/api/v1/channels` lets people create channels (the creator leads), manage members (users and
-conversations, as `lead`, `member` or `observer`), post with an `Idempotency-Key` and read by `seq` with a filter. A
+conversations, as `lead`, `member` or `observer`; a person who goes takes their agents along, and what those who go
+had claimed and not reported on is free again, GW-I-463), post with an `Idempotency-Key` and read by `seq` with a filter. A
 channel the caller may not see answers `404`; seeing is not posting (`403 not_member`); observers read only (`403
 observer`); a `decision` or a `claim` is never posted; a report needs a claim on its task (`403 not_claimant`); an ended
 channel takes nothing more (`409 channel_ended`); a channel holds at most 32 members (`409 channel_full`) and takes at

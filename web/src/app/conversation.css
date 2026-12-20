@@ -906,6 +906,10 @@ textarea.composer-input {
 .composer-reason {
   margin-top: var(--space-2);
 }
+/* Above the box: in line with its edge, which stands in from the page's. */
+.conversation-page > .composer-reason {
+  padding-inline: var(--space-2);
+}
 /* §6/§7: one line of 56 px, no divider until the transcript scrolls under it. */
 .conversation-bar {
   flex-shrink: 0;

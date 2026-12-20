@@ -226,6 +226,8 @@ pub(crate) async fn post(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok((status, Json(body)));
         }
+        // The person's row before the team's, and refused once they are off (GW-I-444).
+        crate::workspaces::may_run::hold(&mut transaction, conversation).await?;
         let caller = store::caller(&mut transaction, conversation).await?;
         let Some(caller) = caller else {
             if store::ended(&mut transaction, conversation)
@@ -323,6 +325,8 @@ pub(crate) async fn done(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok((status, Json(body)));
         }
+        // The person's row before the team's, and refused once they are off (GW-I-444).
+        crate::workspaces::may_run::hold(&mut transaction, conversation).await?;
         let Some(caller) = store::caller(&mut transaction, conversation).await? else {
             if store::ended(&mut transaction, conversation)
                 .await?
@@ -412,6 +416,8 @@ pub(crate) async fn start(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok(((status, Json(body)), (None, None)));
         }
+        // The person's row before the team's, and refused once they are off (GW-I-444).
+        crate::workspaces::may_run::hold(&mut transaction, leader).await?;
         let started =
             super::start::start_member(&mut transaction, &state, (leader, owner), &request, &run)
                 .await?;

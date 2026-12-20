@@ -234,23 +234,9 @@ impl<'a> Execution<'a> {
         content: &str,
     ) -> Result<(), Stop> {
         self.context = call.context.clone();
-        if call.started && !call.ended {
-            self.append(Event::ToolEnd {
-                call_id: call.id.clone(),
-                status,
-                exit_code: None,
-                failure: None,
-            })
-            .await?;
+        for event in journal::closing(call, status, content) {
+            self.append(event).await?;
         }
-        self.append(Event::ToolResult {
-            call_id: call.id.clone(),
-            status,
-            content: content.into(),
-            target: None,
-            evidence: None,
-        })
-        .await?;
         Ok(())
     }
     pub async fn warnings(&mut self) -> Result<(), Stop> {

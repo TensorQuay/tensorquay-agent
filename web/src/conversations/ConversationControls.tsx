@@ -25,6 +25,7 @@ import { part } from "../ui/part";
 import { useWorkspaces } from "../workspaces/use-workspaces";
 import { workspaceName } from "../workspaces/workspace-state";
 
+import { keepAnswered } from "./answered";
 import { ConversationBar } from "./ConversationBar";
 import { taskTitle } from "./task-title";
 
@@ -147,7 +148,7 @@ export function ConversationControls({
       }
     });
     if (!result.ok) return false;
-    cache.setQueryData(["conversation", conversation.id], result.value);
+    keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
     return true;

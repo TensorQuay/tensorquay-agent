@@ -113,8 +113,11 @@ pub(crate) async fn create(
         if taken {
             return Err(GatewayError::Conflict("email_taken"));
         }
-        let row = sqlx::query!("INSERT INTO invitations (id,email,role,token_hash,created_by,expires_at) VALUES ($1,$2::text::citext,$3,$4,$5,CURRENT_TIMESTAMP+make_interval(hours=>$6)) RETURNING created_at,expires_at",
-            id, email, role, hash, user.id, hours).fetch_one(&state.pool).await?;
+        // Their own row is asked again as the invitation is stored: one asked for while they are being switched off waits
+        // for that, and would otherwise be left open, good again once they are back (GW-I-462).
+        let row = sqlx::query!("INSERT INTO invitations (id,email,role,token_hash,created_by,expires_at) SELECT $1::uuid,$2::text::citext,$3::text,$4::bytea,id,CURRENT_TIMESTAMP+make_interval(hours=>$6::int4) FROM users WHERE id=$5 AND role='admin' AND disabled_at IS NULL FOR KEY SHARE RETURNING created_at,expires_at",
+            id, email, role, hash, user.id, hours).fetch_optional(&state.pool).await?
+            .ok_or(GatewayError::Forbidden("administrator role is required"))?;
         Ok(Invitation { id, email, role: role.to_owned(), status: "pending".into(), created_by: user.id, created_at: row.created_at, expires_at: row.expires_at })
     }).await?;
     tracing::info!(user_id = %user.id, invitation_id = %id, "invitation created");
@@ -127,7 +130,8 @@ pub(crate) async fn create(
     ))
 }
 
-/// `GET /api/v1/invitations` (administrator, session): newest first, with their status; never a token.
+/// `GET /api/v1/invitations` (administrator, session): newest first, with their status; never a token. An open one whose
+/// maker is no enabled administrator any more doesn't work, so it's listed as revoked (GW-I-462).
 ///
 /// # Errors
 /// Not an administrator, or a store failure.
@@ -137,7 +141,7 @@ pub(crate) async fn list(
 ) -> Result<Json<Invitations>, GatewayError> {
     admin(&user)?;
     let items = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        Ok(sqlx::query_as!(Invitation, "SELECT id, email::text AS \"email!\", role, CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=CURRENT_TIMESTAMP THEN 'expired' ELSE 'pending' END AS \"status!\", created_by, created_at, expires_at FROM invitations ORDER BY created_at DESC, id DESC LIMIT $1", MAX_LISTED)
+        Ok(sqlx::query_as!(Invitation, "SELECT id, email::text AS \"email!\", role, CASE WHEN accepted_at IS NOT NULL THEN 'accepted' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=CURRENT_TIMESTAMP THEN 'expired' WHEN NOT EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL) THEN 'revoked' ELSE 'pending' END AS \"status!\", created_by, created_at, expires_at FROM invitations ORDER BY created_at DESC, id DESC LIMIT $1", MAX_LISTED)
             .fetch_all(&state.pool).await?)
     }).await?;
     Ok(Json(Invitations { items }))
@@ -168,7 +172,8 @@ pub(crate) async fn revoke(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /api/v1/invitations/lookup` (public, login-limited): whom a usable invitation is for.
+/// `POST /api/v1/invitations/lookup` (public, login-limited): whom a usable invitation is for. One whose maker is no
+/// enabled administrator any more isn't usable (GW-I-462).
 ///
 /// # Errors
 /// `400 invitation_invalid` for any unusable token; `429` from the login limiter.
@@ -182,7 +187,7 @@ pub(crate) async fn lookup(
         .check(peer.ip(), tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let invitee = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        Ok(sqlx::query_as!(Invitee, "SELECT email::text AS \"email!\", role, expires_at FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP", hash)
+        Ok(sqlx::query_as!(Invitee, "SELECT email::text AS \"email!\", role, expires_at FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL)", hash)
             .fetch_optional(&state.pool).await?)
     }).await?;
     invitee.map(Json).ok_or(GatewayError::InvitationInvalid)
@@ -204,7 +209,7 @@ pub(crate) async fn accept(
         .check(peer.ip(), tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let pending = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        Ok(sqlx::query!("SELECT id, email::text AS \"email!\", role, created_by FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP", hash)
+        Ok(sqlx::query!("SELECT id, email::text AS \"email!\", role, created_by FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL)", hash)
             .fetch_optional(&state.pool).await?)
     }).await?.ok_or(GatewayError::InvitationInvalid)?;
     policy::validate_password(body.password.expose_secret(), &pending.email)?;

@@ -548,7 +548,13 @@ export function ChannelMembers({
             setRemoval({ pending: false, error: null });
           }}
         >
-          {t(leaving.self ? "channels.leaveBody" : "channels.removeBody")}
+          {t(
+            leaving.self
+              ? "channels.leaveBody"
+              : leaving.kind === "user"
+                ? "channels.removeBody"
+                : "channels.removeAgentBody",
+          )}
         </ConfirmDialog>
       )}
     </div>

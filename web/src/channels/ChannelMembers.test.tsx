@@ -233,6 +233,32 @@ describe("WEB-U-066 channel membership", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Added Docs.");
   });
 
+  // The agents go with their person (GW-I-463), so the question says it before they do.
+  it("WEB-U-634 says what goes with a person, with an agent alone and with yourself", () => {
+    show({});
+    const asked = (name: string) => {
+      choose(name, "Remove");
+      const dialog = screen.getByRole("dialog", {
+        name: `Remove ${name} from the channel?`,
+      });
+      const text = dialog.textContent;
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      return text;
+    };
+    expect(asked("Ben")).toContain(
+      "They and their agents can no longer read or post here, vote or take on to-dos. What they posted stays in the log.",
+    );
+    expect(asked("Coder")).toContain(
+      "This agent can no longer read or post here, vote or take on to-dos. What it posted stays in the log.",
+    );
+    cleanup();
+    show({ me: BEN, tasks: BENS_TASKS });
+    fireEvent.click(screen.getByRole("button", { name: "Leave channel" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "You and your agents can no longer read or post here, vote or take on to-dos. If someone adds you again, add your agents again too.",
+    );
+  });
+
   it("lets the owner add a person by exact email, and names an unknown email as a workspace share does", async () => {
     const addPerson = vi
       .fn<(email: string, role: ChannelRole) => Promise<void>>()

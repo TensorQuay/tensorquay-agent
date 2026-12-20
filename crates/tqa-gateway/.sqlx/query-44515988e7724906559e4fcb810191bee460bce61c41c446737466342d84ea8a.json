@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email::text AS \"email!\", role, created_by FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP",
+  "query": "SELECT id, email::text AS \"email!\", role, created_by FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL)",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       false
     ]
   },
-  "hash": "12f0f15235354a31b94b3e6c93f1aa4f7094fc8bd58f87547d6978cf99775622"
+  "hash": "44515988e7724906559e4fcb810191bee460bce61c41c446737466342d84ea8a"
 }
