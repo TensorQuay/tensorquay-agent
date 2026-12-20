@@ -2294,7 +2294,9 @@ The release pipeline's SBOM and package lists (ADR-0017 point 7, DEV-PLAN Phase 
 
 ## 16c. One-command upgrade and recovery (INST)
 
-Proposed in [ADR-0046](adr/ADR-0046-one-command-upgrade.md) for [#284](https://github.com/TensorQuay/tensorquay-agent/issues/284).
+Accepted in [ADR-0046](adr/ADR-0046-one-command-upgrade.md) for [#284](https://github.com/TensorQuay/tensorquay-agent/issues/284).
+[Discovery](../deploy/tests/test_upgrade_discovery.py) covers INST-U-030 to INST-U-033, INST-U-040 and
+INST-U-047 to INST-U-049. The [scripted host](../deploy/tests/upgrade_host.py) has no changing commands.
 Write each test first and see it fail for the intended reason. In `deploy/tests/test_upgrade_*.py` use a
 scripted host that rejects every unrecognised command. Inspect the whole argument vector, child environment,
 files and service state. A refusal names the problem, says nothing changed and gives the next action.
