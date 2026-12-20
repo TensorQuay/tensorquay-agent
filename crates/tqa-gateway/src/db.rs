@@ -182,14 +182,15 @@ pub(crate) fn migration_failed(error: &MigrateError) -> GatewayError {
         MigrateError::VersionMissing(version) if newer.is_some() => {
             (Some(*version), None, "a newer release made it")
         }
-        MigrateError::VersionMissing(version) => (Some(*version), None, UNMATCHED),
         MigrateError::VersionMismatch(version) => {
             (Some(*version), None, "it changed after it was applied")
         }
         MigrateError::Dirty(version) => {
             (Some(*version), None, "an earlier start left it unfinished")
         }
-        MigrateError::VersionNotPresent(version)
+        // Below this release's newest: a record that doesn't match, not a newer release's (GW-I-485).
+        MigrateError::VersionMissing(version)
+        | MigrateError::VersionNotPresent(version)
         | MigrateError::VersionTooOld(version, _)
         | MigrateError::VersionTooNew(version, _) => (Some(*version), None, UNMATCHED),
         // The drivers' refusals, and whatever a later sqlx adds: still a line.
@@ -371,6 +372,20 @@ async fn in_work(pool: &PgPool, io: Duration, migration: &mut Option<(i64, &'sta
     }
 }
 
+/// The migration in work for a line, by version and description: read again while the count answered (`seen`), else
+/// the last one read (GW-I-494).
+async fn migration_named(
+    pool: &PgPool,
+    io: Duration,
+    seen: &Look,
+    migration: &mut Option<(i64, &'static str)>,
+) -> (Option<i64>, Option<&'static str>) {
+    if seen.done.is_some() {
+        in_work(pool, io, migration).await;
+    }
+    migration.unzip()
+}
+
 /// Watches the migrations until they go [`migrations_stall`] without progress, and then gives the timeout that
 /// names the step. Progress is a migration recorded (also by another gateway whose lock this one waits for), or the
 /// migration session at work. Each one done is logged, and a long one every I/O bound, with the migration in work
@@ -398,10 +413,7 @@ async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
             moved = now;
             if now.duration_since(said) >= io {
                 said = now;
-                if seen.done.is_some() {
-                    in_work(pool, io, &mut migration).await;
-                }
-                let (version, description) = migration.unzip();
+                let (version, description) = migration_named(pool, io, &seen, &mut migration).await;
                 tracing::info!(
                     done,
                     total,
@@ -413,10 +425,7 @@ async fn watch(pool: &PgPool, pid: i32, io: Duration) -> GatewayError {
             }
         }
         if now.duration_since(moved) >= stall {
-            if seen.done.is_some() {
-                in_work(pool, io, &mut migration).await;
-            }
-            let (version, description) = migration.unzip();
+            let (version, description) = migration_named(pool, io, &seen, &mut migration).await;
             tracing::warn!(
                 done,
                 total,
