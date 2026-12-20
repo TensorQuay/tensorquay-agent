@@ -7,6 +7,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
+  title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
+  title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
