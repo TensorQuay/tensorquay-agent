@@ -225,3 +225,111 @@ async fn gw_i_542_a_hand_back_at_once_is_the_latest_notice(pool: PgPool) -> Test
     })
     .await
 }
+
+/// The advisory lock the test's trigger makes a Take over's notice wait for.
+const TAKE_OVER_LOCK: i64 = 4_610_544;
+
+/// A Take over's notice, and only that kind, waits at its insert while the test holds [`TAKE_OVER_LOCK`], and is stamped
+/// when it is let go: as when the Take over's cancel of the run is slow, which on a real runtime takes up to the reset's
+/// wait. A lock on the whole table would hold the hand-back's notice too, and let the two go in the order they came.
+async fn hold_take_over_notices(
+    f: &Fixture,
+    side: &PgPool,
+) -> Result<Transaction<'static, Postgres>, Error> {
+    sqlx::query(
+        "CREATE FUNCTION test_take_over_waits() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         IF NEW.kind = 'screen.taken_over' THEN \
+         PERFORM pg_advisory_xact_lock_shared(4610544); NEW.at := clock_timestamp(); END IF; \
+         RETURN NEW; END $$",
+    )
+    .execute(&f.pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER test_take_over_waits BEFORE INSERT ON screen_notices \
+         FOR EACH ROW EXECUTE FUNCTION test_take_over_waits()",
+    )
+    .execute(&f.pool)
+    .await?;
+    let mut held = side.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(TAKE_OVER_LOCK)
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// The task's Take over and hand-back notices, in the page's order.
+async fn in_order(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT kind FROM screen_notices WHERE kind IN ('screen.taken_over', 'screen.handed_back') ORDER BY at, id",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Takes the screen over with the Take over's notice held, ends it before control comes (`end`), lets the notice go a
+/// moment later, and returns the notices once both are stored.
+async fn ended_before_control(f: &Fixture, end: &str) -> Result<Vec<String>, Error> {
+    let (mut page, _bridge, _runtime) = screen(f).await?;
+    let side = side_pool(f).await?;
+    let held = hold_take_over_notices(f, &side).await?;
+    page.send(Message::Text(r#"{"type":"take_over"}"#.into()))
+        .await?;
+    until_waits(&side, NOTICE).await?;
+    if end == "hand_back" {
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+    } else {
+        page.close(None).await?;
+    }
+    // Time for a hand-back's notice that doesn't wait to be stored: well within the reset's wait.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    held.rollback().await?;
+    let started = Instant::now();
+    loop {
+        let kinds = in_order(&f.pool).await?;
+        if kinds.len() >= 2 {
+            return Ok(kinds);
+        }
+        if started.elapsed() > Duration::from_secs(15) {
+            return Err(format!("the notices weren't both stored: {kinds:?}").into());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+// TEST: GW-I-544
+/// A hand-back before control came waits for its Take over's notice: the page shows the Take over first, and a start
+/// reads the hand-back as the latest, so the Desktop isn't taken for a held one.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_544_a_hand_back_before_control_comes_after_the_take_over(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, CONFIG, async |f| {
+        assert_eq!(
+            ended_before_control(f, "hand_back").await?,
+            ["screen.taken_over", "screen.handed_back"],
+            "the hand-back's notice was stored before its Take over's"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-544
+/// The same with the page closed right after the press: its hand-back (`socket_closed`) comes after the Take over.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_544_a_page_closed_before_control_comes_after_the_take_over(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, CONFIG, async |f| {
+        assert_eq!(
+            ended_before_control(f, "close").await?,
+            ["screen.taken_over", "screen.handed_back"],
+            "the closed page's notice was stored before its Take over's"
+        );
+        Ok(())
+    })
+    .await
+}
