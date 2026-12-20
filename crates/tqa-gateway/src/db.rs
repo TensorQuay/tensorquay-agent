@@ -124,21 +124,6 @@ async fn named<T>(
         .map_err(|error| crate::startup::failed(step, error))
 }
 
-/// Why the migrations failed, without the statement or the address an `sqlx` error may hold. An applied migration past
-/// the newest one here is a newer release's (GW-I-485); any other stays the store's failure.
-fn migration_failure(error: &MigrateError) -> GatewayError {
-    let known = MIGRATOR.iter().map(|migration| migration.version).max();
-    match (error, known) {
-        (MigrateError::VersionMissing(applied), Some(known)) if *applied > known => {
-            GatewayError::NewerDatabase {
-                applied: *applied,
-                known,
-            }
-        }
-        _ => GatewayError::StoreUnavailable,
-    }
-}
-
 pub(crate) async fn migrate(
     config: &GatewayConfig,
     pool: &PgPool,
@@ -178,16 +163,26 @@ const CONDITIONS: &[(&str, &str)] = &[
 /// A failed migration run, logged at ERROR with the migration's version when there is one, the SQLSTATE and its
 /// condition name, and a reason of fixed words; never the server's message or the error's own text, which can carry
 /// values (GW-I-513). The installer reads the line: a full disk and a newer release's database get their own words.
-pub(crate) fn migration_failed(error: &sqlx::migrate::MigrateError) -> GatewayError {
-    use sqlx::migrate::MigrateError;
+/// A recorded migration past this release's newest is a newer release's, and so is the error (GW-I-485); one below it
+/// is a record that doesn't match, and the error stays the store's failure, without the statement or the address an
+/// `sqlx` error may hold.
+pub(crate) fn migration_failed(error: &MigrateError) -> GatewayError {
     const ENDED: &str = "the connection to the database ended";
     const UNMATCHED: &str = "the database's record doesn't match this release";
+    let newest = MIGRATOR.iter().map(|migration| migration.version).max();
+    let newer = match error {
+        MigrateError::VersionMissing(applied) => newest.filter(|known| applied > known),
+        _ => None,
+    };
     let (version, cause, reason) = match error {
         MigrateError::Execute(cause) => (None, Some(cause), ""),
         MigrateError::ExecuteMigration(cause, version) => (Some(*version), Some(cause), ""),
         MigrateError::Source(_) => (None, None, "this release's migrations couldn't be read"),
         // Back to an older release without restoring the database first: the installer points to the restore.
-        MigrateError::VersionMissing(version) => (Some(*version), None, "a newer release made it"),
+        MigrateError::VersionMissing(version) if newer.is_some() => {
+            (Some(*version), None, "a newer release made it")
+        }
+        MigrateError::VersionMissing(version) => (Some(*version), None, UNMATCHED),
         MigrateError::VersionMismatch(version) => {
             (Some(*version), None, "it changed after it was applied")
         }
@@ -229,7 +224,13 @@ pub(crate) fn migration_failed(error: &sqlx::migrate::MigrateError) -> GatewayEr
         reason,
         "a database migration failed"
     );
-    GatewayError::StoreUnavailable
+    match (error, newer) {
+        (MigrateError::VersionMissing(applied), Some(known)) => GatewayError::NewerDatabase {
+            applied: *applied,
+            known,
+        },
+        _ => GatewayError::StoreUnavailable,
+    }
 }
 
 /// How long the start-up migrations may go without progress before the start ends by name: three I/O bounds. A
