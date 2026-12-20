@@ -134,6 +134,7 @@ class Discovery(unittest.TestCase):
         for key, value, why in [
                 ("project", "red", "Another project claims this folder. Check COMPOSE_PROJECT_NAME."),
                 ("project.environment_file", str(self.env) + ",other", "Check that the project uses only this folder's compose.env."),
+                ("project.environment_file", str(self.env) + ",/../compose.env", "Check that the project uses only this folder's compose.env."),
                 ("project.config_files", "one,two",
                  "Use one Compose file. See deploy/README.md, Two or more installations on one host.")]:
             with self.subTest(key=key), patch.dict(self.labels, {COMPOSE + key: value}):
