@@ -117,3 +117,7 @@ pub(super) async fn metrics(State(state): State<Arc<AppState>>) -> Response {
     )
         .into_response()
 }
+
+#[cfg(test)]
+#[path = "ready_tests.rs"]
+mod tests;

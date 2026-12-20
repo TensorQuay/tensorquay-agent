@@ -1,5 +1,5 @@
-//! GW-I-546: a database gone after the gateway started: answers say `unreachable`, and once it is back they answer again
-//! without a restart (the database-stops design, D4).
+//! GW-I-546: a database gone after the gateway started: answers say `unreachable`, plain `/readyz` within 1 s, and once
+//! it is back they answer again without a restart (the database-stops design, D4 and D7).
 #[path = "support/outage.rs"]
 mod outage;
 #[path = "support/fixture.rs"]
@@ -7,6 +7,7 @@ mod support;
 
 use serde_json::Value;
 use sqlx::PgPool;
+use std::time::Duration;
 use support::TestResult;
 
 // TEST: GW-I-546
@@ -29,10 +30,18 @@ async fn gw_i_546_a_database_gone_after_the_start_is_named_unreachable_then_answ
                 assert_eq!(body["error"]["code"], "store_unavailable");
                 assert_eq!(body["error"]["reason"], "unreachable", "{path}: {body}");
             }
+            // Plain /readyz on its own connection, bounded at 1 s: monitors and the installer poll it (D7). Other
+            // requests keep the pool's own bound.
+            let asked = std::time::Instant::now();
             let ready = f.client.get(f.url("/readyz")).send().await?;
+            let took = asked.elapsed();
             assert_eq!(ready.status(), 503);
             let body: Value = ready.json().await?;
             assert_eq!(body["error"]["reason"], "unreachable", "{body}");
+            assert!(
+                took < tqa_testkit::deadline::scaled(Duration::from_secs(1)),
+                "plain /readyz answered after {took:?}"
+            );
             Ok(())
         })
         .await?;
