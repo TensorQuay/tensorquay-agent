@@ -15,6 +15,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
   that reached an unused workspace while a new task was being made on it could delete the workspace and its files
   anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
+- **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
+  helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
+  their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
