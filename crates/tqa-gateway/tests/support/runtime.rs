@@ -51,6 +51,22 @@ impl Fixture {
             .live_token(id)
             .await?
             .ok_or("no sandbox for the task")?;
+        // The engine lists a sandbox a moment before the gateway stores its token. The real runtime dials again when
+        // it is refused then; this one dials once, so it waits for the token.
+        tokio::time::timeout(DEADLINE, async {
+            while self
+                .gateway
+                .runtime_tokens()
+                .resolve(&token, std::net::Ipv4Addr::LOCALHOST.into())
+                .await?
+                .is_none()
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })
+        .await
+        .map_err(|_| "the sandbox's token is never stored")??;
         self.credentials
             .lock()
             .map_err(|_| "lock")?
