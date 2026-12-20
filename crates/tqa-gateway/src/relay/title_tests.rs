@@ -92,6 +92,17 @@ fn gw_u_085_an_answer_is_one_clean_short_line_or_nothing() {
         ("**Title:** Sales CSV cleanup", Some("Sales CSV cleanup")),
         ("__Title:__ Sales CSV cleanup", Some("Sales CSV cleanup")),
         ("\"Sales CSV cleanup\".", Some("Sales CSV cleanup")),
+        // A Markdown heading, bold and code marks: the words only (seen on a real task, "## Long report 1").
+        ("## Long report 1", Some("Long report 1")),
+        ("# Sales CSV cleanup", Some("Sales CSV cleanup")),
+        ("###### **Sales CSV cleanup**", Some("Sales CSV cleanup")),
+        ("## Title: Sales CSV cleanup", Some("Sales CSV cleanup")),
+        ("Fix the **login** page", Some("Fix the login page")),
+        ("Clean `sales.csv` rows", Some("Clean sales.csv rows")),
+        // A # that marks no heading, and underscores in a name, stay.
+        ("#hashtag trends report", Some("#hashtag trends report")),
+        ("C# build fix", Some("C# build fix")),
+        ("Rename __init__.py files", Some("Rename __init__.py files")),
     ] {
         assert_eq!(clean(answer).as_deref(), title, "{answer:?}");
     }
