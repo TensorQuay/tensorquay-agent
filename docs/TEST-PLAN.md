@@ -2359,7 +2359,7 @@ return. The public `--back` option and the full set of interrupted runs follow i
 
 | ID | P | Area | Setup | Expected |
 |---|---|---|---|---|
-| INST-I-010 | P0 | Upgrade an installed release | Install v18.5.0 with `deploy/install.sh --yes --fake-model`. Sign in, create two tasks with messages, write a workspace file, store a provider key, change a setting, upgrade | Both tasks with all messages, file, key, setting and open sign-in survive. An old task answers a new message, a new task completes and every readiness check is true. |
+| INST-I-010 | P0 | Upgrade an installed release | Install v18.5.0 with `deploy/install.sh --yes --fake-model`. Sign in, create two tasks with messages, write a workspace file, store a provider key, change a setting, upgrade | Both tasks with all messages, file, key, setting and open sign-in survive. An old task answers a new message, a new task completes and every readiness check is true. Compare the same task [before](images/upgrade/before.png) and [after](images/upgrade/after.png). |
 | INST-I-011 | P0 | Return to the snapshot | After INST-I-010 add two messages and a new account, then `--back` | Earlier release runs. Later messages and account are gone. Both original tasks are present and **each answers a new message**. The workspace file remains. |
 | INST-I-012 | P0 | Upgrade again | Upgrade the installation restored by INST-I-011 | Repeat all INST-I-010 checks successfully. |
 | INST-I-013 | P0 | Failed new gateway | Use a gateway image that exits on start and confirm automatic recovery | Exit 4. Earlier release runs with all original data. |
