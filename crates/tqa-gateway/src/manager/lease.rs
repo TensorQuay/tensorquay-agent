@@ -49,7 +49,8 @@ pub(crate) async fn held(
         .collect())
 }
 
-/// Whether `conversation` must wait for its workspace: another conversation holds it (see [`held`]).
+/// Whether `conversation` must wait for its workspace: another conversation holds it (see [`held`]); `handoff` when
+/// the holder may be retired for it now, never while a person holds the holder's screen (GW-I-499).
 ///
 /// # Errors
 /// A store failure.
@@ -74,15 +75,28 @@ pub(crate) async fn block(
     else {
         return Ok(None);
     };
+    // A Desktop whose screen a person holds never hands its workspace over to another task: only the person ends a
+    // Take over (ADR-0039 section 6, amended 19 Dec 2026; GW-I-499). A lapsed lease still does: its holder is dead.
+    // The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
+    let screen_held = !held.expired && holder_screen_held(held.holder);
     Ok(Some(Block {
         holder: held.holder,
-        handoff: may_hand_over(
-            &mut *connection,
-            &held,
-            (Some((conversation, caps)), caps.taken),
-        )
-        .await?,
+        handoff: !screen_held
+            && may_hand_over(
+                &mut *connection,
+                &held,
+                (Some((conversation, caps)), caps.taken),
+            )
+            .await?,
     }))
+}
+
+/// Whether a person holds `holder`'s screen now (a Take over).
+fn holder_screen_held(holder: Uuid) -> bool {
+    holder
+        .to_string()
+        .parse::<tqa_types::ConversationId>()
+        .is_ok_and(|id| crate::screen::taken_over(&id))
 }
 
 /// Whether `held`'s holder may be retired now for someone else: its lease lapsed (no heartbeat for its time to live: it

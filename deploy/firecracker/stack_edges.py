@@ -315,16 +315,29 @@ def fourth_in_a_row(stack):
     runs(stack, b, 1)
     a = task(stack, "Edge HA", "EDGE-HA start an exchange")
     stored_b = runs(stack, b, 3, seconds=300)
-    stored_a = runs(stack, a, 2, seconds=120)
+    # A's third run is the notice's (GW-I-471): read after it, so the turns below never depend on timing.
+    stored_a = runs(stack, a, 3, seconds=120)
     # The refusal as 18.5.1 words it (GW-I-471): what the limit is, and not to send it again.
     refused = [result for result in tool_results(stored_b) if result.get("content", "").startswith(
         "hop_limit: not sent: tasks may send each other at most 3 messages in a row")]
     assert refused, tool_results(stored_b)
     assert [turn["origin"]["hop"] for turn in origin_turns(stored_b, "task")] == [1, 3], origin_turns(stored_b, "task")
-    assert [turn["origin"]["hop"] for turn in origin_turns(stored_a, "task")] == [2], origin_turns(stored_a, "task")
+    # The asker gets B's answer (hop 2), then one notice in the system's words from B instead of the refused fourth
+    # message (GW-I-471, hop 4): why, and its own question quoted; never the refused message itself.
+    turns_a = origin_turns(stored_a, "task")
+    assert [turn["origin"]["hop"] for turn in turns_a] == [2, 4], turns_a
+    assert "pong 1" in turn_text(turns_a[0]), turns_a[0]
+    notice = turn_text(turns_a[1])
+    for words in ("can't answer your last message", "at most 3 messages in a row", "This notice is the system's",
+                  "ping 2"):
+        assert words in notice, (words, notice)
+    assert "pong 2" not in notice, notice
     time.sleep(10)
-    assert len(origin_turns(events(stack, a), "task")) == 1, "the refused fourth message reached its target"
-    say("SBX-F-043 EDGE-HOP", "two tasks passed three messages; the fourth in a row was refused in words")
+    later = origin_turns(events(stack, a), "task")
+    assert len(later) == 2 and not any("pong 2" in turn_text(turn) for turn in later), \
+        "the refused fourth message reached its target: {}".format(later)
+    say("SBX-F-043 EDGE-HOP", "two tasks passed three messages; the fourth in a row was refused in words, and the "
+        "asking task was told so once")
 
 
 def missing_file(stack):

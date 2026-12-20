@@ -196,6 +196,9 @@ impl SandboxManager {
         if self.live_quota(id, slot, idle).await? {
             return Ok(true);
         }
+        // No rule of the gateway's own ends a Take over (ADR-0039 section 6, amended 18 Dec 2026): while a person holds
+        // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
+        idle.held(crate::screen::taken_over(id));
         match idle.lifetime(activity.timers.max_lifetime) {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
@@ -238,7 +241,8 @@ impl SandboxManager {
         // A pinned sandbox is kept through idle up to its lifetime (keep-alive pin); the lifetime is checked above. So
         // is one whose task keeps a desktop sign-in (ADR-0039 section 6, amended for 18.0): the sign-in lives in the
         // sandbox, and a person's pause between messages must not end it. So is one whose watcher runs (ADR-0042): the
-        // idle check counts no idle time while it does.
+        // idle check counts no idle time while it does. So is a Desktop whose screen a person holds (Take over): its idle
+        // time counts from the hand-back (GW-I-498).
         let due = !activity.pinned && !activity.keep_sign_in && idle.expired(activity.timers.idle);
         if due && self.mark_closing(id, Some(idle)).await? {
             self.retire(id, slot, super::Teardown::Idle).await?;
