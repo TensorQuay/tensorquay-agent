@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Date
 
@@ -16,11 +16,11 @@ the database. Starting the old binary against that database can fail even if bot
 
 We want a short pause, a backup we have actually read and a way back even after the checkout has changed.
 [Issue #284](https://github.com/TensorQuay/tensorquay-agent/issues/284) specifies the safety rules. Follow
-`deploy/README.md` at **v18.5.1**, “Upgrading to a new release” and “To go back”. Check the exact wording
-against the released guide before writing code. As the [maintainer explains](https://github.com/TensorQuay/tensorquay-agent/issues/284#issuecomment-7878231797),
+`deploy/README.md` at **v18.5.1**, “Upgrading to a new release” and “To go back”. The guide checks both image references,
+reads the custom dump back before proceeding and moves the tasks’ logs aside on return. As the [maintainer explains](https://github.com/TensorQuay/tensorquay-agent/issues/284#issuecomment-7878231797),
 the manual procedure replaces the database with `dropdb` and `createdb`. R5 deliberately keeps the current
 database until a fresh one has restored successfully, then retains it under another name. A failed restore
-must leave the operator a working copy. Implementation waits for acceptance of this design.
+must leave the operator a working copy.
 
 ## Decision
 
@@ -29,8 +29,11 @@ must leave the operator a working copy. Implementation waits for acceptance of t
 `deploy/upgrade.sh` checks Python 3 (the installer's minimum), Docker Engine 27.4.0 or newer and Compose 2.31.0
 or newer. Set `umask 077` on Linux and macOS. `--help` needs no engine. Keep the wrapper thin. Put the sequence in
 `deploy/tools/upgrade.py` and separate discovery, backup, changes, restore and user messages by job. Use the
-standard library and `shell.py`'s `Refused`, `StepFailed` and `redact`. Leave `install.py` alone. A later shared
-helper could supply `default_install_dir` and the host command runner with a caller-supplied environment policy.
+standard library and `shell.py`'s `Refused`, `StepFailed` and `redact`. Leave `install.py` alone. Discovery reuses `default_install_dir` and
+the installer’s command runner with its own environment policy.
+
+The first implementation supports [the read-only checks](../../deploy/upgrade.sh) and the preview.
+For a newer release, a request to make changes exits 2 until the upgrade step is available.
 
 - `deploy/upgrade.sh [--install-dir DIR] --check` inspects and reports. With no mode, upgrade to the release at HEAD.
   `--dry-run` prints all the planned steps, including conditional recovery, without executing a changing step.
@@ -51,7 +54,8 @@ helper could supply `default_install_dir` and the host command runner with a cal
 2. Inspect containers by the labels `com.docker.compose.project`, `com.docker.compose.project.environment_file`,
    `com.docker.compose.project.config_files` and `com.docker.compose.service`. Match the one absolute
    `compose.env`, its configured folder, the gateway's actual binds and the project's services. Reject missing,
-   ambiguous or crossed ownership, including multiple env files. Never guess names. Find the project's network
+   ambiguous or crossed ownership, including multiple env files. Check the file count before resolving paths.
+   Compare both sides of each folder, env file and bind path after resolving symlinks. Never guess names. Find the project's network
    with `com.docker.compose.network=sandboxes` and read its `tqa.instance`. Count running containers with that
    value and a task's `tqa.conversation` label. Ignore helpers. Refuse ambiguous network ownership.
 3. Every Compose invocation passes `-p PROJECT --env-file ABSOLUTE_ENV` and one `-f` per file in order, even for
@@ -62,7 +66,8 @@ helper could supply `default_install_dir` and the host command runner with a cal
 4. For a forward upgrade, compare the container `.Image` IDs of gateway and web with the IDs obtained by
    resolving both `compose.env` references locally.
    Refuse any mismatch. Read the unique release in the running gateway image's `RepoTags` for its repository.
-   If absent or ambiguous, require `--from VERSION`. It can disambiguate an unknown version only. Compare numeric
+   For an image ID with no repository, use the distinct release versions across all its tags.
+   If absent or ambiguous, require `--from VERSION`. A supplied version must match any available evidence. Compare numeric
    major, minor and patch components with the exact release tag at HEAD. Refuse an untagged or modified release,
    a downgrade (point to `--back`) or conflicting evidence. Equal gives “Already on …” and 0 without pulling.
    Minor and patch releases upgrade in place. On a major change quote that release's **Upgrade notes** and
@@ -70,7 +75,10 @@ helper could supply `default_install_dir` and the host command runner with a cal
    the operator to the guide and stop.
 5. Recognise Minimal from the configured runtime, Workstation and Desktop from registered images and their
    built-in labels, and the test model from its route and the image attached to this project's control network.
-   A shared tag alone proves nothing about this install. Apply `--workstation`, `--no-workstation`, `--desktop`
+   A shared tag alone proves nothing about this install. Count edited Workstation and Desktop
+   when choosing which bases to pull by default. This makes the new bases available for rebuilding. Report
+   each edited environment by name even when its base is excluded. It keeps its own image.
+   Apply `--workstation`, `--no-workstation`, `--desktop`
    and `--fake-model` before reporting the plan. Desktop includes Workstation. Reject conflicting flags.
    Pass only the positive selections to `deploy/pull-images.sh`. Pulling the test model updates its alias.
    Its separate running container keeps its image until recreated. Say so. Name other projects on the engine and warn
@@ -83,6 +91,8 @@ helper could supply `default_install_dir` and the host command runner with a cal
    service, available space on its data volume there, and space at the backup parent on the host. Require
    `ceil(1.1 × database bytes)` at each destination, adding the reservations on a shared filesystem. Recheck
    before use. Refuse an active workspace copy (`workspaces.state = 'forking'`) and check again after the stop.
+   Show decimal MB or GB and the required amount on refusal. Compare exact bytes and round requirements up
+   for display. Flush each report line so a piped refusal follows the report.
    Describe the pause and the tasks at risk before asking to proceed.
 
 ### Which Compose file goes into the backup? (Question 1)
@@ -100,6 +110,8 @@ lock first, then an exclusive non-blocking `flock` on `/var/tmp/tqa-upgrade-<eng
 host. Use the validated Docker daemon ID from `docker info`. Socket aliases and different home directories
 must lead to the same file. Take both locks before creating a journal, pulling or moving tags. Recheck the
 observed IDs under lock and hold both descriptors through verification and any recovery. Close them on exit.
+After taking the lock, refresh the file’s timestamp to discourage age-based cleanup and refuse if the open
+file and its path no longer have the same device and inode.
 Never unlink the lock file or steal a lock after a timeout. A process exit releases the lock.
 
 If absent, create the empty file exclusively with mode 0600. Only its owner may reopen it. For a shared
