@@ -5,6 +5,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.5.1 (20 December 2026)
+
+A fix release: a Desktop you take over stays yours until you hand it back, and taking access away stops that person's
+agents at once. The gateway always starts again, however many tasks want to go on, and what you ask for goes on when you
+leave the page. No database migration and no runtime protocol change (revision 17, as in 18.5.0).
+
 ### Fixed
 
 - **A Desktop you take over stays yours until you hand it back (GW-I-498).** The gateway counted a Desktop's idle time
@@ -224,13 +230,70 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **An agent is told which model it runs on (CORE-U-098, PROMPT-U-032).** Nothing the agent read named its model, so
   when asked it guessed, and could answer with another vendor's name. Now each call to a model ends its instructions
   with one line that names the model and the route, as the administrator wrote them, and nothing else about the route.
-  When a task falls back to another route, the line names that one.
+  When a task falls back to another route, the line names that one. The answer is still the model's own: now and then it
+  gives only its family's name, such as "I am Qwen."
 - **An agent that has sent its task messages for the hour is told when it may send again (TOOL-U-170, RT-I-082).** Past
   `[tasks] task_messages_per_hour`, `send_to_task` was refused without saying how long the limit lasts. Now the agent
   is told that nothing was sent and in about how many minutes to try again.
 - **The admin guide no longer says that people change their own password in the app.** It sent them to their account
   page, which has no form for it yet. The guide now says that an administrator sets a new password for them from the
   host, with the command it already gave.
+
+### Upgrade notes
+
+- **Gateway, web and runtime move together.** Follow [Upgrading to a new
+  release](deploy/README.md#upgrading-to-a-new-release): pull this release's images with your installation's options
+  (`deploy/pull-images.sh --workstation --desktop` where they are used), point `compose.env` and `gateway.toml` at
+  them, and start it again. The runtime protocol revision is still 17, so a sandbox that is running at the upgrade
+  goes on with its 18.5.0 runtime until it ends; each task gets the new runtime with its next sandbox. Nothing new to
+  set in `gateway.toml`.
+- **With microVMs**, the gateway builds each environment's root filesystem for the new runtime image as it starts, now
+  also where new workspaces run in Docker. The VM host image's files are unchanged since 18.4.0: leave `[firecracker]
+  vmm_image` as it is. Another ID there makes every root filesystem built so far outdated, and a task that was working
+  during the upgrade, or whose environment is switched off, then can't start.
+- **No database migration:** going back is pulling 18.5.0's images and starting again. Back up the database first all the
+  same, as the guide's step 1 says, which now also checks that the
+  backup can be read.
+- **Once after the upgrade**, look through **Settings › People**, the administrators first: an account made before the
+  upgrade with an invitation from an administrator who had been disabled or made a member stays. And look through your
+  channels' **Members**: agents whose person had left before the upgrade are still there; remove them.
+- **API clients:** `GET /conversations/{id}` names the running run in `run_id`. A message refused because the sender may
+  no longer edit the workspace answers 403 `workspace_edit_required` (the same code as `cannot_run` on the task); in
+  microVMs, someone with "Can view" gets 409 `workspace_editor_needed` when no editor's sandbox is running to read the
+  files.
+
+### Good to know
+
+- **A Take over pressed in the very moment another task on the same workspace gets a message can still come too late.**
+  The gateway has then begun to hand the workspace over, and the Desktop stops as it did before. The window is a few
+  milliseconds; take over again once the other task has finished. 18.6.0 closes it.
+- **When every place is taken, a Desktop whose agent has just finished closes for a waiting task.** It always did. To look
+  at it or take it over later, switch on **Keep environment on** in the task's ⋯ menu first. A Desktop you have taken over
+  is never closed for another task.
+- **After the server was away, the task list can go on saying "The server had a problem. Please try again."** The tasks are
+  there and nothing is lost; press **Try again** beside it, or load the page again. This isn't new in 18.5.1, and 18.6.0
+  corrects it.
+- **The very same words sent again in a reopened task can wait for nothing.** It takes three things together: the
+  answer to your first message gets stuck on its way, as when the Wi-Fi changes; you leave the task and open it again;
+  and you send exactly the same words once more. The second message isn't run then, and the box says "Sending…".
+  Nothing is lost: load the page again and send it. This is new in 18.5.1, and 18.6.0 corrects it.
+- **A message you sent again can still be listed as not sent.** When you press Send again and leave the task at once,
+  and the server can't be reached at that very moment, the app asks again by itself. The message then goes, but its
+  old card stays. Look in the task before you press Send again a second time, or the work is done twice; press Dismiss
+  on the old card. This is new in 18.5.1, and 18.6.0 corrects it.
+- **On a slow or busy disk, a new installation's first start can stop** with "a start-up step timed out (step database
+  migrations)". What it did is kept. Run the command that the installer prints again, more than once if needed: each run
+  goes further. Type the first administrator's email and password again when it asks, so run it in a terminal, not from a
+  script. This isn't new in 18.5.1, and 18.6.0 corrects it.
+- **A second installation on the same computer needs its own `--name`**, with its own `--network-pool`. With a name that is
+  already used, or without one (both are then `tqa`), its start stops the first installation. The first one's data stays.
+  To bring it back, run from the release's folder `docker compose --env-file <its folder>/compose.env -f
+  deploy/compose/docker.yml up -d --no-build --wait`, and don't run the second one again. This isn't new in 18.5.1, and
+  18.6.0 corrects it.
+- **Behind an HTTP proxy, exempt this computer before you run `deploy/install.sh`:**
+  `export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}"`. Otherwise the installer asks the proxy whether the new
+  gateway is ready, and stops after three minutes with "The gateway didn't answer ready", although it runs. If that has
+  happened, set it and run the command that the installer prints. This isn't new in 18.5.1, and 18.6.0 corrects it.
 
 ## 18.5.0 (17 December 2026)
 
