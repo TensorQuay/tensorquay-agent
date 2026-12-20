@@ -240,7 +240,11 @@ class Plan:
         if self.ready:
             warn(self.journal.data["snapshot_at"])
             print("People may have used this release. Follow deploy/README.md, To go back, after checking their work.")
-        elif not self.edited:
+        elif self.edited:
+            from upgrade_return import go_back
+            if self.args.yes or self.system.ask("Go back to the verified backup?"):
+                return go_back(self)
+        else:
             images.restore_tags(self.system, self.journal)
             if self.stopped:
                 self.system.run(*self.compose, "start", "web", "gateway")
@@ -269,8 +273,9 @@ class Plan:
                     print("Check for a private staging file beside the installation files.")
         if result == 3:
             self.state()
+            extra = [] if getattr(self.journal, "attempt", None) else ["--check"]
             print("Next:", command("deploy/upgrade.sh", "--install-dir", self.folder,
-                                   "--backup-dir", self.parent, "--check"))
+                                   "--backup-dir", self.parent, *extra))
         report(self)
         return result
 

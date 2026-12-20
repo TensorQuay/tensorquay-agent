@@ -19,6 +19,7 @@ import shell
 from shell import Refused, StepFailed
 import upgrade_change
 import upgrade_start
+import upgrade_return
 from upgrade_look import LABEL, config, discover, require, same_path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,6 +198,9 @@ def main(argv=None, system=None):
         system.folder = folder
         args.seconds = upgrade_start.timeout(args.start_timeout)
         with system.locked(folder, os.O_RDONLY | os.O_DIRECTORY):
+            if os.path.lexists(folder / ".tqa-upgrade.json") and not (args.check or args.dry_run):
+                system.prerequisites()
+                return upgrade_return.resume(system, folder, args)
             require(not os.path.lexists(folder / ".tqa-upgrade.json"),
                     "Resolve the unfinished upgrade recorded in .tqa-upgrade.json first.")
             system.prerequisites()

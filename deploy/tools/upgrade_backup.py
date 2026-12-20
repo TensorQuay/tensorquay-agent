@@ -146,7 +146,9 @@ class Journal:
         self.locate(exclusive=True)
 
     def locate(self, exclusive=False):
-        store(self.locator, dict(operation="upgrade", run_id=self.id, partial=str(self.partial),
+        attempt = getattr(self, "attempt", None)
+        store(self.locator, dict(operation="return" if attempt else "upgrade", attempt=attempt,
+                                 run_id=self.id, partial=str(self.partial),
                                  finished=str(self.finished), partial_dirs=self.data["partial_dirs"],
                                  journal=str(self.directory / "backup.json")), exclusive=exclusive)
 
