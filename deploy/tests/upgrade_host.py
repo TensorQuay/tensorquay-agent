@@ -66,6 +66,7 @@ class Host:
         for image, name in (("work", "workstation"), ("desk", "desktop"), ("sha256:" + "b" * 64, "minimal")):
             self.commands["docker", "image", "inspect", image] = [dict(Config=dict(Labels={
                 "org.tensorquay.environment": name}))]
+        self.backup_device = 54321
         self.free = 10240
 
     def run(self, args, *, env, **kwargs):

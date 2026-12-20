@@ -35,7 +35,11 @@ class Discovery(unittest.TestCase):
         with patch("subprocess.run", h.run), patch("shutil.disk_usage") as usage, patch("sys.stdin", io.StringIO()), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             usage.return_value.free = h.free
-            result = upgrade.main(["--install-dir", str(h.folder), *(args or ["--check"])], upgrade.System(self.root))
+            defaults = [] if "--backup-dir" in args else ["--backup-dir", str(self.root)]
+            system = upgrade.System(self.root)
+            space = system.space
+            system.space = lambda path: (space(path)[0], h.backup_device)
+            result = upgrade.main(["--install-dir", str(h.folder), *defaults, *(args or ["--check"])], system)
         text = out.getvalue()
         self.assertEqual((result, snapshot()), (code, before), text)
         self.assertNotIn("hidden", text + repr([cmd for cmd, _ in h.calls]))
@@ -132,7 +136,8 @@ class Discovery(unittest.TestCase):
             self.refuse("volume")
         with patch.dict(h.commands, {h.query: "18.6\n180006\n9309|t"}):
             self.refuse("copy")
-        h.commands[h.device] = str(self.root.stat().st_dev)
+        h.backup_device = 32
+        h.commands[h.device] = "32"
         h.commands[h.df] = "header\nvol 30 10 20 33% /"
         h.free = 20479
         self.refuse("backup")
