@@ -1,7 +1,7 @@
 """One confirmed installation, from the second identity check to the closing inventory."""
+import json
 import os
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import sys
@@ -105,6 +105,8 @@ class Plan:
         self.pg = stack["postgres"]
         previous, _ = look.pin(facts["old"])
         desired, _ = look.pin(system.read(system.repository / look.FILE))
+        if desired != previous:
+            self.verify_volume(self.pg)
         cluster = system.run(*self.postgres, *PSQL, CLUSTER)
         require(cluster.isdigit(), "Check the project's Postgres cluster identifier.")
         identity = dict(folder=str(folder), project=self.project, instance=facts["instance"],
@@ -132,6 +134,19 @@ class Plan:
         saved["target_image_id"] = record["Id"]
         self.journal.done("resolve-postgres")
 
+    def verify_volume(self, pg):
+        # A successful health probe on a newly initialised cluster would be too late.
+        actual = volume(pg)
+        model = json.loads(self.system.run(*self.compose, "config", "--format", "json"))
+        mounts = [v for v in model["services"]["postgres"]["volumes"] if v["target"] == "/var/lib/postgresql"]
+        require(len(mounts) == 1 and mounts[0]["type"] == "volume" and
+                model["volumes"][mounts[0]["source"]]["name"] == actual,
+                "The new Postgres service would use a different volume. Check the Compose file.")
+        record, = json.loads(self.system.run("docker", "volume", "inspect", actual))
+        labels = record.get("Labels") or {}
+        require(record["Name"] == actual and labels.get(look.LABEL + "project") == self.project and
+                labels.get(look.LABEL + "volume") == mounts[0]["source"], "Check the Postgres volume's project labels.")
+
     def database_identity(self):
         postgres = self.system.services(self.project)["postgres"]
         saved = self.journal.data["installation"]
@@ -147,6 +162,7 @@ class Plan:
         if pg["Image"] == desired:
             return
         require(pg["Image"] == saved["target_image_id" if returning else "image_id"], "Check the Postgres image.")
+        self.verify_volume(pg)
         self.journal.intent("postgres", before=pg["Image"], after=desired)
         self.system.run(*self.compose, "up", "-d", "--no-build", "--no-deps", "--force-recreate",
                         "--wait", "--wait-timeout", str(self.args.seconds), "postgres", timeout=self.args.seconds)
