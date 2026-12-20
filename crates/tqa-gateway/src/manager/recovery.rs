@@ -446,7 +446,12 @@ impl SandboxManager {
                 return Ok(());
             }
             Found::Retiring => return self.finish_retirement(&id, sandbox).await,
-            Found::Running(handle) => (self.slot_of_running(&id)?, Some(handle)),
+            Found::Running(handle) => {
+                let slot = self.slot_of_running(&id)?;
+                slot.adopted
+                    .store(true, std::sync::atomic::Ordering::Release);
+                (slot, Some(handle))
+            }
             Found::Gone => {
                 // Gone across the restart: its running watchers went with it (GW-I-428).
                 let end = crate::watchers::SandboxEnd::Restart;

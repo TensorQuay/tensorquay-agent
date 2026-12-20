@@ -187,7 +187,8 @@ markers, and a run that was parked at the upgrade is ended with `approvals_remov
 1. max lifetime exceeded → an idle sandbox (pinned or not) is destroyed; a busy one takes no new work and gets a fixed
    grace (120 s) to finish, then is destroyed while
    busy and a replacement starts at once, where the run resumes from its journal. The lifetime counts from the sandbox's
-   start, and each sandbox keeps the value it was admitted with;
+   own start, also across restarts of the gateway, and each sandbox keeps the value it was admitted with. One that a
+   start finds past its lifetime reaches it then: a busy one gets the whole grace. A held Take over is never ended by it;
 2. idle longer than the idle window → destroy (defaults for a personal computer: 10 min while a client is attached,
    1 min when detached; shorter on Firecracker, where an idle VM reserves its memory). The window is measured from the
    last accepted action or run lifecycle event, never from socket traffic: a live link, its pings and pongs, and

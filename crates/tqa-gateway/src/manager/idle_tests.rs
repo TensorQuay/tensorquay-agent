@@ -162,3 +162,39 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
     assert!(idle.expired(window), "a recreated sandbox");
     Ok(())
 }
+
+// TEST: GW-U-270
+/// A sandbox found running at the gateway's start goes on from the age it had, though the gateway's clock has only just
+/// begun; one past its lifetime reaches it now, so a busy one gets the whole grace; a replacement starts at 0 again.
+#[tokio::test(start_paused = true)]
+async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::error::Error>> {
+    use super::{LIFETIME_GRACE, Lifetime};
+    let cap = Duration::from_hours(1);
+    let mut idle = fresh();
+    idle.adopted(Duration::from_mins(40), cap);
+    assert!(!idle.past_lifetime());
+    tokio::time::advance(Duration::from_mins(19)).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Within);
+    tokio::time::advance(Duration::from_mins(1)).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Retire);
+
+    let mut busy = fresh();
+    busy.adopted(cap * 5, cap);
+    assert!(
+        busy.past_lifetime(),
+        "it would take new work in the first pass"
+    );
+    busy.observe(&frame(Event::RunStarted {
+        run_id: "run-adopted".parse()?,
+    }))?;
+    assert_eq!(busy.lifetime(cap), Lifetime::Grace);
+    tokio::time::advance(LIFETIME_GRACE.saturating_sub(Duration::from_secs(1))).await;
+    assert_eq!(busy.lifetime(cap), Lifetime::Grace);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(busy.lifetime(cap), Lifetime::RetireBusy);
+
+    busy.started_now();
+    assert!(!busy.past_lifetime());
+    assert_eq!(busy.lifetime(cap), Lifetime::Within, "a replacement is new");
+    Ok(())
+}

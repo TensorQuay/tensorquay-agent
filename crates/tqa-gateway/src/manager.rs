@@ -182,6 +182,8 @@ struct Slot {
     lifecycle: Semaphore,
     notify: Notify,
     running: AtomicBool,
+    // Set when the gateway's start found the sandbox running; its worker then takes the sandbox's age from its record.
+    adopted: AtomicBool,
     // Set by an environment switch; the worker retires the sandbox at its next pass.
     switch: AtomicBool,
     // Why the switch was asked for (a hand-over, an eviction, an environment change), for the teardown's log line.
@@ -211,6 +213,7 @@ impl Slot {
             lifecycle: Semaphore::new(1),
             notify: Notify::new(),
             running: AtomicBool::new(false),
+            adopted: AtomicBool::new(false),
             switch: AtomicBool::new(false),
             switch_reason: Mutex::new(Teardown::EnvironmentSwitch),
             refused: std::sync::atomic::AtomicU8::new(0),

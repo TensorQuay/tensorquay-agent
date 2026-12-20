@@ -285,7 +285,7 @@ fn after(query: Option<&str>) -> Result<Option<String>, GatewayError> {
 struct Row {
     conversation_id: uuid::Uuid,
     state: State,
-    created_at: OffsetDateTime,
+    started_at: OffsetDateTime,
     last_action_at: OffsetDateTime,
     idle_seconds: Option<i32>,
     max_lifetime_seconds: Option<i32>,
@@ -309,7 +309,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         let mut transaction = state.pool.begin().await?;
         let rows = sqlx::query!(
 
-            "SELECT s.conversation_id, s.phase, s.created_at, s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, \
+            "SELECT s.conversation_id, s.phase, s.started_at, s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, \
              s.cpu_millicores, s.memory_bytes, s.pids, c.owner_id, u.email::text AS \"email!\", c.template, \
              COALESCE(t.display_name, c.template) AS \"display_name!\", \
              COALESCE('desktop'=ANY(t.capabilities), false) AS \"desktop!\", c.pinned, c.keep_sign_in, \
@@ -318,7 +318,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
              EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id \
                      AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\", c.backend \
              FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id \
-             LEFT JOIN templates t ON t.name=c.template ORDER BY s.created_at, s.conversation_id LIMIT $1",
+             LEFT JOIN templates t ON t.name=c.template ORDER BY s.started_at, s.conversation_id LIMIT $1",
             max_live
         )
         .fetch_all(&mut *transaction)
@@ -327,7 +327,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         .map(|row| Row {
             conversation_id: row.conversation_id,
             state: item_state(&row.phase, row.working),
-            created_at: row.created_at,
+            started_at: row.started_at,
             last_action_at: row.last_action_at,
             idle_seconds: row.idle_seconds,
             max_lifetime_seconds: row.max_lifetime_seconds,
@@ -392,12 +392,12 @@ fn item(
             desktop: row.desktop,
         },
         state: item_state,
-        started_at: row.created_at,
+        started_at: row.started_at,
         last_activity_at: row.last_action_at,
         stops_at: stops_at(
             item_state,
             kept_on,
-            row.created_at,
+            row.started_at,
             row.last_action_at,
             row.idle_seconds.and_then(|n| u32::try_from(n).ok()),
             row.max_lifetime_seconds.and_then(|n| u32::try_from(n).ok()),
