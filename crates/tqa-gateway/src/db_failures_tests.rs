@@ -224,13 +224,50 @@ async fn gw_i_513_a_database_a_newer_release_made_is_named(pool: PgPool) -> Test
     )))
     .await?;
     assert!(
-        started.is_err(),
-        "a newer release's database can't start this one"
+        matches!(started, Err(GatewayError::NewerDatabase { applied, .. }) if applied == newer),
+        "a newer release's database can't start this one, and says so: {:?}",
+        started.map(|_| "started")
     );
     let fields =
         failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
     assert_eq!(fields["version"], newer, "{fields}");
     assert_eq!(fields["reason"], "a newer release made it", "{fields}");
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_513_a_missing_migration_below_the_newest_is_a_record_that_doesnt_match(
+    pool: PgPool,
+) -> TestResult {
+    // sqlx's record holds a migration below this release's newest that the release doesn't have: not a newer
+    // release's, so nothing sends the person to one (GW-I-485).
+    slow_migrations(&pool, "0", -1, "0").await?;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (0, 'not this release''s', true, '\\x00', 0)",
+    )
+    .execute(&pool)
+    .await?;
+    let (started, log) = log_of(Box::pin(connect(
+        &config(10)?,
+        &secrets(&pool, None)?,
+        &CancellationToken::new(),
+    )))
+    .await?;
+    assert!(
+        matches!(started, Err(GatewayError::StoreUnavailable)),
+        "{:?}",
+        started.map(|_| "started")
+    );
+    let fields =
+        failed_migration(&log).ok_or_else(|| format!("no line names the migration: {log}"))?;
+    assert_eq!(fields["version"], 0, "{fields}");
+    assert_eq!(
+        fields["reason"], "the database's record doesn't match this release",
+        "{fields}"
+    );
     Ok(())
 }
 
@@ -284,6 +321,31 @@ async fn gw_i_513_a_connection_ended_during_a_migration_is_named(pool: PgPool) -
 
 // TEST: GW-I-513
 #[tokio::test]
+async fn gw_i_513_a_missing_migration_above_the_newest_is_a_newer_releases() -> TestResult {
+    let known = MIGRATOR
+        .iter()
+        .map(|migration| migration.version)
+        .max()
+        .ok_or("there are migrations")?;
+    let error = sqlx::migrate::MigrateError::VersionMissing(known + 1);
+    let (mapped, log) = log_of(async { crate::db::migration_failed(&error) }).await?;
+    assert!(
+        matches!(mapped, GatewayError::NewerDatabase { applied, known: said } if applied == known + 1 && said == known),
+        "{mapped:?}"
+    );
+    let lines = log
+        .lines()
+        .filter(|line| line.contains(r#""level":"ERROR""#))
+        .count();
+    assert_eq!(lines, 1, "{log}");
+    let fields = failed_migration(&log).ok_or_else(|| format!("no line: {log}"))?;
+    assert_eq!(fields["reason"], "a newer release made it", "{fields}");
+    assert_eq!(fields["version"], known + 1, "{fields}");
+    Ok(())
+}
+
+// TEST: GW-I-513
+#[tokio::test]
 async fn gw_i_513_every_way_out_of_the_migrator_logs_one_error_line() -> TestResult {
     use sqlx::migrate::MigrateError;
     fn io() -> sqlx::Error {
@@ -311,11 +373,8 @@ async fn gw_i_513_every_way_out_of_the_migrator_logs_one_error_line() -> TestRes
             None,
             "this release's migrations couldn't be read",
         ),
-        (
-            MigrateError::VersionMissing(7),
-            Some(7),
-            "a newer release made it",
-        ),
+        // Below this release's newest: not a newer release's (GW-I-485).
+        (MigrateError::VersionMissing(7), Some(7), unmatched),
         (
             MigrateError::VersionMismatch(7),
             Some(7),
