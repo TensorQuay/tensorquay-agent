@@ -117,7 +117,9 @@ elif args[:2] == ["rm", "-f"]:
     state["containers"] = [c for c in state["containers"] if c["name"] not in args[2:]]
     save()
 elif args[:2] == ["network", "rm"]:
-    busy = [name for name in args[2:] if name in state.get("busy_once", [])]
+    # As the engine: a network that a container is still on stays (as one listed busy once does).
+    attached = {name for c in state["containers"] for name in c.get("networks", [])}
+    busy = [name for name in args[2:] if name in state.get("busy_once", []) or name in attached]
     state["busy_once"] = [name for name in state.get("busy_once", []) if name not in busy]
     state["networks"] = [n for n in state["networks"] if n["name"] not in args[2:] or n["name"] in busy]
     save()
@@ -208,19 +210,24 @@ class RemovingAnInstallation(unittest.TestCase):
                 container("tqa-web-1", "tqa", chosen_env, "web", ["tqa_web"]),
                 container("tqa-fake-model-x1", networks=["tqa_control"]),
                 container("tqa-sbx-aa", networks=["tqa-sbx-n1"], instance="own-sbx"),
+                # A microVM sandbox is labelled with its network's name, the gateway's own -vm network.
+                container("tqa-vm-aa", networks=["own-sbx-vm"], instance="own-sbx-vm"),
                 container("tqa-gateway", "tqa-review", other_env, "gateway", ["tqa-review_control"]),
                 container("tqa-review-postgres-1", "tqa-review", other_env, "postgres", ["tqa-review_control"]),
                 container("tqa-fake-model", networks=["tqa-review_control"]),
                 container("tqa-sbx-bb", networks=["tqa-sbx-n2"], instance="tqa-sandboxes"),
+                container("tqa-vm-bb", networks=["tqa-sandboxes-vm"], instance="tqa-sandboxes-vm"),
                 # Another product's Compose project on the same host: no gateway of ours.
                 container("shop-db-1", "shop", str(self.dir / "shop" / ".env"), "db", ["shop_default"]),
             ],
             "networks": [
                 network("tqa_control", "tqa", "control"), network("tqa_web", "tqa", "web"),
                 network("own-sbx", "tqa", "sandboxes", "own-sbx"), network("tqa-sbx-n1", instance="own-sbx"),
+                # The microVM network the gateway makes beside Docker's carries the sandboxes' label, not a project.
+                network("own-sbx-vm", instance="own-sbx"),
                 network("tqa-review_control", "tqa-review", "control"),
                 network("tqa-sandboxes", "tqa-review", "sandboxes", "tqa-sandboxes"),
-                network("tqa-sbx-n2", instance="tqa-sandboxes"),
+                network("tqa-sbx-n2", instance="tqa-sandboxes"), network("tqa-sandboxes-vm", instance="tqa-sandboxes"),
                 network("shop_default", "shop", "default"),
             ],
         }
@@ -272,9 +279,10 @@ class RemovingAnInstallation(unittest.TestCase):
         done, chosen, other, left, calls = self.run_guide("tqa")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(c["name"] for c in left["containers"]),
-                         ["shop-db-1", "tqa-fake-model", "tqa-gateway", "tqa-review-postgres-1", "tqa-sbx-bb"])
+                         ["shop-db-1", "tqa-fake-model", "tqa-gateway", "tqa-review-postgres-1", "tqa-sbx-bb",
+                          "tqa-vm-bb"])
         self.assertEqual(sorted(n["name"] for n in left["networks"]),
-                         ["shop_default", "tqa-review_control", "tqa-sandboxes", "tqa-sbx-n2"])
+                         ["shop_default", "tqa-review_control", "tqa-sandboxes", "tqa-sandboxes-vm", "tqa-sbx-n2"])
         self.assertFalse(chosen.exists(), "the chosen folder stays")
         self.assertTrue((other / "storage" / ".keep").exists(), "another installation's folder was touched")
         runs = [call for call in calls if call[:1] == ["run"]]
