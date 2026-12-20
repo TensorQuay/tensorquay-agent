@@ -1,6 +1,7 @@
 """Bound every start by one monotonic deadline, even after an early Compose failure."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -136,6 +137,50 @@ class Start(unittest.TestCase):
         self.clock.poll = lambda: 0
         with self.assertRaises(Refused):
             self.attempt()
+
+    def test_inst_u_038_real_service_labels_overlap_for_three_polls(self):
+        import upgrade
+        from upgrade_host import COMPOSE as label
+        system = upgrade.System(Path.cwd())
+        system.folder = system.repository
+        def service(name, uid, running):
+            labels = {label + "project": "blue", label + "service": name,
+                      label + "project.environment_file": str(system.folder / "compose.env")}
+            return dict(Id=uid, Image=uid, Config=dict(Labels=labels),
+                        State=dict(Running=running, Health=dict(Status="healthy" if running else "unhealthy")))
+        web = service("web", IDS["web"], True)
+        old = service("gateway", "old-id", False)
+        new = service("gateway", IDS["gateway"], True)
+        for final in ("stable", "ambiguous", "wrong"):
+            with self.subTest(final=final):
+                clock = self.clock = Clock()
+                self.seen.clear()
+                clock.services = system.services
+                clock.ready_at = 2
+                clock.poll = lambda: None if clock.time < 6 else 0
+                inspected = []
+                def docker(*args, timeout):
+                    self.assertGreater(timeout, 0)
+                    items = [old, new] if clock.time != 2 else [new, old]
+                    if clock.time == 6 and final != "ambiguous":
+                        items = [new] if final == "stable" else [service("gateway", "old-id", True)]
+                    items.append(web)
+                    ids = [row["Id"] for row in items]
+                    if args == ("docker", "ps", "-aq", "--filter", "label=" + label + "project=blue"):
+                        return " ".join(ids)
+                    self.assertEqual(args, ("docker", "container", "inspect", *ids))
+                    inspected.append((clock.time, len(items)))
+                    return json.dumps(items)
+                system.run = docker
+                if final == "stable":
+                    self.attempt()
+                else:
+                    with self.assertRaises(Refused if final == "ambiguous" else StepFailed):
+                        self.attempt()
+                self.assertEqual(inspected[:3], [(0, 3), (2, 3), (4, 3)])
+                self.assertEqual(clock.time, 6)
+                self.assertEqual(self.seen, [2])
+                self.assertEqual(len(clock.starts), 1)
 
     def test_inst_u_038_gateway_exited(self):
         self.clock.running = False
