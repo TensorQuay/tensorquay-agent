@@ -199,6 +199,9 @@ class Discovery(unittest.TestCase):
             with self.assertRaises(Refused), lock():
                 self.fail("unsafe mode")
             path.chmod(0o600)
+            # The descriptor still has one link when the old file was moved instead of unlinked.
+            with patch.object(Path, "lstat", return_value=self.env.stat()), self.assertRaises(Refused), lock():
+                self.fail("path names a different inode")
             take = fcntl.flock
             def replace(fd, op):
                 take(fd, op)
