@@ -37,8 +37,9 @@ pub(super) struct Idle {
     cap: Option<std::time::Duration>,
     /// This worker's replacements of a sandbox that stopped unexpectedly.
     pub losses: super::losses::Losses,
-    /// The sandbox's watchers that started and haven't ended (ADR-0042): while one runs, the sandbox isn't idle.
-    watching: std::collections::BTreeSet<String>,
+    /// The sandbox's watchers that started and haven't ended (ADR-0042), each with its start's place in the journal:
+    /// while one runs, the sandbox isn't idle.
+    watching: std::collections::BTreeMap<String, Seq>,
     /// Whether a person holds the sandbox's screen (Take over): while they do, the sandbox isn't idle.
     held: bool,
     /// When this worker last renewed the workspace's lease for the person who holds the screen.
@@ -47,6 +48,8 @@ pub(super) struct Idle {
     renewal_owed: bool,
     /// The sandbox's start by the wall clock: a watcher journaled before it was an earlier sandbox's.
     instance: Option<time::OffsetDateTime>,
+    /// Where the sandbox's own watchers begin in the journal (`watchers_after`): one up to here was an earlier one's.
+    after: Seq,
     clock: std::sync::Arc<dyn super::IdleClock>,
 }
 
@@ -61,11 +64,12 @@ impl Idle {
             before: std::time::Duration::ZERO,
             cap: None,
             losses: super::losses::Losses::default(),
-            watching: std::collections::BTreeSet::new(),
+            watching: std::collections::BTreeMap::new(),
             held: false,
             renewed: None,
             renewal_owed: false,
             instance: None,
+            after: Seq::ZERO,
             clock,
         }
     }
@@ -91,7 +95,7 @@ impl Idle {
         if let Some(sequence) = crate::wire::sequence(frame) {
             self.sequence = sequence;
         }
-        let ServerFrame::Event { event, ts, .. } = frame else {
+        let ServerFrame::Event { event, ts, seq, .. } = frame else {
             return Ok(());
         };
         match event {
@@ -110,11 +114,13 @@ impl Idle {
                 }
                 self.since = self.clock.now();
             }
-            Event::WatcherStarted { watcher, .. } if self.of_this_sandbox(ts) => {
-                self.watching.insert(watcher.clone());
+            Event::WatcherStarted { watcher, .. }
+                if *seq > self.after && self.of_this_sandbox(ts) =>
+            {
+                self.watching.insert(watcher.clone(), *seq);
                 self.since = self.clock.now();
             }
-            Event::WatcherEnded { watcher, .. } if self.watching.remove(watcher) => {
+            Event::WatcherEnded { watcher, .. } if self.watching.remove(watcher).is_some() => {
                 self.since = self.clock.now();
             }
             _ => {}
@@ -158,12 +164,15 @@ impl Idle {
             .is_ok_and(|at| at >= instance - CLOCK_SKEW)
     }
 
-    /// The sandbox's start by the wall clock: a sandbox started again has no watcher (ADR-0042).
-    pub fn instance(&mut self, created: time::OffsetDateTime) {
+    /// The sandbox's start by the wall clock, and where its own watchers begin in the journal: a sandbox started again has
+    /// no watcher (ADR-0042), also when it keeps the record of the one it replaces (GW-I-537).
+    pub fn instance(&mut self, created: time::OffsetDateTime, after: Seq) {
         if self.instance != Some(created) {
             self.instance = Some(created);
             self.watching.clear();
         }
+        self.after = after;
+        self.watching.retain(|_, started| *started > after);
     }
 
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.

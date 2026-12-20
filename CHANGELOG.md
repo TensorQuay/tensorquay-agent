@@ -7,6 +7,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** A watcher that had started less
+  than 30 seconds before its task got a new sandbox counted as the new sandbox's, although it had ended with the old
+  one: the task's page still said "Watching", the new sandbox never went idle, and the task was told about that end a
+  second time. After a restart of the host, such a watcher kept the replacement from going idle, however old it was.
 - **A sandbox's lifetime limit holds across restarts of the gateway (GW-I-520 to GW-I-528, GW-I-543, GW-U-270,
   GW-U-271).** After every restart the gateway counted each running sandbox's age from zero, so a sandbox outlived
   `[sandbox] max_lifetime_seconds` by any number of restarts. Its age now counts from its own start, and Settings ›
