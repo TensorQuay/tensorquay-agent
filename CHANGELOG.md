@@ -7,6 +7,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **The arrows in a team's messages keep one size (WEB-E2E-024).** On a narrow screen a long message squeezed
+  its arrow to about two thirds of its width, so the arrows in the list had different sizes.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
