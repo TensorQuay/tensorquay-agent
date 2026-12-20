@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from upgrade_host import FILE, GATEWAY, PIN
-from upgrade_write_host import NEW_PG, OLD_RT, REFS, REGISTRY, TARGETS, Writer
+from upgrade_write_host import NEW_PG, OLD_RT, PRIVATE, REFS, REGISTRY, TARGETS, Writer
+from shell import StepFailed
 import upgrade
 
 
@@ -166,6 +167,28 @@ class Change(Fixture):
         self.assertIn("rejected", text)
         self.assertEqual(["pull", "check"], h.order)
         self.original(h)
+
+    def test_inst_u_037_keep_diagnosis_without_the_file_value(self):
+        h = self.host()
+        run = h.run
+        def refuse(*args, **options):
+            if args[-2:] == ("check", "/etc/tqa/gateway.toml"):
+                raise StepFailed("configuration exceeds 64 KiB: " + PRIVATE)
+            return run(*args, **options)
+        h.run = refuse
+        self.assertIn("configuration exceeds 64 KiB", self.invoke(h, 3))
+        self.assertNotIn("stop", h.order)
+        self.original(h)
+
+    def test_inst_u_038_lost_contact_after_start_cannot_authorise_return(self):
+        h = self.host()
+        def disconnected(port, timeout):
+            raise KeyboardInterrupt
+        h.ready = disconnected
+        text = self.invoke(h, 3)
+        self.assertIn("Access revoked since then comes back", text)
+        self.assertEqual(h.order[-1], "up")
+        self.assertTrue((h.folder / ".tqa-upgrade.json").is_file())
 
     def test_inst_u_038_and_045_ready_wrong_id_never_silently_undo_work(self):
         for role in ("gateway", "web"):
