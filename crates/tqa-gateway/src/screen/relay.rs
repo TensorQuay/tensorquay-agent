@@ -168,12 +168,15 @@ fn taken_over(state: &Arc<State>, user: &User, id: &ConversationId, viewer: View
     let (sent, cancelled) = tokio::sync::oneshot::channel();
     let (state, user, id) = (state.clone(), user.clone(), id.clone());
     let conversation = id.clone();
-    // The cancel and the notice always finish, even past the deadline.
+    // The cancel and the notice always finish, even past the deadline. Control waits for both: given before the notice
+    // was stored, a stop in between left no notice, and the next start didn't know the screen was held (GW-I-542). The
+    // cancel comes first, so the notice still follows it in the transcript; one that can't be stored refuses nothing.
     tokio::spawn(async move {
-        let _ = sent.send(cancel_run(&state, &id).await);
+        let cancelled = cancel_run(&state, &id).await;
         if let Err(error) = record(&state, &id, &user, Notice::TakenOver).await {
             tracing::warn!(code = error.code(), "a Take over's notice wasn't recorded");
         }
+        let _ = sent.send(cancelled);
     });
     tokio::spawn(async move {
         let over = async {
