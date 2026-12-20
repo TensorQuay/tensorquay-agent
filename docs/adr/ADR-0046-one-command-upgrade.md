@@ -15,9 +15,12 @@ the options used to install it, move host-wide image tags and edit two files tog
 the database. Starting the old binary against that database can fail even if both edits were undone.
 
 We want a short pause, a backup we have actually read and a way back even after the checkout has changed.
-[Issue #284](https://github.com/TensorQuay/tensorquay-agent/issues/284) specifies the safety rules. In particular,
-its R2 and R5 govern backup and recovery where older editions of the deployment guide differ. Check the guide on
-`main` at v18.5.1 or later before implementation. This decision needs maintainer acceptance first.
+[Issue #284](https://github.com/TensorQuay/tensorquay-agent/issues/284) specifies the safety rules. Follow
+`deploy/README.md` at **v18.5.1**, “Upgrading to a new release” and “To go back”. Check the exact wording
+against the released guide before writing code. As the [maintainer explains](https://github.com/TensorQuay/tensorquay-agent/issues/284#issuecomment-7878231797),
+the manual procedure replaces the database with `dropdb` and `createdb`. R5 deliberately keeps the current
+database until a fresh one has restored successfully, then retains it under another name. A failed restore
+must leave the operator a working copy. Implementation waits for acceptance of this design.
 
 ## Decision
 
@@ -90,15 +93,56 @@ blob unchanged. Refuse before pulling if the file is unavailable. Tell the opera
 tag and retry. A label records a filename, which may now point at the new release. In a trial from the v18.5.0
 checkout, the v18.4.2 blob matched the file used to install v18.4.2 byte for byte.
 
+### One writer per engine (R1, R4)
+
+Different installations share image tags. For an upgrade, a return or a resumed write, take the installation
+lock first, then an exclusive non-blocking `flock` on `/var/tmp/tqa-upgrade-<engine-id>.lock` on the local
+host. Use the validated Docker daemon ID from `docker info`. Socket aliases and different home directories
+must lead to the same file. Take both locks before creating a journal, pulling or moving tags. Recheck the
+observed IDs under lock and hold both descriptors through verification and any recovery. Close them on exit.
+Never unlink the lock file or steal a lock after a timeout. A process exit releases the lock.
+
+If absent, create the empty file exclusively with mode 0600. Only its owner may reopen it. For a shared
+engine an administrator can provision it in advance, owned by root with mode 0660 and a group limited
+to the engine's operators. Open without following links and verify a single-link regular file, owner and mode.
+If another account holds the lock, access is denied or the file is unsafe, exit 2 before changes. Say whether
+to wait and retry or ask the engine operator to check access. Never fall back to a private lock. Read-only
+modes create no lock file.
+
+### PostgreSQL compatibility (R1–R3, R5)
+
+The target Compose file also controls `postgres`. Inspect the running container's image ID and read
+`SHOW server_version` and `SHOW server_version_num` over its local socket. Compare the running major with
+the explicit major in the release's digest-pinned Postgres image reference in `deploy/compose/docker.yml`.
+If the earlier release's pin cannot be matched to the running image, refuse and ask the operator to
+reconcile them before relying on it for recovery.
+If either major is unknown or they differ, refuse before pulling or stopping anything (exit 2), even with
+`--yes` or `--accept-upgrade-notes`. Show both versions. A different major cannot use the existing data
+directory in place. Ask the operator to plan a separate PostgreSQL migration.
+
+Under both locks, protect the earlier image with a holding tag. While the old stack runs, resolve the target
+pin locally or pull it by digest alongside the other images. Verify the image's `PG_MAJOR` against the
+server before stopping services. A contradiction after a pull follows the pull failure path. Record both
+image IDs. An unchanged ID leaves the container running. For a different ID of the same major, wait until
+backup publication and both file edits. Journal the change and recreate only `postgres` on the same volume
+with the target Compose file. Use `up -d --no-build --no-deps --force-recreate --wait --wait-timeout SECONDS postgres`.
+Verify health, image ID, server version, volume and cluster identifier before starting the application.
+Never initialise a replacement volume. Keep the application stopped on a mismatch.
+
+On return, check the saved major against the current server before any changes. After stopping the
+application and before restoring the dump, apply the same image rule using the saved Compose file and
+earlier ID. If the forward recreation failed, first recover the old Postgres service from the journal
+on the verified original volume. If its identity or health cannot be confirmed, keep both application
+services down and report the recovery step (exit 3). Never repeat a verified recreation on resume.
+
 ### Prepare while the earlier release runs (R2–R3)
 
 1. Identify the exact value spans of `TQA_GATEWAY_IMAGE` and `TQA_WEB_IMAGE` in `compose.env` and `image` in
    `[runtime]` in `gateway.toml`. Require exactly one of each before any change. Reject ambiguous quoting,
    duplicates, unsafe links or unsupported syntax. Preserve unrelated bytes, comments, order, owner and mode.
    Record the original fingerprints and check them again before replacing anything.
-2. After confirmation, reserve a unique private directory and record the operation as described below.
-   Use a second advisory lock shared by upgraders on the same local engine for the entire period that tags
-   can change. Recheck IDs after acquiring it. Record each tag the pull may move, including
+2. After confirmation, take the engine lock, reserve a unique private directory and record the operation as
+   described below. Record each tag the pull may move, including
    release tags, `tqa-runtime:base`, `:minimal`, selected `:workstation` and `:desktop`, and `tqa-fake-model:local`.
    Save its old image ID and registry digest or its absence. Give each old image a unique holding tag before
    pulling, so moving the last alias cannot lose it. Protect the new images too before undoing any aliases.
@@ -116,7 +160,7 @@ checkout, the v18.4.2 blob matched the file used to install v18.4.2 byte for byt
    **The backup does not contain the workspaces' files.**
 6. Only now stage the two env values in a private sibling of `compose.env`. Preserve ownership and permissions
    on both candidate files. Sync each, rename it over its original and sync its directory. Record each
-   rename separately. No start may see half of the pair.
+   rename separately. No start may see half of the pair. Apply the Postgres image decision above.
 
 ### A discoverable, verified backup (R2, R4)
 
@@ -133,8 +177,10 @@ zone, sizes are integer bytes, IDs are opaque strings, and hashes are 64 lowerca
 | `format`, `run_id`, `started_at`, `snapshot_at` | Integer 1, a fresh random ID, start time and the time the stopped installation was captured. The last is null until capture. |
 | `from`, `to`, `options` | Two release versions and booleans for Workstation, Desktop and the test model. |
 | `installation` | Canonical folder, project, sandbox instance, Postgres volume identity and cluster system identifier. Compare these with the engine and `pg_control_system()` on return. |
+| `postgres` | Running `image_id`, pinned `digest`, exact `server_version` string and integer `server_version_num` at capture. Record the target digest and resolved ID separately as `target_digest` and `target_image_id` (null until resolved). |
 | `images` | Old and target maps by role (gateway, web, runtime, each environment and test model if used). Each entry records image ID, registry digest reference when available, and runtime revision where applicable. A pending target is null. Record each release's minimum accepted revision. Distinguish a running container's ID from the ID behind its tag. |
-| `tags` | For each affected tag, its previous ID or null, holding tag and expected replacement ID when known. |
+| `tags` | For each affected tag, its previous ID or null, holding tag and expected replacement ID when known. Include every holding tag and the image ID it protects. |
+| `partial_dirs` | Absolute names and run IDs of unfinished captures retained across retries. Carry them into the finished manifest so a later return can list them too. |
 | `files` | Map by fixed basename to `size`, `sha256` and original `mode`, `uid`, `gid` for installed files. Completed set is `gateway.dump`, `compose.env`, `gateway.toml`, `models.toml`, `secrets.toml`, `install.key` and `docker.yml`. |
 | `verified`, `steps`, `pending` | Boolean read-back result, ordered completed step names and one pending intent or null. An intent gives a step name, expected before/after IDs, hashes or reserved names needed to recognise its effect. |
 
@@ -142,24 +188,38 @@ The manifest excludes its own changing bytes from `files`. Validate the schema, 
 types, names, ownership and permissions. Reject traversal and links. Hashes detect damage. Only restore a backup
 the operator trusts, as someone able to change both the manifest and the payload could replace the Compose file.
 
-Before the first tag change, persist the initial manifest and a private locator in the installation with the
-run ID and both directory names. This finds even a non-default destination after a crash. Write each intent
-**before** its effect and record completion **after** checking the result. For each update write a private
-sibling, sync, rename and sync its parent. Sync the payloads and directory before publishing by a single
-no-replace rename and syncing the parent. Both `verified` and the finished name are required for `--back`.
+Before the first tag change, persist the initial manifest and `<install-dir>/.tqa-upgrade.json` (0600).
+This locator records the operation, run ID, absolute partial and finished directory names, any earlier
+partial directories and the active journal path. Check owner, mode, paths, run ID and installation identity
+before trusting it. Refuse a symlink or an inconsistent locator. This finds even a non-default destination
+after a crash. Write each intent **before** its effect and record completion **after** checking the result.
+For each update write a private sibling, sync, rename and sync its parent. Sync the payloads and directory
+before publishing by a single no-replace rename and syncing the parent. Both `verified` and the finished name
+are required for `--back`.
 Keep the payloads immutable. Finish the upgrade journal in `backup.json`. A later restore has a separate
 private attempt journal with its own ID, locator, steps, pending intent and saved object names, so repeated
 restores never overwrite evidence of the first one.
 
 ### How long can a start take? (Question 2, R3)
 
-Allow **15 minutes** per start, including a large migration. This uses the installer's 900-second Compose
-allowance as a single monotonic deadline. Run `up -d --no-build --wait --wait-timeout 900`. Show the old and
-new versions, elapsed time, time limit and the last observed service states every 15 seconds. Say when waiting
-for the gateway, which may be migrating. Never invent a percentage. Bound every inspection and HTTP request
-by the remaining time. An early unhealthy signal while the process is alive warrants continued observation
-within the deadline. An exited process, wrong image or permanent Compose error fails immediately. Do not
-restart a migrating process on a timer.
+Allow **15 minutes** per application start, including migrations. On upgrade or return,
+`--start-timeout SECONDS` sets a longer limit (whole seconds, default 900, minimum 900). Reject invalid
+values before changes. Use the same limit for a separate Postgres recreation if needed. Give the application
+one monotonic deadline covering Compose and the subsequent checks. Start only the
+application services with `up -d --no-build --no-deps --wait --wait-timeout SECONDS web gateway` after
+verifying Postgres. Show both releases, elapsed time, limit and service states every 15 seconds. Say the
+gateway may be migrating. Bound inspections and HTTP requests by the remaining time.
+
+Compose can return an error early when the gateway is `unhealthy`. Inspect the actual services. If the
+expected gateway is alive and health is the only problem, keep polling the same start until the original
+deadline. Never restart it or reset the clock. If all checks below pass in time, report success even
+after that Compose error. An exited gateway, wrong image or permanent Compose error fails immediately.
+
+At expiry, if the gateway is alive and there is a terminal, ask whether to keep waiting for another
+interval of the selected length. Continue observing the same process on consent. With `--yes` the
+specified limit is final, including the default when omitted. Never prompt for extra time in that mode
+or without a terminal. On refusal or expiry without extension, follow R4, including the check for possible
+access before any automatic return.
 
 Require the following together before saying “Upgraded” or confirming a return.
 
@@ -215,7 +275,7 @@ or administrator token is needed.
 
 ### Go back without discarding the present database (R5)
 
-1. Under the same lock, accept only a completed backup of this installation. Match identity independently
+1. Under both locks, accept only a completed backup of this installation. Match identity independently
    of the supplied file using the project's labelled Postgres service, volume and sandbox network. Verify every
    size and SHA-256, read the entire dump again and check space. Resolve
    every earlier image by ID. If missing, retrieve by recorded registry digest and verify the exact ID
@@ -232,9 +292,10 @@ or administrator token is needed.
    > without their tasks. Go back?
 
 3. Allocate fresh names using UTC time plus a unique suffix, checking for existing databases and folders.
-   Stop web and gateway and confirm both are down. Record the current database OID. Use `createdb -U tqa -O tqa`
-   for a new `gateway_restore_<time>`. Restore there only with `pg_restore -U tqa --exit-on-error`. Require
-   success before proceeding. Record the new OID. Never drop a database or restore over the present one.
+   Stop web and gateway and confirm both are down. Verify or restore the earlier Postgres image as above.
+   Record the current database OID. Use `createdb -U tqa -O tqa` for a new `gateway_restore_<time>`.
+   Restore there only with `pg_restore -U tqa --exit-on-error`. Require success before proceeding.
+   Record the new OID. Never drop a database or restore over the present one.
 4. From the maintenance database, with errors fatal, rename `gateway` to `gateway_before_<time>` and the
    restored database to `gateway` in one transaction. On an uncertain commit, re-read both OIDs and names.
    An unexpected connection or failed second rename must leave the original name intact.
@@ -246,10 +307,30 @@ or administrator token is needed.
    files. If `[workspaces]` specifies `retention_days`, temporarily set it to zero on the restored installation.
    A restored last-use time can predate recent work. Keep the backup unchanged. Restore the earlier aliases,
    start with the saved Compose file and apply all three start checks against the earlier images and floor.
-7. After success name the retained database, old runtime state and private backup. Print instructions for
-   removing each by its exact name **by hand**, only after checking the tasks and deciding the copies are
-   no longer needed. Remind the operator to use each needed workspace before restoring its retention setting.
-   The program never deletes a folder, image or volume.
+7. Print the inventory below. Remind the operator to use each needed workspace before restoring its
+   retention setting.
+
+### What stays behind (R4–R6)
+
+End every upgrade, return (including an automatic one) and failure with an inventory of what actually
+remains. Holding tags keep images on disk. **Even an unfinished `.partial` directory can contain copies
+of the keys.** Include every retained tag and partial directory from interrupted attempts. Say when
+there are none. On failure give the recovery command first. Keep the inventory available through the
+closing report, even if the active locator is cleared.
+
+Print a separate, ready-to-run command for each item, substituting verified, individually shell-quoted
+arguments for the names below. These are instructions for the operator **only after** recovery is complete,
+tasks have been checked and the copies are no longer needed. The upgrader never executes cleanup commands.
+
+| Retained item | Command to print |
+|---|---|
+| Each holding tag | `docker image rm --no-prune TAG` by exact tag, never by ID or with force. Warn that removing the last tag can remove the local image. |
+| Each unfinished folder and each finished backup | `rm -r -- DIRECTORY` once per verified absolute directory. Never print a wildcard or the backup parent. |
+| Each saved or failed-restore database | The full project-specific Compose invocation from R1 followed by `exec -T postgres dropdb -U tqa NAME`. Check its recorded OID and exclude the live database. |
+| Each earlier runtime-state folder | The guide's complete digest-pinned, offline helper invocation with the installation mounted at `/install`, followed by `rm -r -- /install/storage/runtime-state-before-<time>` using the actual reserved name. |
+
+If ownership or identity is uncertain, name the conflict and withhold the unsafe command. Never remove a
+folder, image, database or volume automatically.
 
 ### Failures and interruptions (R4, R6)
 
@@ -258,7 +339,7 @@ or administrator token is needed.
 | Discovery, confirmation, lock or restore validation fails | Exit 2. Give the specific reason, “Nothing was changed” and the next action. Leave the installation alone. |
 | Pull partially moved tags, or candidate check failed | Put aliases back. Leave the running services alone. After verification say “Your installation runs as before” and exit 3. |
 | Stop, dump, copy, read-back, space or publication failed before either live edit | Leave incomplete data under an unfinished name. Restore tags and start any stopped earlier services with the old files. Verify before the same message and exit 3. A published verified copy stays usable. |
-| Either edit began and the new release never became ready | Stop the failed start. Offer the verified return. With `--yes` take it automatically. Only a verified return earns exit 4. If declined, keep the backup and journal, report the actual state and exit 3. |
+| Either edit began and the new release never became ready | Stop the failed start. Recover the original Postgres service first if its recreation failed. Offer the verified return. With `--yes` take it automatically. Only a verified return earns exit 4. If declined, keep the backup and journal, report the actual state and exit 3. |
 | New release was ready or may have served people | Never silently undo later work. Show the warning and require a deliberate `--back` decision. On failure exit 3. |
 | Restore failed before the rename transaction committed | The current database keeps its name. Keep the separate failed restore. Restart the previously verified service if safe, otherwise leave it stopped. Report which is running and exit 3. |
 | Swap committed but logs, files, tags or earlier start failed | Keep both databases and the journal. Leave mismatched services stopped. Resume after the swap, without restoring over either copy. Exit 3. |
