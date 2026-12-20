@@ -494,7 +494,12 @@ for (const [name, key, reminders] of [
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 568 });
         await open(page, url, language);
-        // With two reminders unanswered the word is Stopped, which is never cut.
+        // With two reminders unanswered the word is Stopped, which is never cut. It is judged once it is there: the
+        // team's messages, which make it Stopped, come after the page has loaded.
+        if (reminders > 0)
+          await expect(
+            page.locator(".conversation-bar .conversation-status[data-whole]"),
+          ).toHaveCount(1);
         for (const fault of await faults(page, { whole: reminders > 0 }))
           wrong.push(`${language} ${width}: ${fault}`);
       }
