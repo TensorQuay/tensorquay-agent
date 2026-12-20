@@ -37,8 +37,8 @@ class Host:
                          for i, kind in zip(("one", "two"), ("sandboxes", "control"))]
         self.image = dict(Id="gateway-id", RepoTags=[GATEWAY + ":18.5.0", "other:19.0.0"])
         self.sql = ("SHOW server_version; SHOW server_version_num; SELECT pg_database_size('gateway'), "
-                    "EXISTS (SELECT FROM workspaces WHERE state='forking'); SELECT name,image FROM templates "
-                    "WHERE name IN ('workstation','desktop') AND last_set_by='builtin'")
+                    "EXISTS (SELECT FROM workspaces WHERE state='forking'); SELECT name,image,customised_builtin FROM templates "
+                    "WHERE name IN ('workstation','desktop') AND (last_set_by='builtin' OR customised_builtin)")
         self.exec = ("docker", "compose", "-p", "blue", "--env-file", str(env), "-f", str(file), "exec", "-T", "postgres")
         self.query = self.exec + ("psql", "-XAt", "-U", "tqa", "-d", "gateway", "-c", self.sql)
         self.df = self.exec + ("df", "-Pk", "/var/lib/postgresql")
@@ -59,7 +59,7 @@ class Host:
             ("docker", "image", "inspect", GATEWAY + ":stable"): [self.image],
             ("docker", "image", "inspect", "web:stable"): [dict(Id="web-id")],
             ("docker", "image", "inspect", PIN): [dict(Id="postgres-id")],
-            self.query: "18.6\n180006\n9309|f\nworkstation|work\ndesktop|desk",
+            self.query: "18.6\n180006\n9309|f\nworkstation|work|f\ndesktop|desk|f",
             self.df: "Filesystem blocks used available capacity mounted\nvol 20 10 10 50% /",
             self.device: "123456",
         }
