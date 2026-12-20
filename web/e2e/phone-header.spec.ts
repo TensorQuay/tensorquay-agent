@@ -552,25 +552,53 @@ test("WEB-E2E-192 a finished lead never says Waiting… while its team loads", a
     "data-short",
     words("en", "run.stopped"),
   );
-  hold = 1_500;
-  await page.reload();
-  const seen = new Set<string>();
-  const until = Date.now() + 3_000;
-  while (Date.now() < until) {
-    const said = await status
-      .evaluate(
-        (group: HTMLElement) =>
-          `${group.dataset.short ?? ""} | ${group.textContent ?? ""}`,
-      )
-      .catch(() => "");
-    if (said) seen.add(said);
-    await page.waitForTimeout(100);
+  // Where the title and Files start: the empty place moves neither of them.
+  const starts = () =>
+    page.locator(".conversation-bar").evaluate((bar) => {
+      const left = (selector: string) =>
+        Math.round(
+          [...bar.querySelectorAll<HTMLElement>(selector)]
+            .at(-1)!
+            .getBoundingClientRect().left,
+        );
+      return { title: left("h1"), files: left(".files-toggle") };
+    });
+  const wrong: string[] = [];
+  for (const width of [320, 390] as const) {
+    await page.setViewportSize({ width, height: 568 });
+    hold = 1_500;
+    await page.reload();
+    const seen = new Set<string>();
+    let empty: { title: number; files: number } | null = null;
+    const until = Date.now() + 3_000;
+    while (Date.now() < until) {
+      const said = await status
+        .evaluate(
+          (group: HTMLElement) =>
+            `${group.dataset.short ?? ""} | ${group.textContent ?? ""}`,
+        )
+        .catch(() => "");
+      if (said) seen.add(said);
+      if (said === " | " && !empty) empty = await starts();
+      await page.waitForTimeout(100);
+    }
+    hold = 0;
+    for (const said of seen)
+      if (said.includes("Waiting")) wrong.push(`${width}: said ${said}`);
+    if (!empty) wrong.push(`${width}: the empty place was never seen`);
+    await expect(status).toHaveAttribute(
+      "data-short",
+      words("en", "run.stopped"),
+    );
+    const after = await starts();
+    if (empty && empty.title !== after.title)
+      wrong.push(
+        `${width}: the title moved from ${empty.title} to ${after.title}`,
+      );
+    if (empty && empty.files !== after.files)
+      wrong.push(`${width}: Files moved from ${empty.files} to ${after.files}`);
   }
-  expect([...seen].filter((said) => said.includes("Waiting"))).toEqual([]);
-  await expect(status).toHaveAttribute(
-    "data-short",
-    words("en", "run.stopped"),
-  );
+  expect(wrong).toEqual([]);
 });
 
 test("WEB-E2E-192 at twice the text size nothing in the header is lost", async ({
