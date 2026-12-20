@@ -1008,6 +1008,11 @@ textarea.composer-input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A state that says something is wrong never gives way, also inside its own box: the title gives way first (WEB-U-638). */
+.conversation-status[data-whole] > [role="group"] {
+  flex-shrink: 0;
+  min-width: max-content;
+}
 /*
  * Where the header is narrow (a phone, or beside the Files panel) the status keeps its word and gives up the rest
  * (found before 17.0): a failure reads "Failed", its reason being the turn's outcome and still read here by assistive
