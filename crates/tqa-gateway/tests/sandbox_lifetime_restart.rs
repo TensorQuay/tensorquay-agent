@@ -1,8 +1,8 @@
-//! GW-I-520 to GW-I-522, GW-I-524 to GW-I-528 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts from its
-//! own start, also across restarts of the gateway. It counted from the new gateway's start, so a sandbox outlived its
-//! limit by any number of restarts. Every restart keeps the fixture's frozen clock; a sandbox's start is moved into the
-//! past in its record, as the database's clock isn't the test's. The lifetime is an hour and the margins are minutes,
-//! so a slow computer's seconds change nothing.
+//! GW-I-520 to GW-I-522, GW-I-524 to GW-I-528, GW-I-543 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts
+//! from its own start, also across restarts of the gateway. It counted from the new gateway's start, so a sandbox
+//! outlived its limit by any number of restarts. Every restart keeps the fixture's frozen clock; a sandbox's start is
+//! moved into the past in its record, as the database's clock isn't the test's. The lifetime is an hour and the margins
+//! are minutes, so a slow computer's seconds change nothing.
 
 #[path = "support/held_desktop.rs"]
 mod held_desktop;
@@ -597,5 +597,94 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
         .map_err(|_| "handed back, it didn't go at its lifetime")?;
         Ok(())
     }))
+    .await
+}
+
+/// Whether the fake backend still runs the task's sandbox.
+async fn runs(f: &Fixture, id: &ConversationId) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(f.backend.list_conversations().await?.contains(id))
+}
+
+// TEST: GW-I-543
+/// A Desktop held at a stop counts its lifetime from that start for good: a second restart, with nobody having taken it
+/// over again, doesn't end it, and it goes a whole lifetime after the first restart.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_543_a_desktop_held_at_a_stop_keeps_its_new_start_across_a_second_restart(
+    pool: PgPool,
+) -> TestResult {
+    const DESKTOP: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=2\n[sandbox]\nmax_lifetime_seconds=3600\nidle_seconds=86400";
+    Box::pin(support::run_restarting_with(
+        pool,
+        None,
+        DESKTOP,
+        async |f| {
+            let (user, cookie) = f.admin().await?;
+            let task = f.conversation(user.id).await?;
+            f.clock.freeze();
+            desktop(f, &task.id).await?;
+            let link = f.runtime(&task).await?;
+            let held = taken_over(f, &task.id, &cookie).await?;
+            tokio::time::timeout(DEADLINE, async {
+                while sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM screen_notices WHERE kind = 'screen.taken_over'",
+                )
+                .fetch_one(&f.pool)
+                .await?
+                    == 0
+                {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Ok::<(), sqlx::Error>(())
+            })
+            .await??;
+            started_ago(f, &task.id, 120).await?;
+            let before_first: time::OffsetDateTime = sqlx::query_scalar("SELECT CURRENT_TIMESTAMP")
+                .fetch_one(&f.pool)
+                .await?;
+            drop((held, link));
+            f.restart_keeping_clock().await?;
+            let link = f.runtime(&task).await?;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert!(
+                runs(f, &task.id).await?,
+                "the Desktop held at the stop was removed"
+            );
+            let started: time::OffsetDateTime = sqlx::query_scalar(
+                "SELECT started_at FROM sandbox_instances WHERE conversation_id = $1",
+            )
+            .bind(Uuid::parse_str(task.id.as_str())?)
+            .fetch_one(&f.pool)
+            .await?;
+            // Nobody takes it over; the gateway stops and starts again.
+            drop(link);
+            f.restart_keeping_clock().await?;
+            let _link = f.runtime(&task).await?;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert!(
+                runs(f, &task.id).await?,
+                "the second restart ended the Desktop"
+            );
+            f.clock.advance(minutes(55));
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert!(
+                runs(f, &task.id).await?,
+                "gone before a lifetime from the first restart"
+            );
+            f.clock.advance(minutes(6));
+            tokio::time::timeout(DEADLINE * 2, async {
+                while runs(f, &task.id).await.unwrap_or(true) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| "it didn't go a lifetime after the first restart")?;
+            assert!(
+                started >= before_first,
+                "its record still said it started two hours ago after the first restart"
+            );
+            Ok(())
+        },
+    ))
     .await
 }
