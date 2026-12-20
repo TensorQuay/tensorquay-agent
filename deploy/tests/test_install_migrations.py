@@ -50,7 +50,7 @@ class MigrationsCut(Case):
         self.assertEqual(install.MIGRATIONS_CUT, "a start-up step timed out (step database migrations)")
         sources = "".join(path.read_text() for path in (ROOT / "crates" / "tqa-gateway" / "src").rglob("*.rs"))
         self.assertIn('tracing::error!(step, "a start-up step timed out")', sources)
-        self.assertIn('named("database migrations", ', sources)
+        self.assertRegex(sources, r'named\(\s*"database migrations",')
 
 
 if __name__ == "__main__":
