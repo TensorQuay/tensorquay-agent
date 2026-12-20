@@ -10,7 +10,7 @@ use std::{
 };
 
 /// The JSON log of everything `future` logs, as the gateway writes it.
-async fn log_of<T>(
+pub(super) async fn log_of<T>(
     future: impl std::future::Future<Output = T>,
 ) -> Result<(T, String), Box<dyn std::error::Error>> {
     #[derive(Clone, Default)]

@@ -663,3 +663,7 @@ async fn gw_i_509_a_start_cut_off_during_a_long_statement_stops_it(pool: PgPool)
 // GW-I-513: a failed migration run is named (a file of its own for G-06's limit).
 #[path = "db_failures_tests.rs"]
 mod failures;
+
+// GW-I-494: the migration in work is named, and two gateways start at once on an empty database.
+#[path = "db_names_tests.rs"]
+mod names;
