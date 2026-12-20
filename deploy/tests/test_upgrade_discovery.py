@@ -329,9 +329,8 @@ class Discovery(unittest.TestCase):
 
     def test_inst_u_048_no_terminal(self):
         with patch("builtins.input", side_effect=AssertionError("blocked")):
-            self.refuse("No terminal for confirmation. This release only previews upgrades. Use --check or --dry-run.",
+            self.refuse("No terminal for confirmation. Use --yes to upgrade or --check to inspect.",
                         "--from", "18.5.0")
-            self.refuse("This release only previews upgrades. Use --check or --dry-run.", "--yes")
 
     def test_inst_u_049_preview_includes_recovery(self):
         self.check("--dry-run", "--backup-dir", str(self.root), words=[str(self.root), "pull-images.sh",
