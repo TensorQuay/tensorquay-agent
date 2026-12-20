@@ -12,6 +12,23 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
   that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
   `workspace_in_use`.
+- **A new installation or an upgrade no longer stops while its database migrations are making progress (GW-I-494,
+  GW-I-504 to GW-I-509, GW-I-511, GW-I-512, INST-U-012).** All the migrations of a start shared one `io_timeout`
+  (10 s by default), and each statement had the same bound, so on a busy disk a new installation's gateway exited at "a
+  start-up step timed out (step database migrations)" while every migration was still working, and a second gateway
+  gave up waiting for the first one's. Now only a start that makes no progress for three `io_timeout`s ends that
+  way; the log says how many are done, of how many, and every `io_timeout` that one is still working, naming the
+  migration in work by its number and description, as does the line of a start that ends that way. A start that
+  is stopped or killed during a migration leaves nothing that the next start waits for, a stop ends the start at
+  once, and the image's health check waits 10 minutes for the gateway to serve, so `docker compose up --wait`
+  doesn't report a gateway that is still migrating as unhealthy. While the stack starts, the installer says how far
+  the migrations are ("Updating the database: 26 of 103").
+- **A start whose database migration fails says why (GW-I-513, INST-U-013).** The gateway logged only "the store is
+  unavailable", whatever had happened. Now it logs which migration failed, when there is one, the database's error
+  code and a reason in plain words, never the database's own message. The installer turns a full disk into "free
+  space on it, then run the installer again". Going back to an older release without restoring the database first
+  now says that a newer release made it; the installer names both ways on, starting the newer release again or
+  restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
 - **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
@@ -24,27 +41,6 @@ agents at once. The gateway always starts again, however many tasks want to go o
 leave the page. No database migration and no runtime protocol change (revision 17, as in 18.5.0).
 
 ### Fixed
-- **A new installation or an upgrade no longer stops while its database migrations are making progress (GW-I-504 to
-  GW-I-509, GW-I-511, GW-I-512, INST-U-012).** All the migrations of a start shared one `io_timeout` (10 s by
-  default), and each statement had the same bound, so on a busy disk a new installation's gateway exited at "a
-- **A new installation or an upgrade no longer stops while its database migrations are making progress (GW-I-494,
-  GW-I-504 to GW-I-509, GW-I-511, GW-I-512, INST-U-012).** All the migrations of a start shared one `io_timeout`
-  (10 s by default), and each statement had the same bound, so on a busy disk a new installation's gateway exited at "a
-  start-up step timed out (step database migrations)" while every migration was still working, and a second gateway
-  gave up waiting for the first one's. Now only a start that makes no progress for three `io_timeout`s ends that
-  way; the log says how many are done, of how many, and every `io_timeout` that one is still working, naming the
-  migration in work by its number and description, as does the line of a start that ends that way. A start that
-  is stopped or killed during a migration leaves nothing that the next start waits for, a stop ends the start at
-  once, and the image's health check waits 10 minutes for the gateway to serve, so `docker compose up --wait`
-  doesn't report a gateway that is still migrating as unhealthy. While the stack starts, the installer says how far
-  the migrations are ("Updating the database: 26 of 103").
-
-- **A start whose database migration fails says why (GW-I-513, INST-U-013).** The gateway logged only "the store is
-  unavailable", whatever had happened. Now it logs which migration failed, when there is one, the database's error
-  code and a reason in plain words, never the database's own message. The installer turns a full disk into "free
-  space on it, then run the installer again". Going back to an older release without restoring the database first
-  now says that a newer release made it; the installer names both ways on, starting the newer release again or
-  restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
 
 - **A Desktop you take over stays yours until you hand it back (GW-I-498).** The gateway counted a Desktop's idle time
   from the end of its last run, even while you held its screen, so a few minutes into a Take over it could stop the
