@@ -339,7 +339,7 @@ pub(crate) struct Running {
 /// # Errors
 /// Storage failure.
 pub(crate) async fn running(
-    pool: &sqlx::PgPool,
+    store: impl sqlx::PgExecutor<'_>,
     conversation: uuid::Uuid,
 ) -> Result<Vec<Running>, GatewayError> {
     let rows = sqlx::query!(
@@ -350,7 +350,7 @@ pub(crate) async fn running(
          AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
         conversation
     )
-    .fetch_all(pool)
+    .fetch_all(store)
     .await?;
     let mut live: Vec<Running> = Vec::new();
     for row in rows {
@@ -366,23 +366,36 @@ pub(crate) async fn running(
     Ok(live)
 }
 
-/// The task's sandbox ended and its task is being told: the watchers its journal shows so far no longer count as
-/// running, though its record may stay for the replacement (`watchers_after`, migration 0113; review of #272).
+/// The task's sandbox ended: the watchers its journal shows running so far, which no longer count as running from here
+/// on, though its record may stay for the replacement (`watchers_after`, migration 0113; review of #272). An event of
+/// that sandbox may still be on its way into the journal: its append holds the task's row until its commit, so this
+/// waits for it and sees it (GW-I-541).
 ///
 /// # Errors
-/// Storage failure.
-pub(crate) async fn ended_here(
+/// Storage failure: nothing changed then.
+pub(crate) async fn end_here(
     pool: &sqlx::PgPool,
     conversation: uuid::Uuid,
-) -> Result<(), GatewayError> {
-    sqlx::query!(
-        "UPDATE sandbox_instances SET watchers_after = \
-         (SELECT COALESCE(max(seq), 0) FROM events WHERE conversation_id = $1) WHERE conversation_id = $1",
+) -> Result<Vec<Running>, GatewayError> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query_scalar!(
+        "SELECT state FROM conversations WHERE id=$1 FOR SHARE",
         conversation
     )
-    .execute(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
-    Ok(())
+    let ended = running(&mut *transaction, conversation).await?;
+    if !ended.is_empty() {
+        sqlx::query!(
+            "UPDATE sandbox_instances SET watchers_after = \
+             (SELECT COALESCE(max(seq), 0) FROM events WHERE conversation_id = $1) WHERE conversation_id = $1",
+            conversation
+        )
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(ended)
 }
 
 /// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).

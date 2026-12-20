@@ -250,6 +250,12 @@ impl SandboxManager {
         id: &ConversationId,
         recovery: SandboxRecovery,
     ) -> Result<SandboxHandle, GatewayError> {
+        // A watcher whose start was stored since the loss was noticed ended with the lost sandbox too (GW-I-541). No
+        // sandbox is named: these are told beside those told at the loss.
+        let watched = self
+            .watched(id, None, crate::watchers::SandboxEnd::Lost)
+            .await;
+        self.tell_watched(watched);
         self.reset_record(crate::conversations::uuid(id)?).await?;
         self.recovery_notice(
             id,

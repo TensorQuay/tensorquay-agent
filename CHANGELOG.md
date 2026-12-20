@@ -11,6 +11,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   than 30 seconds before its task got a new sandbox counted as the new sandbox's, although it had ended with the old
   one: the task's page still said "Watching", the new sandbox never went idle, and the task was told about that end a
   second time. After a restart of the host, such a watcher kept the replacement from going idle, however old it was.
+- **A watcher that starts in the instant its sandbox is lost is told of too (GW-I-541).** The gateway could note which
+  watchers had ended while the lost sandbox's last event was still being stored. That watcher then counted as the new
+  sandbox's: the task's page listed it, it kept the new sandbox from going idle, and the task never heard that it had
+  ended. The gateway now waits for that event, and looks once more before it makes the new sandbox.
 - **A sandbox's lifetime limit holds across restarts of the gateway (GW-I-520 to GW-I-528, GW-I-543, GW-U-270,
   GW-U-271).** After every restart the gateway counted each running sandbox's age from zero, so a sandbox outlived
   `[sandbox] max_lifetime_seconds` by any number of restarts. Its age now counts from its own start, and Settings ›
