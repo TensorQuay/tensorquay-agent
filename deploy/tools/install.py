@@ -313,8 +313,8 @@ def gateway_says(system, compose, elapsed, env, extra=()):
     if fields.get("sqlstate") == DISK_FULL:
         words += "\nThat means " + FULL_WORDS
     if fields.get("reason") == NEWER_DATABASE:
-        words += ('\nA newer release made this database: restore the backup taken before that upgrade, as "To go back" '
-                  'under "Upgrading to a new release" in deploy/README.md says.')
+        words += ('\nA newer release made this database: start the newer release again, or restore the backup made '
+                  'before the upgrade, as "To go back" under "Upgrading to a new release" in deploy/README.md says.')
     conflict = fields.get("conflict") if said.startswith(POOL_CLASH) else None
     network = docker_network(system, conflict) if conflict else None
     if network:

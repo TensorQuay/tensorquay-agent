@@ -43,7 +43,8 @@ leave the page. No database migration and no runtime protocol change (revision 1
   unavailable", whatever had happened. Now it logs which migration failed, when there is one, the database's error
   code and a reason in plain words, never the database's own message. The installer turns a full disk into "free
   space on it, then run the installer again". Going back to an older release without restoring the database first
-  now says that a newer release made it, and the installer and the upgrade guide's way back point to the restore.
+  now says that a newer release made it; the installer names both ways on, starting the newer release again or
+  restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
 
 - **A Desktop you take over stays yours until you hand it back (GW-I-498).** The gateway counted a Desktop's idle time
   from the end of its last run, even while you held its screen, so a few minutes into a Take over it could stop the
