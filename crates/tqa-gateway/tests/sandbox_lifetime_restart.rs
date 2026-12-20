@@ -1,14 +1,19 @@
-//! GW-I-520 to GW-I-522, GW-I-525 to GW-I-528 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts from its
+//! GW-I-520 to GW-I-522, GW-I-524 to GW-I-528 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts from its
 //! own start, also across restarts of the gateway. It counted from the new gateway's start, so a sandbox outlived its
 //! limit by any number of restarts. Every restart keeps the fixture's frozen clock; a sandbox's start is moved into the
 //! past in its record, as the database's clock isn't the test's. The lifetime is an hour and the margins are minutes,
 //! so a slow computer's seconds change nothing.
 
+#[path = "support/held_desktop.rs"]
+mod held_desktop;
 #[path = "support/fixture.rs"]
 mod support;
+use futures::SinkExt;
+use held_desktop::{desktop, taken_over, until_holder};
 use sqlx::PgPool;
 use std::{sync::atomic::Ordering, time::Duration};
-use support::{Fixture, TestResult};
+use support::{DEADLINE, Fixture, TestResult};
+use tokio_tungstenite::tungstenite::Message;
 use tqa_sandbox::SandboxBackend;
 use tqa_types::{ConversationId, Event, ServerFrame};
 use uuid::Uuid;
@@ -501,5 +506,96 @@ async fn gw_i_528_one_lost_while_it_waits_gives_up_its_turn(pool: PgPool) -> Tes
         assert_eq!(sandbox(f, &tasks[1].id).await?, renewed, "the lost one's");
         Ok(())
     })
+    .await
+}
+
+// TEST: GW-I-524
+/// A restart of the gateway ends a Take over, as its page's connection ends with it; it never ends the Desktop under the
+/// person (no rule of the gateway's own does: the Product Owner, 18 Dec 2026). One held past its lifetime counts its
+/// lifetime from that start, so the person takes it over again; one handed back before the stop goes at the start.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPool) -> TestResult {
+    const TWO: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=2\n[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400";
+    Box::pin(support::run_restarting_with(pool, None, TWO, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let (held, back) = (
+            f.conversation(user.id).await?,
+            f.conversation(user.id).await?,
+        );
+        f.clock.freeze();
+        let mut links = Vec::new();
+        for task in [&held, &back] {
+            desktop(f, &task.id).await?;
+            links.push(f.runtime(task).await?);
+        }
+        let (first, second) = (
+            taken_over(f, &held.id, &cookie).await?,
+            taken_over(f, &back.id, &cookie).await?,
+        );
+        let (mut page, _bridge) = second;
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        // Both notices are stored before the stop, which would end a write still going.
+        tokio::time::timeout(DEADLINE, async {
+            while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM screen_notices")
+                .fetch_one(&f.pool)
+                .await?
+                < 3
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<(), sqlx::Error>(())
+        })
+        .await??;
+        sqlx::query(
+            "UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '2 hours'",
+        )
+        .execute(&f.pool)
+        .await?;
+        drop((first, page, links));
+        let before = f.backend.destroys.load(Ordering::SeqCst);
+        f.restart_keeping_clock().await?;
+        let _links = (f.runtime(&held).await?, f.runtime(&back).await);
+        tokio::time::timeout(DEADLINE, async {
+            while f.backend.destroys.load(Ordering::SeqCst) == before {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| "the one handed back didn't go at the start")?;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let left = f.backend.list_conversations().await?;
+        assert!(
+            left.contains(&held.id),
+            "the Desktop held at the stop was removed"
+        );
+        assert!(!left.contains(&back.id), "the one handed back stayed");
+        // The person takes it over again and holds it past the whole lifetime; handed back, it goes as any other.
+        let (mut page, _bridge) = taken_over(f, &held.id, &cookie).await?;
+        f.clock.advance(Duration::from_secs(61));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(
+            f.backend.list_conversations().await?.contains(&held.id),
+            "held again"
+        );
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        tokio::time::timeout(DEADLINE, async {
+            while f
+                .backend
+                .list_conversations()
+                .await
+                .is_ok_and(|left| left.contains(&held.id))
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| "handed back, it didn't go at its lifetime")?;
+        Ok(())
+    }))
     .await
 }

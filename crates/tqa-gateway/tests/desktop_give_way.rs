@@ -6,34 +6,24 @@
 //! giving way unasked; an administrator's Stop takes an idle desktop that may hold a sign-in, and is refused only while
 //! a person holds its screen. GW-I-499: nor does a Desktop taken over hand its workspace's lease to another task of
 //! that workspace; deleting the workspace, its owner's own act, still retires it.
+#[path = "support/held_desktop.rs"]
+mod held_desktop;
 #[path = "support/fixture.rs"]
 mod support;
 
 use std::sync::atomic::Ordering;
 
 use futures::SinkExt;
+use held_desktop::{bridge, desktop, taken_over, until_holder, viewer};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{DEADLINE, Fixture, TestResult};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use tokio_tungstenite::tungstenite::Message;
 use tqa_types::{ConversationId, Event, ServerFrame};
 use uuid::Uuid;
 
 const CONFIG: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=1";
-
-/// A Desktop template, and `conversation` bound to it.
-async fn desktop(f: &Fixture, conversation: &ConversationId) -> TestResult {
-    sqlx::query("INSERT INTO templates (name,display_name,image,capabilities,is_default,version,last_set_by) VALUES ('desktop','Desktop',$1,'{shell,browser,desktop}',false,1,'admin') ON CONFLICT (name) DO NOTHING")
-        .bind(format!("sha256:{}", "4".repeat(64)))
-        .execute(&f.pool)
-        .await?;
-    sqlx::query("UPDATE conversations SET template='desktop' WHERE id=$1")
-        .bind(Uuid::parse_str(conversation.as_str())?)
-        .execute(&f.pool)
-        .await?;
-    Ok(())
-}
 
 /// One run event at `seq`, waited for: frames on the link are handled in order, so what was sent before it is too.
 async fn event(
@@ -307,66 +297,6 @@ async fn gw_i_305_a_running_or_pinned_desktop_or_a_failed_reset_keeps_its_place(
         gives_way(f, &second).await
     })
     .await
-}
-
-type Socket =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-/// The task's screen, opened as its page does.
-async fn viewer(
-    f: &Fixture,
-    id: &ConversationId,
-    cookie: &str,
-) -> Result<Socket, Box<dyn std::error::Error>> {
-    let mut request = f
-        .url(&format!("/api/v1/conversations/{id}/screen"))
-        .replacen("http:", "ws:", 1)
-        .into_client_request()?;
-    request.headers_mut().insert("cookie", cookie.parse()?);
-    request.headers_mut().insert("origin", f.origin().parse()?);
-    Ok(tokio_tungstenite::connect_async(request).await?.0)
-}
-
-/// The runtime's bridge dial for the task's screen.
-async fn bridge(f: &Fixture, id: &ConversationId) -> Result<Socket, Box<dyn std::error::Error>> {
-    use secrecy::ExposeSecret;
-    let token = f.backend.token(id).ok_or("a runtime token")?;
-    let mut request = f
-        .url("/runtime/screen")
-        .replacen("http:", "ws:", 1)
-        .into_client_request()?;
-    request.headers_mut().insert(
-        "authorization",
-        format!("Bearer {}", token.expose_secret()).parse()?,
-    );
-    Ok(
-        tokio::time::timeout(DEADLINE * 4, tokio_tungstenite::connect_async(request))
-            .await??
-            .0,
-    )
-}
-
-/// Reads control frames until one names `holder`.
-async fn until_holder(page: &mut Socket, holder: &str) -> TestResult {
-    use futures::StreamExt;
-    tokio::time::timeout(DEADLINE * 4, async {
-        while let Some(message) = page.next().await {
-            if names_holder(&message?, holder)? {
-                return Ok(());
-            }
-        }
-        Err::<(), Box<dyn std::error::Error>>("the screen closed".into())
-    })
-    .await?
-}
-
-/// Whether `message` is a control frame naming `holder`.
-fn names_holder(message: &Message, holder: &str) -> Result<bool, Box<dyn std::error::Error>> {
-    let Message::Text(text) = message else {
-        return Ok(false);
-    };
-    let value: serde_json::Value = serde_json::from_str(text)?;
-    Ok(value["type"] == "control" && value["holder"] == holder)
 }
 
 // TEST: GW-I-308
@@ -758,20 +688,6 @@ async fn desktop_holds_a_workspace(
     Ok((workspace, first, runtime, second, cookie))
 }
 
-/// The person takes over `id`'s screen: the page that holds it, and the runtime's bridge, kept open by the caller.
-async fn taken_over(
-    f: &Fixture,
-    id: &ConversationId,
-    cookie: &str,
-) -> Result<(Socket, Socket), Box<dyn std::error::Error>> {
-    let mut page = viewer(f, id, cookie).await?;
-    let bridge = bridge(f, id).await?;
-    page.send(Message::Text(r#"{"type":"take_over"}"#.into()))
-        .await?;
-    until_holder(&mut page, "you").await?;
-    Ok((page, bridge))
-}
-
 // TEST: GW-I-499
 /// A Desktop taken over never hands its workspace's lease to another task of that workspace (ADR-0039 section 6,
 /// amended 19 Dec 2026: the hand-over never asked whether the screen was held, so a message to the other task retired
@@ -996,97 +912,5 @@ async fn gw_i_499_deleting_the_workspace_still_retires_a_desktop_taken_over(
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
         Ok(())
     })
-    .await
-}
-
-// TEST: GW-I-524
-/// A restart of the gateway ends a Take over, as its page's connection ends with it; it never ends the Desktop under the
-/// person (no rule of the gateway's own does: the Product Owner, 18 Dec 2026). One held past its lifetime counts its
-/// lifetime from that start, so the person takes it over again; one handed back before the stop goes at the start.
-#[sqlx::test]
-#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPool) -> TestResult {
-    use std::time::Duration;
-    const TWO: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=2\n[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400";
-    Box::pin(support::run_restarting_with(pool, None, TWO, async |f| {
-        let (user, cookie) = f.admin().await?;
-        let (held, back) = (
-            f.conversation(user.id).await?,
-            f.conversation(user.id).await?,
-        );
-        f.clock.freeze();
-        let mut links = Vec::new();
-        for task in [&held, &back] {
-            desktop(f, &task.id).await?;
-            links.push(f.runtime(task).await?);
-        }
-        let (first, second) = (
-            taken_over(f, &held.id, &cookie).await?,
-            taken_over(f, &back.id, &cookie).await?,
-        );
-        let (mut page, _bridge) = second;
-        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
-            .await?;
-        until_holder(&mut page, "none").await?;
-        // Both notices are stored before the stop, which would end a write still going.
-        tokio::time::timeout(DEADLINE, async {
-            while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM screen_notices")
-                .fetch_one(&f.pool)
-                .await?
-                < 3
-            {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            Ok::<(), sqlx::Error>(())
-        })
-        .await??;
-        sqlx::query(
-            "UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '2 hours'",
-        )
-        .execute(&f.pool)
-        .await?;
-        drop((first, page, links));
-        let before = f.backend.destroys.load(Ordering::SeqCst);
-        f.restart_keeping_clock().await?;
-        let _links = (f.runtime(&held).await?, f.runtime(&back).await);
-        tokio::time::timeout(DEADLINE, async {
-            while f.backend.destroys.load(Ordering::SeqCst) == before {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .map_err(|_| "the one handed back didn't go at the start")?;
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        let left = f.backend.list_conversations().await?;
-        assert!(
-            left.contains(&held.id),
-            "the Desktop held at the stop was removed"
-        );
-        assert!(!left.contains(&back.id), "the one handed back stayed");
-        // The person takes it over again and holds it past the whole lifetime; handed back, it goes as any other.
-        let (mut page, _bridge) = taken_over(f, &held.id, &cookie).await?;
-        f.clock.advance(Duration::from_secs(61));
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert!(
-            f.backend.list_conversations().await?.contains(&held.id),
-            "held again"
-        );
-        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
-            .await?;
-        until_holder(&mut page, "none").await?;
-        tokio::time::timeout(DEADLINE, async {
-            while f
-                .backend
-                .list_conversations()
-                .await
-                .is_ok_and(|left| left.contains(&held.id))
-            {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .map_err(|_| "handed back, it didn't go at its lifetime")?;
-        Ok(())
-    }))
     .await
 }
