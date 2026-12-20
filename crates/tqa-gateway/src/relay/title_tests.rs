@@ -103,6 +103,13 @@ fn gw_u_085_an_answer_is_one_clean_short_line_or_nothing() {
         ("#hashtag trends report", Some("#hashtag trends report")),
         ("C# build fix", Some("C# build fix")),
         ("Rename __init__.py files", Some("Rename __init__.py files")),
+        // A ** that bolds nothing (a power, a path's pattern) stays too.
+        ("Fix x**2 overflow", Some("Fix x**2 overflow")),
+        (
+            "Fix x**2 and y**3 overflow",
+            Some("Fix x**2 and y**3 overflow"),
+        ),
+        ("Match src/**/*.rs files", Some("Match src/**/*.rs files")),
     ] {
         assert_eq!(clean(answer).as_deref(), title, "{answer:?}");
     }
