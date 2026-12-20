@@ -12,6 +12,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
 - **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
   answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
+- **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
+  that reached an unused workspace while a new task was being made on it could delete the workspace and its files
+  anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
