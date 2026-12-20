@@ -90,10 +90,15 @@ pub(crate) async fn bind(
                 "a write share is required to bind a task",
             ));
         }
-        // A fork still being copied, or one that failed, holds no usable files.
-        let state = sqlx::query_scalar!("SELECT state FROM workspaces WHERE id=$1", workspace)
-            .fetch_one(&mut *connection)
-            .await?;
+        // A fork still being copied, or one that failed, holds no usable files. Read under a share lock: a delete
+        // (its person's, or retention's) that holds the row is waited for, and its state read after it, so no task is
+        // stored on a workspace deleted meanwhile (GW-I-535). A caller holds no workspace's row before a task's.
+        let state = sqlx::query_scalar!(
+            "SELECT state FROM workspaces WHERE id=$1 FOR SHARE",
+            workspace
+        )
+        .fetch_one(&mut *connection)
+        .await?;
         if state != "ready" {
             return Err(GatewayError::Conflict("workspace_not_ready"));
         }
