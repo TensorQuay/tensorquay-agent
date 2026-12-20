@@ -8,11 +8,15 @@ pub(crate) fn start(state: &Arc<State>) {
             owned.config.limits.idempotency_purge_seconds,
         ));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut quiet = crate::sweep_quiet::Quiet::new("idempotency retention sweep");
         loop {
             tokio::select! {biased;
                 ()=owned.cancel.cancelled()=>break,
-                _=interval.tick()=>if purge(&owned).await.is_err() && !owned.cancel.is_cancelled() {
-                    tracing::warn!("idempotency retention sweep failed");
+                _=interval.tick()=>{
+                    let outcome = purge(&owned).await;
+                    if !owned.cancel.is_cancelled() {
+                        quiet.note(&outcome, tokio::time::Instant::now());
+                    }
                 },
             }
         }

@@ -41,11 +41,15 @@ pub(crate) fn start(state: &Arc<State>) {
     state.tasks.spawn(async move {
         let mut interval = tokio::time::interval(SWEEP_EVERY);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut quiet = crate::sweep_quiet::Quiet::new("channel decision sweep");
         loop {
             tokio::select! {biased;
                 () = owned.cancel.cancelled() => break,
-                _ = interval.tick() => if sweep(&owned).await.is_err() && !owned.cancel.is_cancelled() {
-                    tracing::warn!("channel decision sweep failed");
+                _ = interval.tick() => {
+                    let outcome = sweep(&owned).await;
+                    if !owned.cancel.is_cancelled() {
+                        quiet.note(&outcome, tokio::time::Instant::now());
+                    }
                 },
             }
         }
