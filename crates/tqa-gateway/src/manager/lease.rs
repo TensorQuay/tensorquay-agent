@@ -387,7 +387,7 @@ pub(crate) async fn take(
     Ok(())
 }
 
-/// Renews the holder's lease: on a heartbeat of its run, and while a person holds its screen (GW-I-499).
+/// Renews the holder's lease on a heartbeat of its run.
 ///
 /// # Errors
 /// A store failure.
@@ -398,6 +398,26 @@ pub(crate) async fn renew(
 ) -> Result<(), GatewayError> {
     sqlx::query!(
         "UPDATE workspaces SET lease_expires_at=CURRENT_TIMESTAMP+make_interval(secs=>$2) WHERE lease_conversation_id=$1",
+        conversation,
+        ttl.as_secs_f64()
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Keeps the holder's lease for at least `ttl` more while a person holds its screen (GW-I-499). Never shortened, as
+/// [`take`] never does: a new sandbox's first lease covers more than its start, and no heartbeat is sent meanwhile.
+///
+/// # Errors
+/// A store failure.
+pub(crate) async fn extend(
+    pool: &sqlx::PgPool,
+    conversation: Uuid,
+    ttl: std::time::Duration,
+) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "UPDATE workspaces SET lease_expires_at=GREATEST(lease_expires_at, CURRENT_TIMESTAMP+make_interval(secs=>$2)) WHERE lease_conversation_id=$1",
         conversation,
         ttl.as_secs_f64()
     )

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspaces SET lease_expires_at=GREATEST(lease_expires_at, CURRENT_TIMESTAMP+make_interval(secs=>$2)) WHERE lease_conversation_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f55baba16fde481ede4d33f03b6af65ce0f7a0c9c85ac90b22b90c9297c9cb16"
+}

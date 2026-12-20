@@ -315,8 +315,9 @@ thing.
   the screen, the sandbox isn't idle and isn't retired at its lifetime, busy or not. Once they hand back, its idle time
   counts from the hand-back, not from the run's end, and a sandbox already past its lifetime is retired at the next
   check, as before (GW-I-498); a message that waited through the Take over goes to its replacement. Only a run sends
-  the heartbeats that keep the workspace's lease, so while a person holds the screen the gateway renews it itself
-  (amended 20 Dec 2026, GW-I-499): the task isn't taken for dead, neither during the Take over nor at the hand-back.
+  the heartbeats that keep the workspace's lease, so while a person holds the screen, and once at the hand-back, the
+  gateway extends it itself, never shortening it (amended 20 Dec 2026, GW-I-499): the task isn't taken for dead,
+  neither during the Take over nor at the hand-back.
 - **Sign-ins.** A person who needs the agent to work in an account signs in by hand during Take over. The agent never
   types a password the person gave it in a message, and no credential of the gateway's (ADR-0037's host keys included)
   enters the desktop.

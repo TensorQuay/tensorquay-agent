@@ -40,6 +40,8 @@ pub(super) struct Idle {
     held: bool,
     /// When this worker last renewed the workspace's lease for the person who holds the screen.
     renewed: Option<tokio::time::Instant>,
+    /// Whether a renewal is owed now: a hold began or ended, and it isn't written yet.
+    renewal_owed: bool,
     /// The sandbox's start by the wall clock: a watcher journaled before it was an earlier sandbox's.
     instance: Option<time::OffsetDateTime>,
     clock: std::sync::Arc<dyn super::IdleClock>,
@@ -58,6 +60,7 @@ impl Idle {
             watching: std::collections::BTreeSet::new(),
             held: false,
             renewed: None,
+            renewal_owed: false,
             instance: None,
             clock,
         }
@@ -121,22 +124,25 @@ impl Idle {
     pub fn held(&mut self, held: bool) {
         if self.held != held {
             self.held = held;
-            self.renewed = None;
+            self.renewal_owed = true;
             self.since = self.clock.now();
         }
     }
 
     /// Whether the workspace's lease is to be renewed now: while a person holds the screen no run's heartbeats do it, so
-    /// this worker does, a third of `ttl` apart as they are, and it is never near its end at the hand-back (GW-I-499).
+    /// this worker does, a third of `ttl` apart as they are, and once more at the hand-back, for the run that follows
+    /// until its first heartbeat (GW-I-499). One that failed stays due.
     pub fn renews_lease(&self, now: tokio::time::Instant, ttl: std::time::Duration) -> bool {
-        self.held
-            && self
-                .renewed
-                .is_none_or(|renewed| now.saturating_duration_since(renewed) >= ttl / 3)
+        self.renewal_owed
+            || (self.held
+                && self
+                    .renewed
+                    .is_none_or(|renewed| now.saturating_duration_since(renewed) >= ttl / 3))
     }
 
     pub const fn lease_renewed(&mut self, now: tokio::time::Instant) {
         self.renewed = Some(now);
+        self.renewal_owed = false;
     }
 
     /// Whether an event stamped `ts` came from this sandbox's runtime: not before its start, give or take the clocks.

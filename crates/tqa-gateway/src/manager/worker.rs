@@ -269,16 +269,16 @@ impl SandboxManager {
             return Ok(());
         }
         let conversation = crate::conversations::uuid(id)?;
-        // A failure never stops the worker, and the Desktop with it: the held screen alone keeps the workspace, and the
-        // next renewal is due well before the lease ends.
-        if let Err(error) = self
-            .bounded(super::lease::renew(&self.services.pool, conversation, ttl))
+        match self
+            .bounded(super::lease::extend(&self.services.pool, conversation, ttl))
             .await
         {
-            tracing::warn!(conversation_id = %id, code = error.code(),
-                "the workspace lease of a Desktop taken over wasn't renewed; trying again");
+            Ok(()) => idle.lease_renewed(now),
+            // It never stops the worker, and the Desktop with it: the next pass tries again, and meanwhile the held
+            // screen alone keeps the workspace.
+            Err(error) => tracing::warn!(conversation_id = %id, code = error.code(),
+                "the workspace lease of a Desktop taken over wasn't renewed; trying again"),
         }
-        idle.lease_renewed(now);
         Ok(())
     }
 
