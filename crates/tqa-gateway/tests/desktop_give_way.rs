@@ -684,13 +684,21 @@ async fn gw_i_498_a_message_held_by_a_take_over_goes_on_when_handed_back_past_th
         .map_err(
             |_| "handed back past its lifetime, the Desktop is never retired and the message waits",
         )?;
-        f.forget_runtime(&task.id)?;
-        let mut replacement = f.runtime_for(&task.id).await?;
+        // The gateway starts the replacement by itself: nothing here asks for one.
+        tokio::time::timeout(DEADLINE * 4, async {
+            while f.backend.creates.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .map_err(|_| "no replacement starts for the message that waits")?;
+        let mut replacement = f.runtime_of_sandbox(&task.id).await?;
         assert!(matches!(
             replacement.action().await?,
             tqa_types::ClientFrame::UserMessage { .. }
         ));
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst), 2);
         Ok(())
     })
     .await
@@ -815,6 +823,29 @@ async fn lease_ends_in(f: &Fixture, workspace: &str, seconds: f64) -> TestResult
     Ok(())
 }
 
+/// The seconds `workspace`'s lease still has.
+async fn lease_left(f: &Fixture, workspace: &str) -> Result<f64, Box<dyn std::error::Error>> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM lease_expires_at-CURRENT_TIMESTAMP)::float8 FROM workspaces WHERE id=$1",
+    )
+    .bind(Uuid::parse_str(workspace)?)
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+/// Waits until the gateway renewed `workspace`'s lease (90 s by default): well before the third of it after which the
+/// next renewal is due.
+async fn renewed(f: &Fixture, workspace: &str, why: &'static str) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while lease_left(f, workspace).await? < 60.0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })
+    .await
+    .map_err(|_| why)?
+}
+
 // TEST: GW-I-499
 /// Nor once its lease has run out, which is the ordinary case: a Take over outlasts the 90 s after the run's end, and a
 /// Desktop with no run sends no heartbeats. The person holds its screen, so it isn't dead; handed back, it gives way.
@@ -825,10 +856,14 @@ async fn gw_i_499_a_desktop_taken_over_keeps_its_workspace_after_its_lease_ran_o
 ) -> TestResult {
     support::run(pool, async |f| {
         let (workspace, first, _runtime, second, cookie) = desktop_holds_a_workspace(f).await?;
+        lease_ends_in(f, &workspace, 5.0).await?;
         let (mut page, _bridge) = taken_over(f, &first, &cookie).await?;
+        // After the renewal at the hold's start the next is 30 s away: the lease stays run out meanwhile.
+        renewed(f, &workspace, "no renewal at the Take over").await?;
         lease_ends_in(f, &workspace, -1.0).await?;
         message(f, &second, &cookie, "second").await?;
         keeps_its_place(f, &second, "taken over, its lease run out").await?;
+        assert!(lease_left(f, &workspace).await? < 0.0, "it was run out");
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;
         until_holder(&mut page, "none").await?;
@@ -856,6 +891,8 @@ async fn gw_i_499_a_message_held_through_a_long_take_over_goes_before_the_task_t
         message(f, &first, &cookie, "its-own").await?;
         // Past that lease by the clock: only the gateway can have renewed it.
         tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+        let left = lease_left(f, &workspace).await?;
+        assert!(left > 5.0, "renewed a third of it apart, not once: {left}");
         message(f, &second, &cookie, "second").await?;
         keeps_its_place(f, &second, "taken over for longer than the lease").await?;
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
@@ -869,6 +906,50 @@ async fn gw_i_499_a_message_held_through_a_long_take_over_goes_before_the_task_t
         ran_and_reset(f, &mut runtime, &first, (3, "r-2"), true).await?;
         gives_way(f, &second).await?;
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-499
+/// The renewals only ever extend the lease: a new sandbox's first one is longer, for its start, and cut back to the
+/// ordinary one it could lapse under the next run. One that fails is tried again at once, and the hand-back leaves a
+/// fresh lease, so the next run's first heartbeat comes in time.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_499_a_take_over_never_shortens_the_lease_and_leaves_it_fresh(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, "[limits]\nio_timeout=2", async |f| {
+        let (workspace, first, _runtime, _second, cookie) = desktop_holds_a_workspace(f).await?;
+        lease_ends_in(f, &workspace, 600.0).await?;
+        let (mut page, _bridge) = taken_over(f, &first, &cookie).await?;
+        not_retired(f, "taken over").await?;
+        let left = lease_left(f, &workspace).await?;
+        assert!(left > 500.0, "the Take over cut the lease back: {left}");
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        not_retired(f, "handed back").await?;
+        lease_ends_in(f, &workspace, 20.0).await?;
+        // The renewal at the Take over can't be written: someone else has the workspace's row for longer than it waits.
+        let mut busy = f.pool.begin().await?;
+        sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE")
+            .bind(Uuid::parse_str(&workspace)?)
+            .execute(&mut *busy)
+            .await?;
+        page.send(Message::Text(r#"{"type":"take_over"}"#.into()))
+            .await?;
+        until_holder(&mut page, "you").await?;
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        busy.rollback().await?;
+        renewed(f, &workspace, "a failed renewal isn't tried again").await?;
+        lease_ends_in(f, &workspace, 5.0).await?;
+        page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        until_holder(&mut page, "none").await?;
+        renewed(f, &workspace, "the hand-back leaves an old lease").await?;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0);
         Ok(())
     })
     .await
