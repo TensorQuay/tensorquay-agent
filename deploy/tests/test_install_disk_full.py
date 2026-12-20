@@ -21,7 +21,8 @@ def migration_failed(sqlstate=None, condition=None, reason="the database refused
 
 
 class FullDisk(Case):
-    """INST-U-013 and its way back: a full disk, out of memory (its control), a newer release's database."""
+    """INST-U-013 and its way back: a full disk, out of memory (its control), a newer release's database, and a record
+    that doesn't match (its control)."""
 
     def test_a_full_disk_is_said_in_the_person_s_words(self):
         code, out, _ = self.run_installer(self.yes(), system=LoggedSystem(migration_failed("53100", "disk_full")))
@@ -41,6 +42,14 @@ class FullDisk(Case):
         self.assertIn('A newer release made this database: restore the backup taken before that upgrade, as "To go '
                       'back" under "Upgrading to a new release" in deploy/README.md says.', out.text)
         self.assertNotIn("disk is full", out.text)
+
+    def test_a_record_that_doesn_t_match_is_not_a_newer_release_s(self):
+        # A missing migration below the release's newest (GW-I-485): nothing sends the person to a restore.
+        code, out, _ = self.run_installer(self.yes(), system=LoggedSystem(migration_failed(
+            reason="the database's record doesn't match this release")))
+        self.assertEqual(code, 3, out.text)
+        self.assertIn("the database's record doesn't match this release", out.text)
+        self.assertNotIn("A newer release made this database", out.text)
 
     def test_the_guide_s_way_back_says_what_starting_without_the_restore_logs(self):
         guide = (ROOT / "deploy" / "README.md").read_text()
