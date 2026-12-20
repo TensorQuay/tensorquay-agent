@@ -656,3 +656,38 @@ test("WEB-E2E-192 at twice the text size nothing in the header is lost", async (
     }
   expect(wrong).toEqual([]);
 });
+
+test("WEB-E2E-192 with the browser's own text size larger the header keeps its rows", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await resetFront(request, ["desktop"]);
+  await signIn(page);
+  const url = await desktopTask(page);
+  await page.goto(url);
+  await send(page, "Wait for cancellation");
+  await expect(page.locator(".conversation-status .run-mark")).toBeVisible();
+  // The browser's own setting (Chrome's Font size, "Very large"), not the page's: the root's size is doubled. The
+  // text's sizes are in px, so it stays as it is, and what the header measures in rem must not grow under it.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.setFontSizes", {
+    fontSizes: { standard: 32, fixed: 26 },
+  });
+  const wrong: string[] = [];
+  for (const language of ["en", "ta", "fr"] as const)
+    for (const width of [320, 390] as const) {
+      await page.setViewportSize({ width, height: 568 });
+      await open(page, url, language);
+      // It only counts if the browser's size did reach the page.
+      expect(
+        await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.documentElement).fontSize),
+        ),
+      ).toBe(32);
+      for (const fault of await faults(page))
+        wrong.push(`${language} ${width}: ${fault}`);
+      await capture(page, `browser-size-${language}-${width}`);
+    }
+  expect(wrong).toEqual([]);
+});
