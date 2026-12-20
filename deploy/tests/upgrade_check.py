@@ -65,7 +65,9 @@ def browser_turn(check, session, path, stage):
         page.get_by_role("button", name="Send", exact=True).click()
         completed(session, path, count)
         page.get_by_role("article", name="Your message").filter(has_text=text).last.wait_for()
-        page.screenshot(path=check.output / (stage + ".png"))
+        require(not page.get_by_text(fixture.EMAIL, exact=True).first.is_visible(), "account email in the picture")
+        picture = page.screenshot(path=check.output / (stage + ".png"), animations="disabled")
+        require(len(picture) <= 200_000, "documentation image exceeds 200 KB")
         browser.close()
 
 
