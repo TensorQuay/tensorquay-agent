@@ -412,6 +412,7 @@ impl SandboxManager {
             .into_iter()
             .map(|record| (found(&record, &live, &unlisted), record))
             .partition(|(found, _)| !matches!(found, Found::Gone));
+        self.line_up_overdue(&known).await?;
         for (found, record) in known.into_iter().chain(gone) {
             self.reconcile_record(found, &record).await?;
         }
@@ -426,6 +427,55 @@ impl SandboxManager {
             }
         }
         Ok(())
+    }
+
+    /// The sandboxes that run past their lifetime with work going, a run or a watcher: they stand in a line before any
+    /// worker starts, oldest first by the database's clock. An idle one doesn't, and goes at once.
+    async fn line_up_overdue(&self, known: &[(Found, Record)]) -> Result<(), GatewayError> {
+        let lifetime = self.services.settings.current().limits.max_lifetime_seconds;
+        let rows = self
+            .bounded(async {
+                Ok(sqlx::query!(
+                    "SELECT s.conversation_id,COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'),false) AS \"working!\" FROM sandbox_instances s WHERE s.started_at<=CURRENT_TIMESTAMP-make_interval(secs=>COALESCE(s.max_lifetime_seconds,$1)::float8) ORDER BY s.started_at,s.conversation_id",
+                    i32::try_from(lifetime).map_err(|_| GatewayError::StoreUnavailable)?
+                )
+                .fetch_all(&self.services.pool)
+                .await?)
+            })
+            .await?;
+        let mut line = Vec::new();
+        for row in rows {
+            let runs = known.iter().any(|(found, record)| {
+                record.conversation_id == row.conversation_id && matches!(found, Found::Running(_))
+            });
+            if runs
+                && (row.working
+                    || crate::watchers::watching(&self.services.pool, row.conversation_id).await?)
+            {
+                line.push(
+                    row.conversation_id
+                        .to_string()
+                        .parse()
+                        .map_err(|_| GatewayError::StoreUnavailable)?,
+                );
+            }
+        }
+        if !line.is_empty() {
+            tracing::info!(
+                count = line.len(),
+                "sandboxes at work are past their lifetime; they are replaced one at a time"
+            );
+        }
+        self.overdue()?.line_up(line);
+        Ok(())
+    }
+
+    pub(super) fn overdue(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, super::overdue::Overdue>, GatewayError> {
+        self.overdue
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)
     }
 
     /// One record at the start, by what became of its sandbox.

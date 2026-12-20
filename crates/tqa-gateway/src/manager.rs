@@ -15,6 +15,7 @@ mod live_quota;
 mod live_usage;
 mod losses;
 mod networks;
+mod overdue;
 mod recovery;
 mod sampler;
 pub(crate) use sampler::Usage;
@@ -345,6 +346,8 @@ pub struct SandboxManager {
     backend: Backend,
     services: Services,
     slots: Mutex<HashMap<ConversationId, Arc<Slot>>>,
+    /// The sandboxes at work that this start found past their lifetime: they go one at a time.
+    overdue: Mutex<overdue::Overdue>,
     admission: admission::Queue,
     networks: networks::Sweeper,
     // At most this many live workspace measurements at once, gateway-wide.
@@ -387,6 +390,7 @@ impl SandboxManager {
             backend,
             services,
             slots: Mutex::new(HashMap::new()),
+            overdue: Mutex::new(overdue::Overdue::default()),
             admission: admission::Queue::default(),
             networks: networks::Sweeper::default(),
             measurements: Arc::new(Semaphore::new(live_quota::CONCURRENT_MEASUREMENTS)),

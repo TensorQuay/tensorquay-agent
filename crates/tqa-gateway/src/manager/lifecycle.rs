@@ -375,6 +375,7 @@ impl SandboxManager {
             .lock()
             .map_err(|_| GatewayError::StoreUnavailable)? = None;
         self.remove_slot(id, slot)?;
+        self.overdue()?.left(id);
         crate::screen::sandbox_gone(id);
         // Keep admission closed until the old in-memory owner is gone.
         self.forget(id).await

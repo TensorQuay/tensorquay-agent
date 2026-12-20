@@ -76,6 +76,9 @@ impl SandboxManager {
             return self.teardown_first(id, slot).await;
         }
         let mut handle = self.start(id, slot).await?;
+        if !slot.adopted.load(Ordering::Acquire) {
+            self.overdue()?.done(id);
+        }
         let mut idle = super::idle::Idle::new(self.services.idle_clock.clone());
         let mut timer = tokio::time::interval(Duration::from_millis(250));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -174,6 +177,8 @@ impl SandboxManager {
             super::recovery::Recovery::Replaced(replacement) => {
                 *handle = replacement;
                 idle.started_now();
+                slot.adopted.store(false, Ordering::Release);
+                self.overdue()?.done(id);
             }
             super::recovery::Recovery::Waiting => {
                 // This pass ends before the question below: a lost sandbox waits for a replacement that may never come.
@@ -455,6 +460,8 @@ impl SandboxManager {
         self.state_notice(id, tqa_types::SandboxState::Destroyed)?;
         if self.has_queued(id).await? {
             self.schedule(id)?;
+        } else {
+            self.overdue()?.done(id);
         }
         Ok(())
     }
@@ -476,13 +483,16 @@ impl SandboxManager {
 
     /// The age of a sandbox that the gateway's start found running, read once from its record by the database's clock,
     /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1). Never below 0, should that clock have been set back.
+    /// One at work past its lifetime takes it when its turn comes, and works on as if within it until then.
     async fn take_age(
         &self,
         id: &ConversationId,
         slot: &Arc<Slot>,
         idle: &mut super::idle::Idle,
     ) -> Result<(), GatewayError> {
-        if !slot.adopted.load(Ordering::Acquire) {
+        if !slot.adopted.load(Ordering::Acquire)
+            || !self.overdue()?.may_go(id, self.services.idle_clock.now())
+        {
             return Ok(());
         }
         let conversation = crate::conversations::uuid(id)?;

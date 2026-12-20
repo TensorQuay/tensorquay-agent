@@ -7,12 +7,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
-- **A sandbox's lifetime limit holds across restarts of the gateway (GW-I-520 to GW-I-522, GW-I-525 to GW-I-527,
-  GW-U-270).** After every restart the gateway counted each running sandbox's age from zero, so a sandbox outlived
-  `[sandbox] max_lifetime_seconds` by any number of restarts. Its age now counts from its own start, and Settings ›
-  Sandboxes shows that start and the time it stops. One that a restart finds past its limit goes then; a working one
-  first gets the usual two minutes. Sandboxes that run during the upgrade count from the upgrade, so it ends none
-  early.
+- **A sandbox's lifetime limit holds across restarts of the gateway (GW-I-520 to GW-I-522, GW-I-525 to GW-I-528,
+  GW-U-270, GW-U-271).** After every restart the gateway counted each running sandbox's age from zero, so a sandbox
+  outlived `[sandbox] max_lifetime_seconds` by any number of restarts. Its age now counts from its own start, and
+  Settings › Sandboxes shows that start and the time it stops. One that a restart finds past its limit goes then; a
+  working one first gets the usual two minutes, and after a long time away those at work are replaced one at a time,
+  oldest first. Sandboxes that run during the upgrade count from the upgrade, so it ends none early.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
