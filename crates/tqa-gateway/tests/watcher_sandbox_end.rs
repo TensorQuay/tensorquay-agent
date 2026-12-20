@@ -2,7 +2,8 @@
 //! SBX-F-043 found them ending silently): at the lifetime limit, when the sandbox is lost, and when the gateway starts
 //! again without it, the task gets one turn, marked as its first running watcher's, that names every watcher still
 //! running with its command, says why the sandbox ended and how to start them again; a watcher that had ended is not
-//! named, and no turn comes without one running, after the task is deleted, or with wakes off.
+//! named, and no turn comes without one running, after the task is deleted, or with wakes off. GW-I-537: the sandbox that
+//! follows has none of them.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -514,6 +515,110 @@ async fn gw_i_523_a_watcher_s_sandbox_past_its_lifetime_at_a_start_tells_its_tas
         f.restart_keeping_clock().await?;
         tokio::time::sleep(QUIET).await;
         assert_eq!(end_turns(f, &task.id).await?.len(), 1, "told once");
+        Ok(())
+    })
+    .await
+}
+
+/// A ten-minute lifetime and a one-minute idle window: a running watcher keeps its sandbox from the second only.
+const IDLE_CONFIG: &str = "[sandbox]\nmax_lifetime_seconds=600\nidle_seconds=60";
+
+/// The task's new sandbox takes the turn that tells of the old one's end and runs it; then what it says of the old
+/// one's watcher: whether the page lists it, whether it keeps the new sandbox from going idle, and whether its end is
+/// told again. Answers what was wrong.
+async fn of_the_new_sandbox(
+    f: &Fixture,
+    task: &tqa_gateway::Conversation,
+    cookie: &str,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let destroyed = || f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst);
+    let mut wrong = Vec::new();
+    let mut runtime = f.runtime(task).await?;
+    let (text, origin) = next_turn(&mut runtime).await?;
+    assert_eq!(origin, Some(from("w1")), "{text}");
+    let run: tqa_types::RunId = "told".parse()?;
+    runtime
+        .send(&now_at(
+            2,
+            Event::RunStarted {
+                run_id: run.clone(),
+            },
+        )?)
+        .await?;
+    runtime
+        .send(&now_at(3, Event::RunCompleted { run_id: run })?)
+        .await?;
+    f.until_sequence(&task.id, 3).await?;
+    let listed = listed(f, &task.id, cookie).await?;
+    if !listed.is_empty() {
+        wrong.push(format!("the page lists {listed:?} in the new sandbox"));
+    }
+    f.clock.observed().await?;
+    f.clock.observed().await?;
+    let before = destroyed();
+    f.clock.advance(Duration::from_secs(61));
+    tokio::time::sleep(QUIET).await;
+    if destroyed() == before {
+        wrong.push("the new sandbox never goes idle".into());
+        f.clock.advance(Duration::from_mins(10));
+        tokio::time::sleep(QUIET).await;
+    }
+    let told = end_turns(f, &task.id).await?.len();
+    if told != 1 {
+        wrong.push(format!("the old sandbox's end was told {told} times"));
+    }
+    Ok(wrong)
+}
+
+// TEST: GW-I-537
+/// A watcher started just before its sandbox's end isn't the next sandbox's, however soon that one starts.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_537_the_sandbox_after_a_lifetime_s_end_has_no_watcher_of_the_old_one(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, IDLE_CONFIG, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        f.clock.observed().await?;
+        f.clock.observed().await?;
+        f.clock.advance(Duration::from_secs(601));
+        first_end_turn(f, &task.id).await?;
+        drop(runtime);
+        f.forget_runtime(&task.id)?;
+        let wrong = of_the_new_sandbox(f, &task, &cookie).await?;
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-537
+/// The same for a sandbox that was gone when the gateway started: its record stays for the one that replaces it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_537_the_sandbox_after_one_gone_at_a_start_has_no_watcher_of_it(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, IDLE_CONFIG, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        f.restart_keeping_clock().await?;
+        first_end_turn(f, &task.id).await?;
+        f.forget_runtime(&task.id)?;
+        let wrong = of_the_new_sandbox(f, &task, &cookie).await?;
+        assert!(wrong.is_empty(), "{wrong:#?}");
         Ok(())
     })
     .await
