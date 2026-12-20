@@ -149,10 +149,13 @@ export function LiveConversation({
   const was = useRef(connection);
   useEffect(() => {
     if (was.current === "reconnecting" && connection === "live") {
-      void cache.fetchQuery({
-        queryKey: ["conversation", conversation.id],
-        queryFn: ({ signal }) => api.conversation(conversation.id, signal),
-      });
+      // A read that fails leaves the page as it was; the next return reads again (WEB-U-670).
+      cache
+        .fetchQuery({
+          queryKey: ["conversation", conversation.id],
+          queryFn: ({ signal }) => api.conversation(conversation.id, signal),
+        })
+        .catch(() => undefined);
       // Notices sent while the stream was down are stored only: read them again.
       void cache.invalidateQueries({
         queryKey: ["key-uses", conversation.id],
