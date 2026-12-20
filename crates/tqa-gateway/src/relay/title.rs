@@ -305,16 +305,18 @@ pub(crate) fn clean(answer: &str) -> Option<String> {
     ((1..=MAX_WORDS).contains(&words.len()) && title.chars().count() <= MAX_CHARS).then_some(title)
 }
 
-/// `line` without the marks of its bold spans: a `**` that no letter or digit comes before and a word follows, up to
-/// the next `**` that follows a word and no letter or digit comes after. Any other `**` stays: a power ("x**2"), a
-/// path's pattern ("src/**/*.rs").
+/// `line` without the marks of its bold spans: a `**` that no letter or digit comes before and a letter, a digit or a
+/// quote follows, up to the next `**` that follows a word and no letter or digit comes after. Any other `**` stays: a
+/// power ("x**2"), a path's pattern ("src/**/*.rs").
 fn unbold(line: &str) -> String {
     let marks: Vec<usize> = line.match_indices("**").map(|(at, _)| at).collect();
     let before = |at: usize| line[..at].chars().next_back();
     let after = |at: usize| line[at + 2..].chars().next();
     let opens = |at: usize| {
         !before(at).is_some_and(char::is_alphanumeric)
-            && after(at).is_some_and(|next| !next.is_whitespace())
+            && after(at).is_some_and(|next| {
+                next.is_alphanumeric() || matches!(next, '"' | '\'' | '`' | '“')
+            })
     };
     let closes = |at: usize| {
         before(at).is_some_and(|last| !last.is_whitespace())

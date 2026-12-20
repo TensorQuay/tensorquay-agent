@@ -110,6 +110,10 @@ fn gw_u_085_an_answer_is_one_clean_short_line_or_nothing() {
             Some("Fix x**2 and y**3 overflow"),
         ),
         ("Match src/**/*.rs files", Some("Match src/**/*.rs files")),
+        (
+            "Match src/**/*.rs and **bold**",
+            Some("Match src/**/*.rs and bold"),
+        ),
     ] {
         assert_eq!(clean(answer).as_deref(), title, "{answer:?}");
     }
