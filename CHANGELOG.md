@@ -29,10 +29,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   space on it, then run the installer again". Going back to an older release without restoring the database first
   now says that a newer release made it; the installer names both ways on, starting the newer release again or
   restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
-- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
-  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
-  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
-  of one brought back, now takes the task before its workspace, as a message does.
 - **A second installation can't take the first one's name any more (INST-U-010).** An installation is its Compose
   project, named by `--name`, or `tqa` without it. A second installation with a name already used replaced the first
   one's containers and met its database with another password, so neither answered until the first was brought back
@@ -53,7 +49,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   question ended in a traceback instead. Now the first question without an answer stops it with exit 2 and says to
   run it in a terminal or give the answers with their options; an installation left unfinished keeps its files and
   says how to finish it.
-
 - **A first installation that meets something odd says what it is (INST-U-016 to INST-U-021).** Reported by a person
   who followed the guide as a new customer.
   - `--model` (or `--key-file`, `--context`) without `--model-url` installed the scripted test model with `--yes`, and
@@ -66,6 +61,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
     free at once, not after a minute.
   - The guide's step 1 no longer replaces the image lines that step 0 printed, names the runtime's right revision, and
     says that a model server isn't needed to try it.
+- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
+  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
+  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
+  of one brought back, now takes the task before its workspace, as a message does.
 
 ## 18.5.1 (20 December 2026)
 
