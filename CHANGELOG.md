@@ -17,6 +17,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **You get control of a Desktop only once your Take over is recorded (GW-I-542).** Control could come before the
   Take over was written down. If the gateway stopped in between, the next start didn't know you held the screen;
   and a hand-back right after a Take over could be recorded before it, so the page showed them the wrong way round.
+- **A Desktop you held when the gateway stopped also outlives a second restart (GW-I-543).** Its time counted from
+  the restart only until the next one: a second restart, with nobody having taken it over again, ended it at once.
+  Its time now counts from the restart for good, and Settings › Sandboxes shows that start.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
