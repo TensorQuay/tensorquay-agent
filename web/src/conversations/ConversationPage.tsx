@@ -2,9 +2,9 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { cutReadDelay, retryCutRead } from "../api/retry";
 import { useGone } from "../api/use-gone";
 import { useSession } from "../auth/use-session";
@@ -27,6 +27,12 @@ const PrivateTask = part(() =>
 );
 
 /** Authorizes metadata before opening the event stream; no private fetch runs during server rendering. */
+/**
+ * While the database is gone, how often a task that couldn't open reads again by itself, so it opens once the database
+ * answers, with no press (the database-stops design, D6).
+ */
+export const STORE_AGAIN_MS = 5_000;
+
 export function ConversationPage({ id }: { id: string }) {
   const cache = useQueryClient();
   const session = useSession();
@@ -47,6 +53,17 @@ export function ConversationPage({ id }: { id: string }) {
   // A task that is open stays as it is, with what the person typed, when a later read of it fails (WEB-U-622).
   const error = gone || !conversation.data ? failed : null;
   const shell = useShell();
+  const storeGone =
+    error instanceof ApiError && error.code === "store_unavailable";
+  const readSession = session.isError ? session.refetch : null;
+  const readTask = conversation.refetch;
+  useEffect(() => {
+    if (!storeGone) return;
+    const timer = window.setInterval(() => {
+      void (readSession ?? readTask)();
+    }, STORE_AGAIN_MS);
+    return () => window.clearInterval(timer);
+  }, [storeGone, readSession, readTask]);
   // The header stays, and the transcript's place says one sentence with a normal-size Try again.
   if (error)
     return (
