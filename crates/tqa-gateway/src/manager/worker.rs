@@ -523,7 +523,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 sqlx::query!(
-                    "SELECT s.last_action_at,s.created_at,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds,u.disabled_at IS NULL AS \"enabled!\",(w.owner_id=c.owner_id OR EXISTS (SELECT 1 FROM workspace_shares h WHERE h.workspace_id=w.id AND h.user_id=c.owner_id AND h.access='write')) AS \"edits!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace_id WHERE s.conversation_id=$1",
+                    "SELECT s.last_action_at,s.created_at,s.watchers_after,c.pinned,(c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AS \"keep_sign_in!\",s.idle_seconds,s.max_lifetime_seconds,u.disabled_at IS NULL AS \"enabled!\",(w.owner_id=c.owner_id OR EXISTS (SELECT 1 FROM workspace_shares h WHERE h.workspace_id=w.id AND h.user_id=c.owner_id AND h.access='write')) AS \"edits!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id JOIN workspaces w ON w.id=c.workspace_id WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -532,8 +532,10 @@ impl SandboxManager {
             })
             .await?;
         idle.action(row.last_action_at);
-        // A watcher journaled before this sandbox started was an earlier one's (ADR-0042).
-        idle.instance(row.created_at);
+        // A watcher journaled before this sandbox started was an earlier one's (ADR-0042, GW-I-537).
+        let after =
+            u64::try_from(row.watchers_after).map_err(|_| GatewayError::StoreUnavailable)?;
+        idle.instance(row.created_at, after.into());
         let frames = self
             .services
             .events

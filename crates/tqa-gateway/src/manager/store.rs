@@ -94,9 +94,10 @@ impl SandboxManager {
                 return Ok((Admission::Waiting, None));
             };
             held = Some(slot);
-            // The sandbox keeps the timers it was admitted with; a later override applies to the next one (ADR-0028).
+            // The sandbox keeps the timers it was admitted with; a later override applies to the next one (ADR-0028). A
+            // watcher in the journal so far was an earlier sandbox's, however short a time ago it started (GW-I-537).
             sqlx::query!(
-                "INSERT INTO sandbox_instances (conversation_id,idle_seconds,max_lifetime_seconds) VALUES ($1,$2,$3)",
+                "INSERT INTO sandbox_instances (conversation_id,idle_seconds,max_lifetime_seconds,watchers_after) VALUES ($1,$2,$3,(SELECT COALESCE(max(seq),0) FROM events WHERE conversation_id=$1))",
                 id,
                 i32::try_from(limits.idle_seconds).map_err(|_| GatewayError::StoreUnavailable)?,
                 i32::try_from(limits.max_lifetime_seconds).map_err(|_| GatewayError::StoreUnavailable)?

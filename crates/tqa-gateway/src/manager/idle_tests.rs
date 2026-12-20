@@ -1,6 +1,6 @@
 use super::Idle;
 use std::time::Duration;
-use tqa_types::{Event, ServerFrame};
+use tqa_types::{Event, Seq, ServerFrame};
 
 #[tokio::test(start_paused = true)]
 async fn gw_i_010_activity_is_lifecycle_only_and_terminal_restarts_the_full_window()
@@ -129,7 +129,7 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
         status: None,
     };
     let mut idle = fresh();
-    idle.instance(started);
+    idle.instance(started, Seq::ZERO);
     idle.observe(&at("2026-12-12T10:01:00Z", watcher("w1")))?;
     tokio::time::advance(window * 3).await;
     assert!(!idle.expired(window), "its watcher runs");
@@ -144,22 +144,39 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
 
     // An earlier sandbox's watcher, journaled before this one started, never ended: it keeps nothing.
     let mut idle = fresh();
-    idle.instance(started);
+    idle.instance(started, Seq::ZERO);
     idle.observe(&at("2026-12-12T09:00:00Z", watcher("w1")))?;
     tokio::time::advance(window).await;
     assert!(idle.expired(window));
 
     // A sandbox started again has no watcher.
     let mut idle = fresh();
-    idle.instance(started);
+    idle.instance(started, Seq::ZERO);
     idle.observe(&at("2026-12-12T10:01:00Z", watcher("w2")))?;
-    idle.instance(instant("2026-12-12T11:00:00Z")?);
+    idle.instance(instant("2026-12-12T11:00:00Z")?, Seq::ZERO);
     tokio::time::advance(window).await;
     assert!(idle.expired(window), "a new instance");
     idle.observe(&at("2026-12-12T11:01:00Z", watcher("w1")))?;
     idle.started_now();
     tokio::time::advance(window).await;
     assert!(idle.expired(window), "a recreated sandbox");
+
+    // Journaled a moment before this sandbox's record, within what the clocks may differ by: still the earlier one's, by
+    // its place in the journal (GW-I-537).
+    let mut idle = fresh();
+    idle.instance(started, 1.into());
+    idle.observe(&at("2026-12-12T09:59:55Z", watcher("w1")))?;
+    tokio::time::advance(window).await;
+    assert!(idle.expired(window), "the earlier sandbox's, by its place");
+
+    // The record stays for the sandbox that replaces a lost one, and says from where its own watchers count.
+    let mut idle = fresh();
+    idle.instance(started, Seq::ZERO);
+    idle.observe(&at("2026-12-12T10:01:00Z", watcher("w1")))?;
+    tokio::time::advance(window).await;
+    assert!(!idle.expired(window), "its watcher runs");
+    idle.instance(started, 1.into());
+    assert!(idle.expired(window), "the lost sandbox's watcher");
     Ok(())
 }
 
