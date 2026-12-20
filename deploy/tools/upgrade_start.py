@@ -3,6 +3,10 @@ import re
 from shell import Refused, StepFailed
 
 
+class FailedStart(StepFailed):
+    """An observed failure, distinct from losing contact with the engine during a start."""
+
+
 def timeout(text):
     if not re.fullmatch("[0-9]{1,9}", text) or int(text) < 900:
         raise Refused("Use --start-timeout with a whole number of seconds, at least 900.")
@@ -36,7 +40,7 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
                 report += 15
             if now >= deadline:
                 if not (interactive and alive and system.ask(f"Wait another {seconds} seconds?")):
-                    raise StepFailed("The services did not become ready within the time limit.")
+                    raise FailedStart("The services did not become ready within the time limit.")
                 deadline = system.now() + seconds
                 continue
             status = 0 if existing else process.poll()
@@ -53,9 +57,9 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
             alive = pair["gateway"].get("State", {}).get("Running", False)
             if status is not None:
                 if not all(item.get("State", {}).get("Running") for item in pair.values()):
-                    raise StepFailed("A service exited or is missing. Check the gateway and web services.")
+                    raise FailedStart("A service exited or is missing. Check the gateway and web services.")
                 if any(item["Image"] != ids[name] for name, item in pair.items()):
-                    raise StepFailed("The running images do not match the release. Check the Compose settings.")
+                    raise FailedStart("The running images do not match the release. Check the Compose settings.")
                 if ready and all(s == "healthy" for s in states.values()):
                     remaining = deadline - system.now()
                     if remaining <= 0:
@@ -67,7 +71,7 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
                     if system.now() < deadline:
                         return
                 if status and "unhealthy" not in states.values() and "starting" not in states.values():
-                    raise StepFailed("Compose could not start the application.")
+                    raise FailedStart("Compose could not start the application.")
             delay = min(2, report - system.now(), deadline - system.now())
             if delay > 0:
                 system.sleep(delay)

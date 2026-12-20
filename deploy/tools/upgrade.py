@@ -40,7 +40,9 @@ class System(install.HostSystem):
         try:
             result = super().run(list(args), env=self.environment(), capture=True, timeout=timeout)
             return result if args[:2] == ("git", "show") else result.strip()
-        except shell.CommandFailed:
+        except shell.CommandFailed as error:
+            if args[-2:] == ("check", "/etc/tqa/gateway.toml"):
+                raise StepFailed(upgrade_change.configuration_reason(error.stderr or "")) from None
             raise StepFailed(f"Check {args[0]} access and try again.") from None
 
     def stream(self, command, *, source=None, dest=None):

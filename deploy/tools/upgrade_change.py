@@ -36,6 +36,13 @@ def warn(snapshot):
     print("Workspace files stay as they are. Deleted files will still be missing.")
 
 
+def configuration_reason(detail):
+    known = ("configuration exceeds 64 KiB", "the configuration file cannot be read",
+             "the configuration file does not exist", "the configuration path is not a regular file",
+             "invalid configuration", "unknown field", "duplicate field", "missing field", "invalid type")
+    return next((phrase for phrase in known if phrase in detail), "Review the configuration before upgrading.")
+
+
 def diagnostics(plan):
     try:
         raw = plan.system.run(*plan.compose, "logs", "--no-color", "--tail", "40", "gateway")
@@ -87,7 +94,7 @@ class Plan:
         self.postgres = self.compose + ["exec", "-T", "postgres"]
         self.old_blob = facts["old"].encode()
         self.message = "Could not begin the upgrade."
-        self.stopped = self.edited = self.ready = False
+        self.stopped = self.edited = self.ready = self.uncertain = False
         self.temps, self.retained = [], []
         self.original = {n: backup.fingerprint(folder / n) for n in backup.FILES[:3]}
         backup.edits(folder, dict(facts["env"], TQA_RUNTIME_IMAGE=facts["runtime"]))
@@ -196,9 +203,13 @@ class Plan:
         env, config = backup.edits(self.folder, values)
         candidate = backup.stage(self.folder / "gateway.toml", config)
         self.temps.append(candidate)
-        self.system.run("docker", "run", "--rm", "--network", "none", "--mount",
-                        f"type=bind,src={candidate},dst=/etc/tqa/gateway.toml,readonly",
-                        values["TQA_GATEWAY_IMAGE"], "check", "/etc/tqa/gateway.toml")
+        try:
+            self.system.run("docker", "run", "--rm", "--network", "none", "--mount",
+                            f"type=bind,src={candidate},dst=/etc/tqa/gateway.toml,readonly",
+                            values["TQA_GATEWAY_IMAGE"], "check", "/etc/tqa/gateway.toml")
+        except shell.StepFailed as error:
+            self.message = "The new gateway rejected gateway.toml. " + configuration_reason(str(error))
+            raise
         self.message = "Could not confirm the pause. Check the services and workspace copies."
         self.stop()
         pg = self.database_identity()
@@ -217,7 +228,12 @@ class Plan:
         self.message = "Check the Postgres image, volume and cluster identity."
         self.postgres_image()
         self.message = "The new release failed its start, readiness or image checks."
-        self.start()
+        self.uncertain = True
+        try:
+            self.start()
+        except upgrade_start.FailedStart:
+            self.uncertain = False
+            raise
         self.journal.finish("upgraded")
         print("Upgraded to", self.target)
         print("Open", self.address, "and check Settings › Status and Settings › Environments.")
@@ -237,10 +253,11 @@ class Plan:
     def recover(self):
         print(self.message, file=sys.stderr)
         diagnostics(self)
-        if self.ready:
+        if self.ready or self.uncertain:
             warn(self.journal.data["snapshot_at"])
             print("People may have used this release. Follow deploy/README.md, To go back, after checking their work.")
         elif self.edited:
+            self.database_identity()
             from upgrade_return import go_back
             if self.args.yes or self.system.ask("Go back to the verified backup?"):
                 return go_back(self)
