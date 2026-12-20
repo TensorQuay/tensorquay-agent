@@ -8,6 +8,7 @@ read; a list that can't be read changes nothing (the steps after say why)."""
 from pathlib import Path
 import re
 import shlex
+import stat
 import subprocess
 
 # name, state, Compose project, its environment file, published ports, TensorQuay instance (a sandbox's), its networks,
@@ -46,8 +47,12 @@ def same_file(one, other):
 
 def folder_state(folder):
     """"there", "gone", or "closed" when this account may not look (another administrator's closed home)."""
+    # The folder's own stat, not is_dir(): from Python 3.14 is_dir() answers False where this account may not look, so
+    # a closed folder would read as gone, and its installation as one to remove.
     try:
-        return "there" if folder.is_dir() else "gone"
+        return "there" if stat.S_ISDIR(folder.stat().st_mode) else "gone"
+    except (FileNotFoundError, NotADirectoryError):
+        return "gone"
     except OSError:
         return "closed"
 
