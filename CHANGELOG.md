@@ -7,6 +7,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
+  paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
+  task's answers.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
