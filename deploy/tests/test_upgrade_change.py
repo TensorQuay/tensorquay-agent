@@ -52,7 +52,17 @@ class Fixture(unittest.TestCase):
     def inventory(self, h, text, partial):
         directory, = h.backups.iterdir()
         self.assertEqual(directory.name.endswith(".partial"), partial)
-        self.assertIn("rm -r -- " + shlex.quote(str(directory)), text)
+        removal = "rm -r -- " + shlex.quote(str(directory))
+        self.assertIn(removal, text)
+        if partial:
+            self.assertIn("Even unfinished backups can contain copies of keys.", text)
+            self.assertIn(removal, text.splitlines())
+        else:
+            reminder = "Keep it until you have checked your tasks. It holds copies of keys."
+            self.assertIn("Verified backup: " + str(directory) + "\n" + reminder, text)
+            self.assertEqual([line for line in text.splitlines() if removal in line],
+                             ["When you no longer need to go back, run " + removal])
+            self.assertLess(text.index(reminder), text.index(removal))
         self.assertIn("keys", text)
         holding = [tag for tag in h.tags if tag.startswith("tqa-upgrade-")]
         self.assertGreaterEqual(len(holding), 4)

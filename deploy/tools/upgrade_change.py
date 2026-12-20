@@ -72,11 +72,19 @@ def report(plan):
         except FAILED:
             pass
         print("Check the ownership of", name)
-    print("Even unfinished backups can contain copies of keys.")
-    if journal.directory == journal.finished:
+    finished = journal.directory == journal.finished
+    if finished:
         print("No unfinished backups.")
+        print("Verified backup:", journal.finished)
+        print("Keep it until you have checked your tasks. It holds copies of keys.")
+    else:
+        print("Even unfinished backups can contain copies of keys.")
     if journal.directory.is_dir() and not journal.directory.is_symlink():
-        print(command("rm", "-r", "--", journal.directory))
+        removal = command("rm", "-r", "--", journal.directory)
+        if finished:
+            print("When you no longer need to go back, run", removal)
+        else:
+            print(removal)
     else:
         print("Check the backup directory before cleanup.")
     if not plan.retained:
@@ -254,7 +262,7 @@ class Plan:
         print("Upgraded to", self.target)
         print("Open", self.address, "and check Settings › Status and Settings › Environments.")
         print("Send a message in an existing task.")
-        print("Verified backup:", self.journal.finished, "See deploy/README.md, To go back.")
+        print("See deploy/README.md, To go back.")
         return 0
 
     def state(self):
