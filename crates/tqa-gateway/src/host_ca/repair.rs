@@ -3,7 +3,7 @@
 //! where a rotation stopped.
 use super::{
     Authority, CERTIFICATE, ISSUING, KEY, PREVIOUS_CERTIFICATE, PREVIOUS_KEY, ROTATED, create,
-    exists, forget_previous, remove, sync_directory, write_time,
+    exists, forget_previous, sync_directory, write_time,
 };
 use crate::GatewayError;
 use std::{fs::TryLockError, path::Path, time::Duration};
@@ -67,7 +67,6 @@ pub(super) async fn repair(
         if !has(ROTATED) {
             write_time(&path(ROTATED), now).await?;
         }
-        remove(&path(ISSUING)).await?;
         create(directory, now).await?;
         key = true;
         did.push(FINISHED);
@@ -83,7 +82,6 @@ pub(super) async fn repair(
         if !Authority::belongs_together(&path(KEY), &path(CERTIFICATE)).await? {
             // Two were made at once. No sandbox trusts a leaf of it, so a new one takes nothing from any; those there are
             // keep the previous CA, if there is one.
-            remove(&path(ISSUING)).await?;
             create(directory, now).await?;
             did.push(MIXED_CURRENT);
         }

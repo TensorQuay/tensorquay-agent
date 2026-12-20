@@ -28,7 +28,8 @@ const PREVIOUS_CERTIFICATE: &str = "host-ca-previous.pem";
 /// When the current CA was made by a rotation, by the gateway's clock: for an administrator, and for a release before
 /// this one, which doesn't start without it.
 const ROTATED: &str = "host-ca-rotated";
-/// When the current CA began to issue, by the database's clock: the first start that read it.
+/// When the current CA began to issue, by the database's clock: the first start that read it. The file names that CA, as a
+/// release before this one rotates without knowing of it.
 const ISSUING: &str = "host-ca-issuing";
 /// The longest file the CA reads: a PEM key or certificate is far shorter.
 const MAX_FILE_BYTES: usize = 16 * 1024;
@@ -226,7 +227,7 @@ impl HostCa {
         }
         let current = Authority::read(&path(KEY), &path(CERTIFICATE)).await?;
         let previous = if exists(&path(PREVIOUS_KEY)).await? {
-            let since = issuing_since(&path(ISSUING), sandboxes.now).await?;
+            let since = issuing_since(&path(ISSUING), &current.certificate, sandboxes.now).await?;
             if sandboxes.oldest.is_some_and(|oldest| oldest < since) {
                 Some((
                     Authority::read(&path(PREVIOUS_KEY), &path(PREVIOUS_CERTIFICATE)).await?,
@@ -366,32 +367,43 @@ pub async fn rotate(
     Ok(Rotated::New)
 }
 
-/// Since when the current CA issues: what the first start with it wrote, or `now`, written by this one. A file that
-/// can't be understood is written again: every sandbox there is now trusts the previous CA too.
-async fn issuing_since(path: &Path, now: OffsetDateTime) -> Result<OffsetDateTime, GatewayError> {
+/// Since when the CA with this `certificate` issues: what the first start with it wrote, or `now`, written by this one. A
+/// time of another CA, or one that can't be understood, is written again: every sandbox there is now trusts the previous
+/// CA too.
+async fn issuing_since(
+    path: &Path,
+    certificate: &[u8],
+    now: OffsetDateTime,
+) -> Result<OffsetDateTime, GatewayError> {
+    let own = crate::hex::hex(&sha2::Sha256::digest(certificate));
     match tokio::fs::read_to_string(path).await {
         Ok(text) => {
-            if let Ok(since) =
-                OffsetDateTime::parse(text.trim(), &time::format_description::well_known::Rfc3339)
-            {
-                return Ok(since);
+            let (since, of) = text.trim().split_once(' ').unwrap_or_default();
+            let since =
+                OffsetDateTime::parse(since, &time::format_description::well_known::Rfc3339);
+            match since {
+                Ok(since) if of == own => return Ok(since),
+                Ok(_) => {}
+                Err(_) => tracing::warn!(
+                    "the time the host keys CA began to issue was unreadable; it is written again"
+                ),
             }
-            tracing::warn!(
-                "the time the host keys CA began to issue was unreadable; it is written again"
-            );
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(GatewayError::SecretUnavailable),
     }
-    write_time(path, now).await?;
+    let text = format!("{} {own}", rfc3339(now)?);
+    write_private(path, text.as_bytes()).await?;
     Ok(now)
 }
 
+fn rfc3339(at: OffsetDateTime) -> Result<String, GatewayError> {
+    at.format(&time::format_description::well_known::Rfc3339)
+        .map_err(|_| GatewayError::SecretUnavailable)
+}
+
 async fn write_time(path: &Path, at: OffsetDateTime) -> Result<(), GatewayError> {
-    let text = at
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|_| GatewayError::SecretUnavailable)?;
-    write_private(path, text.as_bytes()).await
+    write_private(path, rfc3339(at)?.as_bytes()).await
 }
 
 async fn create(directory: &Path, now: OffsetDateTime) -> Result<(), GatewayError> {

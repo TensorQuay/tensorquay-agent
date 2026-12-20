@@ -339,7 +339,8 @@ command. Both were wrong for a run that goes on, which trusts only the certifica
   newer than the rotation, and got leaves it doesn't trust.
 
 Decided: the new CA issues from the first start that reads it; that start writes the time, by the database's clock, to
-`host-ca-issuing` in the CA's directory. A sandbox whose runtime credential is older than that gets leaves of the previous
+`host-ca-issuing` in the CA's directory, with the certificate's digest, as an earlier release may rotate again after a way
+back to it and leaves the file as it was. A sandbox whose runtime credential is older than that gets leaves of the previous
 CA, and the previous CA goes at the first start that finds no such sandbox. Both times come from the database, so the
 gateway's own clock decides nothing, and neither does the lifetime setting. `host-ca-rotated` is still written, for an
 administrator and for an earlier release, which doesn't start without it.

@@ -2,6 +2,7 @@
 use super::{HostCa, Rotated, Sandboxes, rotate};
 use crate::GatewayError;
 use std::{
+    os::unix::fs::DirBuilderExt as _,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -54,7 +55,6 @@ async fn before_and_after(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), std::io::Error> {
-    use std::os::unix::fs::DirBuilderExt as _;
     std::fs::DirBuilder::new().mode(0o700).create(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -77,8 +77,8 @@ struct Stop {
 const BEFORE: bool = false;
 const AFTER: bool = true;
 
-/// Every point at which the steps of a rotation can stop.
-const STOPS: [Stop; 8] = [
+/// Every point at which the steps of a rotation can stop, and the files of a CA before that a start or a hand left behind.
+const STOPS: [Stop; 10] = [
     Stop {
         at: "the certificate moved",
         files: &[(KEY, BEFORE), (PREVIOUS_CERTIFICATE, AFTER)],
@@ -119,6 +119,7 @@ const STOPS: [Stop; 8] = [
             (CERTIFICATE, AFTER),
             (PREVIOUS_CERTIFICATE, AFTER),
             (ROTATED, AFTER),
+            (ISSUING, AFTER),
         ],
         previous: Some(false),
         command: Some(true),
@@ -130,13 +131,31 @@ const STOPS: [Stop; 8] = [
             (CERTIFICATE, AFTER),
             (PREVIOUS_KEY, AFTER),
             (ROTATED, AFTER),
+            (ISSUING, AFTER),
         ],
         previous: Some(false),
         command: Some(true),
     },
     Stop {
-        at: "only the older time left",
+        at: "only the older times left",
+        files: &[
+            (KEY, AFTER),
+            (CERTIFICATE, AFTER),
+            (ROTATED, AFTER),
+            (ISSUING, AFTER),
+        ],
+        previous: Some(false),
+        command: Some(true),
+    },
+    Stop {
+        at: "only when it was rotated left",
         files: &[(KEY, AFTER), (CERTIFICATE, AFTER), (ROTATED, AFTER)],
+        previous: Some(false),
+        command: Some(true),
+    },
+    Stop {
+        at: "only when it issued left",
+        files: &[(KEY, AFTER), (CERTIFICATE, AFTER), (ISSUING, AFTER)],
         previous: Some(false),
         command: Some(true),
     },
@@ -157,6 +176,10 @@ fn stopped(stop: &Stop, before: &Path, after: &Path, place: &Path) -> Result<(),
     use std::os::unix::fs::DirBuilderExt as _;
     std::fs::DirBuilder::new().mode(0o700).create(place)?;
     for (name, from) in stop.files {
+        if *name == ISSUING {
+            std::fs::write(place.join(name), "2026-01-01T00:00:00Z of-a-ca-before")?;
+            continue;
+        }
         let source = if *from == AFTER { after } else { before };
         std::fs::copy(source.join(name), place.join(name))?;
     }
@@ -188,6 +211,21 @@ async fn gw_u_276_a_start_repairs_a_rotation_that_stopped_part_way() -> TestResu
         };
         if !right {
             wrong.push(format!("{}: {} certificates", stop.at, loaded.len()));
+        }
+        // Nothing of a CA that isn't kept stays, and beside one that is, every file a release before this one needs.
+        let left = match loaded.len() {
+            1 => vec![KEY, CERTIFICATE],
+            _ => vec![
+                ISSUING,
+                KEY,
+                PREVIOUS_KEY,
+                PREVIOUS_CERTIFICATE,
+                ROTATED,
+                CERTIFICATE,
+            ],
+        };
+        if files(&place)? != left {
+            wrong.push(format!("{}: the files left: {:?}", stop.at, files(&place)?));
         }
         // The next start finds nothing left to repair.
         let whole = files(&place)?;
@@ -232,6 +270,27 @@ async fn gw_u_276_the_command_repairs_a_rotation_that_stopped_part_way() -> Test
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    Ok(())
+}
+
+// TEST: GW-U-276
+/// The very first start stopped between the two files: there is nothing to rotate yet, and the next start makes a CA.
+#[tokio::test]
+async fn gw_u_276_a_first_start_that_stopped_part_way_is_made_again() -> TestResult {
+    let temporary = tempfile::tempdir()?;
+    let (before, _) = before_and_after(temporary.path()).await?;
+    let place = temporary.path().join("first");
+    std::fs::DirBuilder::new().mode(0o700).create(&place)?;
+    std::fs::copy(before.join(CERTIFICATE), place.join(CERTIFICATE))?;
+    let said = command(&place).await.err().ok_or("rotated without a CA")?;
+    assert!(
+        said.to_string().contains("no host keys CA to rotate yet"),
+        "{said}"
+    );
+    let made = start(&place).await?.certificates();
+    assert_eq!(files(&place)?, [KEY, CERTIFICATE]);
+    assert_ne!(read(&place, CERTIFICATE), read(&before, CERTIFICATE));
+    assert_eq!(start(&place).await?.certificates(), made);
     Ok(())
 }
 
@@ -429,7 +488,7 @@ async fn gw_u_274_when_the_new_ca_began_to_issue_is_written_once() -> TestResult
     let noted = || -> Result<OffsetDateTime, Box<dyn std::error::Error>> {
         let text = std::fs::read_to_string(place.join(ISSUING))?;
         Ok(OffsetDateTime::parse(
-            &text,
+            text.split_whitespace().next().ok_or("no time")?,
             &time::format_description::well_known::Rfc3339,
         )?)
     };
@@ -442,10 +501,16 @@ async fn gw_u_274_when_the_new_ca_began_to_issue_is_written_once() -> TestResult
     assert_eq!(at(2).await?.certificates().len(), 2);
     assert_eq!(noted()?, first + time::Duration::hours(2));
     // Another rotation: its CA begins to issue at the start after it.
+    let of_the_one_before = std::fs::read(place.join(ISSUING))?;
     rotate(&place, first, true, WAIT).await?;
     assert!(!place.join(ISSUING).exists());
     at(3).await?;
     assert_eq!(noted()?, first + time::Duration::hours(3));
+    // A release before this one rotates too, after a way back to it, and leaves the file as it was: it is another CA's.
+    rotate(&place, first, true, WAIT).await?;
+    std::fs::write(place.join(ISSUING), of_the_one_before)?;
+    at(4).await?;
+    assert_eq!(noted()?, first + time::Duration::hours(4));
     Ok(())
 }
 
