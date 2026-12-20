@@ -1,5 +1,6 @@
 //! GW-I-535: a task created on a workspace while that workspace is deleted (by its person, or by retention) is never
-//! left active on the deleted workspace. Each case holds the delete between its checks and its commit with a lock on the workspace's share, which the delete
+//! left active on the deleted workspace. GW-I-536: of two deletes of one workspace at once, the second finds it gone.
+//! Each case holds the delete between its checks and its commit with a lock on the workspace's share, which the delete
 //! removes last.
 #[path = "support/same_instant.rs"]
 mod same_instant;
@@ -169,6 +170,45 @@ async fn gw_i_535_a_task_made_while_retention_deletes_its_workspace_is_refused(
         refused_not_ready(&created);
         assert_eq!(state_of(&f.pool, workspace).await?, "deleted");
         assert_eq!(active_tasks(&f.pool, workspace).await?, 0, "a task stands on the deleted workspace");
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-536
+/// Two deletes of one workspace at once: the second waits for the first, then finds the workspace gone (404), and the
+/// audit holds one delete.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_536_the_second_of_two_deletes_at_once_finds_the_workspace_gone(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (person, cookie) = f.admin().await?;
+        let workspace = shared_workspace(f, &cookie, person.id).await?;
+        let held = hold_share(&f.pool, workspace).await?;
+        let path = format!("/api/v1/workspaces/{workspace}");
+        let first = support::call(f, Method::DELETE, &path, &cookie, (None::<Value>, None));
+        let second = async {
+            until_this_waits(&f.pool, SHARES).await?;
+            support::call(f, Method::DELETE, &path, &cookie, (None::<Value>, None)).await
+        };
+        let release = async {
+            until_another_waits(&f.pool, SHARES).await?;
+            held.rollback().await?;
+            Ok::<_, Error>(())
+        };
+        let (first, second, release) = tokio::join!(first, second, release);
+        release?;
+        let (first, second) = (first?, second?);
+        assert_eq!((first.0, second.0), (204, 404), "the first: {}; the second: {}", first.1, second.1);
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM admin_audit WHERE area = 'workspaces' AND item = $1 AND action = 'delete'",
+        )
+        .bind(workspace.to_string())
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!(audited, 1, "the workspace's delete is audited once");
         Ok(())
     }))
     .await
