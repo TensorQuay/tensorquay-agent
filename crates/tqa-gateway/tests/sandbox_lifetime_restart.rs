@@ -1,4 +1,4 @@
-//! GW-I-520 to GW-I-522, GW-I-525 to GW-I-527 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts from its
+//! GW-I-520 to GW-I-522, GW-I-525 to GW-I-528 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts from its
 //! own start, also across restarts of the gateway. It counted from the new gateway's start, so a sandbox outlived its
 //! limit by any number of restarts. Every restart keeps the fixture's frozen clock; a sandbox's start is moved into the
 //! past in its record, as the database's clock isn't the test's. The lifetime is an hour and the margins are minutes,
@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use std::{sync::atomic::Ordering, time::Duration};
 use support::{Fixture, TestResult};
 use tqa_sandbox::SandboxBackend;
-use tqa_types::ConversationId;
+use tqa_types::{ConversationId, Event, ServerFrame};
 use uuid::Uuid;
 
 /// A one-hour lifetime and a one-day idle window, so only the lifetime acts.
@@ -158,7 +158,7 @@ async fn gw_i_522_a_busy_sandbox_past_its_lifetime_gets_the_whole_grace_from_the
     pool: PgPool,
 ) -> TestResult {
     support::run_restarting_with(pool, None, CONFIG, async |f| {
-        let (user, cookie) = f.admin().await?;
+        let (user, _) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         f.clock.freeze();
         let mut runtime = f.runtime(&task).await?;
@@ -172,24 +172,6 @@ async fn gw_i_522_a_busy_sandbox_past_its_lifetime_gets_the_whole_grace_from_the
         passes(f).await?;
         advance(f, GRACE.saturating_sub(Duration::from_secs(1))).await?;
         assert_eq!(destroyed(f), 0, "a busy sandbox gets the whole grace");
-        // Within the grace it takes no new work: the message waits for its replacement.
-        let sent = f
-            .action(
-                &format!("/api/v1/conversations/{}/messages", task.id),
-                &cookie,
-                Some(&Uuid::now_v7().to_string()),
-                &serde_json::json!({"text": "And then?", "attachments": []}),
-            )
-            .await?;
-        assert_eq!(sent.status(), 202, "{}", sent.text().await?);
-        passes(f).await?;
-        let waits: String = sqlx::query_scalar(
-            "SELECT execution_status FROM idempotency WHERE conversation_id = $1 AND route LIKE '%/messages'",
-        )
-        .bind(Uuid::parse_str(task.id.as_str())?)
-        .fetch_one(&f.pool)
-        .await?;
-        assert_eq!(waits, "queued", "new work reached a sandbox past its lifetime");
         f.clock.advance(Duration::from_secs(1));
         retired(f, "past the grace").await?;
         tokio::time::timeout(support::DEADLINE, async {
@@ -270,6 +252,250 @@ async fn gw_i_527_a_start_in_the_future_counts_as_now(pool: PgPool) -> TestResul
         assert_eq!(destroyed(f), 0, "retired before a lifetime had passed");
         f.clock.advance(minutes(5));
         retired(f, "a lifetime after the restart").await
+    })
+    .await
+}
+
+/// The same limits, with a place for every sandbox of these cases.
+const MANY: &str = "[admission]\nslots=8\nper_user=8\n[sandbox]\nmax_live=8\nmax_lifetime_seconds=3600\nidle_seconds=86400";
+/// Long enough for every worker to have made several passes (one each 250 ms).
+const QUIET: Duration = Duration::from_millis(1500);
+
+/// `event` journaled now, by the runtime's clock.
+fn now_at(seq: u64, event: Event) -> Result<ServerFrame, Box<dyn std::error::Error>> {
+    Ok(ServerFrame::Event {
+        seq: seq.into(),
+        run_id: None,
+        step: None,
+        ts: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?,
+        event,
+    })
+}
+
+/// The task's sandbox as its record names it.
+async fn sandbox(f: &Fixture, id: &ConversationId) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, Option<String>>(
+        "SELECT sandbox_id FROM sandbox_instances WHERE conversation_id = $1",
+    )
+    .bind(Uuid::parse_str(id.as_str()).map_err(|error| sqlx::Error::Decode(error.into()))?)
+    .fetch_optional(&f.pool)
+    .await
+    .map(Option::flatten)
+}
+
+/// Waits until `count` sandboxes have been retired since the test began, and none more.
+async fn gone(f: &Fixture, count: usize, when: &str) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while destroyed(f) < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .map_err(|_| format!("{} of {count} sandboxes retired {when}", destroyed(f)))?;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(destroyed(f), count, "more sandboxes retired {when}");
+    Ok(())
+}
+
+async fn post(f: &Fixture, cookie: &str, id: &ConversationId, text: &str) -> TestResult {
+    let sent = f
+        .action(
+            &format!("/api/v1/conversations/{id}/messages"),
+            cookie,
+            Some(&Uuid::now_v7().to_string()),
+            &serde_json::json!({"text": text, "attachments": []}),
+        )
+        .await?;
+    assert_eq!(sent.status(), 202, "{}", sent.text().await?);
+    Ok(())
+}
+
+// TEST: GW-I-520
+/// A message that waited while the gateway was away isn't handed to a sandbox past its lifetime, whose run would keep it
+/// going: it goes to the replacement.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let runtime = f.runtime(&task).await?;
+        passes(f).await?;
+        drop(runtime);
+        post(f, &cookie, &task.id, "Are you there?").await?;
+        started_ago(f, &task.id, 120).await?;
+        f.restart_keeping_clock().await?;
+        let mut old = f.runtime(&task).await?;
+        let handed = support::runtime::expected_turn(&mut old).await;
+        assert_eq!(handed, None, "the old sandbox was given new work");
+        retired(f, "after a start that found it two hours old").await?;
+        tokio::time::timeout(support::DEADLINE, async {
+            while f.backend.creates.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        f.forget_runtime(&task.id)?;
+        let mut replacement = f.runtime_of_sandbox(&task.id).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut replacement)
+                .await
+                .as_deref(),
+            Some("Are you there?")
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-528
+/// Seven sandboxes past their lifetime at one start: the three idle ones go at once; the others, at work or with a
+/// running watcher, go oldest first, the next only when the one before has its replacement, and work on until then.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, MANY, async |f| {
+        let (user, cookie) = f.admin().await?;
+        f.clock.freeze();
+        let (mut tasks, mut before) = (Vec::new(), Vec::new());
+        // Tasks 0 to 2 are idle. The ages of the others don't follow the order they were made in: 6, 4, 5, then 3.
+        for (n, minutes_old) in [200, 210, 220, 130, 150, 140, 160].into_iter().enumerate() {
+            let task = f.conversation(user.id).await?;
+            let mut runtime = f.runtime(&task).await?;
+            if n == 5 {
+                let watching = Event::WatcherStarted {
+                    watcher: "w1".into(),
+                    command: "tail -f chat.log".into(),
+                };
+                runtime.send(&now_at(1, watching)?).await?;
+                f.until_sequence(&task.id, 1).await?;
+            } else if n > 2 {
+                runtime.send(&support::started(1, "long")?).await?;
+                f.until_sequence(&task.id, 1).await?;
+            }
+            started_ago(f, &task.id, minutes_old).await?;
+            before.push(sandbox(f, &task.id).await?);
+            tasks.push(task);
+        }
+        f.restart_keeping_clock().await?;
+        let mut links = Vec::new();
+        for task in &tasks {
+            links.push(f.runtime(task).await?);
+        }
+        gone(f, 3, "at the start: the idle ones").await?;
+        for n in 3..7 {
+            assert_eq!(
+                sandbox(f, &tasks[n].id).await?,
+                before[n],
+                "task {n}'s, at work"
+            );
+        }
+        // The one with a watcher waits for its turn and still takes a message.
+        post(f, &cookie, &tasks[5].id, "Still there?").await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut links[5])
+                .await
+                .as_deref(),
+            Some("Still there?")
+        );
+        links[5].send(&support::started(2, "short")?).await?;
+        let done = Event::RunCompleted {
+            run_id: "short".parse()?,
+        };
+        links[5].send(&now_at(3, done)?).await?;
+        f.until_sequence(&tasks[5].id, 3).await?;
+
+        // The oldest at work has the first turn, with its whole grace; nothing else goes until its replacement is up.
+        f.clock.advance(GRACE);
+        gone(f, 4, "two minutes after the start").await?;
+        assert_ne!(sandbox(f, &tasks[6].id).await?, before[6], "the oldest");
+        f.forget_runtime(&tasks[6].id)?;
+        let _six = f.runtime_of_sandbox(&tasks[6].id).await?;
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(destroyed(f), 4, "the second one gets its own grace");
+        f.clock.advance(GRACE);
+        gone(f, 5, "two minutes after the second turn began").await?;
+        assert_ne!(sandbox(f, &tasks[4].id).await?, before[4], "the second");
+        f.forget_runtime(&tasks[4].id)?;
+        let _four = f.runtime_of_sandbox(&tasks[4].id).await?;
+        // The third has no run: it goes as soon as its turn comes, and its task is told about the watcher.
+        gone(f, 6, "once the second replacement was up").await?;
+        assert_ne!(sandbox(f, &tasks[5].id).await?, before[5], "the third");
+        assert_eq!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
+        // Its replacement never registers: the last one's turn comes all the same, after the bound.
+        f.clock.advance(GRACE * 2);
+        tokio::time::sleep(QUIET).await;
+        f.clock.advance(GRACE);
+        gone(f, 7, "after the third turn's bound and its own grace").await?;
+        assert_ne!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-528
+/// One that is lost while it waits has its replacement already: it gives up its turn, and the one after it goes next.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_528_one_lost_while_it_waits_gives_up_its_turn(pool: PgPool) -> TestResult {
+    support::run_restarting_with(pool, None, MANY, async |f| {
+        let (user, _) = f.admin().await?;
+        f.clock.freeze();
+        let (mut tasks, mut before) = (Vec::new(), Vec::new());
+        for minutes_old in [160, 150, 140] {
+            let task = f.conversation(user.id).await?;
+            let mut runtime = f.runtime(&task).await?;
+            runtime.send(&support::started(1, "long")?).await?;
+            f.until_sequence(&task.id, 1).await?;
+            started_ago(f, &task.id, minutes_old).await?;
+            before.push(sandbox(f, &task.id).await?);
+            tasks.push(task);
+        }
+        f.restart_keeping_clock().await?;
+        let mut links = Vec::new();
+        for task in &tasks {
+            links.push(f.runtime(task).await?);
+        }
+        // Each worker is past its sandbox's start: one lost during it is a failed start, not a loss.
+        tokio::time::sleep(QUIET).await;
+        let creates = f.backend.creates.load(Ordering::SeqCst);
+        let lost = f
+            .backend
+            .list()
+            .await?
+            .into_iter()
+            .find(|handle| Some(&handle.id) == before[1].as_ref())
+            .ok_or("the second sandbox")?;
+        f.backend.lose(&lost).await?;
+        links.remove(1);
+        f.forget_runtime(&tasks[1].id)?;
+        tokio::time::timeout(support::DEADLINE, async {
+            while f.backend.creates.load(Ordering::SeqCst) == creates {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| "the lost sandbox got no replacement")?;
+        let _second = f
+            .runtime_of_sandbox(&tasks[1].id)
+            .await
+            .map_err(|error| format!("the replacement's runtime: {error}"))?;
+        let renewed = sandbox(f, &tasks[1].id).await?;
+        f.clock.advance(GRACE);
+        // The removal of what was left of the lost one is the first.
+        gone(f, 2, "two minutes after the start").await?;
+        f.forget_runtime(&tasks[0].id)?;
+        let _first = f.runtime_of_sandbox(&tasks[0].id).await?;
+        tokio::time::sleep(QUIET).await;
+        f.clock.advance(GRACE);
+        gone(f, 3, "two minutes after the next turn began").await?;
+        assert_ne!(sandbox(f, &tasks[2].id).await?, before[2], "the last one");
+        assert_eq!(sandbox(f, &tasks[1].id).await?, renewed, "the lost one's");
+        Ok(())
     })
     .await
 }
