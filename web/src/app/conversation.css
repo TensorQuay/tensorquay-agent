@@ -944,7 +944,7 @@ textarea.composer-input {
  */
 .conversation-title {
   flex: 0 1 auto;
-  min-width: min(8rem, 30%);
+  min-width: min(8em, 30%);
   overflow: clip;
   overflow-clip-margin: var(--space-1);
 }
@@ -997,13 +997,14 @@ textarea.composer-input {
   white-space: nowrap;
 }
 /* At every width the status keeps room for its word ("Done", "Working…", "Failed"); a longer status truncates after
-   it, whole in its tooltip; the title gives way before it. */
+   it, whole in its tooltip; the title gives way before it. Its room is in em, the size of its own text: a browser's
+   larger text size grows rem lengths but not the text's px sizes, and the header lost its rows (WEB-E2E-192). */
 .conversation-status {
-  min-width: 4rem;
+  min-width: 4em;
 }
 .conversation-status > [role="group"] {
   flex-shrink: 1;
-  min-width: 4rem;
+  min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1025,7 +1026,7 @@ textarea.composer-input {
 }
 @container task-header (max-width: 600px) {
   .conversation-title {
-    min-width: 3rem;
+    min-width: 3em;
   }
 }
 .conversation-status [data-tone="info"] {
