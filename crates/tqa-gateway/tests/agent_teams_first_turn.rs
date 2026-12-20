@@ -128,9 +128,16 @@ async fn first_turns(f: &Fixture, member: &ConversationId) -> Result<(i64, i64)>
     .await?)
 }
 
+/// Waits until the gateway has marked `member` as no longer starting, which it does a moment after it stored the first
+/// turn: a case that puts the member back to starting before that has its change undone, and no sweep sends again.
+async fn marked(f: &Fixture, member: &ConversationId) -> TestResult {
+    until(async || Ok(member_state(f, member).await? != "starting")).await
+}
+
 /// As if `member`'s first turn had never been stored: no turn under its key, and the member still starting, as a failed
 /// send or a restart before it leaves it (the member is marked working only once its turn is stored).
 async fn unsent(f: &Fixture, member: &ConversationId) -> TestResult {
+    marked(f, member).await?;
     let id = Uuid::parse_str(member.as_str())?;
     let mut transaction = f.pool.begin().await?;
     sqlx::query("DELETE FROM idempotency WHERE conversation_id = $1")
@@ -476,6 +483,7 @@ async fn gw_i_106_a_member_whose_first_turn_never_went_fails_and_tells_the_lead(
         let member = member_id(&started)?;
         let id = Uuid::parse_str(member.as_str())?;
         until(async || Ok(first_turns(f, &member).await?.0 == 1)).await?;
+        marked(f, &member).await?;
         // Ten minutes and more without its turn stored: the next sweep fails it rather than letting it wait forever.
         let mut transaction = f.pool.begin().await?;
         sqlx::query("DELETE FROM idempotency WHERE conversation_id = $1").bind(id).execute(&mut *transaction).await?;
@@ -534,6 +542,7 @@ async fn gw_i_211_a_member_whose_run_ended_is_woken_by_its_leads_message(
         else {
             return Err("the first turn is the lead's brief".into());
         };
+        marked(f, &member).await?;
         // Its brief is stored: queued until its runtime takes the turn, or already working.
         let first = member_state(f, &member).await?;
         assert!(matches!(first.as_str(), "queued" | "working"), "{first}");
@@ -610,6 +619,7 @@ async fn gw_i_111_a_helper_whose_run_ends_without_reading_is_told_idle(pool: PgP
         else {
             return Err("the first turn is the lead's brief".into());
         };
+        marked(f, &member).await?;
         let member_uuid = Uuid::parse_str(member.as_str())?;
         let read: i64 = sqlx::query_scalar(
             "SELECT m.last_read_seq FROM agent_team_members m WHERE m.conversation_id = $1",
