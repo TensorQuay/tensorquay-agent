@@ -405,3 +405,7 @@ fn unavailable(_: rcgen::Error) -> GatewayError {
 #[cfg(test)]
 #[path = "host_ca_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "host_ca/rotation_tests.rs"]
+mod rotation_tests;
