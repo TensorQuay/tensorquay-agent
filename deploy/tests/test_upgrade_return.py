@@ -1,4 +1,5 @@
 """The only automatic return is from a start that never became ready."""
+import hashlib
 from pathlib import Path
 import re
 
@@ -132,6 +133,11 @@ class BrokenStart(Writer):
             self.order.append("end-tasks")
             self.commands[TASKS] = ""
             return ""
+        for name in ("install.key", "secrets.toml"):
+            readonly = self.helper[:-2] + (self.helper[-2] + ",readonly", self.helper[-1])
+            if args == readonly + ("sha256sum", "/install/" + name):
+                assert self.stopped
+                return hashlib.sha256((self.folder / name).read_bytes()).hexdigest() + "  /install/" + name
         if args == self.helper + ("ls", "-1a", "/install/storage"):
             return "\n".join(self.dirs)
         if args[:-1] == self.helper + ("mv", STATE):
