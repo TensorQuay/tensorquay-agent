@@ -36,6 +36,12 @@ pub(super) struct Idle {
     pub losses: super::losses::Losses,
     /// The sandbox's watchers that started and haven't ended (ADR-0042): while one runs, the sandbox isn't idle.
     watching: std::collections::BTreeSet<String>,
+    /// Whether a person holds the sandbox's screen (Take over): while they do, the sandbox isn't idle.
+    held: bool,
+    /// When this worker last renewed the workspace's lease for the person who holds the screen.
+    renewed: Option<tokio::time::Instant>,
+    /// Whether a renewal is owed now: a hold began or ended, and it isn't written yet.
+    renewal_owed: bool,
     /// The sandbox's start by the wall clock: a watcher journaled before it was an earlier sandbox's.
     instance: Option<time::OffsetDateTime>,
     clock: std::sync::Arc<dyn super::IdleClock>,
@@ -52,6 +58,9 @@ impl Idle {
             cap: None,
             losses: super::losses::Losses::default(),
             watching: std::collections::BTreeSet::new(),
+            held: false,
+            renewed: None,
+            renewal_owed: false,
             instance: None,
             clock,
         }
@@ -109,6 +118,33 @@ impl Idle {
         Ok(())
     }
 
+    /// Whether a person holds the screen (Take over), as each pass finds it: while they do the sandbox isn't idle and
+    /// isn't past its lifetime, and once they hand it back idle time counts from the hand-back, not from the run's end
+    /// (GW-I-498).
+    pub fn held(&mut self, held: bool) {
+        if self.held != held {
+            self.held = held;
+            self.renewal_owed = true;
+            self.since = self.clock.now();
+        }
+    }
+
+    /// Whether the workspace's lease is to be renewed now: while a person holds the screen no run's heartbeats do it, so
+    /// this worker does, a third of `ttl` apart as they are, and once more at the hand-back, for the run that follows
+    /// until its first heartbeat (GW-I-499). One that failed stays due.
+    pub fn renews_lease(&self, now: tokio::time::Instant, ttl: std::time::Duration) -> bool {
+        self.renewal_owed
+            || (self.held
+                && self
+                    .renewed
+                    .is_none_or(|renewed| now.saturating_duration_since(renewed) >= ttl / 3))
+    }
+
+    pub const fn lease_renewed(&mut self, now: tokio::time::Instant) {
+        self.renewed = Some(now);
+        self.renewal_owed = false;
+    }
+
     /// Whether an event stamped `ts` came from this sandbox's runtime: not before its start, give or take the clocks.
     fn of_this_sandbox(&self, ts: &str) -> bool {
         let Some(instance) = self.instance else {
@@ -141,9 +177,13 @@ impl Idle {
 
     /// Where the sandbox stands against its max lifetime (ARCHITECTURE §4.4, reaper rule 1), measured from its start.
     /// An idle sandbox is retired; a busy one gets [`LIFETIME_GRACE`] to finish and is then retired while busy, its run
-    /// resuming from the journal in a new sandbox.
+    /// resuming from the journal in a new sandbox. While a person holds the screen it is within: only they end a Take
+    /// over, and the next check after their hand-back retires it as before (GW-I-498).
     pub fn lifetime(&mut self, lifetime: std::time::Duration) -> Lifetime {
         self.cap = Some(lifetime);
+        if self.held {
+            return Lifetime::Within;
+        }
         let age = self.clock.now().saturating_sub(self.started);
         if age < lifetime {
             return Lifetime::Within;
@@ -160,7 +200,7 @@ impl Idle {
 
     pub fn expired(&self, window: std::time::Duration) -> bool {
         let elapsed = self.clock.now().saturating_sub(self.since);
-        self.active.is_none() && self.watching.is_empty() && elapsed >= window
+        self.active.is_none() && self.watching.is_empty() && !self.held && elapsed >= window
     }
 }
 

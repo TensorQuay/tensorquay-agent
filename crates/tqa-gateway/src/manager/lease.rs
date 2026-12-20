@@ -49,7 +49,8 @@ pub(crate) async fn held(
         .collect())
 }
 
-/// Whether `conversation` must wait for its workspace: another conversation holds it (see [`held`]).
+/// Whether `conversation` must wait for its workspace: another conversation holds it (see [`held`]); `handoff` when
+/// the holder may be retired for it now, never while a person holds the holder's screen (GW-I-499).
 ///
 /// # Errors
 /// A store failure.
@@ -74,15 +75,29 @@ pub(crate) async fn block(
     else {
         return Ok(None);
     };
+    // A Desktop whose screen a person holds never hands its workspace over to another task: only the person ends a
+    // Take over (ADR-0039 section 6, amended 19 Dec 2026; GW-I-499), whatever its lease says: only a run sends
+    // heartbeats, so a Desktop with none has a lapsed lease soon, and it isn't dead: the hold ends with its sandbox's
+    // bridge. The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
+    let screen_held = holder_screen_held(held.holder);
     Ok(Some(Block {
         holder: held.holder,
-        handoff: may_hand_over(
-            &mut *connection,
-            &held,
-            (Some((conversation, caps)), caps.taken),
-        )
-        .await?,
+        handoff: !screen_held
+            && may_hand_over(
+                &mut *connection,
+                &held,
+                (Some((conversation, caps)), caps.taken),
+            )
+            .await?,
     }))
+}
+
+/// Whether a person holds `holder`'s screen now (a Take over).
+fn holder_screen_held(holder: Uuid) -> bool {
+    holder
+        .to_string()
+        .parse::<tqa_types::ConversationId>()
+        .is_ok_and(|id| crate::screen::taken_over(&id))
 }
 
 /// Whether `held`'s holder may be retired now for someone else: its lease lapsed (no heartbeat for its time to live: it
@@ -383,6 +398,26 @@ pub(crate) async fn renew(
 ) -> Result<(), GatewayError> {
     sqlx::query!(
         "UPDATE workspaces SET lease_expires_at=CURRENT_TIMESTAMP+make_interval(secs=>$2) WHERE lease_conversation_id=$1",
+        conversation,
+        ttl.as_secs_f64()
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Keeps the holder's lease for at least `ttl` more while a person holds its screen (GW-I-499). Never shortened, as
+/// [`take`] never does: a new sandbox's first lease covers more than its start, and no heartbeat is sent meanwhile.
+///
+/// # Errors
+/// A store failure.
+pub(crate) async fn extend(
+    pool: &sqlx::PgPool,
+    conversation: Uuid,
+    ttl: std::time::Duration,
+) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "UPDATE workspaces SET lease_expires_at=GREATEST(lease_expires_at, CURRENT_TIMESTAMP+make_interval(secs=>$2)) WHERE lease_conversation_id=$1",
         conversation,
         ttl.as_secs_f64()
     )

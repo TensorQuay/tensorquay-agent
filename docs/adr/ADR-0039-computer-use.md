@@ -306,6 +306,18 @@ thing.
 - **Handing back.** **Hand back** (or closing that socket) ends Take over: the gateway stops forwarding input, records a
   `screen.handed_back` notice in the transcript (who took over, for how long; never what was typed), and the next
   message starts a run as usual. The agent sees the screen as the person left it, through its next observation.
+- **Only the person ends a Take over (amended 18 Dec 2026, for 18.5.1; the Product Owner's real use and decision).** A
+  person who takes over may work as long as they want, and hand back whenever they want. No rule of the gateway's own
+  ends a Take over: not the idle time, not the lifetime limit, not giving way to a waiting Desktop, and not handing its
+  workspace to another task of that workspace (amended 19 Dec 2026, GW-I-499). It ends only at the
+  person's Hand back, their page's screen closing, their own change to the task (deleting it or its workspace, or
+  changing its environment), a change of their access, or a gateway restart. While a person holds
+  the screen, the sandbox isn't idle and isn't retired at its lifetime, busy or not. Once they hand back, its idle time
+  counts from the hand-back, not from the run's end, and a sandbox already past its lifetime is retired at the next
+  check, as before (GW-I-498); a message that waited through the Take over goes to its replacement. Only a run sends
+  the heartbeats that keep the workspace's lease, so while a person holds the screen, and once at the hand-back, the
+  gateway extends it itself, never shortening it (amended 20 Dec 2026, GW-I-499): the task isn't taken for dead,
+  neither during the Take over nor at the hand-back.
 - **Sign-ins.** A person who needs the agent to work in an account signs in by hand during Take over. The agent never
   types a password the person gave it in a message, and no credential of the gateway's (ADR-0037's host keys included)
   enters the desktop.

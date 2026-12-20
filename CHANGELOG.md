@@ -7,6 +7,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A Desktop you take over stays yours until you hand it back (GW-I-498).** The gateway counted a Desktop's idle time
+  from the end of its last run, even while you held its screen, so a few minutes into a Take over it could stop the
+  Desktop under you, as idle. A long Take over could also reach the installation's lifetime limit and end the same way.
+  The page then said it had been handed back because its page closed. Now nothing the gateway does by itself ends a
+  Take over: only your Hand back, closing its page, a change of your access or a restart of the gateway. Once you hand
+  it back, the idle time counts from then, so the Desktop isn't stopped the moment you give it back. If it went past the
+  lifetime limit meanwhile, a message you sent during the Take over goes to the Desktop that replaces it.
+- **A Desktop you take over no longer gives its workspace to another task (GW-I-499).** When another task on the same
+  workspace got a message while you held a Desktop's screen, the gateway handed that task the workspace and stopped the
+  Desktop under you. Now the other task waits for the workspace until you hand the Desktop back, however long you take,
+  and what you wrote to the Desktop's own task meanwhile goes first. Deleting the workspace yourself still stops it, as
+  before.
 - **The gateway always starts, however many tasks want to go on (GW-I-478, GW-U-264, GW-U-265).** When more tasks had
   an unfinished run than `[sandbox] max_live` has places, or `max_live` had been lowered below the number of running
   sandboxes, the gateway stopped at its start with "gateway capacity is temporarily unavailable", and at every start
@@ -15,52 +27,33 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   whoever began to wait first. The same holds for a task over its person's `per_user`, and for one whose sandbox reached
   its lifetime while somebody else took the place: both used to stand still until someone wrote to them. Known limit:
   where tasks share a workspace, one that always has its next turn queued can keep another's unfinished run waiting.
-- **An agent team's messages are read again after a short fault (WEB-U-640).** The lead's page read its team and the
-  team's messages once. If that one read failed, for example because the connection dropped for a moment, an ended
-  team's page said "The team's messages couldn't be read." until someone pressed Try again. While a team still ran, a
-  read that kept failing was sent again and again without a pause. Now the page tries up to four times more, waiting a
-  little longer each time, and says so from the second failure on. Try again reads at once.
-  Messages that are already there stay while a later read fails; they were all taken away before.
-- **Running watchers and waiting messages don't go missing after a short fault (WEB-U-641).** If the page couldn't read
-  them once, it showed none until something changed again, without a word. The Watching line, with Stop watchers, could
-  go away while the watchers ran on. Now the page tries up to four times more, and keeps showing what it last read.
 - **After an upgrade, tasks in microVMs start again by themselves where new workspaces run in Docker (GW-I-468).** An
   upgrade brings new environment images, and each needs its microVM file system built. The gateway did that as it
   started only where new workspaces run in microVMs. Where an administrator had gone back to Docker and some workspaces
   stayed in microVMs, their tasks answered "The task's environment couldn't be started" until somebody pressed Build
   them now in Settings › Environments. Now the gateway builds them wherever a workspace still runs in a microVM.
-- **One agent that can't be woken no longer keeps the others from answering (GW-I-470).** When a channel's agent had a
-  full workspace, for example, the agents after it in the channel were never woken by a post, agents in other channels
-  could miss a wake as well, and in an agent team the helpers waited behind their lead. Now each agent is woken for
-  itself, and the one that couldn't be is as soon as it can.
-- **A message starts its agent even when its sender's connection drops as it is stored (GW-I-467).** If a tab was closed
-  or a phone lost its network in just that moment, the message stood in the task and its agent never started, until the
-  next message there or a restart of the gateway; the task also kept one of the places for running agents. It took a
-  moment to hit: milliseconds, longer on a busy disk. Now the gateway finds such work within a second and starts it.
-  Messages to an agent that was already running arrived before too.
-- **When one task can't answer another, you hear of it (GW-I-471, GW-U-262).** Two of your tasks may send each other
-  three messages in a row without you, and a task has a limit for each hour. When an answer was refused for one of
-  these, the task that had asked waited for it and said nothing more, however long. It is now told that no answer comes
-  and why, so it tells you what it has and what is missing. The refusal itself says which task has used up its hour.
-- **A sandbox that reconnects while the gateway is still storing its last step no longer reconnects twice
-  (GW-I-430).** If the sandbox's connection came back while the gateway was still storing a step the agent had sent on
-  the old one, the new connection could be told that step wasn't stored yet. The sandbox sent it again, the gateway
-  refused the copy, and the sandbox reconnected once more, with a misleading error in the gateway's log. Now the
-  gateway accepts a copy identical to the step it stored, without showing it on the open pages a second time; a
-  different step under the same number is still refused.
-- **An agent is told which model it runs on (CORE-U-098, PROMPT-U-032).** Nothing the agent read named its model, so
-  when asked it guessed, and could answer with another vendor's name. Now each call to a model ends its instructions
-  with one line that names the model and the route, as the administrator wrote them, and nothing else about the route.
-  When a task falls back to another route, the line names that one.
-- **An agent that has sent its task messages for the hour is told when it may send again (TOOL-U-170, RT-I-082).** Past
-  `[tasks] task_messages_per_hour`, `send_to_task` was refused without saying how long the limit lasts. Now the agent
-  is told that nothing was sent and in about how many minutes to try again.
-- **A channel you were taken out of says so (WEB-U-635, WEB-E2E-190).** Its open page went on looking as if it were
-  live, and tried to follow it again every 5 seconds without a word. Now it says that the channel isn't there for you,
-  and follows it again if you are added back. While the gateway can't be reached, the page and what you are writing
-  stay; a channel or a task that you were told isn't there for you doesn't come back for that.
+- **A message whose environment couldn't start stands in one place (WEB-U-637, WEB-E2E-193).** It stood in the
+  conversation, in the bar over the message box and in the box itself, each with its own way to send it, and sent from
+  the box it was still listed as not sent, so it could go twice. Now it is in the conversation, whole and with its files,
+  with why it wasn't sent, what to do next, Send again and Dismiss, also after a reload and in another tab. If you had
+  left the page, the notice says the same and leads there. Sent again, it goes once, and it stays there while it is
+  refused, as when its decision engine is switched off. Once a later run has started, it moves to the bar.
+- **A channel you were taken out of says so (WEB-U-635, WEB-E2E-190).** Its open page went on looking as if it were live, and tried
+  to follow it again every 5 seconds without a word. Now it says that the channel isn't there for you, and follows it
+  again if you are added back. While the gateway can't be reached, the page and what you are writing stay; a channel or a
+  task that you were told isn't there for you doesn't come back for that.
 - **The desktop panel leads to sign-in when your session has ended (WEB-U-636).** It said it was reconnecting until
   another part of the page noticed.
+- **What you ask for goes on when you leave the page (WEB-U-625, WEB-E2E-186).** The app cancelled a request when its
+  page was left before the gateway had answered. Send a message and open another task at once, and the message was
+  neither in the task nor in the box; press Stop and leave, and the agent went on; leave New task too early, and an
+  empty task stayed. Now everything you asked for goes on: messages, Stop, Send now, New task with its files, sharing,
+  renaming and the settings. A message, Stop and Send now also go through when you reload the page or close the tab
+  (a message of up to about 8,000 characters); a new task needs the tab until it has opened. If a Stop or Send now
+  fails after you left, a notice on the page you are on says so and leads back to the task.
+- **A message that can't be sent after you left the page isn't lost (WEB-U-626, WEB-E2E-186).** It is back in its message
+  box, before anything you have written there meanwhile, and a notice on the page you are on says so. When the
+  connection was lost, the app first asks again by itself, as the same message.
 - **An existing task opens at its end, without its history scrolling by (WEB-U-580, WEB-E2E-167).** A task page
   receives a task's history a part at a time, and it showed each part as it came, so opening a long task ran its
   content from the beginning to the end; touching the scroll wheel meanwhile could stop it part-way, with "Jump to
@@ -84,138 +77,85 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   within seconds of the server's return. A message sent meanwhile says that the connection was lost and to retry, no
   longer that the gateway refused it. A task or a channel that was deleted, or that the reader may no longer see,
   still says so.
+- **A settings form being filled in stays while the server can't be reached (WEB-U-624, WEB-E2E-185).** Going to
+  another window for a key or an address and coming back while the gateway restarted, or while the line was down, put
+  "could not be loaded" in the place of the whole form: a model, an agent profile, an environment, a shared key, a
+  connector, a decision engine, a site or a limit, with everything typed lost. The form now stays, and so do the boxes of
+  who may use a shared key, and the question before an environment or an agent profile is deleted, which used to come
+  back by itself later. A list with nothing open still says that it couldn't be read, with Try again.
 - **In Safari, a dropped connection no longer breaks an open task or hides a channel's message (WEB-U-620,
   WEB-E2E-182).** When the connection dropped while something was arriving, for example as a phone left the Wi-Fi,
   Safari joined the half it had to the first thing that came after it was back. An open task then said "The transcript
   contains an invalid event. Reload to retry." and no longer followed its agent, and a channel left out somebody's
   message until the page was reloaded. The page now fetches what was cut off again, by itself.
-- **A stopped watcher is said where it happened (WEB-U-630, WEB-E2E-189).** After an answer, "Watcher w1 was stopped
-  with Stop watchers." stood above that answer, as if it had come before it. It now stands below it, as does a watcher
-  that ended by itself once the answer was there.
+- **One agent that can't be woken no longer keeps the others from answering (GW-I-470).** When a channel's agent had a
+  full workspace, for example, the agents after it in the channel were never woken by a post, agents in other channels
+  could miss a wake as well, and in an agent team the helpers waited behind their lead. Now each agent is woken for
+  itself, and the one that couldn't be is as soon as it can.
+- **A stopped watcher is said where it happened (WEB-U-630, WEB-E2E-189).** After an answer, "Watcher w1 was stopped with Stop watchers." stood above that answer,
+  as if it had come before it. It now stands below it, as does a watcher that ended by itself once the answer was there.
+- **Settings › Environments says by itself when an environment is ready for microVMs (WEB-U-631).** After an upgrade the gateway builds the microVM file systems as it starts. A page
+  opened a moment before went on saying "Not ready for microVMs yet" until it was reloaded, and offered to build what was already built. It now looks again every 10 seconds while one waits.
+- **The choice of where tasks run stays while the server can't be reached (WEB-U-633).** Settings › Environments reads that choice again every few seconds while a microVM file system
+  waits or is being built. If the gateway couldn't answer once, as while it restarts, a choice not yet saved was gone, and Save's question with it. Both now stay.
+- **When the server no longer answers, the app says so and offers a reload (WEB-U-629, WEB-E2E-188).** A browser that stops trusting a server, for example because its self-made
+  certificate was replaced, fails every request of a page that is still open. The page said "The server could not be reached. Please try again.", and Try again changed nothing: a browser
+  shows such a problem only when the page itself is loaded. After 8 seconds without any answer the app now says so once, with **Reload the page**; a message not yet sent is still there
+  afterwards. The notice goes by itself when the server answers again.
+- **What an administrator saves in Settings is in force within seconds, always (GW-I-469).** If the page was closed or the
+  database was too slow at the very moment of saving, a removed website or model, or any other setting, was stored and
+  shown as changed while agents went on with the old one, until another setting was saved or the gateway restarted. Now
+  the gateway compares the stored settings with those in force every 5 seconds and puts a missed change into effect.
+- **A message starts its agent even when its sender's connection drops as it is stored (GW-I-467).** If a tab was closed
+  or a phone lost its network in just that moment, the message stood in the task and its agent never started, until the
+  next message there or a restart of the gateway; the task also kept one of the places for running agents. It took a
+  moment to hit: milliseconds, longer on a busy disk. Now the gateway finds such work within a second and starts it.
+  Messages to an agent that was already running arrived before too.
+- **When one task can't answer another, you hear of it (GW-I-471, GW-U-262).** Two of your tasks may send each other
+  three messages in a row without you, and a task has a limit for each hour. When an answer was refused for one of
+  these, the task that had asked waited for it and said nothing more, however long. It is now told that no answer comes
+  and why, so it tells you what it has and what is missing. The refusal itself says which task has used up its hour.
+- **An agent team's messages are read again after a short fault (WEB-U-640).** The lead's page read its team and the
+  team's messages once. If that one read failed, for example because the connection dropped for a moment, an ended
+  team's page said "The team's messages couldn't be read." until someone pressed Try again. While a team still ran, a
+  read that kept failing was sent again and again without a pause. Now the page tries up to four times more, waiting a
+  little longer each time, and says so from the second failure on. Try again reads at once.
+  Messages that are already there stay while a later read fails; they were all taken away before.
+- **Running watchers and waiting messages don't go missing after a short fault (WEB-U-641).** If the page couldn't read
+  them once, it showed none until something changed again, without a word. The Watching line, with Stop watchers, could
+  go away while the watchers ran on. Now the page tries up to four times more, and keeps showing what it last read.
 - **A PDF opened wide while it still draws no longer says that it couldn't be loaded (WEB-U-639, WEB-E2E-194).** Expand,
   Full width or the divider draws a PDF's pages again at the new width. When that came while the pages were still being
   drawn, or just after, the Files panel could show "This PDF couldn't be loaded. Download it to open it." until the file
   was opened again, although nothing was wrong with it. Now the new drawing waits for the one before to let go,
   at most 5 seconds.
-- **A part of the app that couldn't load comes back when you try again (WEB-U-618, WEB-U-619, WEB-E2E-181).** If the
-  connection dropped just as a part of the app was loading, that part stayed away until you reloaded the page: Try
-  again showed "This panel could not be displayed." however often you pressed it. On a phone, pressing the menu at
-  such a moment took the whole page away, and the text you had typed with it. Now Try again really asks again, and a
-  menu or a question that can't open says so in a notice and leaves the page, and your text, as they were. A message
-  that couldn't be sent no longer reads "Not sent. ." for a moment. On a phone, a notice's words are no longer cut
-  short.
-- **A settings form being filled in stays while the server can't be reached (WEB-U-624, WEB-E2E-185).** Going to
-  another window for a key or an address and coming back while the gateway restarted, or while the line was down, put
-  "could not be loaded" in the place of the whole form: a model, an agent profile, an environment, a shared key, a
-  connector, a decision engine, a site or a limit, with everything typed lost. The form now stays, and so do the boxes
-  of who may use a shared key, and the question before an environment or an agent profile is deleted, which used to
-  come back by itself later. A list with nothing open still says that it couldn't be read, with Try again.
-- **Settings › Environments says by itself when an environment is ready for microVMs (WEB-U-631).** After an upgrade
-  the gateway builds the microVM file systems as it starts. A page opened a moment before went on saying "Not ready
-  for microVMs yet" until it was reloaded, and offered to build what was already built. It now looks again every 10
-  seconds while one waits.
-- **The choice of where tasks run stays while the server can't be reached (WEB-U-633).** Settings › Environments reads
-  that choice again every few seconds while a microVM file system waits or is being built. If the gateway couldn't
-  answer once, as while it restarts, a choice not yet saved was gone, and Save's question with it. Both now stay.
-- **Ten translated sentences are whole again (WEB-U-606).** Nine Thai, Tamil and Korean sentences had letters of another
-  language in them, such as a Russian word in Thai, and a Thai one told you to ask a teacher, not the task's owner, to
-  share a task. A test now keeps every language to its own script. The administrator's guide no longer says that an
-  agent profile has rules, which went in an earlier release.
-- **In French, a line no longer starts with a lone ":" or "?" (WEB-U-612).** French puts a space before : ; ! ? and %,
-  and the page could break the line at it, so on a narrow screen the mark stood alone on the next line. About 440
-  French texts now keep each mark beside its word.
-- **Small things on the task and Usage pages read right (WEB-U-614 to WEB-U-616, WEB-E2E-178).** The Usage table's
-  "Share" column was headed "to share", as on a button, in eight languages. Percentages are now written the same way
-  on every page, as each language writes them: "60%" in English, "60 %" in French and Spanish. When an environment
-  couldn't start, the page said so twice in different words, close against the first message; now the red text alone
-  says it, with room around it. A lone "·" no longer stands beside a finished task's title. And on a phone, the
-  details of another person's task, as an administrator sees them, stay inside their card, with each label above its
-  value. In the menu of a channel's agent, "Open task" read like "opened task" in six languages (WEB-U-627).
-- **The admin guide no longer says that people change their own password in the app.** It sent them to their account
-  page, which has no form for it yet. The guide now says that an administrator sets a new password for them from the
-  host, with the command it already gave.
-- **A message whose environment couldn't start stands in one place (WEB-U-637, WEB-E2E-193).** It stood in the
-  conversation, in the bar over the message box and in the box itself, each with its own way to send it, and sent from
-  the box it was still listed as not sent, so it could go twice. Now it is in the conversation, whole and with its
-  files, with why it wasn't sent, what to do next, Send again and Dismiss, also after a reload and in another tab. If
-  you had left the page, the notice says the same and leads there. Sent again, it goes once, and it stays there while
-  it is refused, as when its decision engine is switched off. Once a later run has started, it moves to the bar.
-- **What you ask for goes on when you leave the page (WEB-U-625, WEB-E2E-186).** The app cancelled a request when its
-  page was left before the gateway had answered. Send a message and open another task at once, and the message was
-  neither in the task nor in the box; press Stop and leave, and the agent went on; leave New task too early, and an
-  empty task stayed. Now everything you asked for goes on: messages, Stop, Send now, New task with its files, sharing,
-  renaming and the settings. A message, Stop and Send now also go through when you reload the page or close the tab
-  (a message of up to about 8,000 characters); a new task needs the tab until it has opened. If a Stop or Send now
-  fails after you left, a notice on the page you are on says so and leads back to the task.
-- **A message that can't be sent after you left the page isn't lost (WEB-U-626, WEB-E2E-186).** It is back in its
-  message box, before anything you have written there meanwhile, and a notice on the page you are on says so. When the
-  connection was lost, the app first asks again by itself, as the same message.
-- **When the server no longer answers, the app says so and offers a reload (WEB-U-629, WEB-E2E-188).** A browser that
-  stops trusting a server, for example because its self-made certificate was replaced, fails every request of a page
-  that is still open. The page said "The server could not be reached. Please try again.", and Try again changed
-  nothing: a browser shows such a problem only when the page itself is loaded. After 8 seconds without any answer the
-  app now says so once, with **Reload the page**; a message not yet sent is still there afterwards. The notice goes by
-  itself when the server answers again.
-- **The message box stays focused when you send while the agent works (WEB-U-579, WEB-E2E-165).** After you sent a
-  message with Enter or **Send after this** while a run was going, the box lost the keyboard's focus, so you had to
-  click back into it to type the next one. Now it keeps the focus while the message is sent, looking unavailable for
-  that moment, and you can type on as soon as it's gone. The same holds while the box waits for anything else: a task
-  waiting for a free slot, starting, or working with no messages held; the box keeps the focus, says why it takes no
-  text, and takes it again once the wait ends, also when a new task's first message, sent from New task, waits on the
-  task's page. The "+" button, **Send now** and a file's remove button keep their focus the same way. If you move
-  elsewhere meanwhile, the box waits as before.
-- **What you wrote stays in its message box until you send it (WEB-U-623, WEB-E2E-184).** Opening another task, the
-  browser's Back button or a reload emptied the box without a word. Now the text is there when you come back, in a
-  task, on New task and in a channel. It is kept in that browser tab only, for up to 12 hours; it goes when you send
-  it, empty the box, choose New task again on New task, delete the task or sign out. Attached files aren't kept, and
-  the box says so.
-- **What you were writing is back after you sign in again (WEB-E2E-173, WEB-U-607, WEB-U-608).** When your session
-  ended while you wrote a message, the page went to sign-in and the text was lost; a message you had just sent could
-  look sent when it wasn't. Now the text is back in the same box, in a task, on New task, in a channel and in a
-  thread. It is kept in that browser tab only, for up to 12 hours; Sign out removes it, and another person who signs
-  in there never sees it. Attached files aren't kept, and the box says so.
-- **A message you send while a working task is still loading shows at once (WEB-U-610, WEB-E2E-175).** On a slow
-  connection the box emptied and the message was nowhere on the page until the task's history had loaded, so it looked
-  lost and people could send it twice. It had been accepted. Now it's listed right away above the box as "Sends when
-  the agent finishes".
-- **A message that waits for the agent can be read, on a phone and in every language (WEB-E2E-177, WEB-U-613).** It
-  shared one line with the words that say what it waits for and its buttons, so on a narrow screen you saw "Send…" or,
-  in Tamil and French, nothing of it, and Cancel ran past the edge of the box; in Tamil even a wide screen showed one
-  letter. Now a phone gives the message its own two lines with the buttons below, and wider screens always show how it
-  begins. Several waiting messages scroll in their own place, so they no longer push the page's header and the box
-  away. The list goes to the message you just sent.
-- **What an administrator saves in Settings is in force within seconds, always (GW-I-469).** If the page was closed or
-  the database was too slow at the very moment of saving, a removed website or model, or any other setting, was stored
-  and shown as changed while agents went on with the old one, until another setting was saved or the gateway
-  restarted. Now the gateway compares the stored settings with those in force every 5 seconds and puts a missed change
-  into effect.
 - **Taking a workspace away from someone stops their tasks on it (GW-I-461, CORE-U-099).** When an owner removed a
   person from a workspace, or lowered them from "Can edit" to "Can view", the tasks that person already had there went
   on: a run kept reading and changing the owner's files, and so did their next message, a watcher, a message from
   another task, or a channel. Now a run that is going is stopped within seconds, what waits is withdrawn, and a new
   message is refused until the workspace is shared with them for editing again; nothing from before goes out then. The
-  gateway writes none of their files into the workspace either. Tasks that an earlier release left running are stopped
-  when the gateway starts. A file being written at that moment may be left half written. The API answers a refused
-  message with 403 `workspace_edit_required` and gives the same code as `cannot_run` on the task. In microVMs, someone
-  with "Can view" is told with 409 `workspace_editor_needed` when no editor's sandbox is running to read the files.
-- **Disabling someone's account stops their agents too (GW-I-444).** Disabling signed the person out, revoked their
-  API tokens and stopped their agent teams, but a task that was working went on, a watcher or another task could still
-  wake one, and a channel could still start their agent. Now every run of theirs is stopped within seconds, whatever
-  waited is withdrawn, and nothing of theirs runs until they are enabled again and something new is written; a message
-  sent at the very moment they are disabled may still start a sandbox, which runs nothing and is gone within seconds.
-  Their tasks, files and workspaces stay, and a colleague's task in a shared workspace goes on. The question before
-  Disable says it. Runs that an earlier release left going are stopped when the gateway starts. A file being written
-  at that moment may be left half written.
+  gateway writes none of their files into the workspace either. Tasks that an earlier release left running are stopped when the
+  gateway starts. A file being written at that moment may be left half written. The API answers a refused message with
+  403 `workspace_edit_required` and gives the same code as `cannot_run` on the task. In microVMs, someone with
+  "Can view" is told with 409 `workspace_editor_needed` when no editor's sandbox is running to read the files.
+- **Disabling someone's account stops their agents too (GW-I-444).** Disabling signed the person out, revoked their API
+  tokens and stopped their agent teams, but a task that was working went on, a watcher or another task could still wake
+  one, and a channel could still start their agent. Now every run of theirs is stopped within seconds, whatever waited
+  is withdrawn, and nothing of theirs runs until they are enabled again and something new is written; a message sent at
+  the very moment they are disabled may still start a sandbox, which runs nothing and is gone within seconds. Their
+  tasks, files and
+  workspaces stay, and a colleague's task in a shared workspace goes on. The question before Disable says it. Runs that
+  an earlier release left going are stopped when the gateway starts. A file being written at that moment may be left half written.
 - **A person who is removed from a channel, or leaves it, takes their agents along (GW-I-463, WEB-U-634).** Their
   agents stayed members until now: they were still woken there, and through them the person could still read what was
   posted. Now the agents leave with their person, and a wake that was still waiting goes too, also when one agent is
   removed or the channel ends. To-dos they had taken on and not reported back on are free for others again. The
   questions before Remove and Leave say it. Agents that stayed behind before the upgrade are still there: look through
   your channels' **Members** once, where each agent shows whose it is, and remove those whose person has left.
-- **A to-do for every voting member keeps a place for each of them (GW-I-474).** When someone reported back on it and
-  then left the channel, or was set to Reads only, their report took the place of someone who stayed, who was told
-  that the to-do was taken. Now everyone who votes has their own place. Someone set to Reads only also gives up the
-  to-dos they haven't reported back on, so others can take them; until now such a to-do stayed taken.
+- **A to-do for every voting member keeps a place for each of them (GW-I-474).** When someone reported back on it and then
+  left the channel, or was set to Reads only, their report took the place of someone who stayed, who was told that the
+  to-do was taken. Now everyone who votes has their own place. Someone set to Reads only also gives up the to-dos they
+  haven't reported back on, so others can take them; until now such a to-do stayed taken.
 - **An open page never shows one person's work to the next (WEB-U-657).** When someone signed out and another person
   signed in, in another tab of the same browser, a page that was still open kept the first person's task list and the
   text in its message box. Now such a page loads anew as soon as it learns who is signed in, and the text goes with
@@ -227,6 +167,70 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   stay revoked if the person becomes an administrator again. Links that were left open this way before the upgrade
   stop working as well, and the list no longer shows them as pending. Look through your people once, the administrators
   first, under Settings › People: an account made with such a link before the upgrade stays.
+- **A sandbox that reconnects while the gateway is still storing its last step no longer reconnects twice
+  (GW-I-430).** If the sandbox's connection came back while the gateway was still storing a step the agent had sent on
+  the old one, the new connection could be told that step wasn't stored yet. The sandbox sent it again, the gateway
+  refused the copy, and the sandbox reconnected once more, with a misleading error in the gateway's log. Now the
+  gateway accepts a copy identical to the step it stored, without showing it on the open pages a second time; a
+  different step under the same number is still refused.
+- **The message box stays focused when you send while the agent works (WEB-U-579, WEB-E2E-165).** After you sent a
+  message with Enter or **Send after this** while a run was going, the box lost the keyboard's focus, so you had to
+  click back into it to type the next one. Now it keeps the focus while the message is sent, looking unavailable for
+  that moment, and you can type on as soon as it's gone. The same holds while the box waits for anything else: a task
+  waiting for a free slot, starting, or working with no messages held; the box keeps the focus, says why it takes no
+  text, and takes it again once the wait ends, also when a new task's first message, sent from New task, waits on the
+  task's page. The "+" button, **Send now** and a file's remove button keep their focus the same way. If you move elsewhere meanwhile, the box waits as before.
+- **Ten translated sentences are whole again (WEB-U-606).** Nine Thai, Tamil and Korean sentences had letters of another
+  language in them, such as a Russian word in Thai, and a Thai one told you to ask a teacher, not the task's owner, to
+  share a task. A test now keeps every language to its own script. The administrator's guide no longer says that an
+  agent profile has rules, which went in an earlier release.
+- **What you wrote stays in its message box until you send it (WEB-U-623, WEB-E2E-184).** Opening another task, the
+  browser's Back button or a reload emptied the box without a word. Now the text is there when you come back, in a
+  task, on New task and in a channel. It is kept in that browser tab only, for up to 12 hours; it goes when you send
+  it, empty the box, choose New task again on New task, delete the task or sign out. Attached files aren't kept, and
+  the box says so.
+- **What you were writing is back after you sign in again (WEB-E2E-173, WEB-U-607, WEB-U-608).** When your session ended while you
+  wrote a message, the page went to sign-in and the text was lost; a message you had just sent could look sent when it
+  wasn't. Now the text is back in the same box, in a task, on New task, in a channel and in a thread. It is kept in
+  that browser tab only, for up to 12 hours; Sign out removes it, and another person who signs in there never sees it.
+  Attached files aren't kept, and the box says so.
+- **A message you send while a working task is still loading shows at once (WEB-U-610, WEB-E2E-175).** On a slow
+  connection the box emptied and the message was nowhere on the page until the task's history had loaded, so it looked
+  lost and people could send it twice. It had been accepted. Now it's listed right away above the box as "Sends when
+  the agent finishes".
+- **A message that waits for the agent can be read, on a phone and in every language (WEB-E2E-177, WEB-U-613).** It shared one
+  line with the words that say what it waits for and its buttons, so on a narrow screen you saw "Send…" or, in Tamil and
+  French, nothing of it, and Cancel ran past the edge of the box; in Tamil even a wide screen showed one letter. Now
+  a phone gives the message its own two lines with the buttons below, and wider screens always show how it begins.
+  Several waiting messages scroll in their own place, so they no longer push the page's header and the box away.
+  The list goes to the message you just sent.
+- **In French, a line no longer starts with a lone ":" or "?" (WEB-U-612).** French puts a space before : ; ! ? and %,
+  and the page could break the line at it, so on a narrow screen the mark stood alone on the next line. About 440
+  French texts now keep each mark beside its word.
+- **Small things on the task and Usage pages read right (WEB-U-614 to WEB-U-616, WEB-E2E-178).** The Usage table's
+  "Share" column was headed "to share", as on a button, in eight languages. Percentages are now written the same way
+  on every page, as each language writes them: "60%" in English, "60 %" in French and Spanish. When an environment
+  couldn't start, the page said so twice in different words, close against the first message; now the red text alone
+  says it, with room around it. A lone "·" no longer stands beside a finished task's title. And on a phone, the
+  details of another person's task, as an administrator sees them, stay inside their card, with each label above its
+  value. In the menu of a channel's agent, "Open task" read like "opened task" in six languages (WEB-U-627).
+- **A part of the app that couldn't load comes back when you try again (WEB-U-618, WEB-U-619, WEB-E2E-181).** If the
+  connection dropped just as a part of the app was loading, that part stayed away until you reloaded the page: Try
+  again showed "This panel could not be displayed." however often you pressed it. On a phone, pressing the menu at
+  such a moment took the whole page away, and the text you had typed with it. Now Try again really asks again, and a
+  menu or a question that can't open says so in a notice and leaves the page, and your text, as they were. A message
+  that couldn't be sent no longer reads "Not sent. ." for a moment. On a phone, a notice's words are no longer cut
+  short.
+- **An agent is told which model it runs on (CORE-U-098, PROMPT-U-032).** Nothing the agent read named its model, so
+  when asked it guessed, and could answer with another vendor's name. Now each call to a model ends its instructions
+  with one line that names the model and the route, as the administrator wrote them, and nothing else about the route.
+  When a task falls back to another route, the line names that one.
+- **An agent that has sent its task messages for the hour is told when it may send again (TOOL-U-170, RT-I-082).** Past
+  `[tasks] task_messages_per_hour`, `send_to_task` was refused without saying how long the limit lasts. Now the agent
+  is told that nothing was sent and in about how many minutes to try again.
+- **The admin guide no longer says that people change their own password in the app.** It sent them to their account
+  page, which has no form for it yet. The guide now says that an administrator sets a new password for them from the
+  host, with the command it already gave.
 
 ## 18.5.0 (17 December 2026)
 

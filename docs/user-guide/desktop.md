@@ -1,6 +1,6 @@
 # The desktop
 
-<!-- Tests: WEB-U-241, WEB-U-242, WEB-U-243, WEB-U-244, WEB-U-245, WEB-U-246, WEB-U-247, WEB-U-248, WEB-U-259, WEB-E2E-037. -->
+<!-- Tests: WEB-U-241, WEB-U-242, WEB-U-243, WEB-U-244, WEB-U-245, WEB-U-246, WEB-U-247, WEB-U-248, WEB-U-259, WEB-E2E-037, GW-I-498, GW-I-499. -->
 Some work can only be done on a screen: a form that works only in a real browser window, a site you need to sign in to,
 or an application with no command line. For this kind of work, a task can run on a desktop. This is a screen with a
 browser, a terminal, a file manager and an office suite. The agent looks at the screen and clicks, types and scrolls on
@@ -64,6 +64,14 @@ the agent carry on." The transcript notes each change, for example "You took ove
 the desktop." and how long you had control before you handed it back. It never records what you typed. Only one tab
 has control at a time; the others say "Another tab of yours has control. Hand back there, or close that tab."
 
+Control is yours for as long as you need it: it lasts until you hand back or close the page with the desktop's screen.
+Nothing ends it by itself, however long you take: the desktop doesn't stop as idle, at the installation's time limit or
+to make room for another Desktop task while you have control. Only a change of your access to the task, or a restart
+of the server, takes it back sooner. Another task on the same workspace doesn't take the workspace from it either:
+its work waits until you hand back. Once you hand back, the desktop counts as idle from that moment, not from the end
+of the agent's last run, so it doesn't stop just as you give it back. If it went past the installation's time limit
+while you had control, it stops soon after you hand back.
+
 You can paste into the desktop while you have control, such as an address or a password from your
 own password manager. Nothing is copied out of it: what you copy on the desktop stays there.
 
@@ -78,9 +86,9 @@ message. A sign-in lasts while the task's desktop keeps running, as the panel sa
 here lasts while this desktop keeps running, until someone clears its sign-ins." When a run ends, or you stop it, the
 browser stays as the agent left it, with its pages open and anything it started still playing, so you can look at
 the result or take over from there. The desktop stops after sitting idle for a while, when its place is needed for a
-waiting Desktop task, or at the installation's time limit, and its sign-ins go with it; to hold it longer, keep the
-sign-in (see [Keep the sign-in for this task](#keep-the-sign-in-for-this-task)). A new environment, another task on
-the same workspace, and anyone you share the workspace with all start signed out.
+waiting Desktop task, or at the installation's time limit (never while you have control), and its sign-ins go with
+it; to hold it longer, keep the sign-in (see [Keep the sign-in for this task](#keep-the-sign-in-for-this-task)). A
+new environment, another task on the same workspace, and anyone you share the workspace with all start signed out.
 
 To end a sign-in at once, open the panel's ⋯ menu and choose **Clear the browser's sign-ins**, then **Clear sign-ins**
 to confirm. This empties the desktop browser's sign-ins, cookies and site data. It doesn't sign you out of applications
