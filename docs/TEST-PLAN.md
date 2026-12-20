@@ -2351,7 +2351,9 @@ TQA_DOCKER_TESTS=1 python3 deploy/tests/upgrade_check.py --case 016 --output "$r
 ```
 
 The test tags the candidate commit as v18.5.1 only in a temporary clone. It installs from the earlier
-tag and checks the real released images. Case 013 changes only the new gateway's default command so
+tag and checks the real released images. Compare the ordered `RootFS.Layers` of the running gateway
+and web images with the source images. The private registry can change image IDs. The upgrade itself
+still checks the exact local IDs after pulling. Case 013 changes only the new gateway's default command so
 configuration validation succeeds and startup fails. Case 016 routes the actual dump output to the
 kernel's full device during capture. It requires `/dev/full`. The disk can stay in use by other tests.
 A separate unit test keeps the backup disk full during compensation. Step 3 exercises the automatic

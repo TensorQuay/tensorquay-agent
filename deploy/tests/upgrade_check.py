@@ -1,6 +1,7 @@
 """Real-engine checks for step 3. Use a dedicated engine with both releases already pulled."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -162,6 +163,18 @@ exec "$REAL_DOCKER" "$@"
     env["PATH"] = str(check.scratch) + os.pathsep + env["PATH"]
 
 
+def check_image(service, actual, expected):
+    # A registry round trip can change the local ID with Docker's containerd image store.
+    def layers(reference):
+        result = run(["docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", reference])
+        values = json.loads(result.stdout)
+        require(isinstance(values, list) and values and all(isinstance(v, str) and v for v in values),
+                service + " image layers unavailable")
+        return values
+
+    require(layers(actual) == layers(expected), service + " image layers mismatch")
+
+
 def exercise(check, case):
     check.version = OLD
     registry = check.mirror()
@@ -206,7 +219,7 @@ def exercise(check, case):
         cid = container("com.docker.compose.project=" + check.name, "com.docker.compose.service=" + service)
         key = ("TQA_NEW_" if running == NEW else "TQA_") + service.upper() + "_IMAGE"
         actual = run(["docker", "inspect", "--format", "{{.Image}}", cid]).stdout.strip()
-        require(actual == fixture.image_id(os.environ[key]), service + " image mismatch")
+        check_image(service, actual, os.environ[key])
     verify(check, session, saved, case == "010")
     check.say("History, existing login, file, setting, credential, old and new turns and readiness verified")
 
