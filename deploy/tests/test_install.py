@@ -162,6 +162,12 @@ class FakeSystem:
             return self.test_model + "\n"
         if args[:2] in (["docker", "pull"], ["docker", "start"]):
             return ""
+        if args[:3] in (["docker", "ps", "-a"], ["docker", "volume", "ls"]) or args[3:] == ["--format", getattr(
+                install, "PROJECT_NETWORKS_FORMAT", None)]:  # INST-U-010: this computer's installations, if any
+            listed = getattr(self, "listings", {}).get(args[1], "")
+            if isinstance(listed, Exception):
+                raise listed
+            return listed
         # A command a real host would answer in its own way: the fake must know it, never answer it blindly.
         raise AssertionError("a command the scripted host doesn't know: {}".format(args))
 
@@ -682,7 +688,9 @@ class FilesAsTheGuideMakesThem(Case):
         code, out, system = self.run_installer(self.yes("--dry-run"))
         self.assertEqual(code, 0, out.text)
         self.assert_nothing_written()
-        self.assertFalse(any(command[:2] != ["docker", "info"] and "stat" not in command
+        # It asks and checks: Docker's own lists (INST-U-010's name check) are read, nothing is changed.
+        listings = (["docker", "ps", "-a"], ["docker", "volume", "ls"], ["docker", "network", "ls"])
+        self.assertFalse(any(command[:2] != ["docker", "info"] and "stat" not in command and command[:3] not in listings
                              for command in system.commands), system.commands)
         for name in ("install.key", "secrets.toml", "models.toml", "gateway.toml", "compose.env"):
             self.assertIn(name, out.text)
