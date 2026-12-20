@@ -116,6 +116,27 @@ class Start(unittest.TestCase):
                 self.assertEqual(len(self.clock.asked), int(interactive))
                 self.assertFalse(self.seen)
 
+    def test_inst_u_038_compose_replaces_containers_between_polls(self):
+        self.clock.ready_at = 4
+        self.clock.poll = lambda: None if self.clock.time < 4 else 0
+        stable = self.clock.services
+        def replacing(project, timeout):
+            if self.clock.time == 0:
+                raise Refused("two containers temporarily have the same service label")
+            if self.clock.time == 2:
+                raise StepFailed("old container vanished between list and inspect")
+            return stable(project, timeout)
+        self.clock.services = replacing
+        self.attempt()
+        self.assertFalse(self.clock.terminate_called)
+        self.assertEqual(self.clock.calls, [0, 2, 4])
+        self.assertEqual(self.seen, [4])
+        self.assertEqual(len(self.clock.starts), 1)
+        self.clock.time = 0
+        self.clock.poll = lambda: 0
+        with self.assertRaises(Refused):
+            self.attempt()
+
     def test_inst_u_038_gateway_exited(self):
         self.clock.running = False
         self.clock.status = 1
