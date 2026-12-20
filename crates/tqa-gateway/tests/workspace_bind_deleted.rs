@@ -1,7 +1,7 @@
 //! GW-I-535: a task created on a workspace while that workspace is deleted (by its person, or by retention) is never
 //! left active on the deleted workspace. GW-I-536: of two deletes of one workspace at once, the second finds it gone.
 //! Each case holds the delete between its checks and its commit with a lock on the workspace's share, which the delete
-//! removes last.
+//! removes last. GW-I-538: retention's sweep that comes to wait for a task being made on the workspace sees that task.
 #[path = "support/same_instant.rs"]
 mod same_instant;
 #[path = "support/fixture.rs"]
@@ -209,6 +209,98 @@ async fn gw_i_536_the_second_of_two_deletes_at_once_finds_the_workspace_gone(
         .fetch_one(&f.pool)
         .await?;
         assert_eq!(audited, 1, "the workspace's delete is audited once");
+        Ok(())
+    }))
+    .await
+}
+
+/// Retention's sweep of the workspace: whichever of its statements waits for the workspace's row.
+const SWEEP: [&str; 2] = [
+    "%UPDATE workspaces w SET state='deleted', updated_at=%",
+    "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE",
+];
+
+/// A pool of the test's own, beside the gateway's: the hold and the looks at what waits must not take the connections
+/// the requests and the gateway's sweeps wait in.
+async fn side_pool(f: &Fixture) -> Result<PgPool, Error> {
+    Ok(sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with((*f.pool.connect_options()).clone())
+        .await?)
+}
+
+/// Waits until a statement like one of `patterns` waits for a lock.
+async fn until_one_waits(side: &PgPool, patterns: &[&str]) -> Result<(), Error> {
+    let started = std::time::Instant::now();
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
+         AND wait_event_type = 'Lock' AND query LIKE ANY ($1))",
+    )
+    .bind(patterns)
+    .fetch_one(side)
+    .await?
+    {
+        if started.elapsed() > std::time::Duration::from_secs(30) {
+            return Err(
+                format!("no statement like one of {patterns:?} came to wait for a lock").into(),
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    Ok(())
+}
+
+// TEST: GW-I-538
+/// The task first, retention second: the task's request holds the workspace's row and has stored its task, not yet
+/// committed; retention's sweep comes to wait for the row. Once the task commits, retention must see it: the workspace
+/// stays, with its files, and the task with it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_538_retention_after_a_task_made_on_the_workspace_leaves_it(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(pool, None, "[workspaces]\nretention_days=30\n", async |f| {
+        let (person, cookie) = f.admin().await?;
+        let workspace = shared_workspace(f, &cookie, person.id).await?;
+        let files = f.config_storage_root().join("workspaces").join(workspace.to_string());
+        assert!(files.exists(), "the workspace's files are there to begin with");
+        sqlx::query("UPDATE workspaces SET last_used_at = CURRENT_TIMESTAMP - make_interval(days => 31) WHERE id = $1")
+            .bind(workspace)
+            .execute(&f.pool)
+            .await?;
+        // The task's request is held at its last write, its answer under its key: after its workspace's row and its
+        // task, before its commit.
+        let key = "gw-i-538-second-table";
+        let side = side_pool(f).await?;
+        let mut held = side.begin().await?;
+        sqlx::query(
+            "INSERT INTO idempotency (key, user_id, route, response_status, response_body) VALUES ($1, $2, 'held', 200, '{}')",
+        )
+        .bind(key)
+        .bind(person.id)
+        .execute(&mut *held)
+        .await?;
+        let created = async {
+            let body = json!({"title": "Second table", "model_route": "local", "workspace_id": workspace});
+            support::call(f, Method::POST, "/api/v1/conversations", &cookie, (Some(body), Some(key))).await
+        };
+        let swept = async {
+            until_this_waits(&side, "%INSERT INTO idempotency%").await?;
+            Ok::<_, Error>(f.gateway.workspace_retention_now().await?)
+        };
+        let release = async {
+            until_one_waits(&side, &SWEEP).await?;
+            held.rollback().await?;
+            Ok::<_, Error>(())
+        };
+        let (created, swept, release) = tokio::join!(created, swept, release);
+        release?;
+        let (created, swept) = (created?, swept?);
+        assert_eq!(created.0, 201, "the task: {}", created.1);
+        assert_eq!(swept, 0, "retention deleted a workspace with an active task");
+        assert_eq!(state_of(&f.pool, workspace).await?, "ready");
+        assert_eq!(active_tasks(&f.pool, workspace).await?, 1);
+        assert!(files.exists(), "the workspace's files are gone");
         Ok(())
     }))
     .await
