@@ -108,6 +108,9 @@ async fn gw_i_535_a_task_made_while_its_workspace_is_deleted_is_refused(
     pool: PgPool,
 ) -> TestResult {
     Box::pin(support::run(pool, async |f| {
+        // The delete wakes the purge, which removes a deleted workspace with no task at once: held, so its state can
+        // be read.
+        f.gateway.purge_hold(true);
         let (person, cookie) = f.admin().await?;
         let workspace = shared_workspace(f, &cookie, person.id).await?;
         let held = hold_share(&f.pool, workspace).await?;
@@ -144,6 +147,9 @@ async fn gw_i_535_a_task_made_while_retention_deletes_its_workspace_is_refused(
     pool: PgPool,
 ) -> TestResult {
     Box::pin(support::run_configured(pool, None, "[workspaces]\nretention_days=30\n", async |f| {
+        // Retention's delete wakes the purge, which removes a deleted workspace with no task at once: held, so its
+        // state can be read.
+        f.gateway.purge_hold(true);
         let (person, cookie) = f.admin().await?;
         let workspace = shared_workspace(f, &cookie, person.id).await?;
         sqlx::query("UPDATE workspaces SET last_used_at = CURRENT_TIMESTAMP - make_interval(days => 31) WHERE id = $1")
