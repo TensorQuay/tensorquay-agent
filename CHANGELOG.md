@@ -16,6 +16,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
   of one brought back, now takes the task before its workspace, as a message does.
+- **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
+  person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
+  workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
+- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
+  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
+- **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
+  that reached an unused workspace while a new task was being made on it could delete the workspace and its files
+  anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
+- **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
+  helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
+  their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
 
 ## 18.5.1 (20 December 2026)
 

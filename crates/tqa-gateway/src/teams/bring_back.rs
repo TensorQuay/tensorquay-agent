@@ -310,7 +310,9 @@ async fn narrow_profile(
 }
 
 /// Deletes a brought-back helper's old copy once its fresh one is made: the purge takes its files. Only a copy no
-/// active task still works in.
+/// active task still works in. Its row first, in a statement of its own, so that the next sees a task made on it
+/// meanwhile: that task holds the row until its commit, and an update that only waited for it would go on with what it
+/// read before (GW-I-540).
 ///
 /// # Errors
 /// Storage failure.
@@ -318,12 +320,17 @@ pub(crate) async fn delete_old_copy(
     state: &crate::app::State,
     old: Uuid,
 ) -> Result<(), GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query!("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", old)
+        .fetch_optional(&mut *transaction)
+        .await?;
     sqlx::query!(
         "UPDATE workspaces SET state = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND state <> 'deleted' \
          AND NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id = $1 AND state = 'active')",
         old
     )
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(())
 }
