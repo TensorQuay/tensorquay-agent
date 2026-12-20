@@ -748,6 +748,7 @@ before it removes anything.
    tqa_check() {
      TQA_GATEWAY= TQA_INSTALL_DIR= TQA_SANDBOXES=
      gateway=$(docker ps -aq --filter "label=com.docker.compose.project=$TQA_NAME" --filter label=com.docker.compose.service=gateway)
+     [ -n "$gateway" ] || { tqa_stop "No gateway of an installation named $TQA_NAME"; return 1; }
      env_file=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' "$gateway") || { tqa_stop "No gateway of an installation named $TQA_NAME"; return 1; }
      case "$env_file" in /?*/*) ;; *) tqa_stop "The gateway names no single folder ($env_file)"; return 1 ;; esac
      case "$env_file" in *,*) tqa_stop "The gateway names more than one file"; return 1 ;; esac
