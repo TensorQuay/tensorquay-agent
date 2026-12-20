@@ -5,6 +5,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Fixed
+
+- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
+  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
+  message. After a second one of the two was refused with `store_unavailable` (503). The start now takes the task before
+  its workspace, as a message does.
+
 ## 18.5.1 (20 December 2026)
 
 A fix release: a Desktop you take over stays yours until you hand it back, and taking access away stops that person's

@@ -376,6 +376,15 @@ async fn copy_directory(state: &State, copy: Uuid) -> Result<(), GatewayError> {
     Ok(())
 }
 
+/// Takes the lead's row before its workspace, as a message to the lead does: the copy holds the workspace, which that
+/// message wants after the row. The other way round each would wait for the other, and one was refused (GW-I-533).
+async fn hold_lead(connection: &mut sqlx::PgConnection, lead: Uuid) -> Result<(), GatewayError> {
+    sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", lead)
+        .fetch_optional(connection)
+        .await?;
+    Ok(())
+}
+
 /// `POST /runtime/teams/members` (`start_member`, slice 2): the run's conversation starts a member and leads from
 /// then on. In one transaction: the member task (the lead's settings, or a profile narrowed to them), its workspace (an
 /// own copy, or the lead's), the team with its first member, the member cap, and the brief stored as an `assign` to
@@ -416,6 +425,7 @@ pub(crate) async fn start(
         if let Some((status, body)) = keyed.begin(&state, &mut transaction).await? {
             return Ok(((status, Json(body)), (None, None)));
         }
+        hold_lead(&mut transaction, leader).await?;
         // The person's row before the team's, and refused once they are off (GW-I-444).
         crate::workspaces::may_run::hold(&mut transaction, leader).await?;
         let started =
