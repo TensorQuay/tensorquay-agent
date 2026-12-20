@@ -76,9 +76,10 @@ pub(crate) async fn block(
         return Ok(None);
     };
     // A Desktop whose screen a person holds never hands its workspace over to another task: only the person ends a
-    // Take over (ADR-0039 section 6, amended 19 Dec 2026; GW-I-499). A lapsed lease still does: its holder is dead.
-    // The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
-    let screen_held = !held.expired && holder_screen_held(held.holder);
+    // Take over (ADR-0039 section 6, amended 19 Dec 2026; GW-I-499), whatever its lease says: only a run sends
+    // heartbeats, so a Desktop with none has a lapsed lease soon, and it isn't dead: the hold ends with its sandbox's
+    // bridge. The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
+    let screen_held = holder_screen_held(held.holder);
     Ok(Some(Block {
         holder: held.holder,
         handoff: !screen_held
@@ -386,7 +387,7 @@ pub(crate) async fn take(
     Ok(())
 }
 
-/// Renews the holder's lease on a heartbeat of its run.
+/// Renews the holder's lease: on a heartbeat of its run, and while a person holds its screen (GW-I-499).
 ///
 /// # Errors
 /// A store failure.

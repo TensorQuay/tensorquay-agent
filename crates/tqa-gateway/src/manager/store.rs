@@ -196,6 +196,26 @@ impl SandboxManager {
         id: &ConversationId,
         idle: Option<&super::idle::Idle>,
     ) -> Result<bool, GatewayError> {
+        self.close_when(id, idle, false).await
+    }
+
+    /// As [`Self::mark_closing`] for an idle sandbox at its lifetime: it takes no new work, so what is queued waits for
+    /// its replacement and doesn't keep it. With that as a reason to stay, a message sent during a Take over was never
+    /// delivered and the sandbox never retired (GW-I-498).
+    pub(super) async fn mark_past_lifetime(
+        &self,
+        id: &ConversationId,
+        idle: &super::idle::Idle,
+    ) -> Result<bool, GatewayError> {
+        self.close_when(id, Some(idle), true).await
+    }
+
+    async fn close_when(
+        &self,
+        id: &ConversationId,
+        idle: Option<&super::idle::Idle>,
+        queued_waits: bool,
+    ) -> Result<bool, GatewayError> {
         let id = crate::conversations::uuid(id)?;
         let action = idle.and_then(|idle| idle.action);
         let sequence = idle
@@ -207,7 +227,7 @@ impl SandboxManager {
             // invalidates this idle observation before retirement can close admission.
             sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id).fetch_one(&mut *tx).await?;
             crate::db::queue(&mut tx, crate::db::Queue::Key(74_271_012)).await?;
-            let row=sqlx::query!("UPDATE sandbox_instances SET phase='destroying',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (last_action_at=$2 AND $3=COALESCE((SELECT MAX(seq) FROM events WHERE conversation_id=$1),0) AND NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued'))) RETURNING conversation_id",id,action,sequence).fetch_optional(&mut *tx).await?;
+            let row=sqlx::query!("UPDATE sandbox_instances SET phase='destroying',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (last_action_at=$2 AND $3=COALESCE((SELECT MAX(seq) FROM events WHERE conversation_id=$1),0) AND ($4 OR NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')))) RETURNING conversation_id",id,action,sequence,queued_waits).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
             Ok(row.is_some())
         }).await

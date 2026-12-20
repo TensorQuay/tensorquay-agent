@@ -38,6 +38,8 @@ pub(super) struct Idle {
     watching: std::collections::BTreeSet<String>,
     /// Whether a person holds the sandbox's screen (Take over): while they do, the sandbox isn't idle.
     held: bool,
+    /// When this worker last renewed the workspace's lease for the person who holds the screen.
+    renewed: Option<tokio::time::Instant>,
     /// The sandbox's start by the wall clock: a watcher journaled before it was an earlier sandbox's.
     instance: Option<time::OffsetDateTime>,
     clock: std::sync::Arc<dyn super::IdleClock>,
@@ -55,6 +57,7 @@ impl Idle {
             losses: super::losses::Losses::default(),
             watching: std::collections::BTreeSet::new(),
             held: false,
+            renewed: None,
             instance: None,
             clock,
         }
@@ -118,8 +121,22 @@ impl Idle {
     pub fn held(&mut self, held: bool) {
         if self.held != held {
             self.held = held;
+            self.renewed = None;
             self.since = self.clock.now();
         }
+    }
+
+    /// Whether the workspace's lease is to be renewed now: while a person holds the screen no run's heartbeats do it, so
+    /// this worker does, a third of `ttl` apart as they are, and it is never near its end at the hand-back (GW-I-499).
+    pub fn renews_lease(&self, now: tokio::time::Instant, ttl: std::time::Duration) -> bool {
+        self.held
+            && self
+                .renewed
+                .is_none_or(|renewed| now.saturating_duration_since(renewed) >= ttl / 3)
+    }
+
+    pub const fn lease_renewed(&mut self, now: tokio::time::Instant) {
+        self.renewed = Some(now);
     }
 
     /// Whether an event stamped `ts` came from this sandbox's runtime: not before its start, give or take the clocks.

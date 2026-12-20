@@ -199,13 +199,15 @@ impl SandboxManager {
         // No rule of the gateway's own ends a Take over (ADR-0039 section 6, amended 18 Dec 2026): while a person holds
         // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
         idle.held(crate::screen::taken_over(id));
+        self.keep_lease(id, idle).await?;
         match idle.lifetime(activity.timers.max_lifetime) {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
             Lifetime::Retire if self.turn_in_flight(id).await? => return Ok(false),
+            // What waits, waits for its replacement (a message sent during a Take over, say), so it never keeps it.
             Lifetime::Retire => {
-                if self.mark_closing(id, Some(idle)).await? {
+                if self.mark_past_lifetime(id, idle).await? {
                     self.lifetime_reached(id, "idle");
                     let end = crate::watchers::SandboxEnd::Lifetime;
                     let watched = self.watched(id, Some(&handle.id), end).await;
@@ -250,6 +252,34 @@ impl SandboxManager {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// While a person holds the screen, the workspace's lease stays this task's: no run sends heartbeats then, and with
+    /// a lapsed lease the task was taken for dead at the hand-back, its waiting message with it (GW-I-499).
+    async fn keep_lease(
+        &self,
+        id: &ConversationId,
+        idle: &mut super::idle::Idle,
+    ) -> Result<(), GatewayError> {
+        let (now, ttl) = (
+            tokio::time::Instant::now(),
+            self.config.workspaces.lease_ttl,
+        );
+        if !idle.renews_lease(now, ttl) {
+            return Ok(());
+        }
+        let conversation = crate::conversations::uuid(id)?;
+        // A failure never stops the worker, and the Desktop with it: the held screen alone keeps the workspace, and the
+        // next renewal is due well before the lease ends.
+        if let Err(error) = self
+            .bounded(super::lease::renew(&self.services.pool, conversation, ttl))
+            .await
+        {
+            tracing::warn!(conversation_id = %id, code = error.code(),
+                "the workspace lease of a Desktop taken over wasn't renewed; trying again");
+        }
+        idle.lease_renewed(now);
+        Ok(())
     }
 
     /// A sandbox whose destroy was never confirmed is removed before anything else: once it is gone, a new worker

@@ -12,11 +12,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Desktop under you, as idle. A long Take over could also reach the installation's lifetime limit and end the same way.
   The page then said it had been handed back because its page closed. Now nothing the gateway does by itself ends a
   Take over: only your Hand back, closing its page, a change of your access or a restart of the gateway. Once you hand
-  it back, the idle time counts from then, so the Desktop isn't stopped the moment you give it back.
+  it back, the idle time counts from then, so the Desktop isn't stopped the moment you give it back. If it went past the
+  lifetime limit meanwhile, a message you sent during the Take over goes to the Desktop that replaces it.
 - **A Desktop you take over no longer gives its workspace to another task (GW-I-499).** When another task on the same
   workspace got a message while you held a Desktop's screen, the gateway handed that task the workspace and stopped the
-  Desktop under you. Now the other task waits for the workspace until you hand the Desktop back. Deleting the
-  workspace yourself still stops it, as before.
+  Desktop under you. Now the other task waits for the workspace until you hand the Desktop back, however long you take,
+  and what you wrote to the Desktop's own task meanwhile goes first. Deleting the workspace yourself still stops it, as
+  before.
 - **The gateway always starts, however many tasks want to go on (GW-I-478, GW-U-264, GW-U-265).** When more tasks had
   an unfinished run than `[sandbox] max_live` has places, or `max_live` had been lowered below the number of running
   sandboxes, the gateway stopped at its start with "gateway capacity is temporarily unavailable", and at every start
