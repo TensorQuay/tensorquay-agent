@@ -833,8 +833,7 @@ async fn lease_left(f: &Fixture, workspace: &str) -> Result<f64, Box<dyn std::er
     .await?)
 }
 
-/// Waits until the gateway renewed `workspace`'s lease (90 s by default): well before the third of it after which the
-/// next renewal is due.
+/// Waits until the gateway renewed `workspace`'s lease (90 s by default), well before the next renewal is due (30 s).
 async fn renewed(f: &Fixture, workspace: &str, why: &'static str) -> TestResult {
     tokio::time::timeout(std::time::Duration::from_secs(15), async {
         while lease_left(f, workspace).await? < 60.0 {
@@ -912,15 +911,14 @@ async fn gw_i_499_a_message_held_through_a_long_take_over_goes_before_the_task_t
 }
 
 // TEST: GW-I-499
-/// The renewals only ever extend the lease: a new sandbox's first one is longer, for its start, and cut back to the
-/// ordinary one it could lapse under the next run. One that fails is tried again at once, and the hand-back leaves a
-/// fresh lease, so the next run's first heartbeat comes in time.
+/// The renewals only ever extend the lease: a new sandbox's first one is longer, and cut back it could lapse under the
+/// next run. One that fails is tried again at once, and the hand-back leaves a fresh lease for the next run.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_499_a_take_over_never_shortens_the_lease_and_leaves_it_fresh(
     pool: PgPool,
 ) -> TestResult {
-    support::run_configured(pool, None, "[limits]\nio_timeout=2", async |f| {
+    support::run(pool, async |f| {
         let (workspace, first, _runtime, _second, cookie) = desktop_holds_a_workspace(f).await?;
         lease_ends_in(f, &workspace, 600.0).await?;
         let (mut page, _bridge) = taken_over(f, &first, &cookie).await?;
@@ -932,17 +930,21 @@ async fn gw_i_499_a_take_over_never_shortens_the_lease_and_leaves_it_fresh(
         until_holder(&mut page, "none").await?;
         not_retired(f, "handed back").await?;
         lease_ends_in(f, &workspace, 20.0).await?;
-        // The renewal at the Take over can't be written: someone else has the workspace's row for longer than it waits.
-        let mut busy = f.pool.begin().await?;
-        sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE")
-            .bind(Uuid::parse_str(&workspace)?)
-            .execute(&mut *busy)
-            .await?;
+        // The database refuses the renewal at the Take over (a write that waits for a row lock would go through later).
+        sqlx::raw_sql(
+            "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$; \
+             CREATE TRIGGER refuse BEFORE UPDATE OF lease_expires_at ON workspaces EXECUTE FUNCTION refuse()",
+        )
+        .execute(&f.pool)
+        .await?;
         page.send(Message::Text(r#"{"type":"take_over"}"#.into()))
             .await?;
         until_holder(&mut page, "you").await?;
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        busy.rollback().await?;
+        not_retired(f, "taken over, its renewal refused").await?;
+        assert!(lease_left(f, &workspace).await? < 20.0, "it was refused");
+        sqlx::raw_sql("DROP TRIGGER refuse ON workspaces")
+            .execute(&f.pool)
+            .await?;
         renewed(f, &workspace, "a failed renewal isn't tried again").await?;
         lease_ends_in(f, &workspace, 5.0).await?;
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
