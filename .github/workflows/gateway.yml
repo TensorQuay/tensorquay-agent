@@ -169,6 +169,13 @@ jobs:
         run: |
           cargo llvm-cov nextest -p tqa-gateway --run-ignored all --no-fail-fast -E 'not test(/^perf_/) and not (binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack))'
           rm -rf target/llvm-cov-target
+      # A contract answered 503 once (GW-I-444, 20 Dec 2026), and nothing said which statement PostgreSQL had refused.
+      # Its log names the statement and, for a deadlock, both sides.
+      - name: Show what PostgreSQL refused after a failure
+        if: ${{ failure() }}
+        run: |
+          docker compose -f deploy/compose/dev.yml logs --no-log-prefix --timestamps postgres 2>&1 \
+            | grep -E -A 8 '(ERROR|FATAL|PANIC):  ' | grep -vE 'LOG:  checkpoint' | tail -n 600 || true
       - name: Stop the ephemeral database
         if: always()
         run: docker compose -f deploy/compose/dev.yml down --volumes
