@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.conversation_id FROM sandbox_instances s WHERE (SELECT n.kind FROM screen_notices n WHERE n.conversation_id=s.conversation_id AND n.kind IN ('screen.taken_over','screen.handed_back') ORDER BY n.at DESC,n.id DESC LIMIT 1)='screen.taken_over'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sandbox_instances",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d2cfca831bb71f58c07a52c8e5210a9fbf22615270f49d695ca2998bfe29612a"
+}

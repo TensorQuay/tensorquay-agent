@@ -2,7 +2,7 @@
 use super::losses::{Next, Retry};
 use super::{SandboxManager, Slot, failure};
 use crate::GatewayError;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tqa_sandbox::{SandboxError, SandboxHandle};
 use tqa_types::{ConversationId, SandboxRecovery, SandboxState, SandboxSummary, ServerFrame};
 
@@ -412,9 +412,11 @@ impl SandboxManager {
             .into_iter()
             .map(|record| (found(&record, &live, &unlisted), record))
             .partition(|(found, _)| !matches!(found, Found::Gone));
-        self.line_up_overdue(&known).await?;
+        let held = self.held_at_the_stop().await?;
+        self.line_up_overdue(&known, &held).await?;
         for (found, record) in known.into_iter().chain(gone) {
-            self.reconcile_record(found, &record).await?;
+            let held = held.contains(&record.conversation_id);
+            self.reconcile_record(found, &record, held).await?;
         }
         // Answers-024 Q2: an interrupted run is derived from the store, never a stored status.
         for id in self.services.events.interrupted_without_sandbox().await? {
@@ -431,7 +433,11 @@ impl SandboxManager {
 
     /// The sandboxes that run past their lifetime with work going, a run or a watcher: they stand in a line before any
     /// worker starts, oldest first by the database's clock. An idle one doesn't, and goes at once.
-    async fn line_up_overdue(&self, known: &[(Found, Record)]) -> Result<(), GatewayError> {
+    async fn line_up_overdue(
+        &self,
+        known: &[(Found, Record)],
+        held: &HashSet<uuid::Uuid>,
+    ) -> Result<(), GatewayError> {
         let lifetime = self.services.settings.current().limits.max_lifetime_seconds;
         let rows = self
             .bounded(async {
@@ -449,6 +455,7 @@ impl SandboxManager {
                 record.conversation_id == row.conversation_id && matches!(found, Found::Running(_))
             });
             if runs
+                && !held.contains(&row.conversation_id)
                 && (row.working
                     || crate::watchers::watching(&self.services.pool, row.conversation_id).await?)
             {
@@ -470,6 +477,22 @@ impl SandboxManager {
         Ok(())
     }
 
+    /// The tasks whose screen a person held when the gateway stopped: the latest of their Take overs has no hand-back yet
+    /// (the start records one later, [`crate::screen::hand_back_at_start`]). The stop ended the Take over, as it ended the
+    /// page's connection; the Desktop stays for the person to take over again (ADR-0039 section 6).
+    async fn held_at_the_stop(&self) -> Result<HashSet<uuid::Uuid>, GatewayError> {
+        self.bounded(async {
+            Ok(sqlx::query_scalar!(
+                "SELECT s.conversation_id FROM sandbox_instances s WHERE (SELECT n.kind FROM screen_notices n WHERE n.conversation_id=s.conversation_id AND n.kind IN ('screen.taken_over','screen.handed_back') ORDER BY n.at DESC,n.id DESC LIMIT 1)='screen.taken_over'"
+            )
+            .fetch_all(&self.services.pool)
+            .await?
+            .into_iter()
+            .collect())
+        })
+        .await
+    }
+
     pub(super) fn overdue(
         &self,
     ) -> Result<std::sync::MutexGuard<'_, super::overdue::Overdue>, GatewayError> {
@@ -483,6 +506,7 @@ impl SandboxManager {
         self: &Arc<Self>,
         found: Found,
         record: &Record,
+        held: bool,
     ) -> Result<(), GatewayError> {
         let id: ConversationId = record
             .conversation_id
@@ -498,8 +522,9 @@ impl SandboxManager {
             Found::Retiring => return self.finish_retirement(&id, sandbox).await,
             Found::Running(handle) => {
                 let slot = self.slot_of_running(&id)?;
+                // One whose screen a person held at the stop counts its lifetime from this start (GW-I-524).
                 slot.adopted
-                    .store(true, std::sync::atomic::Ordering::Release);
+                    .store(!held, std::sync::atomic::Ordering::Release);
                 (slot, Some(handle))
             }
             Found::Gone => {

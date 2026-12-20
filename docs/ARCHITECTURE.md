@@ -190,7 +190,9 @@ markers, and a run that was parked at the upgrade is ended with `approvals_remov
    own start, also across restarts of the gateway, and each sandbox keeps the value it was admitted with. One that a
    start finds past its lifetime reaches it then: an idle one goes at once; those at work, with a run or a running
    watcher, go one at a time, oldest first, each with the whole grace, and work on as usual until their turn. The next
-   turn comes when the replacement before it is up, or after 240 s. A held Take over is never ended by it;
+   turn comes when the replacement before it is up, or after 240 s. A held Take over is never ended by it; a restart ends
+   the Take over with its page's connection, so that Desktop's lifetime counts from the start, for the person to take it
+   over again;
 2. idle longer than the idle window → destroy (defaults for a personal computer: 10 min while a client is attached,
    1 min when detached; shorter on Firecracker, where an idle VM reserves its memory). The window is measured from the
    last accepted action or run lifecycle event, never from socket traffic: a live link, its pings and pongs, and
