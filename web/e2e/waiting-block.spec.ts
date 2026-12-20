@@ -9,8 +9,8 @@ import { expect, test, type Page } from "./test";
 
 const NARRATION = "I’ll check the project files.";
 
-const box = (page: Page) =>
-  page.getByRole("textbox", { name: "Message", exact: true });
+/** The message box, by its place: its name is in the page's language. */
+const box = (page: Page) => page.locator(".composer-input");
 const block = (page: Page) =>
   page.getByRole("region", { name: "Waiting to send" });
 const waiting = (page: Page) =>
@@ -278,9 +278,16 @@ test.describe("WEB-E2E-199 an edit left or overtaken loses no message and sends 
       "Also list the tests.",
     ]);
     await expect(page.getByText("Being edited")).toHaveCount(0);
+    // Typed words are never thrown away: the edit's stay in the box as an ordinary draft (decided on 21 Dec 2026).
+    await expect(box(page)).toHaveValue("Also list the slow tests.");
     await finish(page);
     await expect(lastTurn(page)).toHaveText("Also list the tests.");
-    await expect(page.getByText("Also list the slow tests.")).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("article", { name: "Your message" })
+        .filter({ hasText: "Also list the slow tests." }),
+    ).toHaveCount(0);
+    await expect(page.getByText("Being edited")).toHaveCount(0);
   });
 
   test("an edit overtaken by the agent: the first version goes, and the edit only when sent again", async ({
