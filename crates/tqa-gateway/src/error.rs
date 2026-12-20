@@ -216,6 +216,18 @@ pub enum GatewayError {
     /// `PostgreSQL` or migration state is unavailable.
     #[error("event or account store is unavailable")]
     StoreUnavailable,
+    /// At start-up: a newer release has migrated the database (GW-I-485). Migrations only go forward, so the gateway
+    /// exits with the two ways on.
+    #[error(
+        "the database was opened by a newer release (migration {applied}; this release knows migrations up to \
+         {known}): start the newer release again, or restore the backup made before the upgrade"
+    )]
+    NewerDatabase {
+        /// The first applied migration this release doesn't have.
+        applied: i64,
+        /// The newest migration this release has.
+        known: i64,
+    },
     /// A secret could not be read, authenticated or persisted.
     #[error("secret store is unavailable")]
     SecretUnavailable,
@@ -394,7 +406,7 @@ impl GatewayError {
             Self::UpstreamInvalid => "upstream_invalid",
             Self::EngineInvalid => "decision_engine_invalid",
             Self::FileChanged => "file_changed",
-            Self::StoreUnavailable => "store_unavailable",
+            Self::StoreUnavailable | Self::NewerDatabase { .. } => "store_unavailable",
             Self::EngineUnavailable => "engine_unavailable",
             Self::SecretUnavailable => "secret_unavailable",
             Self::KeyUseUnrecorded => "key_use_unrecorded",
@@ -489,6 +501,7 @@ impl GatewayError {
                 StatusCode::BAD_GATEWAY
             }
             Self::StoreUnavailable
+            | Self::NewerDatabase { .. }
             | Self::EngineUnavailable
             | Self::SecretUnavailable
             | Self::KeyUseUnrecorded
@@ -518,6 +531,7 @@ impl GatewayError {
             | Self::EngineUnavailable
             | Self::Io => ErrorCode::Io,
             Self::StoreUnavailable
+            | Self::NewerDatabase { .. }
             | Self::SecretUnavailable
             | Self::KeyUseUnrecorded
             | Self::Timeout

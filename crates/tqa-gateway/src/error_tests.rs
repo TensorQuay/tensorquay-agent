@@ -13,6 +13,16 @@ fn workspace_cases() -> Vec<(GatewayError, &'static str, u16, bool)> {
             false,
         ),
         (GatewayError::FileChanged, "file_changed", 409, true),
+        // Only a start-up ends with it, and the same start can't succeed later (GW-I-485).
+        (
+            GatewayError::NewerDatabase {
+                applied: 2,
+                known: 1,
+            },
+            "store_unavailable",
+            503,
+            false,
+        ),
         // The image list when the container engine didn't answer (the built-in environments design, F1): retry in a
         // moment.
         (

@@ -28,6 +28,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
+import install_progress  # noqa: E402
 import shell  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
@@ -265,6 +266,12 @@ def engine_time(system, elapsed):
     return int(now - elapsed) - 2
 
 
+# A failed migration the gateway names (GW-I-513): SQLSTATE 53100 only, not its class (53200 is memory), and sqlx's
+# record of a migration this release doesn't know.
+DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
+FULL_WORDS = "the database's disk is full: free space on it, then run the installer again."
+
+
 def gateway_says(system, compose, elapsed, env, extra=()):
     """Why the gateway stopped, read from its log of a start that failed `elapsed` seconds after it began:
     "\nThe gateway says: …" with the cause and its fields, else its last words ("tqa-gateway: …"); and, for a sandbox
@@ -303,6 +310,11 @@ def gateway_says(system, compose, elapsed, env, extra=()):
     if not said:
         return ""
     words = "\nThe gateway says: " + shell.redact(said, env, extra)[:500]
+    if fields.get("sqlstate") == DISK_FULL:
+        words += "\nThat means " + FULL_WORDS
+    if fields.get("reason") == NEWER_DATABASE:
+        words += ('\nA newer release made this database: start the newer release again, or restore the backup made '
+                  'before the upgrade, as "To go back" under "Upgrading to a new release" in deploy/README.md says.')
     conflict = fields.get("conflict") if said.startswith(POOL_CLASH) else None
     network = docker_network(system, conflict) if conflict else None
     if network:
@@ -372,6 +384,9 @@ class HostSystem:
         if done.returncode != 0:
             raise shell.CommandFailed(args, done.returncode, done.stderr)
         return done.stdout
+
+    def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
+        return install_progress.run_watching(self.repository, args, env=env, timeout=timeout, watch=watch, every=every)
 
     def http(self, method, url, *, body=None, headers=None, timeout=None):
         request = urllib.request.Request(url, data=None if body is None else body.encode(), method=method,
@@ -571,9 +586,12 @@ class Installer:
             command.append("--fake-model")
         return command
 
-    def step(self, name, args, timeout, *, pull=False):
-        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018)."""
+    def step(self, name, args, timeout, *, pull=False, watch=None):
+        """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018);
+        `watch` is called every few seconds while it runs."""
         try:
+            if watch is not None:
+                return self.system.run_watching(args, env=commands_environment(), timeout=timeout, watch=watch)
             if pull:
                 return shell.run_pull(self.system, self.io, args, env=commands_environment(), capture=True,
                                       timeout=timeout)
@@ -770,10 +788,23 @@ class Installer:
             self.step("Pulling the gateway and web images", self.compose("pull", "gateway", "web"), 3600, pull=True)
         self.io.say("Starting…")
         started = time.monotonic()
+        since, shown = str(engine_time(self.system, 0)), [None]
+
+        def migrations():
+            # The gateway's migrations can take minutes before anything listens: say how far they are (INST-U-012).
+            count = install_progress.database_progress(
+                self.system, self.compose("logs", "--no-log-prefix", "--since", since, "gateway"), commands_environment())
+            if count is not None and count != shown[0]:
+                shown[0] = count
+                self.io.say("Updating the database: {} of {}".format(*count))
         try:
-            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900)
+            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)
         except StepFailed as failed:
-            said = gateway_says(self.system, self.compose, time.monotonic() - started, self.secrets_env, self.extra)
+            elapsed = time.monotonic() - started
+            said = gateway_says(self.system, self.compose, elapsed, self.secrets_env, self.extra)
+            if FULL_WORDS not in said and install_progress.postgres_full(
+                    self.system, self.compose, str(engine_time(self.system, elapsed)), commands_environment()):
+                said += "\nPostgreSQL says " + FULL_WORDS
             if "\nThe gateway says: " + POOL_CLASH in said:
                 # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
                 # folder would meet the first one's database volume, and its storage belongs to the gateway's user.

@@ -12,20 +12,25 @@ use crate::GatewayError;
 mod tests;
 
 /// How long start-up keeps trying a backend connect whose engine calls timed out, by default (`[sandbox]
-/// startup_budget_seconds`): one full container create (60 s) and a retry fit, and it ends before the gateway image's
-/// health check gives up (a 30-second start period plus 12 checks 5 seconds apart, deploy/README.md).
+/// startup_budget_seconds`): one full container create (60 s) and a retry fit, and it ends before a `docker compose
+/// up --wait` of 120 seconds (deploy/README.md).
 pub(crate) const BACKEND_DEADLINE: Duration = Duration::from_secs(80);
 
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(10);
 
 /// The error a failed start-up step exits with, logged at ERROR naming the step and its bounded cause: an exit is
-/// never silent. A timeout becomes the step's own `StartupTimeout`.
+/// never silent. A timeout becomes the step's own `StartupTimeout`; a step that a stop cancelled is logged at INFO.
 pub(crate) fn failed(step: &'static str, error: GatewayError) -> GatewayError {
     match error {
         GatewayError::Timeout => {
             tracing::error!(step, "a start-up step timed out");
             GatewayError::StartupTimeout(step)
+        }
+        // A stop during the start (GW-I-512): asked for, so not a failure.
+        GatewayError::Cancelled => {
+            tracing::info!(step, "a start-up step was stopped");
+            GatewayError::Cancelled
         }
         other => {
             // Gateway errors are fixed, secret-free phrases.
