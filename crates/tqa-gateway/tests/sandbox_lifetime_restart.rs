@@ -420,17 +420,21 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
         f.clock.advance(GRACE);
         gone(f, 5, "two minutes after the second turn began").await?;
         assert_ne!(sandbox(f, &tasks[4].id).await?, before[4], "the second");
-        f.forget_runtime(&tasks[4].id)?;
-        let _four = f.runtime_of_sandbox(&tasks[4].id).await?;
+        // Its replacement never registers: the next turn comes when this one has lasted 240 s, not before.
+        f.clock
+            .advance(GRACE.saturating_sub(Duration::from_secs(1)));
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(destroyed(f), 5, "the second turn isn't over");
+        f.clock.advance(Duration::from_secs(1));
         // The third has no run: it goes as soon as its turn comes, and its task is told about the watcher.
-        gone(f, 6, "once the second replacement was up").await?;
+        gone(f, 6, "once the second turn had lasted too long").await?;
         assert_ne!(sandbox(f, &tasks[5].id).await?, before[5], "the third");
         assert_eq!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
-        // Its replacement never registers: the last one's turn comes all the same, after the bound.
+        // The last turn begins now, or after the bound if the third's replacement is being started for that wake.
         f.clock.advance(GRACE * 2);
         tokio::time::sleep(QUIET).await;
         f.clock.advance(GRACE);
-        gone(f, 7, "after the third turn's bound and its own grace").await?;
+        gone(f, 7, "after the last turn").await?;
         assert_ne!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
         Ok(())
     })

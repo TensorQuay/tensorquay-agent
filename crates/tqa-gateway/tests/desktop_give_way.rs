@@ -1008,7 +1008,7 @@ async fn gw_i_499_deleting_the_workspace_still_retires_a_desktop_taken_over(
 async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPool) -> TestResult {
     use std::time::Duration;
     const TWO: &str = "[admission]\nslots=4\nper_user=4\n[desktop]\nmax_sessions=2\n[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400";
-    support::run_restarting_with(pool, None, TWO, async |f| {
+    Box::pin(support::run_restarting_with(pool, None, TWO, async |f| {
         let (user, cookie) = f.admin().await?;
         let (held, back) = (
             f.conversation(user.id).await?,
@@ -1028,6 +1028,18 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;
         until_holder(&mut page, "none").await?;
+        // Both notices are stored before the stop, which would end a write still going.
+        tokio::time::timeout(DEADLINE, async {
+            while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM screen_notices")
+                .fetch_one(&f.pool)
+                .await?
+                < 3
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<(), sqlx::Error>(())
+        })
+        .await??;
         sqlx::query(
             "UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '2 hours'",
         )
@@ -1075,6 +1087,6 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
         .await
         .map_err(|_| "handed back, it didn't go at its lifetime")?;
         Ok(())
-    })
+    }))
     .await
 }
