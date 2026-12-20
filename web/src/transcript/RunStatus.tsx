@@ -43,8 +43,9 @@ type RunWords = {
   /** A lead whose run failed while a helper works waits for its helpers: short and whole words (WEB-U-401). */
   leadCarriesOn?: { short: string; whole: string } | null;
   /**
-   * A running team's lead whose team layer hasn't spoken yet (WEB-U-404): its run's end reads "Waiting…", a core
-   * word, until the layer's own words arrive; never Done or Failed while the team runs.
+   * A running team's lead whose team layer hasn't spoken yet (WEB-U-404): its run's end says nothing until the layer's
+   * own words arrive; never Done or Failed while the team runs. It said "Waiting…" until 21 Dec 2026: a word it can't
+   * yet know may be wrong (a finished lead read it on every load).
    */
   teamPending?: boolean;
   /**
@@ -124,10 +125,8 @@ function useRunWords({
         sentence: leadWaiting,
       });
     else if (teamPending && (ended === "completed" || ended === "failed"))
-      status = over(
-        t("run.waitingShort"),
-        ended === "failed" ? "warn" : "muted",
-      );
+      // No word and nothing announced, in the place a hidden Done takes: nothing jumps when the layer's words come.
+      status = over("", "muted");
   }
   return { status, announcement };
 }
