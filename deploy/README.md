@@ -78,7 +78,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.5.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.5.1 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -342,14 +342,17 @@ the gateway that hides client addresses (SEC-009).
 ### Upgrading to a new release
 
 Read the release's notes in the [changelog](../CHANGELOG.md) first: a fix or minor release upgrades in place; a major
-one names any further steps under [Upgrade notes](#upgrade-notes). From the new release's checkout, with
-`TQA_INSTALL_DIR` set as in step 1:
+one names any further steps under [Upgrade notes](#upgrade-notes). From the new release's checkout, in a new terminal
+with only `TQA_INSTALL_DIR` set as in step 1:
 
 0. **Check that what runs is what `compose.env` names**, so the backup and the way back start from the truth. Each
    container's image should match its line; if one doesn't (a hand-started image, a tag that moved), set the line to
-   what runs, or start the installation once from `compose.env`, before going on:
+   what runs. Don't start the gateway or the web app before step 1's backup is made. The first line below names the
+   variables that win over `compose.env`: `TQA_INSTALL_DIR`, and perhaps the Docker socket's `TQA_DOCKER_SOCKET` and
+   `TQA_DOCKER_GID`. `unset` any other one, such as another installation's `COMPOSE_PROJECT_NAME`:
 
    ```sh
+   env | cut -d= -f1 | grep -E '^(COMPOSE|TQA)_'
    grep -E '^TQA_(GATEWAY|WEB)_IMAGE=' "$TQA_INSTALL_DIR/compose.env"
    docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml images gateway web
    ```
@@ -357,13 +360,24 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 1. **Back up the database, and keep a copy of the two files you are about to change:**
 
    ```sh
-   docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml exec -T postgres \
-     pg_dump -U tqa -d gateway --format=custom > "tensorquay-$(date +%Y%m%d-%H%M).dump"
-   cp "$TQA_INSTALL_DIR/compose.env" compose.env.before
-   cp "$TQA_INSTALL_DIR/gateway.toml" gateway.toml.before
+   (
+     set -e; umask 077
+     compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
+     backup="$HOME/tensorquay-backup-$(date +%Y%m%d-%H%M%S)"; mkdir "$backup"
+     compose exec -T postgres pg_dump -U tqa -d gateway --format=custom > "$backup/gateway.dump"
+     compose exec -T postgres pg_restore --file=/dev/null < "$backup/gateway.dump"
+     cp "$TQA_INSTALL_DIR/compose.env" "$TQA_INSTALL_DIR/gateway.toml" "$backup/"
+     echo "Backup complete and readable: $backup"
+   )
    ```
 
-   `compose.env` holds the database password and the bootstrap token: keep its copy as private as the original.
+   Go on only when the last line says `Backup complete and readable`, and note the folder it names: the way back needs
+   it. The `pg_restore` line reads the whole dump and changes nothing, so a backup cut short, as on a full disk, is
+   found here and not on the way back. After an error, run the whole block again: each run makes a folder of its own. If
+   `postgres` isn't running, as after a restart of the computer, start the database alone first:
+   `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml start postgres`.
+
+   `compose.env` holds the database password and the bootstrap token: keep the folder as private as the original.
 
    The backup holds the database, not the workspaces' files. Make it while no workspace is being copied (by a person, or
    for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
@@ -388,7 +402,8 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    export TQA_HTTP_PORT="$(sed -n 's/^TQA_HTTP_PORT=//p' "$TQA_INSTALL_DIR/compose.env")"
    ```
 
-**To go back,** to the release you upgraded from:
+**To go back,** to the release you upgraded from, in a new terminal with only `TQA_INSTALL_DIR` set (the first
+line of step 0 shows it):
 
 1. Stop the new gateway and web app, so nothing writes to the database while it is restored:
 
@@ -396,7 +411,15 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
    docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml stop gateway web
    ```
 
-2. Put step 1's copies of `compose.env` and `gateway.toml` back (the image lines and the runtime image together).
+2. Put the backup's `compose.env` and `gateway.toml` back (the image lines and the runtime image together). Set `backup`
+   to the folder that the backup named; copied over the files that are there, they keep the permissions the gateway
+   needs:
+
+   ```sh
+   backup="$HOME/tensorquay-backup-<date>"
+   cp "$backup/compose.env" "$backup/gateway.toml" "$TQA_INSTALL_DIR/"
+   ```
+
    If `gateway.toml` sets `retention_days` under `[workspaces]`, set it to 0 for now: the restore also takes back when
    each workspace was last used, so one in use since the backup could be deleted as unused at the first start. Set it
    again once each workspace you need has been used.
@@ -411,12 +434,16 @@ one names any further steps under [Upgrade notes](#upgrade-notes). From the new 
 
    ```sh
    compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
-   compose exec -T postgres dropdb -U tqa gateway
-   compose exec -T postgres createdb -U tqa -O tqa gateway
-   compose exec -T postgres pg_restore -U tqa -d gateway < tensorquay-<date>.dump
+   compose exec -T postgres pg_restore --file=/dev/null < "$backup/gateway.dump" &&
+     compose exec -T postgres dropdb -U tqa --if-exists gateway &&
+     compose exec -T postgres createdb -U tqa -O tqa gateway &&
+     compose exec -T postgres pg_restore -U tqa -d gateway --exit-on-error < "$backup/gateway.dump" &&
+     echo "Database restored"
    ```
 
-   `pg_restore` should end with no errors; any error means the database isn't as it was, so stop and restore again.
+   The first of these reads the dump once more, so the database is only dropped when there is something to put in its
+   place. Go on only when it says `Database restored`. Otherwise leave the gateway stopped, remove the cause, and run
+   the whole block again, from its first line.
 
 4. Move the tasks' own logs aside, so that each task goes on from the backup. Each task keeps a log of its own in the
    storage directory, and the log of a task used since the backup is ahead of the restored database: left in place, it
