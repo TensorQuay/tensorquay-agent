@@ -28,7 +28,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use support::{DEADLINE, Fixture, TestResult, runtime::Runtime};
+use support::{
+    DEADLINE, Fixture, TestResult,
+    runtime::{Runtime, expected_turn},
+};
 use tqa_types::{ClientFrame, ConversationId, ErrorCode, Event, FinishReason, ServerFrame};
 use uuid::Uuid;
 
@@ -263,7 +266,7 @@ fn none_went_on(wrong: &[String]) {
 /// The person's message is handed to the runtime, and no run takes it.
 async fn handed_over(f: &Fixture, w: &World, runtime: &mut Runtime) -> TestResult {
     w.message(f, HANDED).await?;
-    assert_eq!(next_turn(runtime).await.as_deref(), Some(HANDED));
+    assert_eq!(expected_turn(runtime).await.as_deref(), Some(HANDED));
     let started = Instant::now();
     while states(f, &w.task).await? != ["delivered"] {
         assert!(started.elapsed() < DEADLINE, "the turn isn't recorded");
@@ -400,7 +403,7 @@ async fn gw_i_444_a_run_cut_while_a_tool_runs_ends_in_order(pool: PgPool) -> Tes
         if ended {
             runtime = started_runtime(f, &w.task).await?;
         }
-        let next = next_turn(&mut runtime).await;
+        let next = expected_turn(&mut runtime).await;
         if next.as_deref() != Some("hello again") {
             wrong.push(format!("what they wrote reached the task as {next:?}"));
         }

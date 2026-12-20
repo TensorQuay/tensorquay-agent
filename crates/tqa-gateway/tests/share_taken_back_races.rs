@@ -24,7 +24,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-use support::{DEADLINE, Fixture, TestResult, runtime::Runtime};
+use support::{
+    DEADLINE, Fixture, TestResult,
+    runtime::{Runtime, expected_turn},
+};
 use tqa_types::{ConversationId, ErrorCode, Event, FinishReason, ServerFrame};
 
 /// A turn that no run took is looked for after three of these: 6 s instead of 30.
@@ -53,14 +56,14 @@ async fn states(f: &Fixture, id: &ConversationId) -> Result<Vec<String>> {
 async fn handed_over(f: &Fixture, w: &World, runtime: &mut Runtime) -> TestResult {
     message(f, &w.lee, &w.lees, "what does the oak table cost?").await?;
     assert_eq!(
-        next_turn(runtime).await.as_deref(),
+        expected_turn(runtime).await.as_deref(),
         Some("what does the oak table cost?")
     );
     start_run(f, (&w.lees, runtime), (1, "run-1")).await?;
     end_run(runtime, (2, "run-1")).await?;
     f.until_sequence(&w.lees, 2).await?;
     message(f, &w.lee, &w.lees, HANDED).await?;
-    assert_eq!(next_turn(runtime).await.as_deref(), Some(HANDED));
+    assert_eq!(expected_turn(runtime).await.as_deref(), Some(HANDED));
     let started = Instant::now();
     while states(f, &w.lees).await? != ["delivered", "delivered"] {
         assert!(started.elapsed() < DEADLINE, "the turn isn't recorded");
@@ -351,7 +354,7 @@ async fn a_step_cut(pool: PgPool, moment: Moment) -> TestResult {
         if ended {
             runtime = f.runtime_of_sandbox(&w.lees).await?;
         }
-        let next = next_turn(&mut runtime).await;
+        let next = expected_turn(&mut runtime).await;
         if next.as_deref() != Some("hello again") {
             wrong.push(format!("what Lee wrote reached the task as {next:?}"));
         }
@@ -683,7 +686,11 @@ async fn gw_i_461_a_hanging_teardown_keeps_no_other_run_open(pool: PgPool) -> Te
         f.backend.hold_destroy.store(true, Ordering::SeqCst);
         w.take_back(f, Change::Removed).await?;
         let until = Instant::now() + DEADLINE;
-        while latest_run(f, &second).await? != "run.cancelled" && Instant::now() < until {
+        // The second's end and the first's teardown start beside each other: either may come first.
+        while (latest_run(f, &second).await? != "run.cancelled"
+            || f.backend.destroys.load(Ordering::SeqCst) == 0)
+            && Instant::now() < until
+        {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let (ended, torn_down) = (

@@ -235,7 +235,8 @@ pub async fn end_run(runtime: &mut Runtime, (seq, run): (u64, &str)) -> TestResu
     Ok(())
 }
 
-/// The next turn the runtime is given, if any comes soon; a cancel isn't one, nor is the end of its link.
+/// A turn the runtime is given soon, if any: for "none comes", which waits [`QUIET`] only. A cancel isn't one, nor is
+/// the end of its link.
 pub async fn next_turn(runtime: &mut Runtime) -> Option<String> {
     loop {
         match runtime.try_action(QUIET).await {
