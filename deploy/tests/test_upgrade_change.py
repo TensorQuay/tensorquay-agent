@@ -137,6 +137,22 @@ class Change(Fixture):
                 self.inventory(h, text, True)
                 self.original(h)
 
+    def test_inst_u_035_disk_stays_full_during_compensation(self):
+        import upgrade_backup
+        h = self.host("disk")
+        store = upgrade_backup.store
+        def full(path, obj, **options):
+            if "dump" in h.order and h.backups in path.parents:
+                raise OSError(28, "hidden failure on backup disk")
+            return store(path, obj, **options)
+        with patch("upgrade_backup.store", full):
+            text = self.invoke(h, 3)
+        self.assertIn("Your installation runs as before", text)
+        self.assertIn("restart", h.order)
+        self.assertFalse(h.snapshot()["verified"])
+        self.inventory(h, text, True)
+        self.original(h)
+
     def test_inst_u_036_and_045_pull_moved_minimal(self):
         h = self.host("pull")
         self.assertIn("Your installation runs as before", self.invoke(h, 3))
