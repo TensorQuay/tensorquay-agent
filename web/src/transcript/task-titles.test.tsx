@@ -181,6 +181,85 @@ describe("WEB-U-081 short task titles", () => {
   });
 });
 
+// Found on 20 Dec 2026: the read after the stream comes back was left unhandled when it failed.
+describe("WEB-U-670 the task's read after the stream comes back may fail", () => {
+  /** The stream drops and comes back, as the page sees it. */
+  const turn = (view: ReturnType<typeof page>["view"], live: boolean) => {
+    vi.mocked(useTranscript).mockReturnValue({
+      transcript: { ...emptyTranscript(), sandbox: "ready" },
+      connection: live ? "live" : "reconnecting",
+    });
+    view.rerender(<LiveConversation conversation={conversation} />);
+  };
+
+  it("a failed read leaves no unhandled rejection and the page as it was; the next return reads again", async () => {
+    // The gateway answers the task's read with 503 while `failing`, then with the named task.
+    const gateway = { failing: true, reads: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith(`/api/v1/conversations/${conversationId}`)) {
+          gateway.reads++;
+          if (gateway.failing)
+            return Promise.resolve(
+              Response.json(
+                {
+                  error: {
+                    code: "store_unavailable",
+                    message: "x",
+                    retryable: true,
+                  },
+                },
+                { status: 503 },
+              ),
+            );
+        }
+        return Promise.resolve(
+          Response.json({
+            ...conversation,
+            title: "Sales CSV cleanup",
+            title_source: "model",
+          }),
+        );
+      }),
+    );
+    const unhandled: unknown[] = [];
+    const seen = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", seen);
+    try {
+      const { view } = page(
+        { ...emptyTranscript(), sandbox: "ready" },
+        conversation,
+        "reconnecting",
+      );
+      turn(view, true);
+      await waitFor(() => expect(gateway.reads).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(unhandled).toEqual([]);
+      expect(
+        screen.getByRole("heading", {
+          level: 1,
+          name: conversation.title ?? "",
+        }),
+      ).toBeVisible();
+      gateway.failing = false;
+      turn(view, false);
+      turn(view, true);
+      await waitFor(() => expect(gateway.reads).toBe(2));
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: "Sales CSV cleanup",
+        }),
+      ).toBeVisible();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", seen);
+    }
+  });
+});
+
 // WEB-U-580: the page opens a task again from the record it kept, and holds the replay of one that ran. A task made in
 // this tab was recorded before its first run, as idle.
 describe("WEB-U-580 leaving the page puts the task's latest run in its record", () => {
