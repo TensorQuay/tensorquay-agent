@@ -29,7 +29,7 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
     process = None if existing else system.launch(compose + ["up", "-d", "--no-build", "--no-deps",
                                                               "--wait", "--wait-timeout", str(seconds),
                                                               "web", "gateway"])
-    seen = alive = False
+    seen = alive = lost = False
     states = {}
     try:
         while True:
@@ -39,6 +39,8 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
                       "The gateway may be migrating.", *[f"{k}: {v}" for k, v in states.items()])
                 report += 15
             if now >= deadline:
+                if lost:
+                    raise StepFailed("Could not inspect the services at the start deadline.")
                 if not (interactive and alive and system.ask(f"Wait another {seconds} seconds?")):
                     raise FailedStart("The services did not become ready within the time limit.")
                 deadline = system.now() + seconds
@@ -50,7 +52,15 @@ def start(system, compose, folder, ids, minimum, port, seconds, previous, target
                 on_ready()
             if system.now() >= deadline:
                 continue
-            services = system.services(project, min(10, deadline - system.now()))
+            try:
+                services = system.services(project, min(10, deadline - system.now()))
+                lost = False
+            except (Refused, StepFailed):
+                # During replacement, old and new containers can briefly share a label or vanish
+                # between list and inspect. Keep probing readiness, then require a stable final inspection.
+                if status is not None:
+                    raise
+                services, lost = {}, True
             pair = {name: services.get(name, {}) for name in ("gateway", "web")}
             states = {name: item.get("State", {}).get("Health", {}).get("Status", "waiting")
                       for name, item in pair.items()}
