@@ -906,7 +906,10 @@ button.waiting-edit:hover {
   /* A phone, a wide files panel: each message's words cut after two lines, so many leave room (WEB-E2E-177). */
   .waiting-edit .composer-queued-text {
     display: -webkit-box;
+    width: auto;
+    max-width: none;
     overflow: hidden;
+    white-space: pre-wrap;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
