@@ -354,14 +354,16 @@ test("WEB-E2E-192 long names give way to icons, on one row with Screen", async (
   await page.setViewportSize({ width: 320, height: 568 });
   await signIn(page);
   await page.route("**/api/v1/models*", async (route) => {
+    // The fake front names its routes by no display name, so the page's "Local model" is made from the route's
+    // name: the long name is set as the route's display name, where a real one would be.
     const answer = await route.fetch();
-    await route.fulfill({
-      response: answer,
-      body: (await answer.text()).replaceAll(
-        '"Local model"',
-        '"The long name of a large local model"',
-      ),
-    });
+    const listed = (await answer.json()) as {
+      items: { name: string; display_name: string | null }[];
+    };
+    for (const item of listed.items)
+      if (item.name === "local")
+        item.display_name = "The long name of a large local model";
+    await route.fulfill({ response: answer, json: listed });
   });
   const url = await desktopTask(page);
   await page.goto(url);
