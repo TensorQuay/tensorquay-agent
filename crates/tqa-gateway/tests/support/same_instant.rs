@@ -72,6 +72,36 @@ pub async fn hold_stored_turns(
 /// The lock that gives out the places (`SandboxManager::admit`).
 const PLACES: i64 = 74_271_012;
 
+/// Holds the lock of the places, so that whatever asks for one waits until the transaction ends.
+pub async fn hold_places(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut held = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(PLACES)
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// Waits until a message or a sandbox's start waits for its place. It has the task's row by then, which the passes that
+/// only look for work don't take.
+pub async fn until_a_task_waits_for_its_place(pool: &PgPool) -> TestResult {
+    let started = Instant::now();
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_locks w JOIN pg_locks r ON r.pid = w.pid WHERE w.locktype = 'advisory' \
+         AND NOT w.granted AND r.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+         AND r.relation = 'conversations'::regclass AND r.mode = 'RowShareLock' AND r.granted)",
+    )
+    .fetch_one(pool)
+    .await?
+    {
+        if started.elapsed() > DEADLINE {
+            return Err("no task came to wait for its place".into());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+}
+
 /// The message being stored has its place and waits at its commit (`stored`, from [`hold_stored_turns`]). Lets it go and
 /// takes the lock of the places right behind it, so that the start of its sandbox waits there: it has asked whether the
 /// task may run, and hasn't made anything.
@@ -93,21 +123,7 @@ pub async fn hold_start(
     );
     taken?;
     let_go?;
-    // It has the task's row by then, which the passes that only look for work don't take.
-    let started = Instant::now();
-    while !sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM pg_locks w JOIN pg_locks r ON r.pid = w.pid WHERE w.locktype = 'advisory' \
-         AND NOT w.granted AND r.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
-         AND r.relation = 'conversations'::regclass AND r.mode = 'RowShareLock' AND r.granted)",
-    )
-    .fetch_one(pool)
-    .await?
-    {
-        if started.elapsed() > DEADLINE {
-            return Err("the sandbox's start never came for its place".into());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_a_task_waits_for_its_place(pool).await?;
     Ok(places)
 }
 
