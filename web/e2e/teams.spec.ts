@@ -428,6 +428,7 @@ test("WEB-U-404 a running team's lead never reads Done while its team loads", as
     await page.waitForTimeout(100);
   }
   expect([...seen].filter((words) => words.startsWith("Done"))).toEqual([]);
-  expect(seen).toContain("Waiting…");
+  // Until the layer has spoken, nothing: a word it can't yet know may be wrong (decided on 21 Dec 2026).
+  expect(seen).toContain("");
   await expect(status).toHaveText(waiting);
 });

@@ -506,6 +506,73 @@ for (const [name, key, reminders] of [
     expect(wrong).toEqual([]);
   });
 
+// A finished lead never says "Waiting…", not even while its team's messages load: on a slow link a person reads it as
+// work going on (decided on 21 Dec 2026, after it showed on every load). Until they are read the state's place is
+// empty; then it is the right word, here Stopped.
+test("WEB-E2E-192 a finished lead never says Waiting… while its team loads", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await resetFront(request, ["agent-teams"]);
+  await signIn(page);
+  const listed = await page.request.get("/api/v1/conversations?scope=top");
+  const { items } = (await listed.json()) as {
+    items: { id: string; title?: string | null }[];
+  };
+  const lead = items.find((item) => item.title === "Report on Q3");
+  if (!lead) throw new Error("the fake front has no lead");
+  const url = `/c/${encodeURIComponent(lead.id)}`;
+  let hold = 0;
+  // Two reminders the lead hasn't answered, and, when asked, the team's messages slow to come.
+  await page.route("**/team/messages*", async (route) => {
+    if (hold) await new Promise((resolve) => setTimeout(resolve, hold));
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { items: { seq: number }[] };
+    const last = Math.max(0, ...body.items.map(({ seq }) => seq));
+    const first = !Number(
+      new URL(route.request().url()).searchParams.get("after"),
+    );
+    for (let index = 1; first && index <= 2; index++)
+      body.items.push({
+        seq: last + index,
+        type: "notice",
+        kind: "lead_unfinished",
+        from: { kind: "gateway" },
+        to: { kind: "lead" },
+        at: "2026-12-16T09:00:00Z",
+        text: "The team still runs.",
+      } as { seq: number });
+    await route.fulfill({ response: answer, json: body });
+  });
+  await page.goto(url);
+  await send(page, "Hello");
+  const status = page.locator('.conversation-status > [role="group"]');
+  await expect(status).toHaveAttribute(
+    "data-short",
+    words("en", "run.stopped"),
+  );
+  hold = 1_500;
+  await page.reload();
+  const seen = new Set<string>();
+  const until = Date.now() + 3_000;
+  while (Date.now() < until) {
+    const said = await status
+      .evaluate(
+        (group: HTMLElement) =>
+          `${group.dataset.short ?? ""} | ${group.textContent ?? ""}`,
+      )
+      .catch(() => "");
+    if (said) seen.add(said);
+    await page.waitForTimeout(100);
+  }
+  expect([...seen].filter((said) => said.includes("Waiting"))).toEqual([]);
+  await expect(status).toHaveAttribute(
+    "data-short",
+    words("en", "run.stopped"),
+  );
+});
+
 test("WEB-E2E-192 at twice the text size nothing in the header is lost", async ({
   page,
   request,

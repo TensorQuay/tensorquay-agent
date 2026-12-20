@@ -103,7 +103,8 @@ test("WEB-U-406 a page opened before its team: the team's frame, the run's end, 
   });
   // The order happened: the task's read was held while the run ended and the header waited.
   expect(held.count).toBeGreaterThan(0);
-  expect(seen).toContain("Waiting…");
+  // The bridge was seen: no word, as it can't yet know one (decided on 21 Dec 2026).
+  expect(seen).toContain("");
   expect(ended(seen)).toEqual([]);
   held.on = false;
   await expect(status).toHaveText(WAITING);
@@ -156,7 +157,8 @@ test("WEB-U-406 a lead's page opened after its turn: the team read late, never D
     description: seen.join(" | "),
   });
   expect(ended(seen)).toEqual([]);
-  expect(seen).toContain("Waiting…");
+  // The bridge was seen: no word, as it can't yet know one (decided on 21 Dec 2026).
+  expect(seen).toContain("");
   await expect(status).toHaveText(WAITING);
 });
 

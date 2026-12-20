@@ -90,15 +90,18 @@ function header(
 
 // WEB-U-404 (16q int, E2E-AGENTS-032): a lead's page opened after its turn ended, while its team runs, read Done until
 // the lazily loaded team layer had its words. The task's own record says it leads a running team, so until the layer
-// has spoken the header says "Waiting…" in Done's (or Failed's) place, never Done; the layer's words then take over.
+// has spoken the header says nothing in Done's (or Failed's) place, never Done; the layer's words then take over. It
+// said "Waiting…" there until 21 Dec 2026: a word it can't yet know may be wrong, and a finished lead read it on every
+// load.
 describe("WEB-U-404 a running team's lead never reads Done before its team layer has spoken", () => {
-  it("says Waiting… in Done's place until the layer has the team", () => {
+  it("says nothing in Done's place until the layer has the team", () => {
     const { rerender } = header(lead("running"), ended("run.completed"), {
       known: false,
     });
     const status = screen.getByLabelText("Run status");
     expect(status).not.toHaveTextContent("Done");
-    expect(status).toHaveTextContent(/^Waiting…/);
+    expect(status).toHaveTextContent(/^$/);
+    expect(status).not.toHaveAttribute("data-short");
     // The layer arrives with its words: they replace the bridge.
     const cache = new QueryClient();
     shellData(cache, [workspace({ id: conversationId, name: "Report on Q3" })]);
@@ -117,22 +120,24 @@ describe("WEB-U-404 a running team's lead never reads Done before its team layer
     );
   });
 
-  it("says Waiting… in Failed's place too, while the team runs", () => {
+  it("says nothing in Failed's place too, while the team runs", () => {
     header(lead("running"), ended("run.failed"), { known: false });
     const status = screen.getByLabelText("Run status");
     expect(status).not.toHaveTextContent(/^Failed/);
-    expect(status).toHaveTextContent(/^Waiting…/);
+    expect(status).toHaveTextContent(/^$/);
+    expect(status).not.toHaveAttribute("data-short");
   });
 
   // The opened page's first moment: no frame replayed yet, so the header reads the stored status (WEB-U-249). The mocked
   // e2e caught this window: the bridge has to hold there too.
-  it("says Waiting… before the stream replays, from the stored status", () => {
+  it("says nothing before the stream replays, from the stored status", () => {
     header({ ...lead("running"), run_status: "completed" }, emptyTranscript(), {
       known: false,
     });
     const status = screen.getByLabelText("Run status");
     expect(status).not.toHaveTextContent("Done");
-    expect(status).toHaveTextContent(/^Waiting…/);
+    expect(status).toHaveTextContent(/^$/);
+    expect(status).not.toHaveAttribute("data-short");
   });
 
   it("is Done for a lead whose team has ended, and once the layer knows there is nothing to wait for", () => {
@@ -147,39 +152,40 @@ describe("WEB-U-404 a running team's lead never reads Done before its team layer
 });
 
 // WEB-U-406 (16t int, E2E-AGENTS-032's third failure): the class, not each window. Any sign of a team holds the header
-// at "Waiting…" until the layer has spoken: the stream's team frame before the task's record has its place, and a
+// at nothing (no Done, no Failed) until the layer has spoken: the stream's team frame before the task's record has its place, and a
 // helper's running team as much as a lead's.
 describe("WEB-U-406 any sign of a team: never Done or Failed before the team layer has spoken", () => {
   const noTeam = (): Conversation => ({ ...lead("running"), team: null });
 
-  it("says Waiting… on the stream's team frame while the record has no team yet", () => {
+  it("says nothing on the stream's team frame while the record has no team yet", () => {
     header(noTeam(), ended("run.completed"), { known: false, seen: true });
     const status = screen.getByLabelText("Run status");
     expect(status).not.toHaveTextContent("Done");
-    expect(status).toHaveTextContent(/^Waiting…/);
+    expect(status).toHaveTextContent(/^$/);
+    expect(status).not.toHaveAttribute("data-short");
   });
 
-  it("says Waiting… in Failed's place on the team's frame too", () => {
+  it("says nothing in Failed's place on the team's frame too", () => {
     header(noTeam(), ended("run.failed"), { known: false, seen: true });
-    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^Waiting…/);
+    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^$/);
   });
 
-  it("says Waiting… before the stream replays, from the stored status, on the team's frame", () => {
+  it("says nothing before the stream replays, from the stored status, on the team's frame", () => {
     header({ ...noTeam(), run_status: "completed" }, emptyTranscript(), {
       known: false,
       seen: true,
     });
-    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^Waiting…/);
+    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^$/);
   });
 
-  it("says Waiting… for a helper in a running team until the layer has spoken", () => {
+  it("says nothing for a helper in a running team until the layer has spoken", () => {
     const record = lead("running");
     header(
       { ...record, team: record.team && { ...record.team, role: "member" } },
       ended("run.completed"),
       { known: false },
     );
-    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^Waiting…/);
+    expect(screen.getByLabelText("Run status")).toHaveTextContent(/^$/);
   });
 
   it("is Done for a task with no sign of a team", () => {
