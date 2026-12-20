@@ -260,3 +260,31 @@ impl Runtime {
         Ok(())
     }
 }
+
+/// The turn the runtime must be given: it may take up to [`DEADLINE`] under load, and how long it took is printed, so
+/// that a real delay of the gateway shows. A cancel isn't one; the end of its link is none.
+#[allow(
+    clippy::print_stderr,
+    reason = "how long an expected turn took shows in the test's output"
+)]
+pub async fn expected_turn(runtime: &mut Runtime) -> Option<String> {
+    let started = std::time::Instant::now();
+    loop {
+        let left = DEADLINE.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            eprintln!("expected turn: none within {DEADLINE:?}");
+            return None;
+        }
+        match runtime.try_action(left).await {
+            Ok(Some(ClientFrame::UserMessage { text, .. })) => {
+                eprintln!("expected turn after {:?}", started.elapsed());
+                return Some(text);
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => {
+                eprintln!("expected turn: none after {:?}", started.elapsed());
+                return None;
+            }
+        }
+    }
+}

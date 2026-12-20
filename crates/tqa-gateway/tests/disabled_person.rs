@@ -19,7 +19,10 @@ use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
-use support::{DEADLINE, Fixture, TestResult, runtime::Runtime};
+use support::{
+    DEADLINE, Fixture, TestResult,
+    runtime::{Runtime, expected_turn},
+};
 use tqa_testkit::{FakeModelServer, Script, Scripted};
 use tqa_types::{ClientFrame, ConversationId, Event, ServerFrame};
 use uuid::Uuid;
@@ -527,7 +530,7 @@ async fn gw_i_444_a_colleague_s_run_in_a_shared_workspace_goes_on(pool: PgPool) 
             end_run(&mut runtime).await?;
             f.until_sequence(&ours, 2).await?;
             message(f, &colleague, &ours, "and now the summary").await?;
-            let next = next_turn(&mut runtime).await;
+            let next = expected_turn(&mut runtime).await;
             if next.as_deref() != Some("and now the summary") {
                 wrong.push(format!("the colleague's next message: {next:?}"));
             }
@@ -567,7 +570,10 @@ async fn gw_i_444_a_shared_workspace_they_held_goes_to_the_colleague_who_waits(
         passes(f).await?;
         if f.backend.created(&ours).is_none() {
             wrong.push("the colleague's task still waits".into());
-        } else if next_turn(&mut f.runtime_for(&ours).await?).await.is_none() {
+        } else if expected_turn(&mut f.runtime_for(&ours).await?)
+            .await
+            .is_none()
+        {
             wrong.push("the colleague's message didn't reach its task".into());
         }
         none_went_on(&wrong);
@@ -642,7 +648,7 @@ async fn gw_i_444_switching_them_on_again_starts_nothing_until_they_write(
         if f.backend.creates.load(Ordering::SeqCst) > creates {
             runtime = f.runtime_of_sandbox(&task.id).await?;
         }
-        let next = next_turn(&mut runtime).await;
+        let next = expected_turn(&mut runtime).await;
         if next.as_deref() != Some("hello again") {
             wrong.push(format!("what they wrote reached the task as {next:?}"));
         }
