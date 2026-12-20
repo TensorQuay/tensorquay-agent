@@ -5,6 +5,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **The deploy guide says how to remove an installation for good (INST-U-014, INST-U-015).** Until now it said only
+  how to stop one. Its new section "Removing an installation" lists the installations on the computer, checks the one
+  you name, and removes its containers, database, sandboxes and networks, then its folder. Every step finds them by
+  Docker's labels, never by a name, so another installation, or one made by hand, is never touched; each step stops
+  before it removes anything when something isn't as expected, and can be pasted again. It says what to copy first to
+  be able to come back, and that the images and your backups stay.
+
 ### Fixed
 
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
@@ -35,9 +44,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   by hand. Now the installer refuses before any question, download or file, and says which folder and port the name
   belongs to, also when that installation is stopped, or when only its database volume or networks are left.
 - **A first start that ran out of time on the database's set-up says so (INST-U-009).** On a busy or slow disk the
-  gateway's first start can stop at its time limit for the database migrations. The installer then said "Once the
-  cause is fixed, run deploy/install.sh again", though there was nothing to fix. Now it says that the set-up didn't
-  finish in time, that what it did is kept, and that running it again goes on from where it stopped.
+  gateway's first start can stop when the database migrations make no progress for a while. The installer then said
+  "Once the cause is fixed, run deploy/install.sh again", though there was nothing to fix. Now it says that the set-up
+  didn't finish in time, that what it did is kept, and that running it again goes on from where it stopped.
 - **A rerun after a failed first start keeps the administrator it was given (INST-U-008).** The installer said that it
   kept the answers given, but asked for the first administrator's email and password again, and with `--yes` and
   no terminal the rerun couldn't finish. Now the first run keeps the email and the password file's full path (never
