@@ -683,7 +683,11 @@ async fn gw_i_461_a_hanging_teardown_keeps_no_other_run_open(pool: PgPool) -> Te
         f.backend.hold_destroy.store(true, Ordering::SeqCst);
         w.take_back(f, Change::Removed).await?;
         let until = Instant::now() + DEADLINE;
-        while latest_run(f, &second).await? != "run.cancelled" && Instant::now() < until {
+        // The second's end and the first's teardown start beside each other: either may come first.
+        while (latest_run(f, &second).await? != "run.cancelled"
+            || f.backend.destroys.load(Ordering::SeqCst) == 0)
+            && Instant::now() < until
+        {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let (ended, torn_down) = (
