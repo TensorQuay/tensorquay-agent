@@ -133,76 +133,81 @@ export function WaitingBlock({
   return (
     <section className="waiting-block" aria-labelledby={titleId}>
       <div className="waiting-grid">
-        <p className="waiting-head type-small muted">
-          <Icon glyph={Clock} size={16} />
-          <span>
-            <strong id={titleId} className="waiting-title">
-              {t("composer.waitingTitle")}
-            </strong>
-            {goes && ` · ${goes}`}
-          </span>
-        </p>
-        <ul
-          ref={listRef}
-          className="composer-held"
-          aria-label={t("composer.heldList")}
-        >
-          {messages.map((message) => {
-            const mine = message.author.id === me;
-            const words: ReactNode =
-              line && !untilHandBack ? (
-                <WaitingText
-                  text={message.text}
-                  say={(text) => line(text, mine ? null : message.author.email)}
-                />
-              ) : mine ? (
-                <span className="composer-queued-text">{message.text}</span>
-              ) : (
-                <>
-                  <span className="waiting-from type-small muted">
-                    {t("composer.waitingFrom", {
-                      author: message.author.email,
-                    })}
-                  </span>{" "}
-                  <span className="composer-queued-text">{message.text}</span>
-                </>
-              );
-            return (
-              <li
-                key={message.id}
-                className="waiting-message"
-                data-editing={editing === message.id || undefined}
-              >
-                {canEdit(message) ? (
-                  <button
-                    type="button"
-                    className="waiting-edit"
-                    aria-label={t("composer.editWaiting", {
-                      text: message.text,
-                    })}
-                    onClick={() => onEdit(message)}
-                  >
-                    {words}
-                  </button>
-                ) : (
-                  <div className="waiting-edit">{words}</div>
-                )}
-                {editing === message.id && (
-                  <span className="waiting-editing type-small muted">
-                    {t("composer.editingWaiting")}
-                  </span>
-                )}
-                {canCancel(message) && (
-                  <RemoveWaiting
+        {/* On a short screen the heading and the list scroll together here; elsewhere it adds no box (WEB-E2E-177). */}
+        <div className="waiting-scroll">
+          <p className="waiting-head type-small muted">
+            <Icon glyph={Clock} size={16} />
+            <span>
+              <strong id={titleId} className="waiting-title">
+                {t("composer.waitingTitle")}
+              </strong>
+              {goes && ` · ${goes}`}
+            </span>
+          </p>
+          <ul
+            ref={listRef}
+            className="composer-held"
+            aria-label={t("composer.heldList")}
+          >
+            {messages.map((message) => {
+              const mine = message.author.id === me;
+              const words: ReactNode =
+                line && !untilHandBack ? (
+                  <WaitingText
                     text={message.text}
-                    onRemove={() => onRemove(message.id)}
-                    onGone={onGone}
+                    say={(text) =>
+                      line(text, mine ? null : message.author.email)
+                    }
                   />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                ) : mine ? (
+                  <span className="composer-queued-text">{message.text}</span>
+                ) : (
+                  <>
+                    <span className="waiting-from type-small muted">
+                      {t("composer.waitingFrom", {
+                        author: message.author.email,
+                      })}
+                    </span>{" "}
+                    <span className="composer-queued-text">{message.text}</span>
+                  </>
+                );
+              return (
+                <li
+                  key={message.id}
+                  className="waiting-message"
+                  data-editing={editing === message.id || undefined}
+                >
+                  {canEdit(message) ? (
+                    <button
+                      type="button"
+                      className="waiting-edit"
+                      aria-label={t("composer.editWaiting", {
+                        text: message.text,
+                      })}
+                      onClick={() => onEdit(message)}
+                    >
+                      {words}
+                    </button>
+                  ) : (
+                    <div className="waiting-edit">{words}</div>
+                  )}
+                  {editing === message.id && (
+                    <span className="waiting-editing type-small muted">
+                      {t("composer.editingWaiting")}
+                    </span>
+                  )}
+                  {canCancel(message) && (
+                    <RemoveWaiting
+                      text={message.text}
+                      onRemove={() => onRemove(message.id)}
+                      onGone={onGone}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
         {stop && (
           <StopAndSendNow
             cancelling={stop.cancelling}

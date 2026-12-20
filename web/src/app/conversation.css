@@ -829,6 +829,9 @@ textarea.composer-input {
 .waiting-stop {
   grid-area: stop;
 }
+.waiting-scroll {
+  display: contents;
+}
 /* Many of them scroll in their own place, so the page keeps its header, the box and Stop (WEB-E2E-177). */
 .composer-held {
   grid-area: list;
@@ -912,6 +915,35 @@ button.waiting-edit:hover {
     white-space: pre-wrap;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+}
+/* A short screen, or the keyboard open over it: the heading and the list scroll together in one place, and Stop and send
+   now stays outside it, so the page keeps its header, the box, Stop and the block's way out (WEB-E2E-177). */
+@media (max-height: 30rem) {
+  .waiting-grid {
+    grid-template-areas: "scroll stop";
+  }
+  .waiting-scroll {
+    display: block;
+    grid-area: scroll;
+    min-width: 0;
+    max-height: 22dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .waiting-scroll > .waiting-head {
+    margin-block-end: var(--space-1);
+  }
+  .waiting-scroll > .composer-held {
+    max-height: none;
+    overflow-y: visible;
+  }
+  @container waiting-block (max-width: 480px) {
+    .waiting-grid {
+      grid-template-areas:
+        "scroll"
+        "stop";
+    }
   }
 }
 /* Stop and send now on its own, when only a turn no person typed waits (a watcher's, another task's). */
