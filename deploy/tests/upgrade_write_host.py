@@ -59,6 +59,12 @@ class Writer(Host, upgrade.System):
         self.backups = root / "backups"
         self.backups.mkdir()
         self.compose = self.exec[:-3]
+        mount = dict(source="postgres", type="volume", target="/var/lib/postgresql")
+        self.commands[self.compose + ("config", "--format", "json")] = {
+            "services": {"postgres": dict(volumes=[mount], environment=dict(POSTGRES_PASSWORD=PRIVATE))},
+            "volumes": {"postgres": dict(name="other" if fault == "new-volume" else "volume-1")}}
+        self.commands["docker", "volume", "inspect", "volume-1"] = [dict(Name="volume-1", Labels={
+            "com.docker.compose.project": "blue", "com.docker.compose.volume": "postgres"})]
         self.tags = {"tqa-runtime:base": OLD_RT, "tqa-runtime:minimal": OLD_RT}
         self.order = []
         self.stopped = False

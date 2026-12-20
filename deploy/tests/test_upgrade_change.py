@@ -98,6 +98,14 @@ class Change(Fixture):
                     self.assertIn(word, text)
                 self.inventory(h, text, False)
 
+    def test_inst_u_034_never_initialise_a_different_volume(self):
+        h = self.host("new-volume")
+        (h.repository / FILE).write_text("    image: " + NEW_PG)
+        text = self.invoke(h, 2)
+        self.assertIn("volume", text)
+        self.assertIn("Nothing was changed", text)
+        self.assertFalse(h.order or list(h.backups.iterdir()))
+
     def test_inst_u_034_mismatching_database_stays_stopped(self):
         for fault in ("cluster", "volume"):
             with self.subTest(fault=fault):
