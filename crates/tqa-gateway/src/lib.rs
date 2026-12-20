@@ -45,6 +45,7 @@ mod skills;
 mod startup;
 mod storage;
 mod stream;
+mod sweep_quiet;
 mod task_messages;
 #[cfg_attr(
     not(test),
