@@ -112,6 +112,9 @@ class Discovery(unittest.TestCase):
             self.refuse("The image and --from conflict. Check the running gateway.", "--check", "--from", "18.4.2")
         with self.subTest("unique release"):
             self.check(words=["Running: 18.5.0"])
+        with patch.dict(h.image, RepoTags=[GATEWAY + ":18.5.0", "mirror/tools:1.0.0"]):
+            self.check("--check", code=2, words=[GATEWAY + ":18.5.0", "mirror/tools:1.0.0",
+                        "Cannot identify the running release. Supply --from VERSION. Nothing was changed."])
         h.image["RepoTags"].append("mirror:18.4.0")
         self.refuse("Cannot identify the running release. Supply --from VERSION.")
         self.refuse("The image and --from conflict. Check the running gateway.", "--check", "--from", "18.4.2")
