@@ -297,6 +297,11 @@ class Ports(Case):
                     plain.bind(("127.0.0.1", port))
                 self.assertTrue(system.port_free(port), "nothing listens there any more")
 
+    def test_a_port_another_program_holds_without_listening_yet_is_taken(self):
+        with socket.socket() as holder:
+            holder.bind(("127.0.0.1", 0))
+            self.assertFalse(install.HostSystem(ROOT).port_free(holder.getsockname()[1]))
+
     @staticmethod
     def accept(listener, count):
         listener.settimeout(10)
