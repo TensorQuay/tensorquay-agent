@@ -135,7 +135,8 @@ export function screenUpgrade(request, socket, conversationOf) {
   viewer.onClose = () => {
     screen.viewers.delete(viewer);
     if (screen.holder === viewer) {
-      handedBack(screen, "socket_closed");
+      // Closed from the page's side, the desktop still there (ADR-0039 §6, amended 19 Dec 2026).
+      handedBack(screen, "page_closed");
       release(screen);
     }
   };
@@ -226,10 +227,11 @@ function notice(screen, kind, extra = {}) {
   });
 }
 /** The hand-back's notice: how long it was held, and how it ended. */
-function handedBack(screen, ended) {
+function handedBack(screen, ended, why) {
   notice(screen, "screen.handed_back", {
     seconds: Math.max(0, Math.round((Date.now() - screen.takenAt) / 1000)),
     ended,
+    ...(why ? { why } : {}),
   });
 }
 
@@ -288,7 +290,22 @@ export async function screenFixture(url, request, response, body) {
     const input = await body(request);
     if ("grant" in input) screen.grant = input.grant;
     if ("sign_out" in input) screen.signOut = input.sign_out;
-    if ("refuse" in input || !("grant" in input || "sign_out" in input)) {
+    // The desktop ends under a held screen (WEB-E2E-203): the Take over ends with the cause the gateway records, and
+    // every viewer is closed as one whose sandbox is gone.
+    if ("ended" in input) {
+      if (screen.holder) {
+        handedBack(screen, input.ended, input.why);
+        screen.holder = null;
+        release(screen);
+      }
+      screen.refuse = "sandbox_not_running";
+      for (const viewer of [...screen.viewers])
+        viewer.close(4409, "sandbox_not_running");
+    }
+    if (
+      "refuse" in input ||
+      !("grant" in input || "sign_out" in input || "ended" in input)
+    ) {
       const { refuse = null } = input;
       screen.refuse = refuse;
       if (refuse)

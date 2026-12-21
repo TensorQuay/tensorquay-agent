@@ -274,3 +274,40 @@ describe("WEB-U-606 every catalogue keeps to its own script", () => {
     expect(thai.messages["refuse.forbiddenNext"]).not.toContain("อาจารย์");
   });
 });
+
+// WEB-U-656: every language has each hand-back sentence and the panel's reconnecting line, each with the time where
+// English has it. Its script and French spacing are WEB-U-606's and WEB-U-612's.
+describe("WEB-U-656 the hand-back sentences in every language", () => {
+  const timed = [
+    "screen.noticeHandedBack",
+    "screen.noticeHandedBackClosed",
+    "screen.noticeHandedBackPageClosed",
+    "screen.noticeHandedBackLost",
+    "screen.noticeHandedBackEnvironment",
+    "screen.noticeHandedBackStopped",
+    "screen.noticeHandedBackAccess",
+    "screen.noticeHandedBackBridgeLost",
+    "screen.noticeHandedBackNewer",
+  ];
+  const untimed = [
+    "screen.noticeHandedBackRestart",
+    "screen.controlScreenAway",
+    "screen.otherTabScreenAway",
+  ];
+  const files = readdirSync(LOCALES).filter((name) => name.endsWith(".json"));
+  it("has all ten", () => expect(files).toHaveLength(10));
+  it.each(files)("%s", (file) => {
+    const code = file;
+    const { messages } = JSON.parse(
+      readFileSync(join(LOCALES, file), "utf8"),
+    ) as { messages: Record<string, string> };
+    for (const key of timed) {
+      expect(messages[key], `${code} ${key}`).toBeTruthy();
+      expect(messages[key], `${code} ${key}`).toContain("{time}");
+    }
+    for (const key of untimed) {
+      expect(messages[key], `${code} ${key}`).toBeTruthy();
+      expect(messages[key], `${code} ${key}`).not.toContain("{time}");
+    }
+  });
+});

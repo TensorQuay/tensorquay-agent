@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT kind, by_user, by_name, at, after_seq, seconds, ended, reason FROM (SELECT * FROM screen_notices WHERE conversation_id=$1 ORDER BY at DESC, id DESC LIMIT $2) newest ORDER BY at, id",
+  "query": "SELECT kind, by_user, by_name, at, after_seq, seconds, ended, ended_why, reason FROM (SELECT * FROM screen_notices WHERE conversation_id=$1 ORDER BY at DESC, id DESC LIMIT $2) newest ORDER BY at, id",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,17 @@
       },
       {
         "ordinal": 7,
+        "name": "ended_why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "screen_notices",
+            "name": "ended_why"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "reason",
         "type_info": "Text",
         "origin": {
@@ -106,8 +117,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "28ac73c5f23f2eed258492a1780e2c41f73ee974ce4117baffa7a48c195bcc65"
+  "hash": "e405969f92b9e90b548ac1db44b6b7baac5966638f858726b52e8ab8dc8be61f"
 }

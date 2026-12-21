@@ -69,6 +69,7 @@ describe("WEB-U-242 the Screen panel's states", () => {
       holder: "none",
       ready: true,
       resetOk: true,
+      screenAway: false,
     });
     expect(state.kind).toBe("watching");
     state = screenState(state, { type: "take_over" });
@@ -80,6 +81,7 @@ describe("WEB-U-242 the Screen panel's states", () => {
         holder: "none",
         ready: true,
         resetOk: true,
+        screenAway: false,
       }).kind,
     ).toBe("taking");
     // Control says whether the stopped run had ended (ADR-0039 §6): ready, or granted when the gateway's wait ran out.
@@ -89,16 +91,28 @@ describe("WEB-U-242 the Screen panel's states", () => {
         holder: "you",
         ready: true,
         resetOk: true,
+        screenAway: false,
       }),
-    ).toEqual({ kind: "control", ready: true, resetOk: true });
+    ).toEqual({
+      kind: "control",
+      ready: true,
+      resetOk: true,
+      screenAway: false,
+    });
     expect(
       screenState(state, {
         type: "control",
         holder: "you",
         ready: false,
         resetOk: true,
+        screenAway: false,
       }),
-    ).toEqual({ kind: "control", ready: false, resetOk: true });
+    ).toEqual({
+      kind: "control",
+      ready: false,
+      resetOk: true,
+      screenAway: false,
+    });
     // No answer in time: offered again, saying so; given up only while still asking.
     expect(screenState(state, { type: "take_over_timeout" })).toEqual({
       kind: "watching",
@@ -106,10 +120,15 @@ describe("WEB-U-242 the Screen panel's states", () => {
     });
     expect(
       screenState(
-        { kind: "control", ready: true, resetOk: true },
+        { kind: "control", ready: true, resetOk: true, screenAway: false },
         { type: "take_over_timeout" },
       ),
-    ).toEqual({ kind: "control", ready: true, resetOk: true });
+    ).toEqual({
+      kind: "control",
+      ready: true,
+      resetOk: true,
+      screenAway: false,
+    });
     // Given up and handed back: a grant already on its way, and the "none" after the hand-back, change nothing until
     // the next ask; another tab's grant still shows.
     const failed = { kind: "watching" as const, takeOverFailed: true };
@@ -120,6 +139,7 @@ describe("WEB-U-242 the Screen panel's states", () => {
           holder,
           ready: true,
           resetOk: true,
+          screenAway: false,
         }),
       ).toBe(failed);
     expect(
@@ -128,6 +148,7 @@ describe("WEB-U-242 the Screen panel's states", () => {
         holder: "other",
         ready: true,
         resetOk: true,
+        screenAway: false,
       }).kind,
     ).toBe("other");
     expect(screenState(failed, { type: "take_over" }).kind).toBe("taking");
@@ -137,12 +158,19 @@ describe("WEB-U-242 the Screen panel's states", () => {
         holder: "other",
         ready: true,
         resetOk: true,
+        screenAway: false,
       }).kind,
     ).toBe("other");
     expect(
       screenState(
-        { kind: "control", ready: true, resetOk: true },
-        { type: "control", holder: "none", ready: true, resetOk: true },
+        { kind: "control", ready: true, resetOk: true, screenAway: false },
+        {
+          type: "control",
+          holder: "none",
+          ready: true,
+          resetOk: true,
+          screenAway: false,
+        },
       ).kind,
     ).toBe("watching");
   });

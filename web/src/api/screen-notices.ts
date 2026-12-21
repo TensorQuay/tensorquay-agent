@@ -1,4 +1,5 @@
-import { parseApi } from "../protocol/validate";
+import type { ScreenNotices } from "../protocol/generated/api";
+import { newerCauses, parseApi } from "../protocol/validate";
 
 import type { ApiClient } from "./client";
 
@@ -9,6 +10,16 @@ import type { ApiClient } from "./client";
 const validators = () =>
   import("../protocol/generated/validators.screen-notices");
 
+/**
+ * The stored list, validated: a hand-back cause newer than this page reads as a neutral end, never a refused list
+ * (WEB-U-682).
+ */
+export function decodeScreenNotices(value: unknown): ScreenNotices {
+  const { checked, kept } = newerCauses(value);
+  parseApi(checked, "ScreenNotices");
+  return kept as ScreenNotices;
+}
+
 /** A desktop task's stored screen notices, oldest first. */
 export async function screenNotices(
   client: ApiClient,
@@ -16,9 +27,8 @@ export async function screenNotices(
   signal?: AbortSignal,
 ) {
   await validators();
-  return client.request(
-    "screenNotices",
-    (value) => parseApi(value, "ScreenNotices"),
-    { parameters: { id }, signal },
-  );
+  return client.request("screenNotices", decodeScreenNotices, {
+    parameters: { id },
+    signal,
+  });
 }

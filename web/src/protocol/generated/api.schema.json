@@ -4393,7 +4393,19 @@
           "enum": [
             "hand_back",
             "socket_closed",
+            "page_closed",
+            "sandbox_ended",
+            "access_changed",
+            "bridge_lost",
             "restart"
+          ]
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "lost",
+            "environment_changed",
+            "other"
           ]
         },
         "reason": {

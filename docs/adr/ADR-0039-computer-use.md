@@ -328,7 +328,9 @@ thing.
   - `sandbox_ended`, with `why`: the sandbox under the screen ended, so its bridge went. The manager records the cause
     when a teardown begins, before it destroys anything, so the relay finds it when the bridge closes. `why` is a
     closed list read from the teardown's reason: `lost` (it stopped unexpectedly, its link refused it, or it was lost
-    too often to replace; also a bridge that closed with no teardown begun and the sandbox no longer running),
+    too often to replace; also a start failure, since a Take over needs a running desktop and a loss the worker finds
+    ends that way, found on 21 Dec 2026; and a bridge that closed with no teardown begun and the sandbox no longer
+    running),
     `environment_changed` (the task's environment changed, or its runtime was replaced for a newer revision),
     and `other` for any reason this list doesn't name (a deleted workspace takes its tasks, and their notices, with it,
     so it is never told). Idle, the lifetime, giving way, handing
@@ -344,7 +346,10 @@ thing.
   screen_unavailable` and the holder's close ended the Take over, though the runtime redials its bridge by itself. Now
   the holder's page socket stays open and the hold stays: the screen is still taken over (no turn goes to the agent,
   and GW-I-498's and GW-I-499's guards hold), the holder is told the screen is reconnecting, and input from the page is
-  dropped, never queued, since the person can't see what it would type into. When the runtime's next bridge for the
+  dropped, never queued, since the person can't see what it would type into. Another tab of the person's, opened during
+  the wait, is told at once who holds the screen and that it is reconnecting (the holder's control frame with
+  `"reconnecting": true`; a page that doesn't know the field reads who holds the screen and ignores it), then the usual
+  frame once a bridge pairs, so it never shows nothing for up to 60 s. When the runtime's next bridge for the
   same sandbox comes, the holder's picture resumes on it with control kept, and no notice is written. If none comes
   within 60 s, the Take over ends with `ended: "bridge_lost"` and the page is closed with `4409 screen_unavailable`,
   which it retries as today. Why 60 s: the runtime redials a failed bridge after 1 s, doubling to a 30 s cap with

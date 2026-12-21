@@ -27,7 +27,7 @@ describe("WEB-U-366 the Screen panel's status line during Replay", () => {
     // In control, the person acts on the live desktop whatever the panel shows: that still comes first.
     expect(
       statusKey(
-        { kind: "control", ready: true, resetOk: true },
+        { kind: "control", ready: true, resetOk: true, screenAway: false },
         false,
         false,
         false,

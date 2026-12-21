@@ -159,6 +159,7 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
             at: frame.at,
             ...(frame.seconds != null ? { seconds: frame.seconds } : {}),
             ...(frame.ended != null ? { ended: frame.ended } : {}),
+            ...(frame.why != null ? { why: frame.why } : {}),
             ...(frame.reason != null ? { reason: frame.reason } : {}),
           },
         ],

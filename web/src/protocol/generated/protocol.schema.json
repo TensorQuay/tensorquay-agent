@@ -2533,7 +2533,39 @@
           "type": "string"
         },
         {
+          "const": "page_closed",
+          "type": "string"
+        },
+        {
+          "const": "sandbox_ended",
+          "type": "string"
+        },
+        {
+          "const": "access_changed",
+          "type": "string"
+        },
+        {
+          "const": "bridge_lost",
+          "type": "string"
+        },
+        {
           "const": "restart",
+          "type": "string"
+        }
+      ]
+    },
+    "ScreenEndedWhy": {
+      "oneOf": [
+        {
+          "const": "lost",
+          "type": "string"
+        },
+        {
+          "const": "environment_changed",
+          "type": "string"
+        },
+        {
+          "const": "other",
           "type": "string"
         }
       ]
@@ -3095,6 +3127,16 @@
             "type": {
               "const": "screen.notice",
               "type": "string"
+            },
+            "why": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ScreenEndedWhy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [

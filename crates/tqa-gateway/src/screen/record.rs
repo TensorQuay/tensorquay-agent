@@ -2,7 +2,8 @@
 use super::notices::Item;
 use crate::{GatewayError, app::State, auth::User};
 use tqa_types::{
-    ConversationId, ScreenEnded, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson, ServerFrame,
+    ConversationId, ScreenEnded, ScreenEndedWhy, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson,
+    ServerFrame,
 };
 use uuid::Uuid;
 
@@ -13,6 +14,8 @@ pub(crate) enum Notice {
     HandedBack {
         seconds: u64,
         ended: ScreenEnded,
+        /// With `ScreenEnded::SandboxEnded` only, and always with it.
+        why: Option<ScreenEndedWhy>,
     },
     SignedOut,
     SignOutFailed(ScreenNoticeReason),
@@ -73,7 +76,19 @@ const fn ended_name(ended: ScreenEnded) -> &'static str {
     match ended {
         ScreenEnded::HandBack => "hand_back",
         ScreenEnded::SocketClosed => "socket_closed",
+        ScreenEnded::PageClosed => "page_closed",
+        ScreenEnded::SandboxEnded => "sandbox_ended",
+        ScreenEnded::AccessChanged => "access_changed",
+        ScreenEnded::BridgeLost => "bridge_lost",
         ScreenEnded::Restart => "restart",
+    }
+}
+
+const fn why_name(why: ScreenEndedWhy) -> &'static str {
+    match why {
+        ScreenEndedWhy::Lost => "lost",
+        ScreenEndedWhy::EnvironmentChanged => "environment_changed",
+        ScreenEndedWhy::Other => "other",
     }
 }
 
@@ -90,22 +105,27 @@ pub(crate) async fn record(
 ) -> Result<(), GatewayError> {
     let id = crate::conversations::uuid(conversation)?;
     let after = crate::wire::db_sequence(state.events.watermark(conversation).await?)?;
-    let (seconds, ended) = match notice {
-        Notice::HandedBack { seconds, ended } => (
+    let (seconds, ended, why) = match notice {
+        Notice::HandedBack {
+            seconds,
+            ended,
+            why,
+        } => (
             Some(i64::try_from(seconds).map_err(|_| GatewayError::StoreUnavailable)?),
             Some(ended_name(ended)),
+            why.map(why_name),
         ),
         Notice::TakenOver
         | Notice::SignedOut
         | Notice::SignOutFailed(_)
         | Notice::SignInKept
         | Notice::SignInReleased
-        | Notice::SandboxStopped => (None, None),
+        | Notice::SandboxStopped => (None, None, None),
     };
     let at = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query_scalar!(
-            "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended,reason) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING at",
+            "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended,ended_why,reason) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING at",
             Uuid::now_v7(),
             id,
             kind_name(notice.kind()),
@@ -114,6 +134,7 @@ pub(crate) async fn record(
             after,
             seconds,
             ended,
+            why,
             notice.reason().map(reason_name)
         )
         .fetch_one(&state.pool)
@@ -134,6 +155,15 @@ pub(crate) async fn record(
         seconds: seconds.and_then(|value| u64::try_from(value).ok()),
         ended: match notice {
             Notice::HandedBack { ended, .. } => Some(ended),
+            Notice::TakenOver
+            | Notice::SignedOut
+            | Notice::SignOutFailed(_)
+            | Notice::SignInKept
+            | Notice::SignInReleased
+            | Notice::SandboxStopped => None,
+        },
+        why: match notice {
+            Notice::HandedBack { why, .. } => why,
             Notice::TakenOver
             | Notice::SignedOut
             | Notice::SignOutFailed(_)
@@ -204,6 +234,7 @@ fn frame(item: Item) -> Result<ServerFrame, GatewayError> {
         after_seq: item.after_seq,
         seconds: item.seconds,
         ended: item.ended,
+        why: item.why,
         reason: item.reason,
     })
 }

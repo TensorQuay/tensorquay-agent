@@ -2,7 +2,9 @@
  * The viewer socket, split in two (ADR-0039 §5 and its contract): the screen's own protocol travels as binary frames,
  * which go to the screen client (noVNC) through this raw channel; the gateway's control messages travel as text frames
  * (`{"type": "control", "holder": "none" | "you" | "other"}`, with `"ready": false` when control came before the stopped run
- * had ended, and `"reset_ok": false` when that run's reset couldn't empty the browser; an absent field means true),
+ * had ended, and `"reset_ok": false` when that run's reset couldn't empty the browser; an absent field means true; and
+ * `"reconnecting": true` while the desktop's screen is away and the holder keeps control, ADR-0039 §6 amended 19 Dec
+ * 2026),
  * which go to `onControl`, and the page's own
  * (`take_over`, `hand_back`) go out the same way. The screen client never sees a text frame.
  */
@@ -17,7 +19,7 @@ export class ScreenChannel {
     private readonly socket: WebSocket,
     private readonly onControl: (
       holder: Holder,
-      grant: { ready: boolean; resetOk: boolean },
+      grant: { ready: boolean; resetOk: boolean; screenAway: boolean },
     ) => void,
   ) {
     socket.binaryType = "arraybuffer";
@@ -74,6 +76,7 @@ export class ScreenChannel {
         this.onControl(holder, {
           ready: Reflect.get(value, "ready") !== false,
           resetOk: Reflect.get(value, "reset_ok") !== false,
+          screenAway: Reflect.get(value, "reconnecting") === true,
         });
     }
   }

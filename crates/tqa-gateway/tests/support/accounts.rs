@@ -9,6 +9,19 @@ impl Fixture {
         self.login("admin@example.invalid").await
     }
 
+    /// The administrator, set up only the first time: a test that needs one after a helper already set it up signs
+    /// in instead (a second bootstrap is refused with 409).
+    pub async fn admin_once(&self) -> Result<(User, String), Box<dyn std::error::Error>> {
+        let set_up: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email='admin@example.invalid')")
+                .fetch_one(&self.pool)
+                .await?;
+        if set_up {
+            return self.login("admin@example.invalid").await;
+        }
+        self.admin().await
+    }
+
     pub async fn member(&self, email: &str) -> Result<(User, String), Box<dyn std::error::Error>> {
         let hash =
             sqlx::query_scalar!("SELECT password_hash FROM users WHERE role='admin' LIMIT 1")

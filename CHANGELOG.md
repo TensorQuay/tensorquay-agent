@@ -7,6 +7,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
+  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
+  WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
+  closed", also when the desktop had stopped under you. The line now names the cause: the page closed or lost its
+  connection, the desktop stopped unexpectedly, was replaced because the task's environment changed, or stopped; your
+  access to the task changed; or the desktop's screen stopped answering. Hand-backs recorded before this release read
+  "when its connection closed", since their cause isn't known. When the desktop's screen drops while the desktop still
+  runs, you keep control for up to 60 seconds while it reconnects ("Reconnecting to the desktop's screen… You keep
+  control."), and what you type meanwhile is dropped, never sent later. Another tab of yours opened meanwhile says at
+  once "Another tab of yours has control. Reconnecting to the desktop's screen…". A cause the page doesn't know yet
+  reads "The Take over ended after …". A new database migration adds the cause to stored notices.
+
 - **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
   naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
   "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
@@ -93,6 +105,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
   helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
   their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
+
+### Upgrade notes
+
+- **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."
+  once, when a Take over on it ends.** The older page doesn't know the new ways a Take over can end. Reloading the page
+  is enough, and nothing is lost.
 
 ## 18.5.2 (21 December 2026)
 

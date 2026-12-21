@@ -228,7 +228,22 @@ export type ScreenNoticeView = {
     | "sandbox.stopped";
   at: string;
   seconds?: number | undefined;
-  ended?: "hand_back" | "socket_closed" | "restart" | undefined;
+  /**
+   * What ended a Take over (ADR-0039 §6, amended 19 Dec 2026). `socket_closed` only on notices stored before 18.6.0,
+   * whose cause isn't known; `newer`, a cause newer than this page, read as a plain end (WEB-U-682).
+   */
+  ended?:
+    | "hand_back"
+    | "socket_closed"
+    | "page_closed"
+    | "sandbox_ended"
+    | "access_changed"
+    | "bridge_lost"
+    | "restart"
+    | "newer"
+    | undefined;
+  /** With `sandbox_ended` only: why the desktop ended. */
+  why?: "lost" | "environment_changed" | "other" | undefined;
   reason?: "not_cleared" | "unconfirmed" | undefined;
 };
 

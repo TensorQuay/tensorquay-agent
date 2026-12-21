@@ -149,6 +149,10 @@ impl Teardown {
 /// Logs a teardown's beginning: every destroy, through `retire` or not, says it (GW-I-259).
 pub(crate) fn teardown_begun(conversation_id: &dyn std::fmt::Display, reason: Teardown) {
     tracing::info!(conversation_id = %conversation_id, reason = reason.as_str(), "sandbox teardown begun");
+    // Before anything is destroyed: a held screen's hand-back is told by this cause (GW-I-500).
+    if let Ok(conversation) = conversation_id.to_string().parse::<tqa_types::ConversationId>() {
+        crate::screen::teardown_begun(&conversation, reason);
+    }
 }
 
 /// Why a sandbox is created, as its log line says when the create begins.
@@ -572,6 +576,8 @@ impl SandboxManager {
             .get(id)
             .cloned();
         if let Some(slot) = slot {
+            // Noted when asked, not when the worker gets to it: a held screen's hand-back says why (GW-I-500).
+            crate::screen::teardown_begun(id, reason);
             if let Ok(mut why) = slot.switch_reason.lock() {
                 *why = reason;
             }
