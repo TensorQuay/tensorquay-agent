@@ -3,6 +3,9 @@
 //! under its key), and the copy's delete comes to wait for it:
 //! - GW-I-539: the helper's task is deleted, and its copy with it (`conversations::service::remove`).
 //! - GW-I-540: the helper is brought back with a fresh copy, and its old one goes (`teams::bring_back::delete_old_copy`).
+//!
+//! GW-I-553 holds the fresh copy's outcome instead: the old copy stays until the fresh one is ready, and when the fresh
+//! one fails it is still there.
 #[path = "support/agent_team.rs"]
 mod agent_team;
 #[path = "support/same_instant.rs"]
@@ -229,6 +232,116 @@ async fn gw_i_540_an_old_copy_with_a_task_being_made_on_it_stays_when_the_helper
         assert_ne!(workspace_of(f, &t.researcher.0).await?, old, "a fresh copy");
         assert_eq!(others_on(f, old, &t.researcher.0).await?, 1);
         assert_eq!(state_of(f, old).await?, "ready", "the old copy went with a task on it");
+        Ok(())
+    })
+    .await
+}
+
+/// The advisory lock a held copy outcome waits for.
+const COPY_LOCK: i64 = 4_290_553;
+
+/// Makes the outcome of every copy being made (`forking` to `ready` or `failed`) wait for [`COPY_LOCK`] while another
+/// session holds it: the copy stays `forking` until the test lets it end.
+async fn hold_copy_outcomes(
+    f: &Fixture,
+    side: &PgPool,
+) -> Result<sqlx::pool::PoolConnection<Postgres>> {
+    // The key is COPY_LOCK's (a literal: sqlx takes no formatted statement).
+    sqlx::query(
+        "CREATE FUNCTION held_copy_outcome() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN PERFORM pg_advisory_xact_lock_shared(4290553); RETURN NEW; END $$",
+    )
+    .execute(&f.pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER held_copy_outcome BEFORE UPDATE OF state ON workspaces FOR EACH ROW \
+         WHEN (OLD.state = 'forking' AND NEW.state <> 'forking') EXECUTE FUNCTION held_copy_outcome()",
+    )
+    .execute(&f.pool)
+    .await?;
+    let mut holder = side.acquire().await?;
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(COPY_LOCK)
+        .execute(&mut *holder)
+        .await?;
+    Ok(holder)
+}
+
+/// Whether the purge may take `workspace` now: its own guard (`purge::purge_workspace`), deleted with no task on it.
+/// A workspace already purged is gone, and counts too.
+async fn purgeable(f: &Fixture, workspace: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM workspaces WHERE id = $1) OR EXISTS(SELECT 1 FROM workspaces w WHERE w.id = $1 \
+         AND w.state = 'deleted' AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.workspace_id = w.id))",
+    )
+    .bind(workspace)
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+// TEST: GW-I-553
+/// The helper is brought back with a fresh copy, and nothing else works in its old one: the old copy stays while the
+/// fresh one is being made, and stays when the fresh one fails (here over its quota), so the helper's files are never
+/// in neither.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_553_an_old_copy_stays_until_its_fresh_one_is_ready(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, ENABLED, async |f| {
+        let t = team(f).await?;
+        between_rounds(f, &t).await?;
+        let old = workspace_of(f, &t.researcher.0).await?;
+        let lead_files = workspace_of(f, &t.lead.0).await?;
+        assert_ne!(old, lead_files, "the helper works in a copy of its own");
+        assert_eq!(others_on(f, old, &t.researcher.0).await?, 0, "nothing else works in it");
+        // The lead's files are over the fresh copy's quota (its source's own, 1 MiB), so the copy fails.
+        sqlx::query("UPDATE workspaces SET quota_bytes = 1048576 WHERE id = $1")
+            .bind(lead_files)
+            .execute(&f.pool)
+            .await?;
+        let files = f.config_storage_root().join("workspaces").join(lead_files.to_string());
+        std::fs::create_dir_all(&files)?;
+        std::fs::write(files.join("big.bin"), vec![0_u8; 2 * 1024 * 1024])?;
+        let side = side_pool(f).await?;
+        let mut holder = hold_copy_outcomes(f, &side).await?;
+        let request = f
+            .client
+            .post(f.url("/runtime/teams/members"))
+            .bearer_auth(&t.lead.1)
+            .header("idempotency-key", "r-5:c-1")
+            .header("x-tqa-run-id", "r-5")
+            .json(&json!({
+                "role": "researcher", "workspace": "own_copy", "files": "fresh_copy",
+                "brief": {"objective": "Check round two's totals.", "output": "A table.", "boundaries": "Read only."},
+            }));
+        let brought = support::send_retrying(request).await?;
+        assert_eq!(brought.0, 201, "the bring-back: {}", brought.1);
+        let fresh = workspace_of(f, &t.researcher.0).await?;
+        assert_ne!(fresh, old, "a fresh copy");
+        // The answer is sent once the old copy's delete has returned; the fresh copy's outcome is held.
+        assert_eq!(state_of(f, fresh).await?, "forking", "the fresh copy is still being made");
+        let while_forking = purgeable(f, old).await?;
+        sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(COPY_LOCK)
+            .execute(&mut *holder)
+            .await?;
+        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        while state_of(f, fresh).await? == "forking" {
+            if tokio::time::Instant::now() > deadline {
+                return Err("the fresh copy never ended".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(state_of(f, fresh).await?, "failed", "the fresh copy is over its quota");
+        let after_failing = purgeable(f, old).await?;
+        assert_eq!(
+            (while_forking, after_failing),
+            (false, false),
+            "the old copy (state {:?}) was purgeable while the fresh one was forking, then once it failed",
+            sqlx::query_scalar::<_, String>("SELECT state FROM workspaces WHERE id = $1")
+                .bind(old)
+                .fetch_optional(&f.pool)
+                .await?
+        );
         Ok(())
     })
     .await
