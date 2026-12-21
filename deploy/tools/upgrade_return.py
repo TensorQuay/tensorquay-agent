@@ -7,7 +7,7 @@ import stat
 
 import install
 import upgrade_backup as backup
-from upgrade_change import FAILED, MANUAL_RETURN, Plan, command, report, warn
+from upgrade_change import FAILED, Plan, command, manual_return, report, warn
 import upgrade_images as images
 import upgrade_look as look
 from upgrade_look import require
@@ -256,7 +256,7 @@ def interrupted(folder):
         journal.data, journal.attempt = data, attempt
     except FAILED:
         require(False, message)
-    require(attempt["complete"], MANUAL_RETURN)
+    require(attempt["complete"], manual_return(attempt))
     return journal
 
 

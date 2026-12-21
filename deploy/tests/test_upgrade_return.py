@@ -193,6 +193,29 @@ class Return(Fixture):
                     self.assertNotIn("swap", h.order)
                     self.assertEqual(h.dbs["gateway"], "101")
 
+    def manual_names(self, text, attempt):
+        for key in ("fresh", "prior"):
+            self.assertIn(key + "=" + attempt[key], text.splitlines())
+        self.assertIn("deploy/README.md, To go back after an incomplete automatic return", text)
+        self.assertNotIn("dropdb", text)
+
+    def test_inst_u_038_guide_recreates_only_the_reserved_restore_database(self):
+        guide = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        heading = "#### To go back after an incomplete automatic return"
+        self.assertIn(heading, guide)
+        section = guide.split(heading, 1)[1].split("\n### ", 1)[0]
+        self.assertEqual([line.strip() for line in section.splitlines() if "dropdb" in line],
+                         ['db dropdb -U tqa --if-exists "$fresh" &&'])
+        commands = ['[ "$fresh" = "gateway_restore_$suffix" ]', '[ "$prior" = "gateway_before_$suffix" ]',
+                    'pg_restore --file=/dev/null < "$backup/gateway.dump"',
+                    'dropdb -U tqa --if-exists "$fresh"', 'createdb -U tqa -O tqa "$fresh"',
+                    'pg_restore -U tqa -d "$fresh" --exit-on-error < "$backup/gateway.dump"',
+                    'BEGIN', 'ALTER DATABASE gateway RENAME TO $prior',
+                    'ALTER DATABASE $fresh RENAME TO gateway', 'COMMIT']
+        for part in commands:
+            self.assertIn(part, section)
+            section = section.split(part, 1)[1]
+
     def test_inst_u_038_incomplete_return_names_the_manual_steps_on_failure_and_retry(self):
         for fault in ("stop-new", "return-postgres", "restore"):
             with self.subTest(fault=fault):
@@ -205,6 +228,7 @@ class Return(Fixture):
                 record = json.loads(before)
                 self.assertEqual("return", record["operation"])
                 self.assertIs(record["attempt"]["complete"], False)
+                self.manual_names(text, record["attempt"])
                 self.assertEqual(h.dbs["gateway"], "101")
                 self.assertEqual(record["attempt"]["fresh"] in h.dbs, fault == "restore")
                 self.assertNotIn("swap", h.order)
@@ -214,6 +238,7 @@ class Return(Fixture):
                     again = self.invoke(h, 2, *options, manual_return=True)
                     self.assertIn("Nothing was changed.", again)
                     self.assertIn(".tqa-upgrade.json", again)
+                    self.manual_names(again, record["attempt"])
                     self.assertEqual(before, locator.read_bytes())
                     self.assertEqual(saved, (h.dbs, h.order, h.snapshot()))
 

@@ -17,13 +17,16 @@ FAILED = (shell.Refused, shell.StepFailed, OSError, ValueError, LookupError, Typ
           RuntimeError, EOFError, subprocess.SubprocessError, KeyboardInterrupt)
 PSQL = ("psql", "-XAt", "-U", "tqa", "-d", "gateway", "-c")
 CLUSTER = "SELECT system_identifier FROM pg_control_system()"
-MANUAL_RETURN = (
-    "The return recorded in .tqa-upgrade.json stopped before the restore was verified. Keep all copies.\n"
-    "See deploy/README.md, To go back. Stop the gateway and web app. Put back the saved settings.\n"
-    "Do not drop the current database. In step 3 restore into a fresh database instead. "
-    "Only after verifying the restore, rename the current database aside and the restored one to gateway.\n"
-    "Move the task logs aside, start the earlier release and check readiness."
-)
+
+
+def manual_return(attempt):
+    return (
+        "The return recorded in .tqa-upgrade.json stopped before the restore was verified. Keep all copies.\n"
+        "See deploy/README.md, To go back after an incomplete automatic return. Skip the general step 3.\n"
+        "Do not drop the current database. Use the fresh database reserved for this attempt.\n"
+        f"fresh={attempt['fresh']}\nprior={attempt['prior']}\n"
+        "After a verified restore and rename, move the task logs aside, start the earlier release and check readiness."
+    )
 
 
 def volume(item):
@@ -346,7 +349,7 @@ class Plan:
             self.state()
             attempt = getattr(self.journal, "attempt", None)
             if attempt and not attempt["complete"]:
-                print(MANUAL_RETURN)
+                print(manual_return(attempt))
             else:
                 extra = [] if attempt else ["--check"]
                 print("Next:", command("deploy/upgrade.sh", "--install-dir", self.folder,
