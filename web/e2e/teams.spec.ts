@@ -269,6 +269,34 @@ for (const width of [390, 1280] as const)
     );
   });
 
+// Every arrow in the team's messages keeps its 16 px, whatever the length of its line (a long line squeezed its icon,
+// 21 Dec 2026), at a phone's width and on a wide screen.
+test("WEB-E2E-024 the arrows of the team's messages keep one size at 320 and 1280 px", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/");
+  const id = await leadIdFromList(page);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/c/${encodeURIComponent(id)}`);
+    await expect(
+      page.getByText("To researcher: Collect the Q3 figures for each region."),
+    ).toBeVisible();
+    const arrows = page.locator(".team-line-toggle svg");
+    expect(await arrows.count(), `${width}`).toBeGreaterThan(1);
+    const sizes = await arrows.evaluateAll((icons) =>
+      icons.map((icon) => {
+        const box = icon.getBoundingClientRect();
+        return `${Math.round(box.width)}x${Math.round(box.height)}`;
+      }),
+    );
+    expect(new Set(sizes), `${width}: ${sizes.join(", ")}`).toEqual(
+      new Set(["16x16"]),
+    );
+  }
+});
+
 test("WEB-E2E-024 with agent teams off there is no trace of them", async ({
   page,
   request,
