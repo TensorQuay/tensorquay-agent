@@ -20,6 +20,8 @@ import { prefetchMenus, useMenus } from "./lazy-menus";
 export type MenuChoice = {
   id: string;
   label: string;
+  /** What the closed button shows once it is chosen, when that differs from its row ("Medium", not "Medium (default)"). */
+  chosen?: string | undefined;
   decoration?: ReactNode;
   detail?: ReactNode;
   /** Why it can't be chosen now, shown as its line (the UI standard: a disabled choice says why). */
@@ -112,7 +114,11 @@ export function MenuButton({
   // Its list's code comes when it is about to open (WEB-U-014's budget); a picker that can't get it closes.
   const menus = useMenus(open, dismiss, anchor);
   const shownName =
-    current?.label ?? placeholder ?? fallback ?? t("menu.unavailable");
+    current?.chosen ??
+    current?.label ??
+    placeholder ??
+    fallback ??
+    t("menu.unavailable");
   const name = t("menu.current", { label, value: shownName });
   function choose(option: MenuChoice) {
     if (option.disabled) return;

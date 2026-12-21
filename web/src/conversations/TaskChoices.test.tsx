@@ -55,7 +55,10 @@ const model = (
   reasoning,
 });
 const MODELS = [
-  model("gpt", "GPT", { allowed: ["low", "medium", "high"], default: "medium" }),
+  model("gpt", "GPT", {
+    allowed: ["low", "medium", "high"],
+    default: "medium",
+  }),
   model("small", "Small", { allowed: ["minimal", "low"], default: "low" }),
   model("wide", "Wide", { allowed: ["low", "high", "max"], default: "low" }),
   model("plain", "Plain", null),
@@ -96,7 +99,7 @@ const sent = (call = 0) => {
   const [url, options] = fetch.mock.calls[call] ?? [];
   expect(url).toBe(`/api/v1/conversations/${conversationId}`);
   expect(options?.method).toBe("PATCH");
-  return JSON.parse(String(options?.body)) as unknown;
+  return JSON.parse(options?.body as string) as unknown;
 };
 
 describe("WEB-U-701 the task header's Thinking choice", () => {
@@ -184,7 +187,9 @@ describe("WEB-U-701 the task header's Thinking choice", () => {
             code: "invalid_request",
             message: "invalid request",
             retryable: false,
-            details: [{ field: "reasoning_level", reason: "level_not_allowed" }],
+            details: [
+              { field: "reasoning_level", reason: "level_not_allowed" },
+            ],
           },
         },
         { status: 422 },
@@ -219,7 +224,9 @@ describe("WEB-U-702 changing the model", () => {
       ).toBeVisible(),
     );
     expect(sent()).toEqual({ route: "wide" });
-    expect(screen.getByRole("button", { name: "Thinking: High" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Thinking: High" }),
+    ).toBeVisible();
     expect(screen.queryByText(/Thinking is back to/)).toBeNull();
   });
 
@@ -235,7 +242,9 @@ describe("WEB-U-702 changing the model", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Model: GPT/ }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Small/ }));
     expect(
-      await screen.findByText("Thinking is back to Low, the default for Small."),
+      await screen.findByText(
+        "Thinking is back to Low, the default for Small.",
+      ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Thinking: Low" })).toBeVisible();
     // The next choice of a level takes the line away.

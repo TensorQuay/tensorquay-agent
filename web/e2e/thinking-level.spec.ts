@@ -21,7 +21,8 @@ async function capture(page: Page, name: string) {
   });
 }
 
-const header = (page: Page) => page.getByRole("region", { name: "Task header" });
+const header = (page: Page) =>
+  page.getByRole("region", { name: "Task header" });
 const thinking = (page: Page) =>
   header(page).getByRole("button", { name: /^Thinking: / });
 
@@ -89,7 +90,9 @@ for (const width of [1280, 390])
     }
 
     // A model without High takes it back to its own default, and one line under the header says so.
-    await header(page).getByRole("button", { name: /^Model: / }).click();
+    await header(page)
+      .getByRole("button", { name: /^Model: / })
+      .click();
     await page.getByRole("menuitemradio", { name: /^Small/ }).click();
     const line = page.getByText(
       "Thinking is back to Low, the default for Small.",
@@ -101,14 +104,18 @@ for (const width of [1280, 390])
     const headerBox = await header(page).boundingBox();
     const lineBox = await line.boundingBox();
     if (!headerBox || !lineBox) throw new Error("Both must be visible");
-    expect(lineBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+    expect(lineBox.y).toBeGreaterThanOrEqual(
+      headerBox.y + headerBox.height - 1,
+    );
     expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(width);
 
     // Choosing again takes the line away; a model without levels has no Thinking choice.
     await thinking(page).click();
     await page.getByRole("menuitemradio", { name: "Minimal" }).click();
     await expect(line).toHaveCount(0);
-    await header(page).getByRole("button", { name: /^Model: / }).click();
+    await header(page)
+      .getByRole("button", { name: /^Model: / })
+      .click();
     await page.getByRole("menuitemradio", { name: /^Plain/ }).click();
     await expect(thinking(page)).toHaveCount(0);
   });

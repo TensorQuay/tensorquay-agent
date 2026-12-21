@@ -35,6 +35,7 @@ type Intent = {
   template: string;
   workspace: string;
   profile: string;
+  level: string | null;
   create: Action<Conversation>;
   conversation?: Conversation;
   send?: Action<MessageResult>;
@@ -48,6 +49,8 @@ export function useFirstMessage(
   workspace = "",
   /** A chosen profile (ADR-0012); the fields it sets are not sent, since the profile sets them. */
   profile: Profile | null = null,
+  /** A level other than the route's default (ADR-0047); null sends none, so the task starts on the default. */
+  level: string | null = null,
 ) {
   const cache = useQueryClient();
   const t = useT();
@@ -77,7 +80,8 @@ export function useFirstMessage(
         intent.current.route !== route ||
         intent.current.template !== template ||
         intent.current.workspace !== workspace ||
-        intent.current.profile !== (profile?.id ?? "")
+        intent.current.profile !== (profile?.id ?? "") ||
+        intent.current.level !== level
       )
         intent.current = {
           text: message,
@@ -85,12 +89,16 @@ export function useFirstMessage(
           template,
           workspace,
           profile: profile?.id ?? "",
+          level,
           create: api.createConversation({
             title: firstTitle(message),
             ...(profile ? { profile: profile.id } : {}),
             ...(profile?.model_route ? {} : { model_route: route }),
             ...(profile?.template ? {} : { template }),
             ...(workspace ? { workspace_id: workspace } : {}),
+            ...(level && !profile?.reasoning_level
+              ? { reasoning_level: level }
+              : {}),
           }),
         };
       const current = intent.current;

@@ -53,7 +53,10 @@ const choices: ChoicesApi = {
           allowed: ["low", "medium", "high"],
           default: "medium",
         }),
-        model("small", "Small", { allowed: ["minimal", "low"], default: "low" }),
+        model("small", "Small", {
+          allowed: ["minimal", "low"],
+          default: "low",
+        }),
         model("plain", "Plain", null),
       ],
     }),
@@ -107,7 +110,7 @@ describe("WEB-U-700 an agent profile's Thinking level", () => {
     choose("Model", "Plain", page());
     expect(thinking()).toBeNull();
     choose("Model", "GPT", page());
-    expect(chosen("Thinking", page())).toBe("Medium");
+    expect(chosen("Thinking", page())).toBe("Medium (default)");
     fireEvent.click(thinking() as HTMLElement);
     expect(
       screen.getAllByRole("menuitemradio").map((item) => item.textContent),
@@ -144,7 +147,7 @@ describe("WEB-U-700 an agent profile's Thinking level", () => {
     choose("Model", "GPT", page());
     choose("Thinking", "High", page());
     choose("Model", "Small", page());
-    expect(chosen("Thinking", page())).toBe("Low");
+    expect(chosen("Thinking", page())).toBe("Low (default)");
     save();
     await screen.findByText("Saved agent profile Reviewer.");
     expect(fake.writes.at(-1)?.fields).toMatchObject({

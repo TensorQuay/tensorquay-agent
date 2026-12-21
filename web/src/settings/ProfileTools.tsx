@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 
+import type { Reasoning } from "../conversations/ThinkingPicker";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { CheckRow } from "../ui/CheckRow";
@@ -16,7 +17,7 @@ import {
 /** The choices a profile can narrow to: what this person's tasks can use today. */
 export type ProfileChoices = {
   /** The model routes by the name people know, sent by their route name. */
-  routes: { name: string; label: string }[];
+  routes: { name: string; label: string; reasoning?: Reasoning | undefined }[];
   templates: { name: string; label: string }[];
   connectors: { name: string; label: string }[];
   /**

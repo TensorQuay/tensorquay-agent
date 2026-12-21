@@ -35,7 +35,10 @@ const model = (
 // The first route is the one a new task starts on.
 const models = {
   items: [
-    model("gpt", "GPT", { allowed: ["low", "medium", "high"], default: "medium" }),
+    model("gpt", "GPT", {
+      allowed: ["low", "medium", "high"],
+      default: "medium",
+    }),
     model("small", "Small", { allowed: ["minimal", "low"], default: "low" }),
     model("wide", "Wide", { allowed: ["low", "high"], default: "low" }),
     model("plain", "Plain", null),
@@ -58,8 +61,7 @@ function start() {
     "GET /api/v1/templates": () => Response.json(templates),
     "GET /api/v1/workspaces": () => Response.json({ items: [] }),
     "GET /api/v1/profiles": () => Response.json({ items: [reviewer] }),
-    "POST /api/v1/conversations": () =>
-      Response.json(created, { status: 201 }),
+    "POST /api/v1/conversations": () => Response.json(created, { status: 201 }),
     [`POST /api/v1/conversations/${created.id}/messages`]: () =>
       Response.json(
         {
@@ -94,12 +96,18 @@ async function createdWith(calls: { url: string; body: unknown }[]) {
     ?.body as Record<string, unknown>;
 }
 async function level(from: string, to: string) {
-  fireEvent.click(await screen.findByRole("button", { name: `Thinking: ${from}` }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Thinking: ${from}` }),
+  );
   fireEvent.click(screen.getByRole("menuitemradio", { name: to }));
 }
 async function modelTo(from: string, to: string) {
-  fireEvent.click(await screen.findByRole("button", { name: `Model: ${from}` }));
-  fireEvent.click(screen.getByRole("menuitemradio", { name: new RegExp(`^${to}`) }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Model: ${from}` }),
+  );
+  fireEvent.click(
+    screen.getByRole("menuitemradio", { name: new RegExp(`^${to}`) }),
+  );
 }
 
 afterEach(() => {

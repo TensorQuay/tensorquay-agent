@@ -8,7 +8,10 @@ import { catalogue, translator } from "../i18n/translate";
 
 import { levelName, ThinkingPicker } from "./ThinkingPicker";
 
-const reasoning = { allowed: ["low", "medium", "high", "xhigh"], default: "medium" };
+const reasoning = {
+  allowed: ["low", "medium", "high", "xhigh"],
+  default: "medium",
+};
 
 describe("WEB-U-700 the Thinking choice lists the model's levels", () => {
   it("lists the allowed levels in the administrator's order and marks the default", () => {
@@ -33,12 +36,16 @@ describe("WEB-U-700 the Thinking choice lists the model's levels", () => {
     const { rerender } = render(
       <ThinkingPicker reasoning={reasoning} level="high" onChange={vi.fn()} />,
     );
-    expect(screen.getByRole("button", { name: "Thinking: High" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Thinking: High" }),
+    ).toBeVisible();
     // A stored level the route no longer allows is not in force (ADR-0047): the default shows.
     rerender(
       <ThinkingPicker reasoning={reasoning} level="max" onChange={vi.fn()} />,
     );
-    expect(screen.getByRole("button", { name: "Thinking: Medium" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Thinking: Medium" }),
+    ).toBeVisible();
   });
 
   it("isn't shown for a model without levels, nor while the models load", () => {
