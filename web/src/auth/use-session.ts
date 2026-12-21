@@ -3,7 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
-import { cutReadDelay, retryCutRead } from "../api/retry";
+import { cutReadDelay, retryCutRead, retryPassing } from "../api/retry";
+
+/** How soon a failed check that held an earlier answer is asked again (WEB-U-677). */
+const AGAIN_MS = 5_000;
 
 /** Shares authenticated identity between protected pages and the account control. */
 export function useSession(enabled = true) {
@@ -23,5 +26,14 @@ export function useSession(enabled = true) {
     // WEB-U-557: a read the browser cut is tried again; a refusal (signed out) says so at once.
     retry: retryCutRead,
     retryDelay: cutReadDelay,
+    // WEB-U-677: a check that failed after an earlier answer, with a fault that passes (the server away a moment), is
+    // asked again by itself, as the pages that wait on it ask nothing while it fails; a refusal stays as it is.
+    refetchInterval: (query) =>
+      query.state.status === "error" &&
+      query.state.data !== undefined &&
+      query.state.error !== null &&
+      retryPassing(0, query.state.error)
+        ? AGAIN_MS
+        : false,
   });
 }
