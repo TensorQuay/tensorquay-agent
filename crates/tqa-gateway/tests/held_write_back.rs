@@ -261,6 +261,25 @@ async fn gw_i_550_a_refused_turn_whose_put_back_failed_goes_out_after_a_restart(
     support::run_restarting_with(pool, None, CONFIG, async |f| {
         let (owner, cookie) = f.admin().await?;
         let (id, runtime) = second_refused_and_put_back_fails(f, &cookie, &owner, FULL_ONCE).await?;
+        // The database is back: the put-back is tried again and stored before the restart. (A restart before that
+        // try, with the refusal only in memory, can't be healed until the runtime names the turns it took.)
+        let written = "SELECT updated_at::text FROM idempotency WHERE key = 'second'";
+        let before: String = sqlx::query_scalar(written).fetch_one(&f.pool).await?;
+        let stored = tokio::time::timeout(SENT_AGAIN_WITHIN, async {
+            loop {
+                let now: String = sqlx::query_scalar(written).fetch_one(&f.pool).await?;
+                if now != before {
+                    return Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(
+            matches!(stored, Ok(Ok(()))),
+            "the failed put-back was never tried again; its record says {:?}",
+            state_of(f, "second").await?
+        );
         drop(runtime);
         f.restart().await?;
         let mut runtime = f.runtime_for(&id.parse()?).await?;
