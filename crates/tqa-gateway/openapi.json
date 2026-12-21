@@ -21897,6 +21897,19 @@
               }
             ],
             "description": "null for a task in no agent team, and always while agent teams are off."
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            ],
+            "description": "How much the agent thinks (ADR-0047): the level in force, one the route allows; null when the route's default applies, including a stored level the route no longer allows."
           }
         },
         "required": [
@@ -22008,6 +22021,12 @@
             "type": "string",
             "format": "uuid",
             "description": "A workspace you own or hold a write share on; absent creates a new empty workspace."
+          },
+          "reasoning_level": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "How much the agent thinks (ADR-0047): one of the route's allowed levels (GET /models), else 422 reasoning_level_not_allowed. Omitted: the route's default. With a profile that sets one, only the same value is accepted (422 set_by_profile)."
           }
         },
         "required": [
@@ -22062,6 +22081,19 @@
               "maxLength": 16
             },
             "description": "The connectors for the next run: distinct names of existing connectors (400 invalid_request otherwise), at most 8 together with mcp_servers; refused with 409 run_active while a run is active, like a route change. For a conversation made from a profile, only names in the profile's set (422 set_by_profile)."
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            ],
+            "description": "How much the agent thinks from the next run (ADR-0047): one of the route's allowed levels, else 422 reasoning_level_not_allowed; null goes back to the route's default. Refused while a run is active, like a route change, and (422 set_by_profile) when the conversation's profile sets the level. A route change that leaves the level out keeps it when the new route allows it and otherwise goes back to the new route's default."
           }
         }
       },
@@ -26768,6 +26800,19 @@
             "type": "integer",
             "minimum": 1,
             "description": "On replace only: the version read."
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            ],
+            "description": "How much the agent thinks in the profile's tasks (ADR-0047): one of the profile route's allowed levels; requires the profile to set a route. Absent or null: the route's default, and people choose."
           }
         }
       },
@@ -26975,6 +27020,19 @@
               "decision_engine"
             ],
             "description": "When not usable, the first field naming what the install does not have."
+          },
+          "reasoning_level": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            ],
+            "description": "How much the agent thinks in the profile's tasks (ADR-0047): one of the profile route's allowed levels; requires the profile to set a route. Absent or null: the route's default, and people choose."
           }
         }
       },
