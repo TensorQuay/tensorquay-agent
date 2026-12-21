@@ -225,6 +225,30 @@ async fn gw_i_138_a_persons_title_is_never_overwritten(pool: PgPool) -> TestResu
 // TEST: GW-I-138
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_138_a_markdown_answer_names_the_task_in_its_words_only(pool: PgPool) -> TestResult {
+    // Seen on a real task: the model answered with a heading, and the task list showed "## Long report 1".
+    let server = FakeModelServer::start(
+        answers(&["## Long **report** `1`"]),
+        std::sync::Arc::new(tqa_llm::TokioSleeper),
+    )
+    .await?;
+    support::run_configured(pool, Some(registry(&server)?), "", async |f| {
+        let (_, cookie) = f.admin().await?;
+        let id = task(f, &cookie, "heading").await?;
+        complete(f, &id, 1).await?;
+        let body = settled(f, &cookie, &id, support::DEADLINE).await?;
+        assert_eq!(
+            (&body["title"], &body["title_source"]),
+            (&json!("Long report 1"), &json!("model"))
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-138
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_138_a_useless_answer_keeps_the_message(pool: PgPool) -> TestResult {
     let server =
         FakeModelServer::start(answers(&[""]), std::sync::Arc::new(tqa_llm::TokioSleeper)).await?;
