@@ -393,7 +393,8 @@
                   "model_route",
                   "template",
                   "mcp_servers",
-                  "connectors"
+                  "connectors",
+                  "reasoning_level"
                 ]
               }
             }
