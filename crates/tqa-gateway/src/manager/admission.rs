@@ -34,6 +34,9 @@ pub(super) struct Queue {
     evicting: Mutex<Option<(ConversationId, Uuid, Instant)>>,
     /// The runs that found no place, and since when ([`super::line`]).
     pub(super) line: super::line::Line,
+    /// Where a test holds a pass ([`super::PassHold`]).
+    #[cfg(feature = "testing")]
+    hold: super::pass_hold::PassGate,
 }
 
 impl Queue {
@@ -136,6 +139,14 @@ impl SandboxManager {
         self.admission_pass().await
     }
 
+    /// Holds the next admission pass between its read of the line and its read of the free places, until the returned
+    /// hold is released (GW-I-491, GW-I-492). There is no endpoint.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn hold_next_pass(&self) -> super::PassHold {
+        self.admission.hold.hold()
+    }
+
     /// The host's sandbox records, starting and live: what the slots are counted against.
     async fn sandbox_count(&self) -> Result<i64, GatewayError> {
         self.bounded(async {
@@ -168,6 +179,8 @@ impl SandboxManager {
             .iter()
             .map(|entry| (entry.conversation, entry.backend))
             .collect();
+        #[cfg(feature = "testing")]
+        self.admission.hold.pass().await;
         let live = self.sandbox_count().await?;
         let mut desktops = self.live_desktops().await?;
         // One snapshot for the whole pass: an override applies from the next pass (ADR-0028).

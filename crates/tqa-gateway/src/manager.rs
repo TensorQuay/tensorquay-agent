@@ -16,6 +16,10 @@ mod live_usage;
 mod losses;
 mod networks;
 mod overdue;
+#[cfg(feature = "testing")]
+mod pass_hold;
+#[cfg(feature = "testing")]
+pub use pass_hold::PassHold;
 mod recovery;
 mod sampler;
 pub(crate) use sampler::Usage;
