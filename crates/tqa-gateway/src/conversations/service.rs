@@ -66,6 +66,8 @@ pub(super) struct Creation<'a> {
     profile: Option<(Uuid, i64, serde_json::Value)>,
     /// The disk of a workspace created for this conversation: its environment's (the environment sizes design).
     workspace_quota: u64,
+    /// The reasoning level chosen for the task, one its route allows (ADR-0047); none for the route's default.
+    level: Option<String>,
 }
 
 impl<'a> Creation<'a> {
@@ -90,7 +92,24 @@ impl<'a> Creation<'a> {
             connectors,
             profile: None,
             workspace_quota: state.config.workspaces.quota_bytes,
+            level: None,
         })
+    }
+
+    /// The task's reasoning level (ADR-0047), checked against its route.
+    ///
+    /// # Errors
+    /// `400 invalid_request` (`level_not_allowed`) for a level the route doesn't allow, or a route that takes none.
+    pub(super) fn with_level(
+        mut self,
+        state: &State,
+        level: Option<&str>,
+    ) -> Result<Self, GatewayError> {
+        if let Some(level) = level {
+            level_allowed(state, self.route, level)?;
+            self.level = Some(level.to_owned());
+        }
+        Ok(self)
     }
 
     /// Makes the conversation from `chosen`: its servers and connectors are the profile's, and it keeps a copy.
@@ -188,8 +207,8 @@ impl<'a> Creation<'a> {
                 (Some(id), Some(version), Some(copy))
             });
         let record = sqlx::query_as!(Record,
-            "INSERT INTO conversations (id, owner_id, title, model_route, backend, template, template_digest, workspace_id, mcp_servers, connectors, profile_id, profile_version, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\"",
-            id, self.owner, self.title, self.route, backend, self.template, self.digest, workspace, &self.mcp_servers, &self.connectors, profile_id, profile_version, profile).fetch_one(connection).await?;
+            "INSERT INTO conversations (id, owner_id, title, model_route, backend, template, template_digest, workspace_id, mcp_servers, connectors, profile_id, profile_version, profile, reasoning_level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
+            id, self.owner, self.title, self.route, backend, self.template, self.digest, workspace, &self.mcp_servers, &self.connectors, profile_id, profile_version, profile, self.level.as_deref()).fetch_one(connection).await?;
         record.try_into()
     }
 
@@ -292,6 +311,33 @@ pub(super) fn allowed_connectors(state: &State, connectors: &[String]) -> Result
 ///
 /// # Errors
 /// Rejects an oversized name and a route that is not registered.
+/// Whether `route` allows the reasoning level `level` (ADR-0047).
+///
+/// # Errors
+/// `400 invalid_request` naming `reasoning_level` with the reason `level_not_allowed`, also for a route that takes no
+/// level or is no longer registered.
+pub(crate) fn level_allowed(state: &State, route: &str, level: &str) -> Result<(), GatewayError> {
+    let allowed = state
+        .settings
+        .current()
+        .registry
+        .get(route)
+        .is_some_and(|route| {
+            route
+                .reasoning
+                .as_ref()
+                .is_some_and(|reasoning| reasoning.allowed.iter().any(|allowed| allowed == level))
+        });
+    if allowed {
+        Ok(())
+    } else {
+        Err(GatewayError::Invalid {
+            field: "reasoning_level",
+            reason: crate::InvalidReason::LevelNotAllowed,
+        })
+    }
+}
+
 pub(super) fn allowed_route(state: &State, route: &str) -> Result<(), GatewayError> {
     if route.len() > 256 {
         return Err(GatewayError::BadRequest(
@@ -313,7 +359,7 @@ pub(crate) async fn authorize(
     let id = super::uuid(id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let record = sqlx::query_as!(Record,
-            "SELECT id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\" FROM conversations WHERE id=$1", id)
+            "SELECT id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\" FROM conversations WHERE id=$1", id)
             .fetch_optional(&state.pool).await?.ok_or(GatewayError::NotFound)?;
         // Delete means gone: a deleted task answers like one that never was, for every read, stream and action.
         if record.state == "deleted" {

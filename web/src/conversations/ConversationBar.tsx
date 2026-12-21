@@ -261,18 +261,26 @@ function useFieldPlace(
 const TITLE_LEAST = 128;
 const STATUS_LEAST = 64;
 
+/** An icon alone, as wide as the Files button (--composer-button-size). */
+const ICON_BUTTON = 36;
+
 /**
  * Whether the task's pickers must show as their icons (WEB-U-106): only when their names don't fit beside the title's
- * and the status's least room (WEB-U-125). The room the names need is measured while they show, again whenever a
+ * and the status's least room (WEB-U-125). The choice marked data-yield (Thinking) gives way first, alone (WEB-U-705);
+ * all are icons only when that isn't enough. The room the names need is measured while they show, again whenever a
  * name changes, and compared with the bar's width as it changes.
  */
 function useCompactChoices(
   main: RefObject<HTMLDivElement | null>,
   pickers: RefObject<HTMLDivElement | null>,
-): boolean {
-  const [compact, setCompact] = useState(false);
-  // The bar width the names need, on the one row and on a phone's second; absent until measured with the names showing.
-  const needed = useRef<{ one?: number; two?: number }>({});
+): false | "thinking" | "all" {
+  const [compact, setCompact] = useState<false | "thinking" | "all">(false);
+  // Per row (the one row, or a phone's second): the bar width every name needs, and all but the yielding one's; absent
+  // until measured with the names showing.
+  const needed = useRef<{
+    one?: { all: number; first: number };
+    two?: { all: number; first: number };
+  }>({});
   useLayoutEffect(() => {
     const bar = main.current;
     const rest = pickers.current;
@@ -286,15 +294,24 @@ function useCompactChoices(
         // The names must show to be measured; this runs again once they do.
         if (compact) return setCompact(false);
         const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
+        const yielding = rest.querySelector<HTMLElement>(
+          "[data-yield] .picker-button",
+        );
         if (row === "two") {
+          // A phone's second row holds the names and Screen alone: Thinking gives way before the model's name, so
+          // the row never wraps into a third at the normal text size (WEB-E2E-192).
           const second = [
             ...rest.querySelectorAll<HTMLElement>(
               ".header-choices, .screen-toggle",
             ),
           ];
-          needed.current.two =
+          const all =
             second.reduce((sum, child) => sum + child.offsetWidth, 0) +
             gap * (second.length - 1);
+          needed.current.two = {
+            all,
+            first: yielding ? all - yielding.offsetWidth + ICON_BUTTON : all,
+          };
         } else {
           const others = [...bar.children].filter(
             (child) =>
@@ -303,20 +320,32 @@ function useCompactChoices(
               !child.classList.contains("conversation-status") &&
               getComputedStyle(child).position !== "absolute",
           ) as HTMLElement[];
-          needed.current.one =
+          const all =
             others.reduce((sum, child) => sum + child.offsetWidth, 0) +
             TITLE_LEAST +
             STATUS_LEAST +
             gap * (others.length + 1);
+          // The yielding choice keeps its name only beside the whole title: it gives way before the title is cut.
+          const title = bar.querySelector("h1")?.scrollWidth ?? 0;
+          needed.current.one = {
+            all: yielding ? all + Math.max(0, title - TITLE_LEAST) : all,
+            first: yielding ? all - yielding.offsetWidth + ICON_BUTTON : all,
+          };
         }
       }
-      setCompact(bar.clientWidth < (needed.current[row] ?? 0));
+      const room = needed.current[row];
+      if (!room) return;
+      const width = bar.clientWidth;
+      setCompact(
+        width >= room.all ? false : width >= room.first ? "thinking" : "all",
+      );
     }
     measure();
     const sizes =
       typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     sizes?.observe(bar);
-    // A name changed (another model chosen): measure again with the names showing.
+    // A name changed (another model chosen), or the title (its automatic one arrives after the first run, WEB-E2E-224):
+    // measure again with the names showing.
     const names =
       typeof MutationObserver === "function"
         ? new MutationObserver(() => {
@@ -325,11 +354,10 @@ function useCompactChoices(
             else measure();
           })
         : null;
-    names?.observe(choices, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
+    const watched = { subtree: true, childList: true, characterData: true };
+    names?.observe(choices, watched);
+    const title = bar.querySelector(".conversation-title");
+    if (title) names?.observe(title, watched);
     return () => {
       sizes?.disconnect();
       names?.disconnect();

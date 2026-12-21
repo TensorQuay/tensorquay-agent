@@ -164,6 +164,12 @@ export function emit(conversation, value) {
     conversation.last_activity_at = new Date().toISOString();
   }
   for (const response of conversation.streams) write(response, value);
+  if (ended && conversation.titleAfterRun) {
+    conversation.title = conversation.titleAfterRun;
+    conversation.title_source = "model";
+    conversation.titleAfterRun = undefined;
+    notify(conversation, { type: "task.titled", title: conversation.title });
+  }
   if (ended) releaseHeld(conversation, value.event.type);
 }
 
@@ -263,6 +269,9 @@ export function begin(conversation, text, attachments = [], message = null) {
     publishSession(conversation);
     return;
   }
+  // WEB-E2E-224: as the gateway names a task once its first run ends (WEB-U-081), with the words after "Title the task ".
+  const titled = /^Title the task (.+)$/.exec(text);
+  if (titled) conversation.titleAfterRun = titled[1];
   beginRun(conversation, text, message);
 }
 

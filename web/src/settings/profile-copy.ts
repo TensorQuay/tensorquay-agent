@@ -39,6 +39,8 @@ export type ProfileDraft = {
   limits: Record<keyof ProfileLimits, string>;
   busyPolicy: "" | BusyPolicy;
   shared: boolean;
+  /** How much the tasks think (ADR-0047); empty: the model's default. Offered only for a model with levels. */
+  level: string;
 };
 
 export function toDraft(profile: Profile | null): ProfileDraft {
@@ -61,6 +63,7 @@ export function toDraft(profile: Profile | null): ProfileDraft {
     ) as Record<keyof ProfileLimits, string>,
     busyPolicy: profile?.busy_policy ?? "",
     shared: profile?.shared ?? false,
+    level: profile?.reasoning_level ?? "",
   };
 }
 
@@ -142,6 +145,7 @@ export function fromDraft(
     connectors: draft.connectors,
     limits,
     busy_policy: draft.busyPolicy || null,
+    reasoning_level: (draft.route && draft.level) || null,
     ...(creating && draft.shared ? { shared: true } : {}),
   };
   return { fields, problems };
@@ -154,6 +158,7 @@ const FIELDS: Readonly<Record<string, string>> = {
   mcp_servers: "connectors",
   busy_policy: "busyPolicy",
   decision_engine: "decisionEngine",
+  reasoning_level: "level",
 };
 const REASONS: Readonly<Record<string, MessageKey>> = {
   name_invalid: "profiles.nameInvalid",
@@ -165,6 +170,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   route_name_invalid: "profiles.unknownReference",
   limit_out_of_range: "profiles.limitInvalid",
   unknown_reference: "profiles.unknownReference",
+  level_not_allowed: "controls.thinkingNotAllowed",
 };
 
 /** The gateway's named field problems (400 details, 422 unknown_reference), as catalogue text per form field. */

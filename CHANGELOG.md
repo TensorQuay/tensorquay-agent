@@ -5,6 +5,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **You choose how much the agent thinks, per task (ADR-0047; GW-U-300 to GW-U-302, GW-I-560 to GW-I-566, WEB-U-700 to
+  WEB-U-706, WEB-U-708, WEB-E2E-220 to WEB-E2E-224, TK-U-056).** A model route could take a reasoning level, but every task on it
+  got the administrator's default, and nobody could ask for a quicker or a more careful answer. Now a task has a
+  **Thinking** choice beside **Model** and **Environment**, listing the levels its model allows, with the default
+  marked; a model without levels shows none. The choice is kept with the task and changes between runs, like the model.
+  Changing the model keeps the level when the new model has it, and otherwise goes back to its default and says so. An
+  agent profile can set the level. Administrators still decide which levels each model allows, and the usage pages show
+  the reasoning tokens a higher level costs. Existing tasks keep their model's default until someone chooses.
+
 ### Fixed
 
 - **The keyboard's focus no longer falls to the page when a waiting message, a file or a chip goes (WEB-U-586 to

@@ -8,6 +8,7 @@ let barWidth = 800;
 let pickersWidth = 300;
 // The second row's own widths, while the names show: the choices and Screen; null is the one row.
 let phone: { choices: number; screen: number } | null = null;
+let thinkingWidth = 120;
 const observers: (() => void)[] = [];
 
 beforeEach(() => {
@@ -20,6 +21,12 @@ beforeEach(() => {
     function (this: HTMLElement) {
       if (this.classList.contains("header-choices")) return phone?.choices ?? 0;
       if (this.classList.contains("screen-toggle")) return phone?.screen ?? 0;
+      // The Thinking choice's button, with its name showing.
+      if (
+        this.classList.contains("picker-button") &&
+        this.closest("[data-yield]")
+      )
+        return thinkingWidth;
       // No box of its own where it steps aside for the second row.
       return this.classList.contains("conversation-pickers") && !phone
         ? pickersWidth
@@ -44,6 +51,7 @@ afterEach(() => {
   barWidth = 800;
   pickersWidth = 300;
   phone = null;
+  thinkingWidth = 120;
 });
 
 function show(name = "Local model") {
@@ -149,6 +157,131 @@ describe("WEB-U-638 the second row's names give way to icons, never cut", () => 
     style.textContent = ".conversation-pickers { display: contents }";
     phone = two;
     resize(400);
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+});
+
+// ADR-0047's third choice in the header: Thinking gives way first, as its icon (36 px, the Files button's size), while
+// the model and the environment keep their names; all three are icons only when that isn't enough either.
+const THREE = (
+  <span className="header-choices">
+    <span className="choice-row">
+      <button className="picker-button">Model</button>
+    </span>
+    <span className="choice-row" data-yield="">
+      <button className="picker-button">Thinking</button>
+    </span>
+    <span className="choice-row">
+      <button className="picker-button">Environment</button>
+    </span>
+  </span>
+);
+
+describe("WEB-U-705 Thinking is the first of the header's choices to become its icon", () => {
+  function showThree(title = "Quarterly numbers") {
+    return render(<ConversationBar title={title} choices={THREE} />);
+  }
+
+  it("turns Thinking into its icon first, then all three", () => {
+    // Every name: 300 + 128 + 64 = 492. Thinking as its icon: 492 - 120 + 36 = 408.
+    showThree();
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(491);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(408);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(407);
+    expect(bar()).toHaveAttribute("data-compact", "all");
+    resize(492);
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
+  // Found by WEB-E2E-135 on 21 Dec 2026: at 1280 a long title was cut while Thinking kept its name. Thinking keeps its
+  // name only beside the whole title; the model and the environment, beside its least room, as before.
+  it("turns Thinking into its icon before the title is cut", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.tagName === "H1" ? 300 : 0;
+      },
+    );
+    // Every name beside the whole title: 492 + (300 - 128) = 664.
+    showThree();
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(663);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(664);
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
+  // Found in review on 21 Dec 2026: a task's automatic title arrives after its first run, and the header didn't measure
+  // again, so at 1280 beside Files the long title was cut while Thinking kept its name.
+  it("measures again when the title changes", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.tagName === "H1" ? (this.textContent?.length ?? 0) * 10 : 0;
+      },
+    );
+    // A 7-letter title (70 px) needs no more than its least room: every name fits at 600 (492 needed).
+    const { rerender } = showThree("Untitled");
+    resize(600);
+    expect(bar()).not.toHaveAttribute("data-compact");
+    // A 30-letter title (300 px): every name beside it needs 664.
+    rerender(
+      <ConversationBar
+        title="Quarterly numbers by its region"
+        choices={THREE}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+  });
+
+  it("goes straight to all icons without a Thinking choice", () => {
+    show();
+    resize(491);
+    expect(bar()).toHaveAttribute("data-compact", "all");
+  });
+});
+
+// On a phone the choices share the second row with Screen (WEB-E2E-192): Thinking gives way there first too, before the
+// model's name, so the row never wraps into a third (held-phone:241 found the picker adding a row, 21 Dec 2026).
+describe("WEB-U-708 on a phone's second row Thinking gives way first", () => {
+  it("turns Thinking into its icon first, then all, and never needs a third row", () => {
+    // The second row: the choices (252, Thinking 120 of it) and Screen (36) need 288; Thinking as its icon 204.
+    barWidth = 288;
+    phone = { choices: 252, screen: 36 };
+    render(
+      <>
+        <style>{".conversation-pickers { display: contents }"}</style>
+        <ConversationBar
+          title="Quarterly numbers"
+          choices={
+            <span className="header-choices task-choices">
+              <span className="choice-row">
+                <button className="picker-button">Model</button>
+              </span>
+              <span className="choice-row" data-yield="">
+                <button className="picker-button">Thinking</button>
+              </span>
+              <span className="choice-row">
+                <button className="picker-button">Environment</button>
+              </span>
+            </span>
+          }
+          panel={<span className="screen-toggle" />}
+        />
+      </>,
+    );
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(287);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(204);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(203);
+    expect(bar()).toHaveAttribute("data-compact", "all");
+    resize(288);
     expect(bar()).not.toHaveAttribute("data-compact");
   });
 });

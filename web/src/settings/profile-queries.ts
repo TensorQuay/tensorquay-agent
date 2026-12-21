@@ -52,6 +52,7 @@ export function useProfiles(me: User, api: ProfilesApi, choices: ChoicesApi) {
         routes: models.items.map((model) => ({
           name: model.name,
           label: model.display_name ?? model.name,
+          reasoning: model.reasoning,
         })),
         templates: templates.items.map((template) => ({
           name: template.name,
