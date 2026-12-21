@@ -33,11 +33,23 @@ pub(crate) struct Patch {
     connectors: Option<Vec<String>>,
     /// How much the agent thinks from the next run (ADR-0047): a level the route allows, or null for the route's
     /// default; refused while a run is active, like a route change.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(
+        clippy::option_option,
+        reason = "A change request tells left out (no change) from null (the route's default)."
+    )]
     reasoning_level: Option<Option<String>>,
 }
 
 /// A field that may be left out (no change), null (back to the default) or given.
+#[allow(
+    clippy::option_option,
+    reason = "Left out, null and a value are three different requests."
+)]
 fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -119,7 +131,7 @@ pub(super) async fn apply(
             body,
             Changed {
                 route: (input.route.is_some() || input.reasoning_level.is_some())
-                    .then(|| (record_route, record_level)),
+                    .then_some((record_route, record_level)),
                 keep_sign_in: switched.then_some(input.keep_sign_in.unwrap_or(false)),
             },
         ))
@@ -265,7 +277,9 @@ fn next_level(
             Ok(Some(asked.clone()))
         }
         (Some(None), _) => Ok(None),
-        (None, true) => Ok(level.filter(|level| service::level_allowed(state, route, level).is_ok())),
+        (None, true) => {
+            Ok(level.filter(|level| service::level_allowed(state, route, level).is_ok()))
+        }
         (None, false) => Ok(level),
     }
 }
@@ -320,7 +334,13 @@ pub(crate) async fn route_changed(state: &State, name: &str) {
     };
     for task in tasks {
         if let Ok(id) = task.id.parse::<ConversationId>() {
-            update_link(state, &id, &task.model_route, task.reasoning_level.as_deref()).await;
+            update_link(
+                state,
+                &id,
+                &task.model_route,
+                task.reasoning_level.as_deref(),
+            )
+            .await;
         }
     }
 }
@@ -334,7 +354,8 @@ async fn update_link(state: &State, id: &ConversationId, route: &str, level: Opt
     let result = async {
         // One snapshot for the route and its fallbacks (ADR-0028), each at the task's reasoning level (ADR-0047).
         let settings = state.settings.current();
-        let (route, fallback_routes) = crate::link::snapshots_at(state, &settings.registry, route, level)?;
+        let (route, fallback_routes) =
+            crate::link::snapshots_at(state, &settings.registry, route, level)?;
         let frame = ClientFrame::SessionUpdate {
             route,
             fallback_routes,

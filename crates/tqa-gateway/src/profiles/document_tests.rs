@@ -259,15 +259,24 @@ fn gw_u_302_a_profile_level_needs_a_route_and_is_a_short_name() -> Result<()> {
         match route {
             Some(route) => body["model_route"] = json!(route),
             None => {
-                body.as_object_mut().map(|fields| fields.remove("model_route"));
+                body.as_object_mut()
+                    .map(|fields| fields.remove("model_route"));
             }
         }
         checked(body)
     };
     let kept = with(Some("local"), "high").map_err(|refused| format!("{refused:?}"))?;
     assert_eq!(kept.reasoning_level.as_deref(), Some("high"));
-    for refused in [with(None, "high"), with(Some("local"), ""), with(Some("local"), &"x".repeat(65)), with(Some("local"), "hi\u{7}gh")] {
-        assert_eq!(refused.err(), Some(("reasoning_level", InvalidReason::LevelNotAllowed)));
+    for refused in [
+        with(None, "high"),
+        with(Some("local"), ""),
+        with(Some("local"), &"x".repeat(65)),
+        with(Some("local"), "hi\u{7}gh"),
+    ] {
+        assert_eq!(
+            refused.err(),
+            Some(("reasoning_level", InvalidReason::LevelNotAllowed))
+        );
     }
     // A profile without a level reads none, so stored profiles from before ADR-0047 are unchanged.
     let plain = checked(full()).map_err(|refused| format!("{refused:?}"))?;

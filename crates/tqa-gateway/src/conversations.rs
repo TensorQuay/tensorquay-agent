@@ -159,7 +159,10 @@ impl TryFrom<Record> for Conversation {
                         ("template", record.profile_sets_template == Some(true)),
                         ("mcp_servers", true),
                         ("connectors", true),
-                        ("reasoning_level", record.profile_sets_reasoning == Some(true)),
+                        (
+                            "reasoning_level",
+                            record.profile_sets_reasoning == Some(true),
+                        ),
                     ]
                     .into_iter()
                     .filter_map(|(field, set)| set.then_some(field))

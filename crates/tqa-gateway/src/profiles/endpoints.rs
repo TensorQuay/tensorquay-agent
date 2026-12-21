@@ -87,7 +87,10 @@ fn references(state: &State, profile: &Profile) -> Result<(), GatewayError> {
     })?;
     // The level must be one the profile's route allows now (ADR-0047 decision 6); the document check made sure there
     // is a route.
-    if let (Some(level), Some(route)) = (profile.reasoning_level.as_deref(), profile.model_route.as_deref()) {
+    if let (Some(level), Some(route)) = (
+        profile.reasoning_level.as_deref(),
+        profile.model_route.as_deref(),
+    ) {
         crate::conversations::level_allowed(state, route, level)?;
     }
     Ok(())

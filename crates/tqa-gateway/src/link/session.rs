@@ -133,8 +133,8 @@ pub(super) async fn encode(
     let decision_engine = engine
         .map(|engine| decision_engine(&settings.decision_engines, &engine))
         .transpose()?;
-    let (route, fallback_routes) =
-        snapshots_at(state, &settings.registry, &name, record.reasoning_level.as_deref())?;
+    let level = record.reasoning_level.as_deref();
+    let (route, fallback_routes) = snapshots_at(state, &settings.registry, &name, level)?;
     let last_stored_seq = state.events.watermark(conversation).await?;
     // A workspace created from git is cloned by the runtime into the empty workspace.
     let workspace = crate::io::bounded(

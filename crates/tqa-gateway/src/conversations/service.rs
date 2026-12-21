@@ -100,7 +100,11 @@ impl<'a> Creation<'a> {
     ///
     /// # Errors
     /// `400 invalid_request` (`level_not_allowed`) for a level the route doesn't allow, or a route that takes none.
-    pub(super) fn with_level(mut self, state: &State, level: Option<&str>) -> Result<Self, GatewayError> {
+    pub(super) fn with_level(
+        mut self,
+        state: &State,
+        level: Option<&str>,
+    ) -> Result<Self, GatewayError> {
         if let Some(level) = level {
             level_allowed(state, self.route, level)?;
             self.level = Some(level.to_owned());
@@ -313,12 +317,17 @@ pub(super) fn allowed_connectors(state: &State, connectors: &[String]) -> Result
 /// `400 invalid_request` naming `reasoning_level` with the reason `level_not_allowed`, also for a route that takes no
 /// level or is no longer registered.
 pub(crate) fn level_allowed(state: &State, route: &str, level: &str) -> Result<(), GatewayError> {
-    let allowed = state.settings.current().registry.get(route).is_some_and(|route| {
-        route
-            .reasoning
-            .as_ref()
-            .is_some_and(|reasoning| reasoning.allowed.iter().any(|allowed| allowed == level))
-    });
+    let allowed = state
+        .settings
+        .current()
+        .registry
+        .get(route)
+        .is_some_and(|route| {
+            route
+                .reasoning
+                .as_ref()
+                .is_some_and(|reasoning| reasoning.allowed.iter().any(|allowed| allowed == level))
+        });
     if allowed {
         Ok(())
     } else {

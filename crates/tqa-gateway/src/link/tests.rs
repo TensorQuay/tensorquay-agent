@@ -256,7 +256,7 @@ async fn sec_003_a_decision_shaped_frame_from_the_runtime_is_never_a_decision() 
 }
 
 /// A route snapshot as the runtime receives it, with `reasoning` as given.
-fn snapshot(reasoning: serde_json::Value) -> Result<tqa_types::RouteSnapshot, serde_json::Error> {
+fn snapshot(reasoning: &serde_json::Value) -> Result<tqa_types::RouteSnapshot, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
         "name": "gpt", "protocol": "openai_responses", "model": "g", "relay_path": "/relay/r/gpt",
         "context_window": null, "max_output": 16384, "native_tools": true, "parallel_tools": false, "vision": false,
@@ -265,35 +265,60 @@ fn snapshot(reasoning: serde_json::Value) -> Result<tqa_types::RouteSnapshot, se
 }
 
 fn default_of(route: &tqa_types::RouteSnapshot) -> Option<&str> {
-    route.reasoning.as_ref().map(|reasoning| reasoning.default.as_str())
+    route
+        .reasoning
+        .as_ref()
+        .map(|reasoning| reasoning.default.as_str())
 }
 
 // TEST: GW-U-300
 #[test]
 fn gw_u_300_the_tasks_level_replaces_the_routes_default_only_when_allowed() -> TestResult {
     let levels = serde_json::json!({"allowed": ["low", "medium", "high"], "default": "medium"});
-    assert_eq!(default_of(&super::session::with_level(snapshot(levels.clone())?, Some("high"))), Some("high"));
-    assert_eq!(default_of(&super::session::with_level(snapshot(levels.clone())?, Some("max"))), Some("medium"));
-    assert_eq!(default_of(&super::session::with_level(snapshot(levels.clone())?, Some("HIGH"))), Some("medium"));
-    assert_eq!(default_of(&super::session::with_level(snapshot(levels.clone())?, None)), Some("medium"));
+    assert_eq!(
+        default_of(&super::session::with_level(
+            snapshot(&levels)?,
+            Some("high")
+        )),
+        Some("high")
+    );
+    assert_eq!(
+        default_of(&super::session::with_level(snapshot(&levels)?, Some("max"))),
+        Some("medium")
+    );
+    assert_eq!(
+        default_of(&super::session::with_level(
+            snapshot(&levels)?,
+            Some("HIGH")
+        )),
+        Some("medium")
+    );
+    assert_eq!(
+        default_of(&super::session::with_level(snapshot(&levels)?, None)),
+        Some("medium")
+    );
     // The allowed list and budgets travel unchanged.
     let budgets = serde_json::json!({"allowed": ["low", "high"], "default": "low", "budget_tokens": {"low": 2048, "high": 8192}});
-    let high = super::session::with_level(snapshot(budgets.clone())?, Some("high"));
-    let mut expected = snapshot(budgets)?;
+    let high = super::session::with_level(snapshot(&budgets)?, Some("high"));
+    let mut expected = snapshot(&budgets)?;
     if let Some(reasoning) = expected.reasoning.as_mut() {
         "high".clone_into(&mut reasoning.default);
     }
     assert_eq!(high, expected);
     // A route that takes no level stays without one.
-    assert_eq!(super::session::with_level(snapshot(serde_json::Value::Null)?, Some("high")).reasoning, None);
+    assert_eq!(
+        super::session::with_level(snapshot(&serde_json::Value::Null)?, Some("high")).reasoning,
+        None
+    );
     Ok(())
 }
 
 // TEST: GW-U-301
 #[test]
 fn gw_u_301_each_fallback_takes_the_level_only_where_it_allows_it() -> TestResult {
-    let allows = snapshot(serde_json::json!({"allowed": ["low", "high"], "default": "low"}))?;
-    let refuses = snapshot(serde_json::json!({"allowed": ["minimal", "low"], "default": "minimal"}))?;
+    let allows = snapshot(&serde_json::json!({"allowed": ["low", "high"], "default": "low"}))?;
+    let refuses =
+        snapshot(&serde_json::json!({"allowed": ["minimal", "low"], "default": "minimal"}))?;
     let fallbacks: Vec<_> = [allows, refuses]
         .into_iter()
         .map(|fallback| super::session::with_level(fallback, Some("high")))

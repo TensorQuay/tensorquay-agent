@@ -176,7 +176,12 @@ fn route(name: Option<&str>) -> Result<(), Refusal> {
 /// allows it is checked against the install when the profile is written.
 fn level(level: Option<&str>, route: Option<&str>) -> Result<(), Refusal> {
     match level {
-        Some(level) if route.is_none() || level.is_empty() || level.len() > 64 || level.chars().any(char::is_control) => {
+        Some(level)
+            if route.is_none()
+                || level.is_empty()
+                || level.len() > 64
+                || level.chars().any(char::is_control) =>
+        {
             Err(("reasoning_level", InvalidReason::LevelNotAllowed))
         }
         _ => Ok(()),
@@ -270,7 +275,10 @@ pub(crate) fn validate(input: ProfileInput) -> Result<Profile, Refusal> {
         return Err(("repositories", InvalidReason::Removed));
     }
     route(input.model_route.as_deref())?;
-    level(input.reasoning_level.as_deref(), input.model_route.as_deref())?;
+    level(
+        input.reasoning_level.as_deref(),
+        input.model_route.as_deref(),
+    )?;
     references(input.template.as_deref(), input.decision_engine.as_deref())?;
     tools(input.tools.as_deref())?;
     if let Skills::Only(list) = &input.skills {
