@@ -61,10 +61,17 @@ export function withDesktop(templates) {
   };
 }
 
+/** Writes a frame to a task's open streams, as the gateway sends its screen notices live; the server sets it. */
+let live = () => {};
+export function liveNotices(send) {
+  live = send;
+}
+
 function screenOf(id) {
   let screen = screens.get(id);
   if (!screen) {
     screen = {
+      id,
       viewers: new Set(),
       holder: null,
       inputs: [],
@@ -233,6 +240,8 @@ function handedBack(screen, ended, why) {
     ended,
     ...(why ? { why } : {}),
   });
+  // Stored, then sent to the open page, as the gateway does (ADR-0039 §6).
+  live(screen.id, { type: "screen.notice", ...screen.notices.at(-1) });
 }
 
 /**

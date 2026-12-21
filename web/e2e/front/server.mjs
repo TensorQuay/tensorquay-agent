@@ -22,6 +22,7 @@ import { page } from "./pages.mjs";
 import { profileRoute, taskProfile } from "./profiles.mjs";
 import {
   screenFixture,
+  liveNotices,
   restartScreen,
   screenNoticesRoute,
   hasScreenNotices,
@@ -59,6 +60,13 @@ import {
 import { bindable, workspaceRoute } from "./workspaces.mjs";
 
 const sessions = new Map();
+// A screen's notices go live to the task's open streams, in every session that has the task (ADR-0039 §6).
+liveNotices((id, value) => {
+  for (const conversations of sessions.values()) {
+    const conversation = conversations.get(id);
+    if (conversation) notify(conversation, value);
+  }
+});
 const memberships = new Map();
 const creationKeys = new WeakMap();
 const maximumSessions = 256;
