@@ -146,6 +146,23 @@ describe("WEB-U-705 Thinking is the first of the header's choices to become its 
     expect(bar()).not.toHaveAttribute("data-compact");
   });
 
+  // Found by WEB-E2E-135 on 21 Dec 2026: at 1280 a long title was cut while Thinking kept its name. Thinking keeps its
+  // name only beside the whole title; the model and the environment, beside its least room, as before.
+  it("turns Thinking into its icon before the title is cut", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.tagName === "H1" ? 300 : 0;
+      },
+    );
+    // Every name beside the whole title: 492 + (300 - 128) = 664.
+    showThree();
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(663);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(664);
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
   it("goes straight to all icons without a Thinking choice", () => {
     show();
     resize(491);
