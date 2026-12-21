@@ -64,6 +64,16 @@ impl Turns {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The next try waits a backoff that doubles up to 4 s.
+    fn back_off(&self) {
+        let mut state = self.lock();
+        let wait = state
+            .backoff
+            .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
+        state.backoff = Some(wait);
+        state.not_before = Some(Instant::now() + wait);
+    }
+
     /// No turn in flight: nothing sent that a busy refusal would put back.
     pub(super) fn idle(&self) -> bool {
         self.lock().turn.is_none()
@@ -537,22 +547,27 @@ impl SandboxManager {
             let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
             loop {
                 ticks.tick().await;
-                let marked = self.bounded(async {
-                    sqlx::query!("UPDATE idempotency SET updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users)
-                        .execute(&self.services.pool).await?;
-                    Ok(())
-                }).await;
-                if let Err(error) = marked {
-                    tracing::warn!(
-                        code = error.code(),
-                        "a hand-over in progress wasn't marked as still being sent"
-                    );
-                }
+                self.still_sending(keys, users).await;
             }
         };
         tokio::select! {
             done = work => done,
             () = marks => unreachable!("the marks go on until the hand-over ends"),
+        }
+    }
+
+    /// Marks a hand-over's rows as still being sent now; a failure is logged.
+    async fn still_sending(&self, keys: &[String], users: &[uuid::Uuid]) {
+        let marked = self.bounded(async {
+            sqlx::query!("UPDATE idempotency SET updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users)
+                .execute(&self.services.pool).await?;
+            Ok(())
+        }).await;
+        if let Err(error) = marked {
+            tracing::warn!(
+                code = error.code(),
+                "a hand-over in progress wasn't marked as still being sent"
+            );
         }
     }
 
@@ -801,7 +816,7 @@ impl SandboxManager {
             .map(|turn| turn.rows.clone());
         let Some(rows) = rows else {
             slot.busy.store(false, Ordering::Release);
-            self.back_off(slot);
+            slot.turns.back_off();
             return Ok(());
         };
         let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = rows.into_iter().unzip();
@@ -824,7 +839,7 @@ impl SandboxManager {
         }).await?;
         // Put back: only now is the refusal answered and the turn no longer in flight.
         slot.busy.store(false, Ordering::Release);
-        self.back_off(slot);
+        slot.turns.back_off();
         let turn = slot.turns.lock().turn.take();
         if let Some(turn) = turn {
             self.drop_host_keys(turn.delivery).await;
@@ -832,16 +847,6 @@ impl SandboxManager {
         tracing::info!(conversation_id = %id, "the runtime was busy; the messages wait for its run to end");
         self.notify_queue(id, None).await;
         Ok(())
-    }
-
-    /// The next try waits a backoff that doubles up to 4 s.
-    fn back_off(&self, slot: &Slot) {
-        let mut state = slot.turns.lock();
-        let wait = state
-            .backoff
-            .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
-        state.backoff = Some(wait);
-        state.not_before = Some(Instant::now() + wait);
     }
 
     /// Messages sent but never confirmed by a lifecycle event after them go back to waiting: the gateway restarted
