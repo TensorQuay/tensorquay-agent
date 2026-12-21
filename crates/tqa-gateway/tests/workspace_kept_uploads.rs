@@ -656,3 +656,45 @@ async fn gw_i_552_a_message_with_a_file_goes_while_its_runtime_journals(
     })
     .await
 }
+
+// TEST: GW-I-552
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_552_a_replayed_key_keeps_its_first_answer_unchecked(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &firecracker(""), async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = conversation.id.clone();
+        assert_eq!(message(f, &cookie, &id, &[]).await?, 202);
+        let mut runtime = started_runtime(f, &id).await?;
+        delivery(&mut runtime, &[], &BTreeMap::new(), &Files::new()).await?;
+        let path = format!("/api/v1/conversations/{id}/messages");
+        let body = json!({"text": "And this one", "attachments": ["uploads/notes.txt"]});
+        let (sent, checked) = tokio::join!(
+            f.action(&path, &cookie, Some("with-a-file"), &body),
+            async {
+                let (asked, op) = link::request(&mut runtime).await?;
+                assert_eq!(op, WorkspaceOp::Stat { paths: vec!["uploads/notes.txt".into()] });
+                let stats = json!({"kind": "stats", "items": [{"exists": true, "kind": "file", "size": 6}]});
+                link::reply(&mut runtime, asked, &[stats]).await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+        );
+        checked?;
+        let sent = sent?;
+        assert_eq!(sent.status(), 202);
+        let first = sent.bytes().await?;
+        // Sent again with the same key: the first answer, and the file isn't asked about again.
+        let again = f.action(&path, &cookie, Some("with-a-file"), &body).await?;
+        assert_eq!(again.status(), 202);
+        assert_eq!(again.bytes().await?, first);
+        while let Some(action) = runtime.try_action(std::time::Duration::from_millis(300)).await? {
+            assert!(
+                !matches!(action, ClientFrame::WorkspaceRequest { op: WorkspaceOp::Stat { .. }, .. }),
+                "asked again: {action:?}"
+            );
+        }
+        Ok(())
+    })
+    .await
+}
