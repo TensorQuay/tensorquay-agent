@@ -261,18 +261,22 @@ function useFieldPlace(
 const TITLE_LEAST = 128;
 const STATUS_LEAST = 64;
 
+/** An icon alone, as wide as the Files button (--composer-button-size). */
+const ICON_BUTTON = 36;
+
 /**
  * Whether the task's pickers must show as their icons (WEB-U-106): only when their names don't fit beside the title's
- * and the status's least room (WEB-U-125). The room the names need is measured while they show, again whenever a
+ * and the status's least room (WEB-U-125). The choice marked data-yield (Thinking) gives way first, alone (WEB-U-705);
+ * all are icons only when that isn't enough. The room the names need is measured while they show, again whenever a
  * name changes, and compared with the bar's width as it changes.
  */
 function useCompactChoices(
   main: RefObject<HTMLDivElement | null>,
   pickers: RefObject<HTMLDivElement | null>,
-): boolean {
-  const [compact, setCompact] = useState(false);
-  // The bar width the names need; null until measured with the names showing.
-  const needed = useRef<number | null>(null);
+): false | "thinking" | "all" {
+  const [compact, setCompact] = useState<false | "thinking" | "all">(false);
+  // The bar widths every name needs, and all but the yielding one's; null until measured with the names showing.
+  const needed = useRef<{ all: number; first: number } | null>(null);
   useLayoutEffect(() => {
     const bar = main.current;
     const rest = pickers.current;
@@ -289,13 +293,30 @@ function useCompactChoices(
             !child.classList.contains("conversation-status") &&
             getComputedStyle(child).position !== "absolute",
         ) as HTMLElement[];
-        needed.current =
+        const all =
           others.reduce((sum, child) => sum + child.offsetWidth, 0) +
           TITLE_LEAST +
           STATUS_LEAST +
           gap * (others.length + 1);
+        const yielding = rest.querySelector<HTMLElement>(
+          "[data-yield] .picker-button",
+        );
+        needed.current = {
+          all,
+          first: yielding
+            ? all - yielding.offsetWidth + ICON_BUTTON
+            : all,
+        };
       }
-      if (needed.current !== null) setCompact(bar.clientWidth < needed.current);
+      if (needed.current === null) return;
+      const width = bar.clientWidth;
+      setCompact(
+        width >= needed.current.all
+          ? false
+          : width >= needed.current.first
+            ? "thinking"
+            : "all",
+      );
     }
     measure();
     const sizes =

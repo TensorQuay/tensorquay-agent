@@ -159,3 +159,18 @@ test("WEB-E2E-222 beside the Files panel at 1280, Thinking is its icon and the o
   }
   await capture(page, "thinking-compact-first-1280");
 });
+
+test("WEB-E2E-222 at the narrowest width that keeps the choices on the title's line, all three are icons", async ({
+  page,
+}) => {
+  // 560: the header is 528 px wide; under 520 its choices take their own line, by name (WEB-U-154).
+  await page.setViewportSize({ width: 560, height: 860 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  for (const name of [/^Model: /, /^Thinking: \S/, /^Environment: /]) {
+    await expect(named(page, name).locator(".picker-icon")).toBeVisible();
+    await expect(named(page, name).locator(".picker-name")).toBeHidden();
+  }
+  await capture(page, "thinking-compact-all-560");
+});

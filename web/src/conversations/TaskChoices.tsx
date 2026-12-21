@@ -212,7 +212,7 @@ function Choices({
           />
         </span>
         {reasoning && (
-          <span className="choice-row">
+          <span className="choice-row" data-yield="">
             <ThinkingPicker
               placement="below-end"
               reasoning={reasoning}
