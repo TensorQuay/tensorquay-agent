@@ -521,7 +521,9 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
   const input = page.getByLabel("Message", { exact: true });
   await input.fill("Do the form steps again.");
   await input.press("Enter");
-  await expect(page.getByText("Do the form steps again.").first()).toBeVisible();
+  await expect(
+    page.getByText("Do the form steps again.").first(),
+  ).toBeVisible();
   await page.waitForTimeout(2_000);
   await expect(page.getByLabel("Run status")).not.toHaveText(/^Working/);
   checked.push("message-waits");
@@ -530,13 +532,17 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
     await expect(status).toHaveText(words("screen.control"), {
       timeout: 60_000,
     });
-    await expect(panel.getByRole("button", { name: "Take over" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Take over" })).toHaveCount(
+      0,
+    );
     checked.push("back");
     expect(await cue("read"), "only what was typed before the cut").toBe(
       "before",
     );
     checked.push("field-kept");
-    await expect(page.getByText(/ended the Take over|handed back when/)).toHaveCount(0);
+    await expect(
+      page.getByText(/ended the Take over|handed back when/),
+    ).toHaveCount(0);
     checked.push("no-line");
     await capture(page, `bridge-back-${width}`);
     await panel.getByRole("button", { name: "Hand back" }).click();

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { decodeScreenNotices } from "../api/screen-notices";
 import { frame, runId, transcriptFrames } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
 import { TranscriptView } from "../transcript/TranscriptView";
@@ -13,7 +14,6 @@ import apiSchema from "./generated/api.schema.json";
 import protocolSchema from "./generated/protocol.schema.json";
 import { problemKinds } from "./generated/validators.core";
 import "./generated/validators.screen-notices";
-import { decodeScreenNotices } from "../api/screen-notices";
 import { knownFormat, parseApi, parseFrame } from "./validate";
 import { parseAdminApi } from "./validate-admin";
 

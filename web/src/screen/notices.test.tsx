@@ -8,8 +8,6 @@ import { english } from "../i18n/translate";
 import { apply, emptyTranscript } from "../transcript/reducer";
 import type { ScreenNoticeView } from "../transcript/types";
 
-import { statusKey } from "./ScreenPanel";
-import { screenState } from "./screen-state";
 import {
   screenNoticeWords,
   signInMayRemain,
@@ -17,6 +15,8 @@ import {
   useScreenLines,
   waitsAfterHandBack,
 } from "./notices";
+import { screenState } from "./screen-state";
+import { statusKey } from "./ScreenPanel";
 
 afterEach(() => {
   vi.restoreAllMocks();
