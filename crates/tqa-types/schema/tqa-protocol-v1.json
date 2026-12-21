@@ -4461,7 +4461,7 @@
       "type": "object"
     },
     "ScreenEnded": {
-      "description": "How Take over ended.",
+      "description": "How Take over ended, recorded from the side that ended it (ADR-0039 section 6, amended 19 Dec 2026).",
       "oneOf": [
         {
           "const": "hand_back",
@@ -4470,12 +4470,52 @@
         },
         {
           "const": "socket_closed",
-          "description": "The holder's viewer socket closed, a dropped network included.",
+          "description": "Stored before 18.6.0 only, for any close of the holder's socket; never written since. Its cause is unknown.",
+          "type": "string"
+        },
+        {
+          "const": "page_closed",
+          "description": "The holder's viewer socket closed from the page's side while the sandbox stayed: a closed tab, a reload, or a\npage that lost its connection.",
+          "type": "string"
+        },
+        {
+          "const": "sandbox_ended",
+          "description": "The sandbox under the screen ended; `why` says how.",
+          "type": "string"
+        },
+        {
+          "const": "access_changed",
+          "description": "The person's right to the task ended (a share withdrawn or lowered, the person disabled).",
+          "type": "string"
+        },
+        {
+          "const": "bridge_lost",
+          "description": "The desktop's screen stopped answering and no new bridge came within the gateway's 60 s wait.",
           "type": "string"
         },
         {
           "const": "restart",
           "description": "The gateway restarted while Take over was held: recorded at its next start, with no length (how long it was\nheld before the restart isn't known).",
+          "type": "string"
+        }
+      ]
+    },
+    "ScreenEndedWhy": {
+      "description": "Why a sandbox's end ended a Take over (`ended: \"sandbox_ended\"` only); a closed list.",
+      "oneOf": [
+        {
+          "const": "lost",
+          "description": "It stopped unexpectedly, its link refused it, or it was lost too often to be replaced.",
+          "type": "string"
+        },
+        {
+          "const": "environment_changed",
+          "description": "The task's environment changed, or its runtime was replaced for a newer revision.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Any reason this list doesn't name.",
           "type": "string"
         }
       ]
@@ -4508,7 +4548,7 @@
         },
         {
           "const": "screen.handed_back",
-          "description": "Take over ended: Hand back, the holder's socket closed, or the gateway restarted.",
+          "description": "Take over ended: `ended` says how (ADR-0039 section 6, amended 19 Dec 2026).",
           "type": "string"
         },
         {
@@ -5093,7 +5133,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`screen.handed_back` only: Hand back, the holder's socket closed, or the gateway restarted."
+              "description": "`screen.handed_back` only: what ended the Take over (ADR-0039 section 6, amended 19 Dec 2026)."
             },
             "kind": {
               "allOf": [
@@ -5126,6 +5166,17 @@
             "type": {
               "const": "screen.notice",
               "type": "string"
+            },
+            "why": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ScreenEndedWhy"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`ended: \"sandbox_ended\"` only, and always with it: why the sandbox ended."
             }
           },
           "required": [

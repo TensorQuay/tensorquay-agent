@@ -120,6 +120,7 @@ fn proto_u_045_the_notices_say_who_turned_the_switch_on_or_off() -> TestResult {
                 after_seq: 41,
                 seconds: None,
                 ended: None,
+                why: None,
                 reason: None,
             }
         );

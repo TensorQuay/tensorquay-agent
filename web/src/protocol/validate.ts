@@ -1,6 +1,10 @@
 import { formats } from "./formats";
 import type { Schemas } from "./generated/api";
-import type { ServerFrame } from "./generated/protocol";
+import type {
+  ScreenEnded,
+  ScreenEndedWhy,
+  ServerFrame,
+} from "./generated/protocol";
 import {
   api,
   eventKinds,
@@ -114,6 +118,82 @@ function newerProblem(value: unknown): ServerFrame | null {
   return validFrame(known) ? (known as ServerFrame) : null;
 }
 
+/** Every hand-back cause and why this page knows: a `Record`, so a value the protocol adds fails to compile until here. */
+const ENDED: Readonly<Record<ScreenEnded, true>> = {
+  hand_back: true,
+  socket_closed: true,
+  page_closed: true,
+  sandbox_ended: true,
+  access_changed: true,
+  bridge_lost: true,
+  restart: true,
+};
+const WHY: Readonly<Record<ScreenEndedWhy, true>> = {
+  lost: true,
+  environment_changed: true,
+  other: true,
+};
+const newerToken = (value: unknown, known: object): boolean =>
+  typeof value === "string" &&
+  CODE_TOKEN.test(value) &&
+  !Object.hasOwn(known, value);
+
+/**
+ * A screen notice whose `ended` or `why` is newer than this page (ADR-0039 §6, amended 19 Dec 2026; WEB-U-682): `checked`
+ * has known values in their place, so every other field is still validated, and `kept` reads as a neutral end (`ended`
+ * as `newer`, the why dropped). Null when both are known, or absent, or not a cause at all. Without this a page left
+ * open across an upgrade refused the stream when a Take over ended.
+ */
+function newerCause(
+  notice: Record<string, unknown>,
+): { checked: Record<string, unknown>; kept: Record<string, unknown> } | null {
+  const ended = newerToken(notice.ended, ENDED);
+  const why = newerToken(notice.why, WHY);
+  if (!ended && !why) return null;
+  const checked = { ...notice };
+  const kept = { ...notice };
+  delete checked.why;
+  delete kept.why;
+  if (ended) {
+    checked.ended = "hand_back";
+    kept.ended = "newer";
+  }
+  return { checked, kept };
+}
+
+/** A live screen notice with a newer cause, checked and kept as a neutral end; null for any other frame. */
+function newerNotice(value: unknown): ServerFrame | null {
+  if (!record(value) || value.type !== "screen.notice") return null;
+  const newer = newerCause(value);
+  return newer && validFrame(newer.checked)
+    ? (newer.kept as ServerFrame)
+    : null;
+}
+
+/**
+ * A stored list's notices with a cause newer than this page (WEB-U-682): `checked` to validate, with known values in
+ * their place, and `kept` to use, each such notice a neutral end. Both are the value itself when there is none.
+ */
+export function newerCauses(value: unknown): {
+  checked: unknown;
+  kept: unknown;
+} {
+  if (!record(value) || !Array.isArray(value.items))
+    return { checked: value, kept: value };
+  const items: unknown[] = value.items;
+  const causes = items.map((item) => (record(item) ? newerCause(item) : null));
+  return {
+    checked: {
+      ...value,
+      items: items.map((item, at) => causes[at]?.checked ?? item),
+    },
+    kept: {
+      ...value,
+      items: items.map((item, at) => causes[at]?.kept ?? item),
+    },
+  };
+}
+
 /** Validates untrusted stream input before it reaches the reducer or a component. */
 export function parseFrame(source: string): ParsedFrame {
   if (
@@ -124,7 +204,7 @@ export function parseFrame(source: string): ParsedFrame {
     throw new Error("Invalid event size");
   const value: unknown = JSON.parse(source);
   if (validFrame(value) || newerCode(value)) return value as ServerFrame;
-  const newer = newerProblem(value);
+  const newer = newerProblem(value) ?? newerNotice(value);
   if (newer) return newer;
   const ignored = unknownKind(value);
   // copy-lint: not user copy (internal diagnostic)

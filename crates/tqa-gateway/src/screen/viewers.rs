@@ -66,6 +66,9 @@ pub(super) struct Screen<T> {
     asking: VecDeque<(ViewerId, oneshot::Sender<T>)>,
     asked: std::sync::Arc<Notify>,
     control: watch::Sender<Holder>,
+    /// The holder's bridge dropped and it waits for the runtime's next one: a viewer that opens meanwhile is told at
+    /// once (GW-I-502).
+    away: bool,
 }
 
 impl<T> Default for Screen<T> {
@@ -81,6 +84,7 @@ impl<T> Default for Screen<T> {
             asking: VecDeque::new(),
             asked: std::sync::Arc::new(Notify::new()),
             control: watch::channel(Holder::Nobody).0,
+            away: false,
         }
     }
 }
@@ -99,6 +103,14 @@ impl<T> Screen<T> {
         self.asking.push_back((viewer, sender));
         self.asked.notify_waiters();
         Ok((receiver, self.control.subscribe()))
+    }
+
+    /// A viewer whose bridge dropped asks for the runtime's next one, keeping its place and its hold (GW-I-502).
+    pub(super) fn ask(&mut self, viewer: ViewerId) -> Paired<T> {
+        let (sender, receiver) = oneshot::channel();
+        self.asking.push_back((viewer, sender));
+        self.asked.notify_waiters();
+        receiver
     }
 
     /// A viewer's socket closed. When it held the screen, Take over ends: how long it lasted, for the notice.
@@ -251,6 +263,16 @@ impl<T> Screen<T> {
     /// Whether `viewer` holds the screen now (its input passes).
     pub(super) fn holds(&self, viewer: ViewerId) -> bool {
         self.granted && self.holder.is_some_and(|(holder, _)| holder == viewer)
+    }
+
+    /// The holder's wait for its next bridge begins (`true`) or is over, resumed or ended (`false`).
+    pub(super) fn set_away(&mut self, away: bool) {
+        self.away = away;
+    }
+
+    /// Whether the holder waits for its next bridge now.
+    pub(super) fn away(&self) -> bool {
+        self.away
     }
 
     /// Whether anyone holds the screen (no queued turn starts meanwhile, section 6).

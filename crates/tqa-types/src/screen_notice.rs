@@ -12,7 +12,7 @@ pub enum ScreenNoticeKind {
     /// A person took over the desktop; the run was cancelled as Stop does.
     #[serde(rename = "screen.taken_over")]
     TakenOver,
-    /// Take over ended: Hand back, the holder's socket closed, or the gateway restarted.
+    /// Take over ended: `ended` says how (ADR-0039 section 6, amended 19 Dec 2026).
     #[serde(rename = "screen.handed_back")]
     HandedBack,
     /// The desktop's browser was signed out everywhere: its profile emptied.
@@ -53,17 +53,38 @@ pub enum SignOutFailure {
     IoError,
 }
 
-/// How Take over ended.
+/// How Take over ended, recorded from the side that ended it (ADR-0039 section 6, amended 19 Dec 2026).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScreenEnded {
     /// The person pressed Hand back.
     HandBack,
-    /// The holder's viewer socket closed, a dropped network included.
+    /// Stored before 18.6.0 only, for any close of the holder's socket; never written since. Its cause is unknown.
     SocketClosed,
+    /// The holder's viewer socket closed from the page's side while the sandbox stayed: a closed tab, a reload, or a
+    /// page that lost its connection.
+    PageClosed,
+    /// The sandbox under the screen ended; `why` says how.
+    SandboxEnded,
+    /// The person's right to the task ended (a share withdrawn or lowered, the person disabled).
+    AccessChanged,
+    /// The desktop's screen stopped answering and no new bridge came within the gateway's 60 s wait.
+    BridgeLost,
     /// The gateway restarted while Take over was held: recorded at its next start, with no length (how long it was
     /// held before the restart isn't known).
     Restart,
+}
+
+/// Why a sandbox's end ended a Take over (`ended: "sandbox_ended"` only); a closed list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenEndedWhy {
+    /// It stopped unexpectedly, its link refused it, or it was lost too often to be replaced.
+    Lost,
+    /// The task's environment changed, or its runtime was replaced for a newer revision.
+    EnvironmentChanged,
+    /// Any reason this list doesn't name.
+    Other,
 }
 
 /// The person a notice names.
@@ -98,12 +119,12 @@ fn check_person(by: &ScreenPerson) -> Result<(), &'static str> {
 }
 
 /// Whether a notice's fields agree: a person's id and name as above, `ended` on a hand-back only and always there,
-/// `seconds` on a hand-back only and always there but for one ended by a `restart`, and `reason` on a failed sign-out
-/// only.
+/// `seconds` on a hand-back only and always there but for one ended by a `restart`, `why` with `sandbox_ended` only and
+/// always with it, and `reason` on a failed sign-out only.
 fn check(
     kind: ScreenNoticeKind,
     by: Option<&ScreenPerson>,
-    (seconds, ended): (Option<u64>, Option<ScreenEnded>),
+    (seconds, ended, why): (Option<u64>, Option<ScreenEnded>, Option<ScreenEndedWhy>),
     reason: Option<ScreenNoticeReason>,
 ) -> Result<(), &'static str> {
     let by = match (kind, by) {
@@ -124,6 +145,9 @@ fn check(
     if (hand_back && ended != Some(ScreenEnded::Restart)) != seconds.is_some() {
         return Err("seconds comes with a hand-back's length only: never with ended restart");
     }
+    if (ended == Some(ScreenEnded::SandboxEnded)) != why.is_some() {
+        return Err("why comes with ended sandbox_ended only, and always with it");
+    }
     if (kind == ScreenNoticeKind::SignOutFailed) != reason.is_some() {
         return Err("reason comes with screen.sign_out_failed only, and always with it");
     }
@@ -139,9 +163,10 @@ pub(crate) fn check_frame(frame: &ServerFrame) -> Result<(), FrameError> {
             by,
             seconds,
             ended,
+            why,
             reason,
             ..
-        } => check(*kind, by.as_ref(), (*seconds, *ended), *reason).err(),
+        } => check(*kind, by.as_ref(), (*seconds, *ended, *why), *reason).err(),
         ServerFrame::ScreenSignOutDone { ok, reason, .. } => (*ok == reason.is_some())
             .then_some("reason comes with ok: false only, and always with it"),
         ServerFrame::ScreenReset {

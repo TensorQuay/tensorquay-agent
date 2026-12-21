@@ -162,6 +162,9 @@ impl SandboxManager {
         why: MayNot,
     ) -> Result<(ConversationId, Option<Arc<Slot>>), GatewayError> {
         let id = conversation_id(task)?;
+        // A held screen's hand-back is told why before anything goes: with the link gone the screen's relay reads the
+        // sandbox as ended, and the worker's retirement comes later (ADR-0039 section 6, GW-I-500).
+        crate::screen::teardown_begun(&id, teardown(why));
         // Its token is gone, so it can't dial again; the link itself would live until the sandbox is removed.
         self.services.links.remove(&id)?;
         let slot = self

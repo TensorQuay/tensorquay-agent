@@ -15,6 +15,8 @@ import {
   useScreenLines,
   waitsAfterHandBack,
 } from "./notices";
+import { screenState } from "./screen-state";
+import { statusKey } from "./ScreenPanel";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -46,7 +48,10 @@ describe("WEB-U-245 the screen notices", () => {
         seconds: 12,
         ended: "socket_closed",
       }),
-    ).toBe("The desktop was handed back when its page closed, after 12 s.");
+    ).toBe(
+      // Stored before 18.6.0, its cause unknown: it blames no page (WEB-U-656).
+      "The desktop was handed back when its connection closed, after 12 s.",
+    );
     // WEB-U-279: a restart cut the Take over short; how long it was held isn't known, so no time.
     expect(
       words({ kind: "screen.handed_back", at: "t", ended: "restart" }),
@@ -384,6 +389,161 @@ describe("WEB-U-245 the screen notices", () => {
       screenNoticeWords({ kind: "sandbox.stopped", at: "t" }, english),
     ).toBe(
       "An administrator stopped this task's sandbox. It starts again when you send a message.",
+    );
+  });
+});
+
+// WEB-U-656 (ADR-0039 §6, amended 19 Dec 2026): a hand-back notice says what ended the Take over, one sentence each,
+// with the time but for a restart. Never "when its page closed" for a desktop that ended under the person.
+describe("WEB-U-656 a hand-back says why the Take over ended", () => {
+  const words = (
+    ended: NonNullable<ScreenNoticeView["ended"]>,
+    why?: ScreenNoticeView["why"],
+  ) =>
+    screenNoticeWords(
+      {
+        kind: "screen.handed_back",
+        at: "t",
+        seconds: 245,
+        ended,
+        ...(why === undefined ? {} : { why }),
+      },
+      english,
+    );
+
+  it.each([
+    ["hand_back", undefined, "You handed back the desktop after 4 min."],
+    [
+      "page_closed",
+      undefined,
+      "The desktop was handed back when its page closed or lost its connection, after 4 min.",
+    ],
+    [
+      "sandbox_ended",
+      "lost",
+      "The desktop stopped unexpectedly after 4 min, which ended the Take over.",
+    ],
+    [
+      "sandbox_ended",
+      "environment_changed",
+      "The desktop was replaced after 4 min because the task's environment changed, which ended the Take over.",
+    ],
+    [
+      "sandbox_ended",
+      "other",
+      "The desktop stopped after 4 min, which ended the Take over.",
+    ],
+    [
+      "access_changed",
+      undefined,
+      "The Take over ended after 4 min because access to this task changed.",
+    ],
+    [
+      "bridge_lost",
+      undefined,
+      "The desktop's screen stopped answering, which ended the Take over after 4 min.",
+    ],
+    [
+      "socket_closed",
+      undefined,
+      "The desktop was handed back when its connection closed, after 4 min.",
+    ],
+  ] as const)("%s %s", (ended, why, sentence) => {
+    expect(words(ended, why)).toBe(sentence);
+  });
+
+  it("says a restart without a time", () => {
+    expect(
+      screenNoticeWords(
+        { kind: "screen.handed_back", at: "t", ended: "restart" },
+        english,
+      ),
+    ).toBe("The desktop was handed back when the server restarted.");
+  });
+
+  it("never says the page closed for a desktop that ended, nor a sandbox end without a why", () => {
+    for (const why of ["lost", "environment_changed", "other"] as const)
+      expect(words("sandbox_ended", why)).not.toMatch(/page closed/);
+    // A why the page doesn't know (a newer gateway) reads as the plain stop.
+    expect(
+      words("sandbox_ended", "unknown" as unknown as ScreenNoticeView["why"]),
+    ).toBe("The desktop stopped after 4 min, which ended the Take over.");
+  });
+
+  it("says a cause newer than this page as a neutral end (WEB-U-682)", () => {
+    expect(words("newer")).toBe("The Take over ended after 4 min.");
+  });
+
+  it("keeps control while the desktop's screen reconnects, and says so on the panel", () => {
+    const held = screenState(
+      { kind: "control", ready: true, resetOk: true, screenAway: false },
+      {
+        type: "control",
+        holder: "you",
+        ready: true,
+        resetOk: true,
+        screenAway: true,
+      },
+    );
+    expect(held).toEqual({
+      kind: "control",
+      ready: true,
+      resetOk: true,
+      screenAway: true,
+    });
+    expect(english(statusKey(held, false, false, false))).toBe(
+      "Reconnecting to the desktop's screen… You keep control.",
+    );
+    // Back: control as it was, the usual words.
+    const back = screenState(held, {
+      type: "control",
+      holder: "you",
+      ready: true,
+      resetOk: true,
+      screenAway: false,
+    });
+    expect(english(statusKey(back, false, false, false))).toBe(
+      english("screen.control"),
+    );
+  });
+
+  it("tells another tab, opened during the wait, at once who holds the screen and that it is reconnecting", () => {
+    const away = screenState(
+      { kind: "connecting" },
+      {
+        type: "control",
+        holder: "other",
+        ready: true,
+        resetOk: true,
+        screenAway: true,
+      },
+    );
+    expect(away).toEqual({ kind: "other", screenAway: true });
+    expect(english(statusKey(away, false, false, false))).toBe(
+      "Another tab of yours has control. Reconnecting to the desktop's screen…",
+    );
+    // The bridge pairs: the usual words for a tab that doesn't hold the screen.
+    const paired = screenState(away, {
+      type: "control",
+      holder: "other",
+      ready: true,
+      resetOk: true,
+      screenAway: false,
+    });
+    expect(english(statusKey(paired, false, false, false))).toBe(
+      english("screen.otherTab"),
+    );
+    // The 60 s run out: the tab is closed as unavailable and tries again, and the hand-back's notice says why.
+    const ended = screenState(away, {
+      type: "close",
+      code: 4409,
+      reason: "screen_unavailable",
+    });
+    expect(english(statusKey(ended, false, false, false))).toBe(
+      english("screen.unavailable"),
+    );
+    expect(words("bridge_lost")).toBe(
+      "The desktop's screen stopped answering, which ended the Take over after 4 min.",
     );
   });
 });

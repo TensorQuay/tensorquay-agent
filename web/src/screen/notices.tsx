@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { api } from "../api/client";
 import { useT } from "../i18n/I18nProvider";
 import { formatDuration } from "../i18n/message";
-import type { Translate } from "../i18n/translate";
+import type { MessageKey, Translate } from "../i18n/translate";
 import type { TimedLine } from "../teams/TeamOnPage";
 import type { RunRecord, ScreenNoticeView } from "../transcript/types";
 
@@ -48,13 +48,35 @@ export function screenNoticeWords(
         seconds < 60
           ? formatDuration(seconds, "second", t.locale)
           : t("screen.minutes", { minutes: Math.round(seconds / 60) });
-      return t(
-        notice.ended === "socket_closed"
-          ? "screen.noticeHandedBackClosed"
-          : "screen.noticeHandedBack",
-        { time },
-      );
+      return t(handedBackKey(notice), { time });
     }
+  }
+}
+
+/**
+ * The sentence for how a Take over ended (ADR-0039 §6, amended 19 Dec 2026; WEB-U-656), from the side that ended it.
+ * A notice stored before 18.6.0 (`socket_closed`) blames no page, its cause unknown; a desktop that ended is never
+ * "its page closed". A why or cause this page doesn't know reads as the plain stop, or as a hand-back.
+ */
+function handedBackKey(notice: ScreenNoticeView): MessageKey {
+  switch (notice.ended) {
+    case "socket_closed":
+      return "screen.noticeHandedBackClosed";
+    case "page_closed":
+      return "screen.noticeHandedBackPageClosed";
+    case "access_changed":
+      return "screen.noticeHandedBackAccess";
+    case "bridge_lost":
+      return "screen.noticeHandedBackBridgeLost";
+    case "newer":
+      return "screen.noticeHandedBackNewer";
+    case "sandbox_ended":
+      if (notice.why === "lost") return "screen.noticeHandedBackLost";
+      if (notice.why === "environment_changed")
+        return "screen.noticeHandedBackEnvironment";
+      return "screen.noticeHandedBackStopped";
+    default:
+      return "screen.noticeHandedBack";
   }
 }
 

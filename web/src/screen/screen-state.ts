@@ -13,10 +13,12 @@ export type ScreenState =
    * `ready`: the stopped run has ended and the browser was reset, so a sign-in now lasts for the next run. False only
    * when the gateway's wait for that ran out (ADR-0039 §6; the gateway waits up to 10 s before granting control).
    * `resetOk`: false when the last reset couldn't empty the browser, so earlier sign-ins may still be in it (never
-   * with `ready` false: then no reset came, and its outcome isn't known).
+   * with `ready` false: then no reset came, and its outcome isn't known). `screenAway`: the desktop's screen stopped
+   * answering and the gateway waits up to 60 s for it, the person keeping control (ADR-0039 §6, amended 19 Dec 2026).
    */
-  | { kind: "control"; ready: boolean; resetOk: boolean }
-  | { kind: "other" }
+  | { kind: "control"; ready: boolean; resetOk: boolean; screenAway: boolean }
+  /** Another tab holds the screen; `screenAway` while the desktop's screen reconnects under it (GW-I-502). */
+  | { kind: "other"; screenAway?: true }
   | { kind: "notRunning" }
   | { kind: "tooMany" }
   | { kind: "unavailable" }
@@ -26,7 +28,13 @@ export type ScreenState =
 
 export type ScreenEvent =
   | { type: "open" }
-  | { type: "control"; holder: Holder; ready: boolean; resetOk: boolean }
+  | {
+      type: "control";
+      holder: Holder;
+      ready: boolean;
+      resetOk: boolean;
+      screenAway: boolean;
+    }
   | { type: "take_over" }
   | { type: "take_over_timeout" }
   | { type: "close"; code: number; reason: string };
@@ -55,8 +63,16 @@ export function screenState(
       )
         return state;
       if (event.holder === "you")
-        return { kind: "control", ready: event.ready, resetOk: event.resetOk };
-      if (event.holder === "other") return { kind: "other" };
+        return {
+          kind: "control",
+          ready: event.ready,
+          resetOk: event.resetOk,
+          screenAway: event.screenAway,
+        };
+      if (event.holder === "other")
+        return event.screenAway
+          ? { kind: "other", screenAway: true }
+          : { kind: "other" };
       return state.kind === "taking" ? state : { kind: "watching" };
     case "take_over":
       return state.kind === "watching" ? { kind: "taking" } : state;

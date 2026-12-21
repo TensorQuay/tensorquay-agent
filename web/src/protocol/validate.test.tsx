@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { decodeScreenNotices } from "../api/screen-notices";
 import { frame, runId, transcriptFrames } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
 import { TranscriptView } from "../transcript/TranscriptView";
@@ -12,6 +13,7 @@ import adminSchema from "./generated/admin.schema.json";
 import apiSchema from "./generated/api.schema.json";
 import protocolSchema from "./generated/protocol.schema.json";
 import { problemKinds } from "./generated/validators.core";
+import "./generated/validators.screen-notices";
 import { knownFormat, parseApi, parseFrame } from "./validate";
 import { parseAdminApi } from "./validate-admin";
 
@@ -516,5 +518,73 @@ describe("unknown frame and event kinds", () => {
       expect(() =>
         parseFrame(JSON.stringify({ ...envelope, event: bad })),
       ).toThrow();
+  });
+});
+
+// TEST: WEB-U-682
+// ADR-0039 §6, amended 19 Dec 2026: a hand-back's `ended` or `why` that no release has (a newer gateway's) reads as a
+// neutral end, live and stored, and never refuses the stream or the list.
+describe("WEB-U-682 a hand-back's cause newer than this page", () => {
+  const notice = {
+    kind: "screen.handed_back",
+    by: { id: "0195d8c0-0000-7000-8000-000000000002", name: "Ana" },
+    at: "2026-12-21T03:20:00Z",
+    after_seq: 7,
+    seconds: 245,
+  };
+  const live = (fields: Record<string, unknown>) =>
+    JSON.stringify({ type: "screen.notice", ...notice, ...fields });
+
+  it("keeps a live hand-back whose ended no release has, as a neutral end", () => {
+    const parsed = parseFrame(live({ ended: "screen_melted" }));
+    const state = apply(emptyTranscript(), parsed);
+    expect(state.screenNotices).toEqual([
+      {
+        kind: "screen.handed_back",
+        at: notice.at,
+        seconds: 245,
+        ended: "newer",
+      },
+    ]);
+  });
+
+  it("keeps a live hand-back whose why no release has, without it", () => {
+    const parsed = parseFrame(live({ ended: "sandbox_ended", why: "volcano" }));
+    const state = apply(emptyTranscript(), parsed);
+    expect(state.screenNotices).toEqual([
+      {
+        kind: "screen.handed_back",
+        at: notice.at,
+        seconds: 245,
+        ended: "sandbox_ended",
+      },
+    ]);
+  });
+
+  it("reads the stored list with both, the same way", () => {
+    const list = decodeScreenNotices({
+      items: [
+        { ...notice, ended: "screen_melted" },
+        { ...notice, ended: "sandbox_ended", why: "volcano" },
+        { ...notice, ended: "bridge_lost" },
+      ],
+    });
+    expect(list.items.map(({ ended, why }) => [ended, why])).toEqual([
+      ["newer", undefined],
+      ["sandbox_ended", undefined],
+      ["bridge_lost", undefined],
+    ]);
+  });
+
+  it("still refuses a value that isn't a cause at all, and a fault elsewhere", () => {
+    expect(() => parseFrame(live({ ended: "Not a cause!" }))).toThrow(
+      "Invalid protocol event",
+    );
+    expect(() =>
+      parseFrame(live({ ended: "screen_melted", seconds: "long" })),
+    ).toThrow("Invalid protocol event");
+    expect(() =>
+      decodeScreenNotices({ items: [{ ...notice, ended: 7 }] }),
+    ).toThrow("Invalid API response");
   });
 });
