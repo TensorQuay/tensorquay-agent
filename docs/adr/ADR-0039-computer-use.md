@@ -365,7 +365,7 @@ thing.
   it, so its own deletion is never told. Nothing here changes who may end a Take over: only what the notice says about
   it. The stored row gains `ended_why` (a migration widens the `ended` check and adds a check that `ended_why` comes
   with `sandbox_ended` and only with it); the notice's wire form gains `why`, present only with `sandbox_ended`
-  (PROTO-U-052). The migration, `0117_screen_notice_cause.sql`:
+  (PROTO-U-052). The migration, `0116_screen_notice_cause.sql`:
   ```sql
   ALTER TABLE screen_notices DROP CONSTRAINT screen_notices_ended_check;
   ALTER TABLE screen_notices ADD CONSTRAINT screen_notices_ended_check CHECK (ended IN ('hand_back', 'socket_closed',
