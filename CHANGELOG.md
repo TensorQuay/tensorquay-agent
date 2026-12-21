@@ -16,6 +16,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A message sent while the database's disk fills goes out, and never holds its sandbox for good (GW-I-550).** When a
+  write about a message's turn failed once, for example on a full disk, the message could stay "being sent" for good:
+  listed as sent, it never reached the task, and the task's sandbox counted as busy, past its lifetime and across a
+  restart, so the workspace's other tasks waited too. A turn the runtime refused as busy is now put back only once
+  that write is stored, and tried again until it is; a turn's outcome that couldn't be written is written on the next
+  pass; and a turn whose outcome was lost counts as in flight for three `io_timeout`s at most.
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.
