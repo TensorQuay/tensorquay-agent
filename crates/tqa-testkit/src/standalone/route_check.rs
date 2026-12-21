@@ -8,6 +8,8 @@ use serde_json::Value;
 const ECHO: &str = "probe_echo";
 const LINES: &str = "probe_lines";
 const ECHO_PREFIX: &str = "Call probe_echo with value ";
+/// The end of the echo line since 18.6.0 (GW-U-303); a released gateway's line ends at the nonce.
+const ECHO_REPLY: &str = ", then reply with what it returned";
 const LINES_PREFIX: &str =
     "Call probe_lines once. Set value to these two lines, with the line break between them:\n";
 /// What the check hears after its tool's result, or instead of a call on a route without native tools.
@@ -28,7 +30,8 @@ pub(super) fn recognise(body: &Value) -> Option<Answer> {
     if !(tools.is_empty() || tools == [ECHO]) {
         return None;
     }
-    let value = first.strip_prefix(ECHO_PREFIX)?.strip_suffix('.')?;
+    let line = first.strip_prefix(ECHO_PREFIX)?.strip_suffix('.')?;
+    let value = line.strip_suffix(ECHO_REPLY).unwrap_or(line);
     if !nonce(value) {
         return None;
     }

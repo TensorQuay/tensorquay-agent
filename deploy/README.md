@@ -478,6 +478,46 @@ gateway stops at once, and its log says "a database migration failed" with "a ne
    If the `up` fails, `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs
    --tail 20 gateway` says why; "a newer release made it" there means the database wasn't restored: go back to step 3.
 
+#### To go back after an incomplete automatic return
+
+Use this section **instead of the general step 3 above** only when the upgrader reports an unverified
+restore. Keep all copies. Stop the gateway and web app and put back the settings as in steps 1 and 2.
+Keep them stopped. Use a clean terminal with `TQA_INSTALL_DIR` set. Set `backup` to the verified folder
+(`finished` in `.tqa-upgrade.json`) and `project` to `installation.project` in its `backup.json`. Copy
+the two `fresh=` and `prior=` lines printed for this attempt. A partial restore may already occupy `fresh`.
+
+Check the earlier Postgres image, volume and cluster against the backup. Check the database names and
+IDs against `attempt` in `.tqa-upgrade.json`. The current `gateway` must have ID `original`, `prior` must
+be absent, and any existing `fresh` must have the recorded `restored` ID. If unsure, stop here.
+
+```sh
+db() {
+  docker compose -p "$project" --env-file "$TQA_INSTALL_DIR/compose.env" -f "$backup/docker.yml" \
+    exec -T postgres "$@"
+}
+db psql -X -U tqa -d postgres -c 'SELECT system_identifier FROM pg_control_system(); SELECT datname, oid FROM pg_database;'
+```
+
+Only the temporary restore database may be recreated. Read the dump first. Rename both databases in
+one transaction only if the restore succeeds.
+
+```sh
+suffix=$(basename "$backup" | tr 'TZ-' 'tz_')
+[ "${#suffix}" = 29 ] && printf '%s\n' "$suffix" | grep -Eq '^[0-9]{8}t[0-9]{6}z_[0-9a-f]{12}$' &&
+  [ "$fresh" = "gateway_restore_$suffix" ] && [ "$prior" = "gateway_before_$suffix" ] &&
+  db pg_restore --file=/dev/null < "$backup/gateway.dump" &&
+  db dropdb -U tqa --if-exists "$fresh" &&
+  db createdb -U tqa -O tqa "$fresh" &&
+  db pg_restore -U tqa -d "$fresh" --exit-on-error < "$backup/gateway.dump" &&
+  db psql -X -v ON_ERROR_STOP=1 -U tqa -d postgres -c \
+    "BEGIN; ALTER DATABASE gateway RENAME TO $prior; ALTER DATABASE $fresh RENAME TO gateway; COMMIT;"
+```
+
+Stop on any error. If the outcome is uncertain, check the database IDs again before doing anything else.
+After commit, verify that `prior` holds the original database. End this installation's task sandboxes.
+Follow steps 4 and 5 with the reserved `attempt.state` directory for the logs. Check readiness and send a
+message in an existing task. Keep the backup and the earlier database until you have checked your work.
+
 ### Two or more installations on one host
 
 Each installation needs its own directory, Compose project, gateway container name, sandbox network, port and

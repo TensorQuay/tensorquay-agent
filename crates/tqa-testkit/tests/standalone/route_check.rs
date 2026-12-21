@@ -22,6 +22,11 @@ fn check(user: &str, tools: &[&str]) -> Value {
 }
 
 fn echo() -> String {
+    format!("Call probe_echo with value {NONCE}, then reply with what it returned.")
+}
+
+/// The echo line of a gateway released before 18.6.0, which stacks with an older gateway still send.
+fn released_echo() -> String {
     format!("Call probe_echo with value {NONCE}.")
 }
 
@@ -97,6 +102,16 @@ async fn tk_u_037_the_check_is_answered_with_its_nonce_and_uses_no_arrival_reply
         !text(&server.complete(check(&echo(), &[])).await?)?
             .trim()
             .is_empty()
+    );
+    // A released gateway's echo line, which ends at the nonce, is still the check.
+    let (name, arguments) = call(
+        &server
+            .complete(check(&released_echo(), &["probe_echo"]))
+            .await?,
+    )?;
+    assert_eq!(
+        (name.as_str(), arguments),
+        ("probe_echo", json!({"value": NONCE}))
     );
     // None of it used a scripted reply: the first task request still gets the first.
     assert_eq!(text(&server.complete(request(0)).await?)?, "scripted-0");
