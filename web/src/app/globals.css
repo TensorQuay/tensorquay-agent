@@ -673,11 +673,13 @@ h3 {
 .form-control:disabled {
   opacity: 0.5;
 }
-/* "+", Send now and a chip's remove button keep the focus while unavailable (aria-disabled, WEB-U-273) and look as a
-   disabled button does. */
+/* "+", Send now, a chip's remove button and the Removes of a shared workspace and a ready-made list keep the focus while
+   unavailable (aria-disabled, WEB-U-273, WEB-U-597, WEB-U-598) and look as a disabled button does. */
 .composer-attach .button[aria-disabled="true"],
 .button.composer-send-now[aria-disabled="true"],
-.button.attachment-remove[aria-disabled="true"] {
+.button.attachment-remove[aria-disabled="true"],
+.button.share-remove[aria-disabled="true"],
+.button.preset-remove[aria-disabled="true"] {
   opacity: 0.4;
   cursor: not-allowed;
 }

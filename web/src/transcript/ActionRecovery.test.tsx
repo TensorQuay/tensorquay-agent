@@ -504,3 +504,32 @@ describe("WEB-U-617 Stop while a task's history loads", () => {
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+// TEST: WEB-U-590
+// WEB-U-590: a message's Retry pressed from the keyboard goes once the retry starts; the composer's box takes the focus,
+// in its kept form while the message is sent, not the page.
+describe("WEB-U-590 a Retry that goes hands the focus to the box", () => {
+  it("gives the box the focus while the retry is sent", async () => {
+    // The page asks once more by itself (WEB-U-625): both are lost, so the message offers its Retry.
+    fetch
+      .mockRejectedValueOnce(new Error("Lost response"))
+      .mockRejectedValueOnce(new Error("Lost response"));
+    page();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+      target: { value: "Keep this message" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const retry = await screen.findByRole("button", { name: "Retry message" });
+    fetch.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retry message" }),
+      ).toBeNull(),
+    );
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box).not.toBeDisabled();
+  });
+});

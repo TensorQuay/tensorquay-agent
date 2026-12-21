@@ -1,13 +1,21 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type RefObject,
+} from "react";
 
 import { newActionKey } from "../api/action-key";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { useOnePressPerKey, useSwappedFocus } from "../ui/use-hand-on";
+import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import {
   PRESET_ORDER,
@@ -167,6 +175,10 @@ function Preset({
 }) {
   const t = useT();
   const name = t(PRESET_COPY[preset.id].name);
+  const add = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
+  // The other button, often new in the same update, takes the focus (WEB-U-598).
+  const gone = useSwappedFocus(() => add.current ?? remove.current);
   const sites =
     preset.id === "open_web"
       ? ""
@@ -203,8 +215,9 @@ function Preset({
           )}
         </span>
         {preset.applied !== "all" && (
-          <Button
-            variant="secondary"
+          <PresetAction
+            own={add}
+            onGone={gone}
             loading={pending}
             aria-label={t("egress.presetAddName", { name })}
             onClick={onAdd}
@@ -214,19 +227,49 @@ function Preset({
                 ? "egress.presetAddAgain"
                 : "egress.presetAdd",
             )}
-          </Button>
+          </PresetAction>
         )}
         {preset.applied !== "none" && (
-          <Button
-            variant="secondary"
-            disabled={pending}
+          <PresetAction
+            own={remove}
+            className="preset-remove"
+            onGone={gone}
+            unavailable={pending}
             aria-label={t("egress.presetRemoveName", { name })}
             onClick={onRemove}
           >
             {t("egress.presetRemove")}
-          </Button>
+          </PresetAction>
         )}
       </div>
     </div>
+  );
+}
+
+/** A list's Add or Remove: it keeps the focus while it is unavailable, and says when it goes with the focus on it. */
+function PresetAction({
+  own,
+  onGone,
+  unavailable = false,
+  onClick,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "ref" | "variant" | "disabled"> & {
+  own: RefObject<HTMLButtonElement | null>;
+  onGone: () => void;
+  unavailable?: boolean;
+}) {
+  useOnGoneFocused(own, onGone);
+  useOnePressPerKey(own);
+  return (
+    <Button
+      {...props}
+      // Not natively disabled: it keeps the focus, and takes the other one's, while the list is being changed.
+      aria-disabled={unavailable || undefined}
+      ref={own}
+      variant="secondary"
+      onClick={(event) => {
+        if (!unavailable) onClick?.(event);
+      }}
+    />
   );
 }

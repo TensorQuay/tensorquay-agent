@@ -19,6 +19,24 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   once "Another tab of yours has control. Reconnecting to the desktop's screen…". A cause the page doesn't know yet
   reads "The Take over ended after …". A new database migration adds the cause to stored notices.
 
+- **The keyboard's focus no longer falls to the page when a waiting message, a file or a chip goes (WEB-U-586 to
+  WEB-U-592, WEB-U-594, WEB-U-596 to WEB-U-601).** A waiting message's **Cancel**, or a dropped one's **Send again** or
+  **Dismiss**, pressed from the keyboard, took its row away and the focus with it, as did the **Send again** or
+  **Dismiss** of a message that wasn't sent; so did a message's **Cancel** or **Retry** in the conversation while it
+  waits for a slot or is sent again, and New task's **Retry** after a first message that failed. Now the message box
+  takes the focus, as after **Send now**, and looks unavailable while the task still waits. Removing a file from a
+  message moves the focus to the next file's remove button, or the previous one's, and removing New task's workspace or
+  profile moves it to the other one; with none left the message box takes it. Removing a person from a shared key's
+  **Who may use** moves it to the next or previous person, then to **Add a person**. In a new channel, removing a member
+  moves it to the next or previous member's button, then the search box, and removing a file waiting to be sent to the
+  next or previous file, then the message box. Removing a model's fallback moves it to the next or previous fallback's
+  **Remove**, then to **Add a fallback**; removing someone from a shared workspace, to the next or previous person's,
+  then the email box; and a ready-made internet list's **Add** or **Remove**, to its other button. A decision engine's
+  **Set a budget** moves it to **Calls**, and **Remove the budget** back to **Set a budget**; dismissing a notification,
+  to the next notification's **Dismiss**, or back to what had the focus before. Holding Enter down presses only the
+  first button, so it removes one thing and never sends a draft. A focus you moved elsewhere stays there, and on a touch
+  screen the box isn't focused, so its keyboard doesn't open. New task's workspace and profile keep their focus while
+  the first message is sent, as before; a test now holds them to it.
 - **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
   brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
   started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was

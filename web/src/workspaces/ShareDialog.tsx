@@ -2,7 +2,7 @@
 
 import "./catalogue";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { api, ApiError } from "../api/client";
 import {
@@ -21,6 +21,7 @@ import { ErrorMessage } from "../ui/ErrorMessage";
 import { Input } from "../ui/Input";
 import { MenuButton } from "../ui/MenuButton";
 import { Skeleton } from "../ui/Skeleton";
+import { useHandOn } from "../ui/use-hand-on";
 
 import { workspaceName } from "./workspace-state";
 
@@ -109,10 +110,12 @@ export function ShareDialog({
     if (result.ok) await refresh();
   }
   async function remove(share: WorkspaceShare) {
-    const result = await change.run(() =>
-      unshareWorkspace(api, workspace.id, share.user_id),
-    );
-    if (result.ok) await refresh();
+    // Unavailable until the list is read again: a press on the row that still shows would find nobody to remove.
+    // No abort signal: what the person asked for goes on if they leave the page (WEB-U-625).
+    await change.run(async () => {
+      await unshareWorkspace(api, workspace.id, share.user_id);
+      await refresh();
+    });
   }
   const failure = add.error === dismissed ? null : add.error;
   const fieldError = failure
@@ -193,22 +196,59 @@ export function ShareDialog({
                   void setShare(share, next === "read" ? "read" : "write");
                 }}
               />
-              <Button
-                variant="ghost"
-                className="danger-ghost"
-                aria-label={t("workspaces.removeName", { email: share.email })}
-                disabled={change.pending}
+              <ShareRemove
+                label={t("workspaces.removeName", { email: share.email })}
+                pending={change.pending}
                 onClick={() => {
                   void remove(share);
                 }}
-              >
-                {t("workspaces.remove")}
-              </Button>
+              />
             </li>
           ))}
         </ul>
       )}
       <ErrorMessage error={change.error} />
     </Dialog>
+  );
+}
+
+/** The email box above the list, which takes the focus once nobody is left, never on a touch screen (WEB-U-597). */
+const emailBox = (node: Element) =>
+  node
+    .closest(".share-dialog")
+    ?.querySelector<HTMLInputElement>(".share-form input");
+
+/**
+ * Someone's Remove (WEB-U-597): while a person is being removed it only says it is unavailable, so it keeps the focus,
+ * then hands it on as its row goes with them. A press meanwhile sends nothing (useRequest runs one at a time).
+ */
+function ShareRemove({
+  label,
+  pending,
+  onClick,
+}: {
+  label: string;
+  pending: boolean;
+  onClick: () => void;
+}) {
+  const t = useT();
+  const own = useRef<HTMLButtonElement>(null);
+  useHandOn(own, {
+    list: ".share-list",
+    controls: ".share-remove",
+    fallback: emailBox,
+  });
+  return (
+    <Button
+      ref={own}
+      variant="ghost"
+      className="danger-ghost share-remove"
+      aria-label={label}
+      // Not natively disabled: it keeps the focus, and takes a neighbour's, while a person is being removed.
+      aria-disabled={pending || undefined}
+      onClick={onClick}
+    >
+      {t("workspaces.remove")}
+    </Button>
   );
 }

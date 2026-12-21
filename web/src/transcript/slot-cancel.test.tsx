@@ -462,3 +462,46 @@ describe("WEB-U-388 a helper's waiting first turn is the gateway's", () => {
     expect(screen.queryByRole("button", { name: /^Cancel/ })).toBeNull();
   });
 });
+
+// TEST: WEB-U-590
+// WEB-U-590 (decided on 15 Dec 2026, WEB-U-273's rule): a waiting message's Cancel pressed from the keyboard takes the
+// message away; the composer's box takes the focus, in its kept form while the task still waits, not the page. A focus
+// the person moved elsewhere stays there.
+describe("WEB-U-590 a waiting message's Cancel that goes hands the focus to the box", () => {
+  async function cancelled(focus: () => HTMLElement) {
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [waiting] });
+    vi.spyOn(api, "cancelQueuedMessage").mockResolvedValue(undefined);
+    page();
+    await waitFor(() => expect(bubbles()).toHaveLength(1));
+    list.mockResolvedValue({ items: [] });
+    const focused = focus();
+    focused.focus();
+    fireEvent.click(cancel());
+    await waitFor(() => expect(bubbles()).toHaveLength(0));
+    return focused;
+  }
+  const box = () => screen.getByRole("textbox", { name: "Message" });
+
+  it("gives the box the focus", async () => {
+    await cancelled(cancel);
+    await waitFor(() => expect(box()).toHaveFocus());
+    expect(box()).not.toBeDisabled();
+  });
+
+  it("leaves a focus that is elsewhere", async () => {
+    // Another control on the page, outside the task's own parts.
+    const other = document.createElement("button");
+    other.textContent = "Elsewhere";
+    document.body.append(other);
+    try {
+      const elsewhere = await cancelled(() => other);
+      await act(() => Promise.resolve());
+      expect(elsewhere).toHaveFocus();
+      expect(box()).not.toHaveFocus();
+    } finally {
+      other.remove();
+    }
+  });
+});

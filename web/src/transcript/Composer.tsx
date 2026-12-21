@@ -27,6 +27,7 @@ import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
 
 import { focusFree } from "./carried-focus";
+import { ComposerHandoff } from "./composer-handoff";
 import { useNewestInView } from "./newest-in-view";
 import { notStarted } from "./not-started";
 import { composerReason } from "./presentation";
@@ -288,262 +289,263 @@ export function Composer({
     }
   }
   return (
-    <form
-      method="post"
-      className="composer"
-      aria-label={t("composer.region")}
-      data-dragging={drop.dragging || undefined}
-      {...drop.handlers}
-      {...paste}
-      // The person means to send: the turns' renderers start loading, so a new task's first turn renders at once
-      // (WEB-U-473); a task with turns has them already.
-      onFocusCapture={warmTurns}
-      onPointerDownCapture={warmTurns}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      <div className="composer-card">
-        {drop.dragging && (
-          <p className="composer-drop type-body-strong">{t("attach.drop")}</p>
-        )}
-        {filesLost}
-        {chips}
-        {attachments && (
-          <AttachmentChips
-            items={attachments.items}
-            onRemove={attachments.remove}
-            disabled={sending}
-            onGone={handToBox}
-            limit={attachments.limit}
-          />
-        )}
-        {held && (held.held.length > 0 || held.dropped.length > 0) && (
-          <ul
-            ref={heldList}
-            className="composer-held"
-            aria-label={t("composer.heldList")}
-          >
-            {held.held.map((message) => (
-              <li key={message.id} className="type-small composer-queued">
-                {message.origin ? (
-                  <span>
-                    {t("composer.queuedOrigin", {
-                      from: originLabel(message.origin, t),
-                    })}
-                  </span>
-                ) : (
-                  <WaitingText
-                    text={message.text}
-                    say={(text) => {
-                      const mine = message.author.id === held.me;
-                      const author = message.author.email;
-                      if (held.line && !held.untilHandBack)
-                        return held.line(text, mine ? null : author);
-                      return mine
-                        ? t(
-                            held.untilHandBack
-                              ? "composer.queuedSendHandBack"
-                              : "composer.queuedSend",
-                            { text },
-                          )
-                        : t(
-                            held.untilHandBack
-                              ? "composer.queuedSendByHandBack"
-                              : "composer.queuedSendBy",
-                            { author, text },
-                          );
-                    }}
-                  />
-                )}
-                <div className="composer-queued-actions">
-                  {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
-                  {held.onSendNow &&
-                    active &&
-                    !held.untilHandBack &&
-                    held.canCancel(message) && (
-                      <SendNow
-                        cancelling={cancelling}
-                        onSendNow={held.onSendNow}
-                        onGone={handToBox}
-                      />
-                    )}
-                  {held.canCancel(message) && (
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      onClick={() => held.onCancel(message.id)}
-                    >
-                      {t("common.cancel")}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-            {held.dropped.map((message) => (
-              <li key={message.id} className="type-small composer-queued">
-                {message.origin ? (
-                  <span>
-                    {t("composer.droppedOrigin", {
-                      from: originLabel(message.origin, t),
-                    })}
-                  </span>
-                ) : (
-                  <WaitingText
-                    text={message.text}
-                    say={(text) => t(droppedKey(message.reason), { text })}
-                  />
-                )}
-                <div className="composer-queued-actions">
-                  {/* A turn no person typed is never sent again as the person's message. */}
-                  {!message.origin && (
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      onClick={() => held.onSendAgain(message)}
-                    >
-                      {t("composer.sendAgain")}
-                    </Button>
-                  )}
-                  {held.canCancel(message) && (
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      onClick={() => held.onCancel(message.id)}
-                    >
-                      {t("composer.dismiss")}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {/* One row (§7 Composer): + at its start, the text, then what sends or stops at its end. */}
-        <div className="composer-row">
+    <ComposerHandoff.Provider value={handToBox}>
+      <form
+        method="post"
+        className="composer"
+        aria-label={t("composer.region")}
+        data-dragging={drop.dragging || undefined}
+        {...drop.handlers}
+        {...paste}
+        // The person means to send: the turns' renderers start loading, so a new task's first turn renders at once
+        // (WEB-U-473); a task with turns has them already.
+        onFocusCapture={warmTurns}
+        onPointerDownCapture={warmTurns}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <div className="composer-card">
+          {drop.dragging && (
+            <p className="composer-drop type-body-strong">{t("attach.drop")}</p>
+          )}
+          {filesLost}
+          {chips}
           {attachments && (
-            <AttachButton
-              onFiles={attachments.add}
-              disabled={!attachable}
+            <AttachmentChips
+              items={attachments.items}
+              onRemove={attachments.remove}
+              disabled={sending}
+              onGone={handToBox}
               limit={attachments.limit}
-              more={more}
             />
           )}
-          <Textarea
-            ref={input}
-            className="composer-input"
-            label={t("composer.message")}
-            labelHidden
-            rows={lines}
-            maxLength={maximumCharacters}
-            placeholder={
-              t(
-                initial
-                  ? "composer.placeholderNew"
-                  : "composer.placeholderReply",
-              ) + (keyHint && hint ? `\n${t("composer.hint")}` : "")
-            }
-            value={draft}
-            disabled={(sending || reason !== null) && !keeps}
-            readOnly={keeps}
-            aria-disabled={keeps ? true : undefined}
-            onFocus={() => setTyping(true)}
-            // The window losing the focus isn't the person moving away: the box gets it back when they return.
-            onBlur={() => {
-              if (document.hasFocus()) setTyping(false);
-            }}
-            aria-describedby={
-              [notice ? noticeId : null, reason ? helpId : null]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                void send();
+          {held && (held.held.length > 0 || held.dropped.length > 0) && (
+            <ul
+              ref={heldList}
+              className="composer-held"
+              aria-label={t("composer.heldList")}
+            >
+              {held.held.map((message) => (
+                <li key={message.id} className="type-small composer-queued">
+                  {message.origin ? (
+                    <span>
+                      {t("composer.queuedOrigin", {
+                        from: originLabel(message.origin, t),
+                      })}
+                    </span>
+                  ) : (
+                    <WaitingText
+                      text={message.text}
+                      say={(text) => {
+                        const mine = message.author.id === held.me;
+                        const author = message.author.email;
+                        if (held.line && !held.untilHandBack)
+                          return held.line(text, mine ? null : author);
+                        return mine
+                          ? t(
+                              held.untilHandBack
+                                ? "composer.queuedSendHandBack"
+                                : "composer.queuedSend",
+                              { text },
+                            )
+                          : t(
+                              held.untilHandBack
+                                ? "composer.queuedSendByHandBack"
+                                : "composer.queuedSendBy",
+                              { author, text },
+                            );
+                      }}
+                    />
+                  )}
+                  <div className="composer-queued-actions">
+                    {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
+                    {held.onSendNow &&
+                      active &&
+                      !held.untilHandBack &&
+                      held.canCancel(message) && (
+                        <SendNow
+                          cancelling={cancelling}
+                          onSendNow={held.onSendNow}
+                          onGone={handToBox}
+                        />
+                      )}
+                    {held.canCancel(message) && (
+                      <RowAction
+                        onGone={handToBox}
+                        onClick={() => held.onCancel(message.id)}
+                      >
+                        {t("common.cancel")}
+                      </RowAction>
+                    )}
+                  </div>
+                </li>
+              ))}
+              {held.dropped.map((message) => (
+                <li key={message.id} className="type-small composer-queued">
+                  {message.origin ? (
+                    <span>
+                      {t("composer.droppedOrigin", {
+                        from: originLabel(message.origin, t),
+                      })}
+                    </span>
+                  ) : (
+                    <WaitingText
+                      text={message.text}
+                      say={(text) => t(droppedKey(message.reason), { text })}
+                    />
+                  )}
+                  <div className="composer-queued-actions">
+                    {/* A turn no person typed is never sent again as the person's message. */}
+                    {!message.origin && (
+                      <RowAction
+                        onGone={handToBox}
+                        onClick={() => held.onSendAgain(message)}
+                      >
+                        {t("composer.sendAgain")}
+                      </RowAction>
+                    )}
+                    {held.canCancel(message) && (
+                      <RowAction
+                        onGone={handToBox}
+                        onClick={() => held.onCancel(message.id)}
+                      >
+                        {t("composer.dismiss")}
+                      </RowAction>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {/* One row (§7 Composer): + at its start, the text, then what sends or stops at its end. */}
+          <div className="composer-row">
+            {attachments && (
+              <AttachButton
+                onFiles={attachments.add}
+                disabled={!attachable}
+                limit={attachments.limit}
+                more={more}
+              />
+            )}
+            <Textarea
+              ref={input}
+              className="composer-input"
+              label={t("composer.message")}
+              labelHidden
+              rows={lines}
+              maxLength={maximumCharacters}
+              placeholder={
+                t(
+                  initial
+                    ? "composer.placeholderNew"
+                    : "composer.placeholderReply",
+                ) + (keyHint && hint ? `\n${t("composer.hint")}` : "")
               }
-            }}
-          />
-          {/* The bar's round icon button, as "+" is: filled with ink only while there is something to send. */}
-          <IconAction
-            className="composer-submit"
-            glyph={active ? Square : ArrowUp}
-            round
-            variant={active ? "secondary" : "primary"}
-            type={active ? "button" : "submit"}
-            name={label}
-            tip={tip}
-            describedBy={active && stopHint ? stopHintId : undefined}
-            loading={active ? cancelling : sending}
-            disabled={blocked && !focused}
-            ariaDisabled={blocked && focused}
-            fill={active ? undefined : blocked && !sending ? "outline" : "ink"}
-            onFocusChange={sendFocus}
-            // Stop acts at once, as in the familiar chat apps: the work so far is kept, so there is nothing to confirm.
-            onClick={(event) => {
-              if (!active) return;
-              // Send and Stop are one button: the second click of a double-click on Send (the browser counts
-              // it) never stops the run it just started; any deliberate click does.
-              if (event.detail > 1) return;
-              void onStop();
-            }}
-          />
-          {active && stopHint && (
-            <span id={stopHintId} hidden>
-              {stopHint}
-            </span>
+              value={draft}
+              disabled={(sending || reason !== null) && !keeps}
+              readOnly={keeps}
+              aria-disabled={keeps ? true : undefined}
+              onFocus={() => setTyping(true)}
+              // The window losing the focus isn't the person moving away: the box gets it back when they return.
+              onBlur={() => {
+                if (document.hasFocus()) setTyping(false);
+              }}
+              aria-describedby={
+                [notice ? noticeId : null, reason ? helpId : null]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            {/* The bar's round icon button, as "+" is: filled with ink only while there is something to send. */}
+            <IconAction
+              className="composer-submit"
+              glyph={active ? Square : ArrowUp}
+              round
+              variant={active ? "secondary" : "primary"}
+              type={active ? "button" : "submit"}
+              name={label}
+              tip={tip}
+              describedBy={active && stopHint ? stopHintId : undefined}
+              loading={active ? cancelling : sending}
+              disabled={blocked && !focused}
+              ariaDisabled={blocked && focused}
+              fill={
+                active ? undefined : blocked && !sending ? "outline" : "ink"
+              }
+              onFocusChange={sendFocus}
+              // Stop acts at once, as in the familiar chat apps: the work so far is kept, so there is nothing to confirm.
+              onClick={(event) => {
+                if (!active) return;
+                // Send and Stop are one button: the second click of a double-click on Send (the browser counts
+                // it) never stops the run it just started; any deliberate click does.
+                if (event.detail > 1) return;
+                void onStop();
+              }}
+            />
+            {active && stopHint && (
+              <span id={stopHintId} hidden>
+                {stopHint}
+              </span>
+            )}
+          </div>
+          {/* While a run goes, on its own line under the row's end, so the text keeps the row (§7 Composer). */}
+          {holds && sendable && (
+            <Button
+              variant="secondary"
+              type="button"
+              className="composer-queue"
+              onClick={() => {
+                // The button goes once the box is empty: the focus goes back to the box, not to the page (WEB-U-579).
+                input.current?.focus();
+                void send();
+              }}
+            >
+              {t("composer.sendAfter")}
+            </Button>
+          )}
+          {reason && (
+            <p className="type-small muted composer-reason" id={helpId}>
+              {reason}
+            </p>
+          )}
+          {!reason && waiting && (
+            <p className="type-small muted composer-reason">{waiting}</p>
+          )}
+          {attachments?.refused ? (
+            <p className="type-small composer-reason" role="status">
+              {t("attach.tooMany", {
+                count: attachments.refused,
+                limit: MAX_ATTACHMENTS,
+              })}
+            </p>
+          ) : null}
+          {held?.notice && (
+            <p className="type-small composer-reason" role="status">
+              {held.notice}
+            </p>
           )}
         </div>
-        {/* While a run goes, on its own line under the row's end, so the text keeps the row (§7 Composer). */}
-        {holds && sendable && (
-          <Button
-            variant="secondary"
-            type="button"
-            className="composer-queue"
-            onClick={() => {
-              // The button goes once the box is empty: the focus goes back to the box, not to the page (WEB-U-579).
-              input.current?.focus();
-              void send();
-            }}
-          >
-            {t("composer.sendAfter")}
-          </Button>
-        )}
-        {reason && (
-          <p className="type-small muted composer-reason" id={helpId}>
-            {reason}
+        {/* §13b: under the card, every time: a fact about who reads, not a hint about keys. */}
+        {notice && (
+          <p className="type-small muted composer-notice" id={noticeId}>
+            {notice}
           </p>
         )}
-        {!reason && waiting && (
-          <p className="type-small muted composer-reason">{waiting}</p>
-        )}
-        {attachments?.refused ? (
-          <p className="type-small composer-reason" role="status">
-            {t("attach.tooMany", {
-              count: attachments.refused,
-              limit: MAX_ATTACHMENTS,
-            })}
-          </p>
-        ) : null}
-        {held?.notice && (
-          <p className="type-small composer-reason" role="status">
-            {held.notice}
-          </p>
-        )}
-      </div>
-      {/* §13b: under the card, every time: a fact about who reads, not a hint about keys. */}
-      {notice && (
-        <p className="type-small muted composer-notice" id={noticeId}>
-          {notice}
-        </p>
-      )}
-    </form>
+      </form>
+    </ComposerHandoff.Provider>
   );
 }
 
@@ -576,6 +578,28 @@ function SendNow({
       }}
     >
       {t("composer.sendNow")}
+    </Button>
+  );
+}
+
+/**
+ * A waiting or dropped message's own action (Cancel, Send again, Dismiss): its row goes once it is done, so if it still
+ * has the focus then, the composer hands the focus to the message box (WEB-U-586), as Send now's does.
+ */
+function RowAction({
+  onClick,
+  onGone,
+  children,
+}: {
+  onClick: () => void;
+  onGone: () => void;
+  children: ReactNode;
+}) {
+  const own = useRef<HTMLButtonElement>(null);
+  useOnGoneFocused(own, onGone);
+  return (
+    <Button ref={own} variant="ghost" type="button" onClick={onClick}>
+      {children}
     </Button>
   );
 }

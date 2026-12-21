@@ -61,9 +61,11 @@ export function useFirstMessage(
     message: string,
     /** Uploads the held files to the task once it exists; null when one failed. */
     attach?: (conversationId: string) => Promise<string[] | null>,
+    /** A focused Retry pressed it, whose focus the box takes while it is sent (WEB-U-591): as if the box had it. */
+    handed = false,
   ): Promise<boolean> {
     // At Enter: the box's focus goes on to the task page's box (WEB-U-579), only if it had it.
-    const focused = boxHasFocus();
+    const focused = handed || boxHasFocus();
     setText(message);
     late().catch(() => undefined);
     // While it stands, the message is asked for again: Sign out takes it away.

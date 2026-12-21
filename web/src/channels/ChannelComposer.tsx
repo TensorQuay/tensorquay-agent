@@ -2,7 +2,7 @@
 
 import "./catalogue";
 import { ArrowUp, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { ApiError } from "../api/error";
 import { AttachButton } from "../files/AttachButton";
@@ -15,6 +15,7 @@ import { IconAction } from "../ui/IconAction";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Textarea } from "../ui/Textarea";
+import { useHandOn } from "../ui/use-hand-on";
 import { useUnsent } from "../unsent/use-unsent";
 
 import type {
@@ -306,14 +307,10 @@ export function ChannelComposer({
                   size: formatSize(file.size, t.locale),
                 })}
               </span>
-              <Button
-                variant="ghost"
-                type="button"
-                aria-label={t("channels.removeFile", { name: file.name })}
+              <FileRemove
+                label={t("channels.removeFile", { name: file.name })}
                 onClick={() => void remove(file)}
-              >
-                <Icon glyph={X} size={16} />
-              </Button>
+              />
             </li>
           ))}
         </ul>
@@ -361,5 +358,32 @@ export function ChannelComposer({
         />
       </div>
     </form>
+  );
+}
+
+/** The message box, which takes the focus once no file's × is left (WEB-U-594). */
+const messageBox = (node: Element) =>
+  node.closest("form")?.querySelector<HTMLTextAreaElement>("textarea");
+
+/** A file to send's ×: the file goes with it, and the focus goes on (WEB-U-594). */
+function FileRemove({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  const own = useRef<HTMLButtonElement>(null);
+  useHandOn(own, { list: ".channel-attached", fallback: messageBox });
+  return (
+    <Button
+      ref={own}
+      variant="ghost"
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+    >
+      <Icon glyph={X} size={16} />
+    </Button>
   );
 }

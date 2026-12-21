@@ -218,3 +218,55 @@ describe("WEB-U-579 the focus carried from New task to the task page", () => {
     expect(input).toBeDisabled();
   });
 });
+
+// TEST: WEB-U-590
+// WEB-U-590 (decided on 15 Dec 2026, WEB-U-273's rule): the task page asks the composer's box for the focus through the
+// same arrival when a focused waiting message's Cancel or Retry goes; the ask is for that task only, so a page that moved
+// to another task (or back) never pulls the focus with it, and never on a touch screen.
+describe("WEB-U-590 the task page's own request for the box's focus", () => {
+  it("is for the task that asked, and is gone once the page shows another", () => {
+    const cache = new QueryClient();
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useArrivedFocus(id),
+      { wrapper: wrapper(cache), initialProps: { id: "c-1" } },
+    );
+    expect(result.current.arrived).toBe(false);
+    act(() => result.current.request());
+    expect(result.current.arrived).toBe(true);
+    act(() => result.current.used());
+    expect(result.current.arrived).toBe(false);
+    // Asked, then the page moved on before the box took it: not there, and not back on the first task either.
+    act(() => result.current.request());
+    rerender({ id: "c-2" });
+    expect(result.current.arrived).toBe(false);
+    rerender({ id: "c-1" });
+    expect(result.current.arrived).toBe(false);
+    // A control of the first task that goes as the page moves on asks with that task's request: none is made here.
+    const asked = result.current.request;
+    rerender({ id: "c-2" });
+    act(() => asked());
+    expect(result.current.arrived).toBe(false);
+  });
+
+  it("isn't made on a touch screen", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(pointer: coarse)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      const { result } = renderHook(() => useArrivedFocus("c-1"), {
+        wrapper: wrapper(new QueryClient()),
+      });
+      act(() => result.current.request());
+      expect(result.current.arrived).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
