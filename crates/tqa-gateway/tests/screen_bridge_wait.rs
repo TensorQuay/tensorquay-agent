@@ -17,7 +17,7 @@ use screen_page::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{Fixture, TestResult};
+use support::{DEADLINE, Fixture, TestResult};
 use tokio_tungstenite::tungstenite::Message;
 use tqa_sandbox::SandboxBackend;
 use tqa_types::{ClientFrame, ConversationId};
@@ -287,6 +287,12 @@ async fn gw_i_502_a_restart_within_the_wait_says_restart(pool: PgPool) -> TestRe
         let Cut { held, task, .. } = cut(f).await?;
         f.restart().await?;
         drop(held);
+        // The restart's notice, waited for: it is written as the gateway starts again, not at a known moment.
+        assert_eq!(
+            take_over::until_hand_backs(f, &task, 1, DEADLINE).await?,
+            [take_over::ended("restart", None)]
+        );
+        // Past the wait's bound it is still the only one: the dropped bridge never also became `bridge_lost`.
         tokio::time::sleep(BRIDGE_BACK * 2).await;
         assert_eq!(
             take_over::hand_backs(f, &task).await?,
