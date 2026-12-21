@@ -807,6 +807,15 @@ textarea.composer-input {
   background: var(--surface-raised);
   box-shadow: var(--elevation);
 }
+/* The line a model switch earns (ADR-0047), with its Close at the end. */
+.choices-reset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.choices-reset > p {
+  flex: 1;
+}
 .composer-card {
   background: var(--paper);
   border: var(--border-width) solid var(--line);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { memo, Suspense, useRef, useState } from "react";
 
 import type { Action } from "../api/action";
@@ -15,6 +16,7 @@ import { isWorking } from "../transcript/run-status";
 import type { Transcript } from "../transcript/types";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
+import { IconAction } from "../ui/IconAction";
 import { OpenedBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
@@ -81,6 +83,13 @@ function Choices({
     transcript.run.status === "queued" ||
     transcript.sandbox === "queued" ||
     transcript.sandbox === "creating";
+  // The line a model switch earns, for the task it was made on: it goes with its Close, the next header change, the
+  // next run (the person's next message) and another task (found in review on 21 Dec 2026).
+  const [reset, setReset] = useState<{ task: string; text: string } | null>(
+    null,
+  );
+  // A run (the person's next message) or another task takes the reset line away for good.
+  if (reset && (busy || reset.task !== conversation.id)) setReset(null);
   // What must happen first; each language words the whole sentence around it.
   // Waiting only for the person's own idle sandbox to make room reads as starting.
   const blockedBy =
@@ -97,7 +106,6 @@ function Choices({
   >();
   const [switching, setSwitching] = useState(false);
   // A model switch that took the level back to the new model's default (ADR-0047): said once, under the header.
-  const [reset, setReset] = useState<string | null>(null);
   // What the task's profile fixes (ADR-0012): shown disabled with the reason, never changed here.
   const profile = current.data.profile;
   const fixes = (field: "model_route" | "template" | "reasoning_level") =>
@@ -106,6 +114,7 @@ function Choices({
     ? t("picker.setByProfile", { name: profile.display_name })
     : undefined;
   async function update(body: PatchConversation) {
+    setReset(null);
     const result = await request.run(async () => {
       const fingerprint = JSON.stringify(body);
       if (action.current?.fingerprint !== fingerprint)
@@ -152,7 +161,8 @@ function Choices({
       }
     });
     if (!result.ok) return false;
-    setReset(resetLine(body, result.value));
+    const line = resetLine(body, result.value);
+    setReset(line && { task: conversation.id, text: line });
     keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
@@ -238,9 +248,10 @@ function Choices({
             placement="below-end"
             choices={templates.choices}
             value={current.data.template}
-            onChange={(id) =>
-              select(templates.choices.find((choice) => choice.id === id))
-            }
+            onChange={(id) => {
+              setReset(null);
+              select(templates.choices.find((choice) => choice.id === id));
+            }}
             disabled={busy || request.pending || switching || fixes("template")}
             disabledReason={
               busy
@@ -255,7 +266,17 @@ function Choices({
       {troubled && (
         // Floating under the header, so the transcript on screen does not move (§5b, WEB-U-031).
         <div className="choices-notice stack">
-          {reset && <p className="type-small">{reset}</p>}
+          {reset && (
+            <div className="choices-reset">
+              <p className="type-small">{reset.text}</p>
+              <IconAction
+                glyph={X}
+                name={t("common.close")}
+                tip={t("common.close")}
+                onClick={() => setReset(null)}
+              />
+            </div>
+          )}
           {candidate && (
             <OpenedBoundary
               onClose={() => select(undefined)}
