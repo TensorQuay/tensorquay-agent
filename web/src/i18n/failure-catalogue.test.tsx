@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { render, screen } from "@testing-library/react";
@@ -108,5 +108,60 @@ describe("WEB-U-392 run-failure copy loads on its first use", () => {
     );
     expect(screen.getByTestId("reason")).toHaveTextContent(/^$/);
     expect(await screen.findByText(IO ?? "")).toBeVisible();
+  });
+});
+
+// WEB-U-706 (decided on 21 Dec 2026, to keep the task page's first scripts under WEB-U-014's 234 KiB guard): the table of
+// run failures and their keys loads with the failure copy, in the same download, never with the page. A banner the
+// stream raised before they arrived reads its own words once they have, never a placeholder's.
+describe("WEB-U-706 the failures' table loads with their words", () => {
+  const sources = (folder: string): string[] =>
+    readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory())
+        return entry.name === "test" ? [] : sources(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+        ? [path]
+        : [];
+    });
+
+  it("is loaded only by failure-keys.ts, lazily", () => {
+    const table = join("src", "transcript", "failure-table.ts");
+    expect(existsSync(table)).toBe(true);
+    const loads = sources("src").flatMap((path) =>
+      readFileSync(path, "utf8")
+        .split("\n")
+        .filter((line) => line.includes("failure-table"))
+        .map((line) => `${path}: ${line.trim()}`),
+    );
+    expect(loads).toEqual([
+      `${join("src", "transcript", "failure-keys.ts")}: loadsWithFailures(() => import("./failure-table"));`,
+    ]);
+  });
+
+  it("reads a banner raised before the table arrived in its own words once it has", async () => {
+    vi.resetModules();
+    const { english, onReference } = await import("./translate");
+    const { apply, emptyTranscript } = await import("../transcript/reducer");
+    const { noticeText } = await import("../transcript/notice-copy");
+    const { ready } = await import("../test/frames");
+    const arrived = vi.fn();
+    const stop = onReference(arrived);
+    const state = apply(apply(emptyTranscript(), ready), {
+      type: "error",
+      code: "runtime_start_failed",
+      message: "Private diagnostic",
+      retryable: false,
+    });
+    if (!state.banner) throw new Error("No banner");
+    expect(noticeText(state.banner, english)).toBe(reference["failure.retry"]);
+    await vi.waitFor(() => expect(arrived).toHaveBeenCalledOnce());
+    expect(noticeText(state.banner, english)).toBe(
+      english("failure.sentence", {
+        reason: reference["fail.runtimeStart"] ?? "",
+        next: reference["fail.runtimeStartNext"] ?? "",
+      }),
+    );
+    stop();
   });
 });
