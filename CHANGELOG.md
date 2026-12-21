@@ -18,6 +18,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
+  naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
+  "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
+  while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
+  first, so the message goes at once, and one the page sends again is still taken only once.
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The
