@@ -1,5 +1,6 @@
-//! RT-I-087: a task on a model that answers a tool's result with no text and finish `stop` (the route check's round trip
-//! against the same model is GW-U-303).
+//! RT-I-087: a task on a model that answers a tool's result with no text and finish `stop`: an empty answer is retried
+//! once and a second fails the run (CORE-E-029); text on the retry completes it. The route check of the same model is
+//! GW-U-303.
 #[path = "support/fixture.rs"]
 mod support;
 use serde_json::json;
@@ -7,49 +8,44 @@ use std::time::Duration;
 use support::*;
 use tqa_llm::FinishReason;
 use tqa_testkit::{Script, Scripted};
-use tqa_types::{Event, ServerFrame};
+use tqa_types::{ErrorCode, Event, ServerFrame};
 
 /// The model's answer to a tool's result: no text, no call, finish `stop`.
 fn nothing_more() -> Script {
     Script::new(vec![Scripted::Finish(FinishReason::Stop)])
 }
 
-/// The run's end as stored: `run.completed` or `run.failed`.
-fn ended(f: &Fixture) -> Option<Event> {
-    f.gateway
-        .stored()
-        .into_iter()
-        .find_map(|frame| match frame {
-            ServerFrame::Event {
-                event: event @ (Event::RunCompleted { .. } | Event::RunFailed { .. }),
-                ..
-            } => Some(event),
-            _ => None,
-        })
+/// The model lists the files first.
+fn list_files() -> Script {
+    Script::new(vec![Scripted::ToolCall {
+        name: "glob".into(),
+        arguments_json: json!({"pattern":"*"}).to_string(),
+        split_into: 1,
+    }])
 }
 
-// TEST: RT-I-087
-#[tokio::test]
-async fn rt_i_087_a_task_completes_when_the_model_answers_a_tool_result_with_nothing() -> TestResult
-{
-    // The model lists the files, then has nothing to add, every time it is asked again.
-    let f = Fixture::new(vec![
-        Script::new(vec![Scripted::ToolCall {
-            name: "glob".into(),
-            arguments_json: json!({"pattern":"*"}).to_string(),
-            split_into: 1,
-        }]),
-        nothing_more(),
-        nothing_more(),
-        nothing_more(),
-    ])
-    .await?;
+/// Runs one task on `scripts` and answers how it ended, with every event it journaled.
+async fn run_on(
+    scripts: Vec<Script>,
+) -> Result<(Option<Event>, Vec<String>), Box<dyn std::error::Error>> {
+    let f = Fixture::new(scripts).await?;
     f.gateway.set_session(session()?)?;
     f.gateway.set_bound(true);
     let (shutdown, task) = f.launch()?;
     f.gateway.wait_for_registrations(1).await?;
     f.gateway.send(user()).await?;
-    // A retry waits on the fake clock: moved on while nothing else is in flight, until the run ends.
+    let ended = |f: &Fixture| {
+        f.gateway
+            .stored()
+            .into_iter()
+            .find_map(|frame| match frame {
+                ServerFrame::Event {
+                    event: event @ (Event::RunCompleted { .. } | Event::RunFailed { .. }),
+                    ..
+                } => Some(event),
+                _ => None,
+            })
+    };
     let mut end = None;
     for _ in 0..40 {
         end = ended(&f);
@@ -62,7 +58,7 @@ async fn rt_i_087_a_task_completes_when_the_model_answers_a_tool_result_with_not
             f.clock.advance(next)?;
         }
     }
-    let journaled: Vec<String> = f
+    let journaled = f
         .gateway
         .stored()
         .iter()
@@ -73,9 +69,57 @@ async fn rt_i_087_a_task_completes_when_the_model_answers_a_tool_result_with_not
         .collect();
     stop(shutdown, task).await?;
     f.gateway.shutdown().await?;
+    Ok((end, journaled))
+}
+
+// TEST: RT-I-087
+#[tokio::test]
+async fn rt_i_087_nothing_after_a_tool_result_every_time_fails_the_run() -> TestResult {
+    let (end, journaled) = run_on(vec![
+        list_files(),
+        nothing_more(),
+        nothing_more(),
+        nothing_more(),
+    ])
+    .await?;
+    assert!(
+        matches!(
+            &end,
+            Some(Event::RunFailed { code: ErrorCode::ProviderError, reason, .. }) if reason == "empty_response"
+        ),
+        "the run ended {end:?}, after {journaled:?}"
+    );
+    assert_eq!(
+        journaled
+            .iter()
+            .filter(|name| *name == "provider.retry")
+            .count(),
+        1,
+        "{journaled:?}"
+    );
+    Ok(())
+}
+
+// TEST: RT-I-087
+#[tokio::test]
+async fn rt_i_087_nothing_once_then_text_on_the_retry_completes_the_run() -> TestResult {
+    let (end, journaled) = run_on(vec![
+        list_files(),
+        nothing_more(),
+        Script::new(vec![Scripted::Text("Two files.".into())]),
+    ])
+    .await?;
     assert!(
         matches!(end, Some(Event::RunCompleted { .. })),
         "the run ended {end:?}, after {journaled:?}"
+    );
+    assert_eq!(
+        journaled
+            .iter()
+            .filter(|name| *name == "provider.retry")
+            .count(),
+        1,
+        "{journaled:?}"
     );
     Ok(())
 }

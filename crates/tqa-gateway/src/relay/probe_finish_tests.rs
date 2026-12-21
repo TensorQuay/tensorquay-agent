@@ -97,13 +97,39 @@ async fn gw_u_068_a_call_cut_at_the_output_limit_is_named_as_cut() -> TestResult
 
 // TEST: GW-U-303
 #[tokio::test]
-async fn gw_u_303_a_round_trip_answered_with_no_text_and_stop_is_verified() -> TestResult {
-    // The model calls the check's tool, then answers its result with no text and finish `stop`, as a model with nothing
-    // to add does; a task on the same model runs (RT-I-087).
+async fn gw_u_303_a_round_trip_answered_with_nothing_every_time_fails() -> TestResult {
+    // The model calls the check's tool, then answers its result with no text and finish `stop` whenever asked: a task on
+    // the same model fails too (RT-I-087).
     for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
         let server = start_model(vec![
             Script::new(vec![call(NONCE), usage()]),
             Script::new(vec![Scripted::Finish(FinishReason::Stop), usage()]),
+            Script::new(vec![Scripted::Finish(FinishReason::Stop), usage()]),
+            Script::new(vec![lines(&format!("{NONCE}\n{NONCE}")), usage()]),
+        ])
+        .await?;
+        let route = route(protocol, server.base_url(), "")?;
+        let observed = probe(&route, limiter(&route)).await?;
+        server.shutdown().await?;
+        let failure = observed.failure.as_ref().ok_or("no failure")?;
+        assert_eq!(
+            (failure.code, failure.detail.as_deref()),
+            ("round_trip_failed", Some("finish: stop")),
+            "{protocol}: {observed:?}"
+        );
+    }
+    Ok(())
+}
+
+// TEST: GW-U-303
+#[tokio::test]
+async fn gw_u_303_a_round_trip_answered_with_nothing_once_then_text_is_verified() -> TestResult {
+    // Nothing the first time, text when asked again: a task on the same model completes (RT-I-087), so the check passes.
+    for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
+        let server = start_model(vec![
+            Script::new(vec![call(NONCE), usage()]),
+            Script::new(vec![Scripted::Finish(FinishReason::Stop), usage()]),
+            Script::new(vec![Scripted::Text("ok".into()), usage()]),
             Script::new(vec![lines(&format!("{NONCE}\n{NONCE}")), usage()]),
         ])
         .await?;
