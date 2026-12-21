@@ -15,12 +15,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Changing the model keeps the level when the new model has it, and otherwise goes back to its default and says so. An
   agent profile can set the level. Administrators still decide which levels each model allows, and the usage pages show
   the reasoning tokens a higher level costs. Existing tasks keep their model's default until someone chooses.
-- **The deploy guide says how to remove an installation for good (INST-U-014, INST-U-015).** Until now it said only
-  how to stop one. Its new section "Removing an installation" lists the installations on the computer, checks the one
-  you name, and removes its containers, database, sandboxes and networks, then its folder. Every step finds them by
-  Docker's labels, never by a name, so another installation, or one made by hand, is never touched; each step stops
-  before it removes anything when something isn't as expected, and can be pasted again. It says what to copy first to
-  be able to come back, and that the images and your backups stay.
 
 ### Fixed
 
