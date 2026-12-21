@@ -54,6 +54,9 @@ struct TurnState {
     ready_since: Option<Instant>,
     /// When unconfirmed messages were last looked for.
     checked: Option<Instant>,
+    /// A hand-over's outcome whose write failed (a full disk, GW-I-550): its rows and their state, written first on the
+    /// next pass, so they never stay being sent.
+    unrecorded: Option<(Vec<(String, uuid::Uuid)>, &'static str)>,
 }
 
 impl Turns {
@@ -161,6 +164,7 @@ impl SandboxManager {
     ) -> Result<bool, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
+        self.record_outcome(slot).await?;
         self.put_back(id, slot).await?;
         self.reclaim(id, slot).await?;
         // The common pass has nothing queued: one indexed lookup, as before holding existed.
@@ -495,17 +499,43 @@ impl SandboxManager {
                 self.mark_handed(conversation, &keys, false).await?;
             }
         }
-        self.bounded(async {
-            sqlx::query!("UPDATE idempotency SET execution_status=$3,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", &keys, &users, status)
-                .execute(&self.services.pool).await?;
-            Ok(())
-        }).await?;
+        if let Err(error) = self.write_outcome(&keys, &users, status).await {
+            // Kept, and written first on the next pass: never left being sent.
+            let rows = keys.into_iter().zip(users).collect();
+            slot.turns.lock().unrecorded = Some((rows, status));
+            return Err(error);
+        }
         delivered?;
         // Only a turn that waited is news to the clients (an ordinary message to an idle task isn't).
         if rows.iter().any(|row| row.held) {
             let sent = rows.iter().map(|row| row.ordinal.to_string()).collect();
             self.notify_queue(id, Some(sent)).await;
         }
+        Ok(())
+    }
+
+    /// Records a hand-over's outcome on its rows still being sent.
+    async fn write_outcome(
+        &self,
+        keys: &[String],
+        users: &[uuid::Uuid],
+        status: &str,
+    ) -> Result<(), GatewayError> {
+        self.bounded(async {
+            sqlx::query!("UPDATE idempotency SET execution_status=$3,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users, status)
+                .execute(&self.services.pool).await?;
+            Ok(())
+        }).await
+    }
+
+    /// Writes an outcome the last hand-over couldn't; kept until it is written.
+    async fn record_outcome(&self, slot: &Slot) -> Result<(), GatewayError> {
+        let Some((rows, status)) = slot.turns.lock().unrecorded.clone() else {
+            return Ok(());
+        };
+        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = rows.into_iter().unzip();
+        self.write_outcome(&keys, &users, status).await?;
+        slot.turns.lock().unrecorded = None;
         Ok(())
     }
 
