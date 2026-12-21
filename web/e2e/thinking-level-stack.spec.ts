@@ -81,6 +81,41 @@ const CONNECTION = [
   "native_tools",
 ];
 
+/** The headers of a write: the page's origin and a fresh idempotency key. */
+const writing = (page: Page) => ({
+  Origin: new URL(page.url()).origin,
+  "Idempotency-Key": randomUUID(),
+});
+
+/** Adds `route` to the routes a shared key may serve, keeping the ones it already has (the key's own version). */
+async function allowKey(page: Page, keyRef: string, route: string) {
+  const listed = await page.request.get("/api/v1/admin/secrets");
+  expect(listed.ok(), `shared keys: ${listed.status()}`).toBe(true);
+  const { items } = (await listed.json()) as {
+    items: {
+      ref: string;
+      version: number;
+      consumers?: { kind: string; name: string }[];
+    }[];
+  };
+  const key = items.find((item) => item.ref === keyRef);
+  expect(key, `the shared key ${keyRef}`).toBeDefined();
+  const bound = await page.request.put(
+    `/api/v1/admin/secrets/${encodeURIComponent(keyRef.replace(/^secrets\//, ""))}/consumers`,
+    {
+      headers: writing(page),
+      data: {
+        consumers: [...(key?.consumers ?? []), { kind: "route", name: route }],
+        version: key?.version,
+      },
+    },
+  );
+  expect(
+    bound.ok(),
+    `allow ${keyRef} for ${route}: ${bound.status()} ${bound.ok() ? "" : await bound.text()}`,
+  ).toBe(true);
+}
+
 async function addRoute(
   page: Page,
   name: string,
@@ -94,12 +129,11 @@ async function addRoute(
   const connection = Object.fromEntries(
     Object.entries(local).filter(([key]) => CONNECTION.includes(key)),
   );
+  if (typeof connection.key_ref === "string")
+    await allowKey(page, connection.key_ref, name);
   const response = await page.request.put(`/api/v1/admin/routes/${name}`, {
     data: { ...connection, model: "fixture", display_name: label, ...fields },
-    headers: {
-      Origin: new URL(page.url()).origin,
-      "Idempotency-Key": randomUUID(),
-    },
+    headers: writing(page),
   });
   expect(
     response.ok(),
