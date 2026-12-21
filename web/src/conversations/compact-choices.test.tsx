@@ -6,6 +6,7 @@ import { ConversationBar } from "./ConversationBar";
 // Layout the test sets: the bar's width, and the pickers' and controls' own widths while the names show.
 let barWidth = 800;
 let pickersWidth = 300;
+let thinkingWidth = 120;
 const observers: (() => void)[] = [];
 
 beforeEach(() => {
@@ -16,7 +17,14 @@ beforeEach(() => {
   );
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.classList.contains("conversation-pickers") ? pickersWidth : 0;
+      if (this.classList.contains("conversation-pickers")) return pickersWidth;
+      // The Thinking choice's button, with its name showing.
+      if (
+        this.classList.contains("picker-button") &&
+        this.closest("[data-yield]")
+      )
+        return thinkingWidth;
+      return 0;
     },
   );
   vi.stubGlobal(
@@ -36,6 +44,7 @@ afterEach(() => {
   observers.length = 0;
   barWidth = 800;
   pickersWidth = 300;
+  thinkingWidth = 120;
 });
 
 function show(name = "Local model") {
@@ -96,5 +105,50 @@ describe("WEB-U-125 the header's pickers show their names whenever they fit", ()
     render(<ConversationBar title="Quarterly numbers" />);
     resize(100);
     expect(bar()).not.toHaveAttribute("data-compact");
+  });
+});
+
+// ADR-0047's third choice in the header: Thinking gives way first, as its icon (36 px, the Files button's size), while
+// the model and the environment keep their names; all three are icons only when that isn't enough either.
+describe("WEB-U-705 Thinking is the first of the header's choices to become its icon", () => {
+  function showThree() {
+    return render(
+      <ConversationBar
+        title="Quarterly numbers"
+        choices={
+          <span className="header-choices">
+            <span className="choice-row">
+              <button className="picker-button">Model</button>
+            </span>
+            <span className="choice-row" data-yield="">
+              <button className="picker-button">Thinking</button>
+            </span>
+            <span className="choice-row">
+              <button className="picker-button">Environment</button>
+            </span>
+          </span>
+        }
+      />,
+    );
+  }
+
+  it("turns Thinking into its icon first, then all three", () => {
+    // Every name: 300 + 128 + 64 = 492. Thinking as its icon: 492 - 120 + 36 = 408.
+    showThree();
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(491);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(408);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(407);
+    expect(bar()).toHaveAttribute("data-compact", "all");
+    resize(492);
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
+  it("goes straight to all icons without a Thinking choice", () => {
+    show();
+    resize(491);
+    expect(bar()).toHaveAttribute("data-compact", "all");
   });
 });

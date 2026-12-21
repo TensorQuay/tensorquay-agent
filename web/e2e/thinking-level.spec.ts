@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { SLOW_RUN } from "./front/slow-run.mjs";
-import { signIn } from "./session";
+import { createConversation, signIn } from "./session";
 import { expect, resetFront, test, type Page } from "./test";
 
 // WEB-E2E-220 (ADR-0047): a task's Thinking level in its header. Chosen on New task, shown in the task's header, muted
@@ -124,3 +124,38 @@ for (const width of [1280, 390])
     await page.getByRole("menuitemradio", { name: /^Plain/ }).click();
     await expect(thinking(page)).toHaveCount(0);
   });
+
+// WEB-E2E-222 (ADR-0047, WEB-U-705): a third choice in the header. Where the names no longer all fit, Thinking becomes
+// its icon first, keeping its name for a screen reader and in its tooltip, and the model and the environment keep
+// theirs; only when that isn't enough are all three icons.
+async function openTask(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 860 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  const files = header(page).getByRole("button", { name: "Files" });
+  if ((await files.getAttribute("aria-expanded")) !== "true")
+    await files.click();
+  await expect(files).toHaveAttribute("aria-expanded", "true");
+}
+const named = (page: Page, name: RegExp) =>
+  header(page).getByRole("button", { name });
+
+test("WEB-E2E-222 beside the Files panel at 1280, Thinking is its icon and the others keep their names", async ({
+  page,
+}) => {
+  await openTask(page, 1280);
+  await expect(thinking(page).locator(".picker-icon")).toBeVisible();
+  await expect(thinking(page).locator(".picker-name")).toBeHidden();
+  await expect(thinking(page)).toHaveAccessibleName(/^Thinking: \S/);
+  const level = (await thinking(page).getAttribute("aria-label")) ?? "";
+  await thinking(page).hover();
+  await expect(
+    header(page).locator(".picker-name-tip", { hasText: level }),
+  ).toBeVisible();
+  for (const name of [/^Model: /, /^Environment: /]) {
+    await expect(named(page, name).locator(".picker-name")).toBeVisible();
+    await expect(named(page, name).locator(".picker-icon")).toBeHidden();
+  }
+  await capture(page, "thinking-compact-first-1280");
+});
