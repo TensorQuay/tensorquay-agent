@@ -4,7 +4,7 @@
 //! cut is named as cut, with the tokens the server reported, instead of as invalid arguments.
 
 use super::probe_tests::{
-    NONCE, TestResult, call, limiter, lines, probe, route, start_model, usage,
+    NONCE, TestResult, call, good, limiter, lines, probe, route, start_model, usage,
 };
 use tqa_llm::FinishReason;
 use tqa_testkit::{Script, Scripted};
@@ -123,26 +123,24 @@ async fn gw_u_303_a_round_trip_answered_with_nothing_every_time_fails() -> TestR
 
 // TEST: GW-U-303
 #[tokio::test]
-async fn gw_u_303_a_round_trip_answered_with_nothing_once_then_text_is_verified() -> TestResult {
-    // Nothing the first time, text when asked again: a task on the same model completes (RT-I-087), so the check passes.
+async fn gw_u_303_the_check_asks_for_a_reply_after_its_tool_result() -> TestResult {
+    // Asked only to call the tool, gpt-5.6-luna answers the result with an empty final answer every time (3 of 3 on 21
+    // Dec 2026); asked to reply with what the tool returned, it says so every time (6 of 6). A task's instructions ask
+    // for an answer, so the check's request asks for one too, and an answer without text still fails it (above).
     for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
-        let server = start_model(vec![
-            Script::new(vec![call(NONCE), usage()]),
-            Script::new(vec![Scripted::Finish(FinishReason::Stop), usage()]),
-            Script::new(vec![Scripted::Text("ok".into()), usage()]),
-            Script::new(vec![lines(&format!("{NONCE}\n{NONCE}")), usage()]),
-        ])
-        .await?;
+        let server = start_model(good()).await?;
         let route = route(protocol, server.base_url(), "")?;
         let observed = probe(&route, limiter(&route)).await?;
+        let requests = server.requests();
         server.shutdown().await?;
+        assert!(observed.ok, "{protocol}: {observed:?}");
+        let first = requests.first().ok_or("no request")?;
+        let body = String::from_utf8_lossy(&first.encoded_body);
         assert!(
-            observed.ok,
-            "{protocol}: {:?}",
-            observed
-                .failure
-                .as_ref()
-                .map(|failure| (failure.code, failure.detail.clone()))
+            body.contains(&format!(
+                "Call probe_echo with value {NONCE}, then reply with what it returned."
+            )),
+            "{protocol}: the check's first request doesn't ask for a reply: {body}"
         );
     }
     Ok(())
