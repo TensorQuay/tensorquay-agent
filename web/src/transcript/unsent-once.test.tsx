@@ -127,8 +127,9 @@ const settle = () =>
 const box = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const cards = () => screen.queryAllByRole("article", { name: "Your message" });
+// The bar over the box where messages that weren't sent stand: the list of other turns, under the waiting block.
 const bar = () =>
-  screen.queryByRole("list", { name: "Messages waiting for the agent" });
+  screen.queryByRole("list", { name: "Other turns for the agent" });
 const button = (name: string) => screen.queryAllByRole("button", { name });
 const gone = vi.fn();
 async function send(text: string) {

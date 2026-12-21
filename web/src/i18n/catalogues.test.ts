@@ -308,6 +308,78 @@ describe("WEB-U-656 the hand-back sentences in every language", () => {
     for (const key of untimed) {
       expect(messages[key], `${code} ${key}`).toBeTruthy();
       expect(messages[key], `${code} ${key}`).not.toContain("{time}");
+// WEB-U-649 (design note waiting-messages, 18.6.0): the waiting block's words are in every language, their plurals
+// right, and the per-message lines it replaces are gone.
+describe("WEB-U-649 the waiting block's words in every language", () => {
+  const BLOCK = [
+    "composer.waitingTitle",
+    "composer.waitingGoes",
+    "composer.waitingGoesHandBack",
+    "composer.waitingFrom",
+    "composer.stopAndSendNow",
+    "composer.stoppedAndSent",
+    "composer.sentNow",
+    "composer.stoppedTurnsSent",
+    "composer.editStillInBox",
+    "composer.editAlreadySent",
+    "composer.removeWaiting",
+    "composer.editWaiting",
+    "composer.editingWaiting",
+    "composer.heldOthers",
+  ];
+  const GONE = [
+    "composer.queuedSend",
+    "composer.queuedSendBy",
+    "composer.queuedSendHandBack",
+    "composer.queuedSendByHandBack",
+    "composer.sendNow",
+  ];
+  const messagesOf = (code: string) =>
+    (
+      JSON.parse(readFileSync(join(LOCALES, `${code}.json`), "utf8")) as {
+        messages: Record<string, string>;
+      }
+    ).messages;
+
+  it("has every new string in all ten catalogues, and none of the old lines", () => {
+    expect(LOCALE_FILES).toHaveLength(10);
+    for (const file of LOCALE_FILES) {
+      const messages = messagesOf(file.replace(/\.json$/, ""));
+      for (const key of BLOCK)
+        expect(messages[key], `${file} ${key}`).toBeTypeOf("string");
+      for (const key of GONE) expect(messages, file).not.toHaveProperty([key]);
+    }
+  });
+
+  it("says one message and more in the plural", () => {
+    const goes = (code: string, count: number) =>
+      formatMessage(
+        messagesOf(code)["composer.waitingGoes"] ?? "",
+        { count },
+        code,
+      );
+    const back = (code: string, count: number) =>
+      formatMessage(
+        messagesOf(code)["composer.waitingGoesHandBack"] ?? "",
+        { count },
+        code,
+      );
+    expect([
+      goes("en", 1),
+      goes("en", 2),
+      back("en", 1),
+      back("en", 3),
+    ]).toEqual([
+      "goes to the agent as one message when it finishes",
+      "goes to the agent as 2 messages when it finishes",
+      "goes as one message when you hand back the desktop",
+      "goes as 3 messages when you hand back the desktop",
+    ]);
+    // Every language names the count when there is more than one.
+    for (const file of LOCALE_FILES) {
+      const code = file.replace(/\.json$/, "");
+      expect(goes(code, 7), code).toContain("7");
+      expect(back(code, 7), code).toContain("7");
     }
   });
 });

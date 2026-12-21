@@ -32,8 +32,15 @@ import { useNewestInView } from "./newest-in-view";
 import { notStarted } from "./not-started";
 import { composerReason } from "./presentation";
 import { warmTurns } from "./turns-loader";
-import type { Transcript } from "./types";
+import type { RunStatus, Transcript } from "./types";
 import { useComposerSize } from "./use-composer-size";
+import type { RemoveOutcome } from "./use-held";
+import {
+  StopAndSendNow,
+  turnsOf,
+  WaitingBlock,
+  WaitingText,
+} from "./WaitingBlock";
 
 type Props = {
   /**
@@ -100,9 +107,31 @@ export type HeldMessages = {
   line?: ((text: string, author: string | null) => string) | null;
   onCancel: (id: string) => void;
   onSendAgain: (message: QueuedMessage) => void;
-  /** Send now: stops the run, and every waiting message goes out as the next turn (none is dropped). */
-  onSendNow?: (() => void) | null;
+  /**
+   * Stop and send now: stops the run, and every waiting message goes out as the next turn (none is dropped); answers
+   * the run it asked to stop (null when none went) or false when it wasn't done, so the block says once what happened
+   * (WEB-U-648).
+   */
+  onSendNow?: (() => Promise<string | null | false> | void) | null;
+  /**
+   * How the page saw a run end, from its stream: "Stopped the agent…" only for a run that ended stopped; one that
+   * finished or failed first was not stopped (the Product Owner's call of 19 Dec 2026).
+   */
+  runEnd?: ((run: string) => RunStatus | null | undefined) | null;
+  /**
+   * Removes a waiting message whose edit is about to be sent, and answers what the gateway did (WEB-U-647): the edit
+   * goes only once the first version is removed. Absent, a waiting message can't be edited.
+   */
+  onReplace?: ((id: string) => Promise<RemoveOutcome>) | null;
 };
+/**
+ * What the composer last said about the waiting messages, under the box (WEB-U-647, WEB-U-648, WEB-U-650): a Stop and
+ * send now that was done, for the run it asked to stop (null: none went) and whether an edit stayed in the box; or an
+ * edit whose first version had already gone.
+ */
+type Said =
+  | { kind: "now"; run: string | null; editing: boolean; mine: boolean }
+  | { kind: "editAlreadySent" };
 const NONE: readonly QueuedMessage[] = [];
 const maximumCharacters = 60000; // Leaves room for the JSON envelope in the gateway's 256 KiB action limit.
 
@@ -127,30 +156,6 @@ function droppedKey(
   if (reason === "run_cancelled") return "composer.droppedStopped";
   if (notStarted(reason)) return "composer.droppedNotStarted";
   return "composer.droppedFailed";
-}
-
-/** Where the message goes in its sentence; no message holds it. */
-const PLACE = "\u0000";
-
-/**
- * A waiting message in its sentence, its own words apart: they keep room beside a long lead-in, or get lines of their
- * own below it (WEB-E2E-177).
- */
-function WaitingText({
-  text,
-  say,
-}: {
-  text: string;
-  say: (text: string) => string;
-}) {
-  const [before, after] = say(PLACE).split(PLACE);
-  return (
-    <span className="composer-queued-line">
-      {before}
-      <span className="composer-queued-text">{text}</span>
-      {after}
-    </span>
-  );
 }
 
 export function Composer({
@@ -182,7 +187,14 @@ export function Composer({
 }: Props) {
   const [localDraft, setLocalDraft] = useState("");
   const draft = value ?? localDraft;
-  const heldList = useNewestInView(held?.held ?? NONE, held?.me ?? null);
+  // The person's waiting messages stand in the waiting block; a turn no person typed keeps its own line (ADR-0042).
+  const people = (held?.held ?? NONE).filter((message) => !message.origin);
+  const others = (held?.held ?? NONE).filter((message) => message.origin);
+  const heldList = useNewestInView(people, held?.me ?? null);
+  // The waiting message put in the box to edit: the page's own state, never the gateway's, so a reload, another tab or
+  // another device sees it waiting as usual (design note waiting-messages, way (b)).
+  const [editing, setEditing] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
   const setDraft = onChange ?? setLocalDraft;
   // A touch keyboard has no Shift+Enter: the hint is for keyboards only (a screen review before 17.0, WEB-U-154).
   const coarse = useCoarsePointer();
@@ -229,18 +241,24 @@ export function Composer({
   // (onArrived), after which the box follows its own focus as before.
   const [typing, setTyping] = useState(false);
   const keeps = (sending || reason !== null) && (typing || focusOnArrival);
-  // A kept-focus control that went with the focus (a chip once the message is sent, Send now once the run stops) hands
-  // it to the box (WEB-U-273): the box takes its kept form first, since it may still wait (the message not yet in the
-  // transcript, the next turn starting), then the focus after that render. Not on a touch screen, where a focused box
-  // opens the keyboard over the transcript after a tap.
+  // A kept-focus control that went with the focus (a chip once the message is sent, Stop and send now once the run
+  // stops) hands it to the box (WEB-U-273): the box takes its kept form first, since it may still wait (the message not
+  // yet in the transcript, the next turn starting), then the focus after that render. Not on a touch screen, where a
+  // focused box opens the keyboard over the transcript after a tap.
   const [handed, setHanded] = useState(0);
   const handToBox = useCallback(() => {
     if (coarse) return;
     setTyping(true);
     setHanded((count) => count + 1);
-  }, [coarse]);
+    // setTyping is stable; named because the compiler infers it, so it keeps this memoization.
+  }, [coarse, setTyping]);
   useLayoutEffect(() => {
-    if (handed) input.current?.focus();
+    const box = input.current;
+    if (!handed || !box) return;
+    box.focus();
+    // The caret stays where its person left it; a selection ends at its end, so the next key never replaces part of
+    // what is written (WEB-U-658).
+    box.setSelectionRange(box.selectionEnd, box.selectionEnd);
   }, [handed, input]);
   useEffect(() => {
     if (!focusOnArrival) return;
@@ -280,14 +298,81 @@ export function Composer({
     )
       return;
     submitting.current = true;
-    setDraft("");
+    setSaid(null);
     try {
+      // An edit of a waiting message: its first version is removed first, so the agent never gets both
+      // (WEB-U-647). One that went out meanwhile (409) leaves the edit in the box, to send as a new message or
+      // leave (WEB-U-650); a remove that failed leaves both as they were, and the page says so.
+      if (editing !== null && held?.onReplace) {
+        const replaced = await held.onReplace(editing);
+        if (replaced === "failed") return;
+        setEditing(null);
+        if (replaced === "sent") {
+          setSaid({ kind: "editAlreadySent" });
+          return;
+        }
+      }
+      setDraft("");
       const text = draft.trim() ? draft : t("composer.filesOnly");
       if (!(await onSend(text))) setDraft(draft);
     } finally {
       submitting.current = false;
     }
   }
+  // A click on the person's own waiting message puts a copy in the box (after a blank line when it has a draft), and its
+  // files as chips; the box takes the focus with the caret at the end. Nothing is asked of the gateway until it is sent.
+  const [editFocus, setEditFocus] = useState(0);
+  useLayoutEffect(() => {
+    if (!editFocus) return;
+    const box = input.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [editFocus, input]);
+  function edit(message: QueuedMessage) {
+    const kept = draft.trimEnd();
+    setDraft(kept ? `${kept}\n\n${message.text}` : message.text);
+    if (message.attachments.length > 0) attachments?.adopt(message.attachments);
+    setEditing(message.id);
+    setSaid(null);
+    setEditFocus((count) => count + 1);
+  }
+  function remove(id: string) {
+    // The box keeps an edit of the message removed, as an ordinary draft.
+    if (id === editing) setEditing(null);
+    setSaid(null);
+    held?.onCancel(id);
+  }
+  // Stop and send now sends the waiting messages as they are: an edit in the box stays there, and the line says so.
+  async function stopAndSend() {
+    const wasEditing =
+      editing !== null && people.some((message) => message.id === editing);
+    setSaid(null);
+    const run = await held?.onSendNow?.();
+    // Not done (false), or a page that answers nothing: no line.
+    if (typeof run !== "string" && run !== null) return;
+    if (wasEditing) setEditing(null);
+    // Only turns no person typed waited: the line doesn't call them the person's messages.
+    setSaid({ kind: "now", run, editing: wasEditing, mine: people.length > 0 });
+  }
+  // Wherever Send now stood before the block: on any waiting turn the person may cancel, a watcher's or another task's
+  // waiting alone included (the Product Owner's call of 19 Dec 2026).
+  const offerStop =
+    Boolean(held?.onSendNow) &&
+    active &&
+    !held?.untilHandBack &&
+    (held?.held ?? NONE).some((message) => held?.canCancel(message));
+  // The line after Stop and send now: said once the run's end is known, as it really went.
+  const end =
+    said?.kind === "now" && said.run ? held?.runEnd?.(said.run) : null;
+  const nowLine =
+    said?.kind !== "now"
+      ? null
+      : said.run !== null && end === "cancelled"
+        ? t(said.mine ? "composer.stoppedAndSent" : "composer.stoppedTurnsSent")
+        : said.run === null || end === "completed" || end === "failed"
+          ? t("composer.sentNow")
+          : null;
   return (
     <ComposerHandoff.Provider value={handToBox}>
       <form
@@ -321,56 +406,57 @@ export function Composer({
               limit={attachments.limit}
             />
           )}
-          {held && (held.held.length > 0 || held.dropped.length > 0) && (
+          {held && people.length > 0 && (
+            <WaitingBlock
+              messages={people}
+              turns={turnsOf(held.held)}
+              me={held.me}
+              canCancel={held.canCancel}
+              // The person's own, while none is being edited: never another person's words, which would go as
+              // theirs (WEB-U-647).
+              canEdit={(message) =>
+                Boolean(held.onReplace) &&
+                editing === null &&
+                message.author.id === held.me
+              }
+              editing={editing}
+              untilHandBack={Boolean(held.untilHandBack)}
+              line={held.line ?? null}
+              stop={
+                offerStop
+                  ? { cancelling, onPress: () => void stopAndSend() }
+                  : null
+              }
+              listRef={heldList}
+              onEdit={edit}
+              onRemove={remove}
+              onGone={handToBox}
+            />
+          )}
+          {/* No message of the person's waits, only a turn no person typed: Stop and send now stands on its own. */}
+          {held && people.length === 0 && offerStop && (
+            <div className="waiting-stop-alone">
+              <StopAndSendNow
+                cancelling={cancelling}
+                onPress={() => void stopAndSend()}
+                onGone={handToBox}
+              />
+            </div>
+          )}
+          {held && (others.length > 0 || held.dropped.length > 0) && (
             <ul
-              ref={heldList}
-              className="composer-held"
-              aria-label={t("composer.heldList")}
+              className="composer-others"
+              aria-label={t("composer.heldOthers")}
             >
-              {held.held.map((message) => (
+              {/* A turn no person typed goes alone, never joined (held::join `alone`): its own line under the block. */}
+              {others.map((message) => (
                 <li key={message.id} className="type-small composer-queued">
-                  {message.origin ? (
-                    <span>
-                      {t("composer.queuedOrigin", {
-                        from: originLabel(message.origin, t),
-                      })}
-                    </span>
-                  ) : (
-                    <WaitingText
-                      text={message.text}
-                      say={(text) => {
-                        const mine = message.author.id === held.me;
-                        const author = message.author.email;
-                        if (held.line && !held.untilHandBack)
-                          return held.line(text, mine ? null : author);
-                        return mine
-                          ? t(
-                              held.untilHandBack
-                                ? "composer.queuedSendHandBack"
-                                : "composer.queuedSend",
-                              { text },
-                            )
-                          : t(
-                              held.untilHandBack
-                                ? "composer.queuedSendByHandBack"
-                                : "composer.queuedSendBy",
-                              { author, text },
-                            );
-                      }}
-                    />
-                  )}
+                  <span>
+                    {t("composer.queuedOrigin", {
+                      from: originLabel(message.origin!, t),
+                    })}
+                  </span>
                   <div className="composer-queued-actions">
-                    {/* Send now (WEB-U-563): the run stops and every waiting message goes out as the next turn. */}
-                    {held.onSendNow &&
-                      active &&
-                      !held.untilHandBack &&
-                      held.canCancel(message) && (
-                        <SendNow
-                          cancelling={cancelling}
-                          onSendNow={held.onSendNow}
-                          onGone={handToBox}
-                        />
-                      )}
                     {held.canCancel(message) && (
                       <RowAction
                         onGone={handToBox}
@@ -457,7 +543,11 @@ export function Composer({
                   .filter(Boolean)
                   .join(" ") || undefined
               }
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                // An edit the person empties the box of is left: the message just waits, and another can be edited.
+                if (!event.target.value.trim()) setEditing(null);
+              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Enter" &&
@@ -537,6 +627,18 @@ export function Composer({
               {held.notice}
             </p>
           )}
+          {said?.kind === "editAlreadySent" && (
+            <p className="type-small composer-reason" role="status">
+              {t("composer.editAlreadySent")}
+            </p>
+          )}
+          {said?.kind === "now" && nowLine && (
+            <p className="type-small composer-reason" role="status">
+              {said.editing
+                ? `${nowLine} ${t("composer.editStillInBox")}`
+                : nowLine}
+            </p>
+          )}
         </div>
         {/* §13b: under the card, every time: a fact about who reads, not a hint about keys. */}
         {notice && (
@@ -549,42 +651,9 @@ export function Composer({
   );
 }
 
-/** Send now (WEB-U-563): pressed from the keyboard, it keeps the focus while the stop is on its way (WEB-U-273). */
-function SendNow({
-  cancelling,
-  onSendNow,
-  onGone,
-}: {
-  cancelling: boolean;
-  onSendNow: () => void;
-  onGone: () => void;
-}) {
-  const t = useT();
-  const { focused, onFocusChange } = useKeptFocus();
-  const own = useRef<HTMLButtonElement>(null);
-  useOnGoneFocused(own, onGone);
-  return (
-    <Button
-      ref={own}
-      variant="ghost"
-      type="button"
-      className="composer-send-now"
-      disabled={cancelling && !focused}
-      aria-disabled={(cancelling && focused) || undefined}
-      onFocus={() => onFocusChange(true)}
-      onBlur={() => onFocusChange(false)}
-      onClick={() => {
-        if (!cancelling) onSendNow();
-      }}
-    >
-      {t("composer.sendNow")}
-    </Button>
-  );
-}
-
 /**
  * A waiting or dropped message's own action (Cancel, Send again, Dismiss): its row goes once it is done, so if it still
- * has the focus then, the composer hands the focus to the message box (WEB-U-586), as Send now's does.
+ * has the focus then, the composer hands the focus to the message box (WEB-U-586), as Stop and send now's does.
  */
 function RowAction({
   onClick,

@@ -46,9 +46,9 @@ function composer(held: QueuedMessage[], dropped: QueuedMessage[]) {
     />,
   );
   return {
-    items: within(
-      screen.getByRole("list", { name: "Messages waiting for the agent" }),
-    ).getAllByRole("listitem"),
+    // The person's own in the waiting block, then a turn no person typed on its own line under it (design note
+    // waiting-messages), then a dropped one.
+    items: screen.getAllByRole("listitem"),
     onSendAgain,
   };
 }
@@ -72,9 +72,13 @@ describe("WEB-U-571 a watcher's waiting turn in the composer's list", () => {
       [],
     );
     const [mine, watcher, task] = items;
-    expect(mine).toHaveTextContent(
-      "Sends when the agent finishes: Also update the README.",
-    );
+    expect(mine).toHaveTextContent(/^Also update the README\.$/);
+    expect(
+      screen.getByRole("region", { name: "Waiting to send" }),
+    ).toContainElement(mine ?? null);
+    expect(
+      screen.getByRole("region", { name: "Waiting to send" }),
+    ).not.toContainElement(watcher ?? null);
     expect(watcher).toHaveTextContent(
       "Goes to the agent when it finishes: Watcher w1",
     );

@@ -78,7 +78,12 @@ describe("WEB-U-563 Send now asks once, for the running run", () => {
       run: { id: "run-1", status: "running" as const },
     };
     const { result } = renderHook(() => useActions(conversationId, running));
-    await act(() => result.current.sendNow());
+    // It answers the run it asked to stop, so the page can say whether that run was really stopped (WEB-U-648).
+    let asked: unknown;
+    await act(async () => {
+      asked = await result.current.sendNow();
+    });
+    expect(asked).toBe("run-1");
     await act(() => result.current.sendNow());
     expect(fetch).toHaveBeenCalledTimes(2);
     const keys = fetch.mock.calls.map(([input, init]) => {
@@ -105,8 +110,12 @@ describe("WEB-U-563 Send now asks once, for the running run", () => {
     const { result: quiet } = renderHook(() =>
       useActions(conversationId, idle),
     );
-    await act(() => quiet.current.sendNow());
+    let none: unknown;
+    await act(async () => {
+      none = await quiet.current.sendNow();
+    });
     expect(fetch).not.toHaveBeenCalled();
+    expect(none).toBe(false);
   });
 });
 

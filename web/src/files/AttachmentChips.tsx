@@ -73,11 +73,12 @@ export function AttachmentChips({
                 <span style={{ inlineSize: `${percent}%` }} />
               </span>
             )}
-            {(item.status === "done" || item.status === "held") && (
-              <span className="type-small muted">
-                {formatSize(item.size, t.locale)}
-              </span>
-            )}
+            {(item.status === "done" || item.status === "held") &&
+              !item.adopted && (
+                <span className="type-small muted">
+                  {formatSize(item.size, t.locale)}
+                </span>
+              )}
             {item.status === "failed" && (
               <span className="type-small attachment-error">
                 {t(REFUSALS[item.error ?? ""] ?? "attach.failed", {

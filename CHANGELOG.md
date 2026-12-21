@@ -5,6 +5,20 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Changed
+
+- **Messages waiting for the agent are one block, with one Stop and send now (WEB-U-645 to WEB-U-650, WEB-U-563,
+  WEB-E2E-196 to WEB-E2E-199).** Each message you sent while the agent worked had its own line, "Sends when the agent
+  finishes: …", with its own Send now and Cancel, though all of them go to the agent together as one message and any
+  Send now sent them all. They now stand in one **Waiting to send** block over the message box, which says once that
+  they go as one message when the agent finishes, and shows them in that order, in your words. **Stop and send now**
+  says what it does: the run stops, the waiting messages go at once as one message, and a line then says so ("Sent now."
+  when the run had already ended by itself); what the agent had done is kept. It stays wherever Send now was, also for a
+  watcher's or another task's turn waiting alone. **✕** removes one message. A click on one of yours puts it back in the
+  message box to edit, with its files: it keeps waiting as written until you send the edit, which then takes its place
+  at the end of the line. If the agent finishes first, it gets the message as written, and sending the edit says so
+  instead of sending both.
+
 ### Fixed
 
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
@@ -19,6 +33,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   once "Another tab of yours has control. Reconnecting to the desktop's screen…". A cause the page doesn't know yet
   reads "The Take over ended after …". A new database migration adds the cause to stored notices.
 
+- **Send again in the bar over the message box leaves what you are writing (WEB-U-658).** A message that wasn't sent
+  stands in the bar over the box. Its Send again emptied the box, so a text you were writing there was lost; if the
+  message was refused, its text replaced yours. Now the box keeps your text and files whatever happens to that message:
+  it leaves the bar once it is sent or held for a running run, and if it is refused it stays in the bar and the page
+  says why.
 - **The keyboard's focus no longer falls to the page when a waiting message, a file or a chip goes (WEB-U-586 to
   WEB-U-592, WEB-U-594, WEB-U-596 to WEB-U-601).** A waiting message's **Cancel**, or a dropped one's **Send again** or
   **Dismiss**, pressed from the keyboard, took its row away and the focus with it, as did the **Send again** or

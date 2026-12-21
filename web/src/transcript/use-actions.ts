@@ -109,7 +109,7 @@ export function useActions(
         text,
         attachments: [...attachments],
       });
-      prompt.held();
+      prompt.held(next);
       return true;
     }
     return prompt.accepted(next);
@@ -119,33 +119,45 @@ export function useActions(
    * cancel for that does nothing: the task's record names the one that goes (WEB-U-617).
    */
   async function end(
-    name: "composer.stop" | "composer.sendNow",
+    name: "composer.stop" | "composer.stopAndSendNow",
     request: typeof cancel,
     last: typeof cancelAction,
     action: (run: string) => Action,
-  ): Promise<void> {
+  ): Promise<string | null | false> {
     const { run } = transcript;
-    if (!opening && (!run.id || run.status !== "running")) return;
-    const result = await request.run(async () => {
+    if (!opening && (!run.id || run.status !== "running")) return false;
+    const result = await request.run(async (): Promise<string | null> => {
       const goes = opening ? (await api.conversation(id)).run_id : run.id;
-      if (!goes) return;
+      if (!goes) return null;
       if (last.current?.run !== goes)
         last.current = { run: goes, action: action(goes) };
       await last.current.action.execute();
       // Send now starts the next run, which can be stopped at once.
       if (request === cancel) setStopped(goes);
+      return goes;
     });
     if (!result.ok && result.error && request.left())
       void late().then(
         ({ sayLeft }) => sayLeft(id, name, result.error, t),
         () => undefined,
       );
+    // The run it asked to stop, or null when none went; false when it wasn't done. Stop and send now then says what
+    // happened once that run's end is known (WEB-U-648).
+    return result.ok ? result.value : false;
   }
-  const stop = () =>
-    end("composer.stop", cancel, cancelAction, (run) => api.cancel(id, run));
-  /** Send now: the run stops, and the messages waiting behind it go out as the next turn. */
+  const stop = async () => {
+    await end("composer.stop", cancel, cancelAction, (run) =>
+      api.cancel(id, run),
+    );
+  };
+  /**
+   * Stop and send now: the run stops, and the messages waiting behind it go out as the next turn; answers the run it
+   * asked to stop (null when none went), or false when it wasn't done.
+   */
   const sendNow = () =>
-    end("composer.sendNow", now, nowAction, (run) => api.sendNow(id, run));
+    end("composer.stopAndSendNow", now, nowAction, (run) =>
+      api.sendNow(id, run),
+    );
   return {
     send,
     stop,
@@ -162,5 +174,7 @@ export function useActions(
         stopped !== null &&
         (opening.run.id ?? stopped) === stopped),
     error: message.error ?? cancel.error ?? now.error,
+    /** The message request's own failure, never a Stop's or a Send now's (WEB-U-658). */
+    refused: message.error,
   };
 }

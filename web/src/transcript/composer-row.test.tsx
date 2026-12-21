@@ -116,7 +116,7 @@ describe("WEB-U-457 the composer's one row", () => {
     );
   });
 
-  it("shows what waits for the agent as chips above the text, and no chip row while nothing does", () => {
+  it("shows what waits for the agent in its block above the text, and no block while nothing does", () => {
     const { rerender } = render(<Harness run={running} held={holding([])} />);
     expect(screen.queryByRole("list")).toBeNull();
     rerender(

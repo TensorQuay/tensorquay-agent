@@ -102,10 +102,14 @@ export function usePrompt(
     setPrompt(next);
     return next;
   }
-  /** A message the gateway holds for the running run: it isn't a pending turn, so nothing waits on screen. */
-  function held() {
+  /**
+   * A message the gateway holds for the running run: it isn't a pending turn, so nothing waits on screen. The box is
+   * emptied only for a message that came from it, as `accepted` does: one sent again from the bar or a card leaves what
+   * its person is writing, even the very same words (WEB-U-658). A message is known by its press, never by its words.
+   */
+  function held(next: Prompt) {
     setPrompt(null);
-    setDraft("");
+    if (!next.again) setDraft("");
   }
   /** A waiting message cancelled, here or in another tab (WEB-U-167): nothing waits on screen any more. */
   const withdraw = useCallback(() => setPrompt(null), []);

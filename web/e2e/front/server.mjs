@@ -774,7 +774,8 @@ async function handle(request, response) {
   }
   if (
     method === "POST" &&
-    (suffix === "/messages" || /^\/runs\/[^/]+\/cancel$/.test(suffix))
+    (suffix === "/messages" ||
+      /^\/runs\/[^/]+\/(?:cancel|send-now)$/.test(suffix))
   ) {
     const input = await body(request);
     const key = request.headers["idempotency-key"];
@@ -817,13 +818,21 @@ async function handle(request, response) {
       ids.set(key, String(ids.size + 1));
     if (!previous) {
       conversation.actions.set(key, fingerprint);
-      // As the gateway and the runtime: a cancel for a run that isn't going is accepted and changes nothing.
+      // As the gateway and the runtime: a cancel for a run that isn't going is accepted and changes nothing. Send now
+      // (GW-I-406) stops the run as a cancel does and keeps what waits behind it, which then goes as the next turn.
       if (suffix !== "/messages") {
         if (
           conversation.running &&
           suffix === `/runs/${conversation.run}/cancel`
         )
           cancel(conversation);
+        else if (
+          conversation.running &&
+          suffix === `/runs/${conversation.run}/send-now`
+        ) {
+          conversation.sendingNow = true;
+          cancel(conversation);
+        }
       } else if (
         holdMessage(
           conversation,

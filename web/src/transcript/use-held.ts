@@ -21,6 +21,12 @@ export const gatewayTurn = (message: QueuedMessage) =>
   Boolean(message.team_wake || message.lead_brief || message.channel_wake);
 
 /**
+ * What a remove did (WEB-U-647): the message is no longer waiting (removed, or already gone: 404), it went out before
+ * the remove (409 `message_sent`), or the gateway couldn't be asked, and it still waits.
+ */
+export type RemoveOutcome = "removed" | "sent" | "failed";
+
+/**
  * Lists a message the gateway has just answered as held, then reads the gateway's own list. The message.queue frame that
  * says so comes only after the stream's replay, seconds later on a page still loading; meanwhile the page showed the
  * message nowhere, also when the read was slow or failed (WEB-U-610).
@@ -97,9 +103,10 @@ export function useHeldMessages(
   /**
    * Cancels a held message or one waiting for a slot, or dismisses a dropped one; one already claimed for a turn went
    * out (409): a held one was sent, a waiting one had started. Done once the gateway has answered: the page's list says
-   * so at once, as reading it again can take several tries (WEB-U-641).
+   * so at once, as reading it again can take several tries (WEB-U-641). Answers what it did, which an edit waits on
+   * before it is sent (WEB-U-647).
    */
-  async function remove(id: string) {
+  async function remove(id: string): Promise<RemoveOutcome> {
     setNotice(null);
     const waited =
       items.find((message) => message.id === id)?.state === "waiting_for_slot";
@@ -113,7 +120,7 @@ export function useHeldMessages(
       else if (!(error instanceof ApiError && error.status === 404)) {
         setNotice("composer.heldFailed");
         void refresh();
-        return;
+        return "failed";
       }
     }
     // One that went out is still the gateway's, as sent: out of the list it would be a cancelled one (WEB-U-167).
@@ -129,6 +136,7 @@ export function useHeldMessages(
         },
     );
     void refresh();
+    return sent ? "sent" : "removed";
   }
   return {
     /** The gateway's list once read (null before): one gone from it was cancelled, here or in another tab. */

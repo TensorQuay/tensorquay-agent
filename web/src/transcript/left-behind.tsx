@@ -44,12 +44,12 @@ function say(message: string, href: string, t: Translate): void {
 const page = (task: string) => `/c/${encodeURIComponent(task)}`;
 
 /**
- * A Stop or Send now failed after its person had left the task: they hear it where they are, as the agent may still be
- * at work (WEB-U-625).
+ * A Stop or Stop and send now failed after its person had left the task: they hear it where they are, as the agent may
+ * still be at work (WEB-U-625).
  */
 export function sayLeft(
   task: string,
-  name: "composer.stop" | "composer.sendNow",
+  name: "composer.stop" | "composer.stopAndSendNow",
   error: unknown,
   t: Translate,
 ): void {

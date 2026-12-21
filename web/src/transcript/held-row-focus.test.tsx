@@ -16,9 +16,9 @@ const defaults = {
 };
 
 // TEST: WEB-U-586
-// WEB-U-586 (decided on 15 Dec 2026, WEB-U-273's rule): a waiting message's Cancel, or a dropped one's Send again or
-// Dismiss, pressed from the keyboard takes its row away; the focus goes to the message box, as Send now's does, not to
-// the page. A focus the person moved elsewhere stays there.
+// WEB-U-586 (decided on 15 Dec 2026, WEB-U-273's rule): a waiting message's ✕ (its Cancel before the waiting block,
+// 18.6.0), or a dropped one's Send again or Dismiss, pressed from the keyboard takes its row away; the focus goes to the
+// message box, as Stop and send now's does, not to the page. A focus the person moved elsewhere stays there.
 describe("WEB-U-586 a waiting or dropped message's action whose row goes", () => {
   const running: Transcript["run"] = { id: "run-1", status: "running" };
   const me = { id: "u-me", email: "me@example.invalid" };
@@ -45,7 +45,7 @@ describe("WEB-U-586 a waiting or dropped message's action whose row goes", () =>
   });
 
   it.each([
-    ["Cancel", "held"],
+    ["Remove: also check the logs", "held"],
     ["Send again", "dropped"],
     ["Dismiss", "dropped"],
   ] as const)(

@@ -5,8 +5,11 @@ import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
 
 const tamil = JSON.parse(readFileSync("src/i18n/locales/ta.json", "utf8")) as {
-  messages: { "composer.queuedSendBy": string };
+  messages: { "composer.waitingFrom": string };
 };
+
+/** A waiting message's line in the waiting block, or a not-sent one's under it (design note waiting-messages). */
+const ITEM = ".composer-held > li, .composer-others > li";
 
 const TEXT =
   "Also list the tests, tell me which of them are slow, why each one is, and what it would take to make every one of them faster than a second.";
@@ -24,10 +27,13 @@ const LANGUAGES = [
   "zh-Hans",
 ];
 
-/** Where the list of waiting messages stands: what runs past the card, and which words of the message can be read. */
+/**
+ * Where a waiting message's line stands: what runs past the card, and which words of the message can be read. Its
+ * buttons are its actions (✕; Send again and Dismiss), not the button that holds its words to edit them.
+ */
 async function line(page: Page) {
   return page
-    .locator(".composer-held > li")
+    .locator(ITEM)
     .first()
     .evaluate((item, text) => {
       const card = item.closest(".composer-card")!.getBoundingClientRect();
@@ -36,13 +42,15 @@ async function line(page: Page) {
         box.right <= within.right + 0.5 &&
         box.top >= within.top - 0.5 &&
         box.bottom <= within.bottom + 0.5;
-      const buttons = [...item.querySelectorAll("button")];
       const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
       let node = walker.nextNode();
       while (node && !node.nodeValue?.includes(text)) node = walker.nextNode();
       if (!node) throw new Error("the message isn't in the list");
       const start = node.nodeValue?.indexOf(text) ?? 0;
       const own = node.parentElement!;
+      const buttons = [...item.querySelectorAll("button")].filter(
+        (button) => !button.contains(own),
+      );
       const boxes = [own, own.parentElement!, item].map((box) =>
         box.getBoundingClientRect(),
       );
@@ -108,11 +116,26 @@ async function inLanguage(page: Page, language: string, url: string) {
   );
   await page.goto(url);
   await expect(page.locator("html")).toHaveAttribute("lang", language);
-  await expect(page.locator(".composer-held button")).toHaveCount(2);
+  await expect(page.locator(ITEM).first()).toBeVisible();
+}
+
+/** Stop and send now on a phone: under the messages, the block's whole width, at least 44 px high (WEB-E2E-197). */
+async function stopUnder(page: Page) {
+  return page.locator(".waiting-block").evaluate((block) => {
+    const stop = block.querySelector(".waiting-stop")!.getBoundingClientRect();
+    const list = block.querySelector(".composer-held")!.getBoundingClientRect();
+    const grid = block.querySelector(".waiting-grid")!.getBoundingClientRect();
+    return {
+      under: stop.top >= list.bottom - 0.5,
+      whole: Math.abs(stop.width - grid.width) < 1,
+      high: stop.height >= 44,
+    };
+  });
 }
 
 // WEB-E2E-177: on a phone, a message that waits for the agent can be read. It shared one line with what it waits for and
-// its buttons, so at 320 px English showed "Send…", Tamil and French nothing of it, and Cancel ran past the card.
+// its buttons, so at 320 px English showed "Send…", Tamil and French nothing of it, and Cancel ran past the card. Since
+// 18.6.0 what it waits for is said once, at the waiting block's top, and the message has only its ✕ beside it.
 for (const [state, first] of [
   ["waiting", HOLD],
   ["not sent", "Wait for cancellation"],
@@ -135,22 +158,29 @@ for (const [state, first] of [
     await expect(page.locator(".composer-held > li")).toHaveCount(1);
     if (state === "not sent") await stop.click();
 
-    const phone = {
-      past: [],
-      buttons: 2,
-      begins: true,
-      rows: 2,
-      below: true,
-      page: 0,
-      sharing: true,
-    };
+    // Waiting: the words on two lines of their own, the ✕ beside them. Not sent: the reason and the words, then Send
+    // again and Dismiss below, sharing a row.
+    const phone =
+      state === "waiting"
+        ? { past: [], buttons: 1, begins: true, rows: 2, below: false, page: 0 }
+        : {
+            past: [],
+            buttons: 2,
+            begins: true,
+            rows: 2,
+            below: true,
+            page: 0,
+            sharing: true,
+          };
     for (const language of ["en", "ta", "fr", "th"]) {
       await inLanguage(page, language, url);
-      // Tamil's "Send now" and "Cancel" are too long to share 320 px.
-      expect.soft(await line(page), `${language} at 320 px`).toMatchObject({
-        ...phone,
-        sharing: language !== "ta" || state === "not sent",
-      });
+      expect
+        .soft(await line(page), `${language} at 320 px`)
+        .toMatchObject(phone);
+      if (state === "waiting")
+        expect
+          .soft(await stopUnder(page), `${language} at 320 px`)
+          .toEqual({ under: true, whole: true, high: true });
     }
     // Wider, the words decide: in every language the message can be read, beside its buttons or above them.
     for (const width of [600, 768, 1280]) {
@@ -168,21 +198,23 @@ for (const [state, first] of [
           });
       }
     }
-    // Another person's message begins with their address: the longest lead-in there is.
+    // Another person's message begins with their address: the longest lead-in there is. The page shows the person's
+    // own, so the test puts the "From …" line another person's would have before its words.
     if (state === "waiting")
       for (const width of [320, 600, 768, 1280]) {
         await page.setViewportSize({ width, height: 800 });
         await inLanguage(page, "ta", url);
-        await page.locator(".composer-queued-line").evaluate(
-          (lead, words) => {
-            lead.firstChild!.nodeValue = words;
+        await page.locator(".composer-held .waiting-edit").evaluate(
+          (words, from) => {
+            const lead = document.createElement("span");
+            lead.className = "waiting-from type-small muted";
+            lead.textContent = from;
+            words.prepend(lead, " ");
           },
-          tamil.messages["composer.queuedSendBy"]
-            .replace(
-              "{author}",
-              "a.long.name.of.a.colleague@department.example.invalid",
-            )
-            .replace("{text}", ""),
+          tamil.messages["composer.waitingFrom"].replace(
+            "{author}",
+            "a.long.name.of.a.colleague@department.example.invalid",
+          ),
         );
         expect
           .soft(await line(page), `another person's at ${width} px`)
@@ -227,9 +259,9 @@ test("WEB-E2E-177 many waiting messages leave a phone its page, and each can be 
     "the transcript keeps room",
   ).toBeGreaterThan(150);
   for (const item of [items.first(), items.last()]) {
-    const cancel = item.getByRole("button", { name: "Cancel" });
-    await cancel.focus();
-    await expect(cancel).toBeInViewport({ ratio: 1 });
+    const remove = item.getByRole("button", { name: /^Remove: / });
+    await remove.focus();
+    await expect(remove).toBeInViewport({ ratio: 1 });
   }
 });
 
@@ -277,9 +309,12 @@ for (const [count, height] of [
     await shown("scrolled");
     await page.mouse.wheel(0, -3000);
     await expect(lastButton).not.toBeInViewport({ ratio: 1 });
-    // From the box back: + comes first, then the last waiting message's last button.
+    // From the box back: + comes first, then the block's Stop and send now (under the messages on a phone), then the
+    // last waiting message's ✕.
     await input.focus();
     await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: /^நிறுத்தி/ })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(lastButton).toBeFocused();
     await expect(lastButton).toBeInViewport({ ratio: 1 });
@@ -330,7 +365,7 @@ for (const [width, height, count] of [
 
 test.describe("by touch", () => {
   test.use({ hasTouch: true, isMobile: true });
-  test("WEB-E2E-177 a waiting message's buttons are at least 44 px high", async ({
+  test("WEB-E2E-177 a waiting message's ✕ and Stop and send now are at least 44 px high", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 700 });
@@ -352,6 +387,7 @@ test.describe("by touch", () => {
       expect
         .soft((await line(page)).touch, language)
         .toBeGreaterThanOrEqual(44);
+      expect.soft((await stopUnder(page)).high, language).toBe(true);
     }
   });
 });
