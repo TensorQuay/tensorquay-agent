@@ -41,6 +41,11 @@ for (const width of [1280, 390])
 
     // New task: the model's levels in the administrator's order, the default marked.
     await expect(thinking(page)).toHaveAccessibleName("Thinking: Medium");
+    // By name, its icon goes before the level.
+    if (width >= 768) {
+      await expect(thinking(page).locator(".picker-icon")).toBeVisible();
+      await expect(thinking(page).locator(".picker-name")).toBeVisible();
+    }
     // Where New task's header is narrow the picker is its icon, as the model's and environment's are: the level is in
     // its tooltip and atop its menu (WEB-U-106).
     if (width < 768) {
@@ -85,12 +90,13 @@ for (const width of [1280, 390])
     );
     await capture(page, `thinking-muted-${width}`);
 
-    // A task's own header names its choices, on a phone on a quiet line under the title (WEB-U-154): Thinking too.
+    // A task's own header names its choices, on a phone on a quiet line under the title (WEB-U-154): Thinking too, its
+    // icon before the level, so a lone "Medium" says what it is (found in review on 21 Dec 2026).
     const model = header(page).getByRole("button", { name: /^Model: / });
-    for (const part of [".picker-name", ".picker-icon"])
-      await expect(thinking(page).locator(part)).toBeVisible({
-        visible: await model.locator(part).isVisible(),
-      });
+    await expect(thinking(page).locator(".picker-name")).toBeVisible({
+      visible: await model.locator(".picker-name").isVisible(),
+    });
+    await expect(thinking(page).locator(".picker-icon")).toBeVisible();
     await expect(thinking(page)).not.toHaveAttribute("aria-disabled", "true", {
       timeout: 60_000,
     });

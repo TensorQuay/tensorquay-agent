@@ -48,6 +48,21 @@ describe("WEB-U-700 the Thinking choice lists the model's levels", () => {
     ).toBeVisible();
   });
 
+  // Found in review on 21 Dec 2026: beside "GPT" and "Workstation", a lone "Medium" said nothing of what it was. Its
+  // icon goes before the level wherever the level shows by name, not only where the icon stands for it (WEB-U-106).
+  it("shows its icon before the level, also by name", () => {
+    render(
+      <ThinkingPicker reasoning={reasoning} level={null} onChange={vi.fn()} />,
+    );
+    const button = screen.getByRole("button", { name: "Thinking: Medium" });
+    expect(button).toHaveAttribute("data-icon-named");
+    const label = button.querySelector(".button-label");
+    expect(
+      [...(label?.children ?? [])].map((part) => part.getAttribute("class")),
+    ).toEqual(expect.arrayContaining([expect.stringContaining("picker-icon")]));
+    expect(label?.querySelector(".picker-icon + .picker-name")).not.toBeNull();
+  });
+
   it("isn't shown for a model without levels, nor while the models load", () => {
     const { container, rerender } = render(
       <ThinkingPicker reasoning={null} level={null} onChange={vi.fn()} />,
