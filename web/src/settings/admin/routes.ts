@@ -90,10 +90,25 @@ export const NEW_ROUTE: RouteFields = {
   fallbacks: [],
 };
 
-/** The editable fields of a listed route. */
+/**
+ * The fields a route may leave out, so the gateway's default holds: a new route starts without them, and a listed route
+ * gives them back only when it sets them (WEB-U-680).
+ */
+const OPTIONAL = [
+  "instructions_role",
+  "first_response_secs",
+] as const satisfies readonly (keyof RouteFields)[];
+
+/** The editable fields of a listed route: every field a save writes, so saving one change keeps the rest. */
 export function fieldsOf(item: RouteItem): RouteFields {
-  const fields = Object.fromEntries(
-    Object.keys(NEW_ROUTE).map((key) => [key, item[key as keyof RouteFields]]),
-  );
-  return fields as RouteFields;
+  const entries: [string, unknown][] = [
+    ...Object.keys(NEW_ROUTE).map((key): [string, unknown] => [
+      key,
+      item[key as keyof RouteFields],
+    ]),
+    ...OPTIONAL.filter((key) => item[key] !== undefined).map(
+      (key): [string, unknown] => [key, item[key]],
+    ),
+  ];
+  return Object.fromEntries(entries) as RouteFields;
 }

@@ -1,0 +1,8 @@
+# The installer's first start only (the database-stops design, D2): a database or gateway that fails to start is read
+# at once, not started again by Docker. Once the installation is ready the installer runs the guide's own `up` without
+# this file, and both get docker.yml's restart policy. Never part of a person's own `up`.
+services:
+  postgres:
+    restart: "no"
+  gateway:
+    restart: "no"
