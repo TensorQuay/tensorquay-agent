@@ -152,7 +152,9 @@ async fn gw_i_084_a_failed_or_slow_snapshot_never_holds_a_message_back(pool: PgP
         assert!(matches!(op, WorkspaceOp::Manifest { .. }));
         let refused = json!({"kind": "error", "code": "internal", "message": "broken", "retryable": false});
         link::reply(&mut runtime, asked, &[refused]).await?;
-        assert!(matches!(link::next_action(&mut runtime).await?, ClientFrame::UserMessage { .. }));
+        let first = link::next_action(&mut runtime).await?;
+        assert!(matches!(first, ClientFrame::UserMessage { .. }));
+        runtime.answer(f, &conversation.id, first).await?;
         // The runtime never answers: the message goes once the snapshot's bound passes.
         message(f, &cookie, conversation.id.as_str(), "Second").await?;
         let (_, op) = link::request(&mut runtime).await?;

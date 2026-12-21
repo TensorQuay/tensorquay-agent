@@ -12,6 +12,8 @@ pub struct Runtime {
     pub sandbox: tqa_gateway::SandboxId,
     pub config: serde_json::Value,
     socket: WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+    /// The last sequence this runtime journaled through `answered`; read from the store on first use.
+    journaled: Option<u64>,
 }
 
 impl Fixture {
@@ -137,6 +139,7 @@ impl Fixture {
             sandbox,
             socket,
             config: serde_json::Value::Null,
+            journaled: None,
         };
         runtime.config = serde_json::from_str(&runtime.text().await?)?;
         // An error, not a panic: a test that dials a sandbox being retired (GW-I-251) tries again. The whole frame is
@@ -153,6 +156,86 @@ impl Fixture {
 }
 
 impl Runtime {
+    /// The next action; a turn is answered as a real runtime answers a short one (#313): it journals the message, then
+    /// its run's start and end. The gateway sends a task's next turn only once a lifecycle event after the last one shows
+    /// it was taken, and holds turns while a run goes, so a runtime that takes a turn and journals nothing would hold
+    /// every later one back for 3 x `io_timeout`.
+    pub async fn answered(
+        &mut self,
+        f: &Fixture,
+        conversation: &tqa_types::ConversationId,
+    ) -> Result<ClientFrame, Box<dyn std::error::Error>> {
+        let action = self.action().await?;
+        self.answer(f, conversation, action).await
+    }
+
+    /// Answers an action already taken as `answered` does: a turn gets its message, run start and run end journaled.
+    pub async fn answer(
+        &mut self,
+        f: &Fixture,
+        conversation: &tqa_types::ConversationId,
+        action: ClientFrame,
+    ) -> Result<ClientFrame, Box<dyn std::error::Error>> {
+        if let ClientFrame::UserMessage {
+            text, attachments, ..
+        } = &action
+        {
+            let last = if let Some(last) = self.journaled {
+                last
+            } else {
+                let stored: Option<i64> = sqlx::query_scalar(
+                    "SELECT MAX(seq) FROM events WHERE conversation_id::text = $1",
+                )
+                .bind(conversation.as_str())
+                .fetch_one(&f.pool)
+                .await?;
+                u64::try_from(stored.unwrap_or(0))?
+            };
+            let message = last + 1;
+            let run: tqa_types::RunId = format!("r-{message}").parse()?;
+            let event = |seq: u64, run_id: Option<tqa_types::RunId>, event| ServerFrame::Event {
+                seq: seq.into(),
+                run_id,
+                step: None,
+                ts: "2026-01-01T00:00:00Z".into(),
+                event,
+            };
+            for frame in [
+                event(
+                    message,
+                    None,
+                    tqa_types::Event::MessageUser {
+                        text: text.clone(),
+                        attachments: attachments.clone(),
+                        lead_brief: None,
+                        team_wake: None,
+                        channel_wake: None,
+                        origin: None,
+                    },
+                ),
+                event(
+                    message + 1,
+                    Some(run.clone()),
+                    tqa_types::Event::RunStarted {
+                        run_id: run.clone(),
+                    },
+                ),
+                event(
+                    message + 2,
+                    Some(run.clone()),
+                    tqa_types::Event::RunCompleted {
+                        run_id: run.clone(),
+                    },
+                ),
+            ] {
+                self.send(&frame).await?;
+            }
+            self.journaled = Some(message + 2);
+            f.until_sequence(conversation, message + 2).await?;
+        }
+        Ok(action)
+    }
+
     pub async fn pong(&mut self) -> TestResult {
         self.socket.send(Message::Pong(Vec::new().into())).await?;
         self.roundtrip().await
