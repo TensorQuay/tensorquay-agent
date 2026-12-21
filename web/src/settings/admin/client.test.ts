@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiClient } from "../../api/client";
+import adminSchema from "../../protocol/generated/admin.schema.json";
 import { connector } from "../../test/connectors";
 import { engine } from "../../test/decision-engines";
 import { SIZE_CEILING, SIZE_DEFAULTS } from "../../test/limits";
@@ -73,6 +74,34 @@ describe("WEB-U-039 the routes admin client", () => {
     await expect(routes.routes()).rejects.toMatchObject({
       code: "invalid_response",
     });
+  });
+
+  // Found on 21 Dec 2026 on 18.5.1: "Instructions go as" and "First response within" read back empty, and the next save
+  // from the page wiped both (WEB-U-680).
+  it("WEB-U-680 a listed route gives back every field a save writes", () => {
+    const stored = {
+      ...route("qwen"),
+      instructions_role: "developer" as const,
+      first_response_secs: 77,
+    };
+    const fields = fieldsOf(stored);
+    expect(fields).toMatchObject({
+      instructions_role: "developer",
+      first_response_secs: 77,
+    });
+    // Every field the write takes, but the version the page adds itself: one added later can't be forgotten here.
+    const written = Object.keys(
+      (
+        adminSchema as unknown as {
+          definitions: Record<string, { properties: Record<string, unknown> }>;
+        }
+      ).definitions.AdminRouteWrite!.properties,
+    ).filter((key) => key !== "version");
+    expect(Object.keys(fields).sort()).toEqual(written.sort());
+    // A route that leaves them out keeps them out, so the gateway's defaults hold.
+    const plain = fieldsOf(route("plain"));
+    expect("instructions_role" in plain).toBe(false);
+    expect("first_response_secs" in plain).toBe(false);
   });
 
   it("creates without a version and replaces with the version read", async () => {
