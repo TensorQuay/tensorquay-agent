@@ -134,7 +134,10 @@ onReset((scenarios) => {
             name: "gpt",
             model: "gpt-model",
             display_name: "GPT",
-            reasoning: { allowed: ["low", "medium", "high"], default: "medium" },
+            reasoning: {
+              allowed: ["low", "medium", "high"],
+              default: "medium",
+            },
           },
           {
             ...usual[0],
@@ -143,7 +146,13 @@ onReset((scenarios) => {
             display_name: "Small",
             reasoning: { allowed: ["minimal", "low"], default: "low" },
           },
-          { ...usual[0], name: "plain", model: "plain-model", display_name: "Plain", reasoning: null },
+          {
+            ...usual[0],
+            name: "plain",
+            model: "plain-model",
+            display_name: "Plain",
+            reasoning: null,
+          },
         ]
       : [...usual];
 });
