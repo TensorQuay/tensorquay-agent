@@ -29,7 +29,7 @@ What already exists:
    A person chooses it when starting a task and changes it between runs, as they change the model. It can't change
    during a run.
 2. **The choices are the route's allowed levels, in the administrator's order.** The default is marked. A route that
-   accepts no level offers no choice. A level the route doesn't allow is refused: `422 invalid_request`, naming
+   accepts no level offers no choice. A level the route doesn't allow is refused: `400 invalid_request`, naming
    `reasoning_level` with the reason `level_not_allowed`.
 3. **The gateway sends the task's level in the place of the route's default.** The route snapshot in `session.config`
    and `session.update` carries the task's level as `reasoning.default` when the route allows it. Each fallback route
@@ -37,9 +37,11 @@ What already exists:
    and a runtime from an earlier release applies the level too.
 4. **Changing the model keeps the level when the new route allows it.** Otherwise the task goes back to the new route's
    default, and the answer says so (`reasoning_level` is empty), so the page can tell the person.
-5. **The administrator's settings stay the limit.** If a route stops allowing a task's level, the task uses the route's
-   default from its next run, and the API reports the level in force. An administrator's change to a route reaches
-   open tasks as route changes already do.
+5. **The administrator's settings stay the limit.** If a route stops allowing a task's level, the gateway clears the
+   task's level, so the task uses the route's default from its next run and the API reports what is in force;
+   allowing the level again later doesn't bring it back. An administrator's change to a route reaches open tasks as
+   route changes already do. A route changed outside the Models page (in the configuration file) is checked when the
+   runtime gets it: a level it no longer allows isn't sent.
 6. **An agent profile may set the level.** A task made from such a profile gets it and can't choose another
    (`422 set_by_profile`), as with the route, and the conversation lists `reasoning_level` among the fields its
    profile sets. The profile's level must be one its route allows.
