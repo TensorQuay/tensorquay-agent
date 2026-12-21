@@ -16,6 +16,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
+  naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
+  "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
+  while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
+  first, so the message goes at once, and one the page sends again is still taken only once.
 - **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
   used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
   when it came, "At step 80 of 100: the step limit is near", in every language.
