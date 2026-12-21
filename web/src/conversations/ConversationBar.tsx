@@ -322,7 +322,8 @@ function useCompactChoices(
     const sizes =
       typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     sizes?.observe(bar);
-    // A name changed (another model chosen): measure again with the names showing.
+    // A name changed (another model chosen), or the title (its automatic one arrives after the first run, WEB-E2E-224):
+    // measure again with the names showing.
     const names =
       typeof MutationObserver === "function"
         ? new MutationObserver(() => {
@@ -331,11 +332,10 @@ function useCompactChoices(
             else measure();
           })
         : null;
-    names?.observe(choices, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
+    const watched = { subtree: true, childList: true, characterData: true };
+    names?.observe(choices, watched);
+    const title = bar.querySelector(".conversation-title");
+    if (title) names?.observe(title, watched);
     return () => {
       sizes?.disconnect();
       names?.disconnect();
