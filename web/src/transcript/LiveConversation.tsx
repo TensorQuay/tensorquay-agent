@@ -620,6 +620,7 @@ export function LiveConversation({
                     {...(canCancel(message)
                       ? { onCancel: () => void held.remove(message.id) }
                       : {})}
+                    onGone={arrival.request}
                   />
                 </Fragment>
               ))}
@@ -637,6 +638,7 @@ export function LiveConversation({
                       ? () => void held.remove(message.id)
                       : undefined
                   }
+                  onGone={arrival.request}
                 />
               ))}
               {actions.prompt &&
@@ -650,6 +652,7 @@ export function LiveConversation({
                     onRetry={() => {
                       if (actions.prompt) void send(actions.prompt.text);
                     }}
+                    onGone={arrival.request}
                   />
                 )}
             </PanelBoundary>

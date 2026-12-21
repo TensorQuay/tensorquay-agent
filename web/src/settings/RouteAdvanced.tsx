@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
@@ -8,6 +8,7 @@ import { Button } from "../ui/Button";
 import { CheckRow } from "../ui/CheckRow";
 import { Select } from "../ui/Select";
 import { Textarea } from "../ui/Textarea";
+import { useHandOn } from "../ui/use-hand-on";
 
 import { ROLES, type Draft, type Problems } from "./route-copy";
 import { Group, Text, type Preset, type Section } from "./route-form-fields";
@@ -305,18 +306,14 @@ export function Fallbacks({
             >
               {t("models.down")}
             </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              aria-label={t("models.removeFallback", { name: label(name) })}
+            <FallbackRemove
+              label={t("models.removeFallback", { name: label(name) })}
               onClick={() =>
                 section.set({
                   fallbacks: chosen.filter((other) => other !== name),
                 })
               }
-            >
-              {t("models.remove")}
-            </Button>
+            />
           </li>
         ))}
       </ol>
@@ -338,6 +335,41 @@ export function Fallbacks({
           ))}
       </Select>
     </Group>
+  );
+}
+
+/** The "Add a fallback" picker under the list, which takes the focus once no fallback is left (WEB-U-596). */
+const fallbackPicker = (node: Element) =>
+  node
+    .closest(".fallback-list")
+    ?.parentElement?.querySelector<HTMLButtonElement>(".menu-picker button");
+
+/** A fallback's Remove: its row goes with it, and the focus goes on (WEB-U-596). */
+function FallbackRemove({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  const t = useT();
+  const own = useRef<HTMLButtonElement>(null);
+  useHandOn(own, {
+    list: ".fallback-list",
+    controls: ".fallback-remove",
+    fallback: fallbackPicker,
+  });
+  return (
+    <Button
+      ref={own}
+      variant="ghost"
+      type="button"
+      className="fallback-remove"
+      aria-label={label}
+      onClick={onClick}
+    >
+      {t("models.remove")}
+    </Button>
   );
 }
 

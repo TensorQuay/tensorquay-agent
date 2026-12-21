@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -17,6 +17,8 @@ import { FormRefusal } from "../ui/FormRefusal";
 import { Icon } from "../ui/Icon";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
+import { useOnePressPerKey, useSwappedFocus } from "../ui/use-hand-on";
+import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import type {
   Engine,
@@ -617,6 +619,11 @@ function BudgetSection({ section }: { section: Section }) {
   const t = useT();
   const { draft, set, problems } = section;
   const [opened, setOpened] = useState(false);
+  const setting = useRef<HTMLButtonElement>(null);
+  const limits = useRef<HTMLFieldSetElement>(null);
+  const gone = useSwappedFocus(
+    () => setting.current ?? limits.current?.querySelector("input"),
+  );
   const has =
     countDigits(draft.budgetCalls) !== "" ||
     countDigits(draft.budgetTokens) !== "";
@@ -627,14 +634,19 @@ function BudgetSection({ section }: { section: Section }) {
       <div className="engine-budget-none">
         <span>{t("engines.noBudget")}</span>
         <span aria-hidden="true">·</span>
-        <Button variant="ghost" type="button" onClick={() => setOpened(true)}>
-          {t("engines.setBudget")}
-        </Button>
+        <BudgetButton
+          own={setting}
+          label={t("engines.setBudget")}
+          onGone={gone}
+          onClick={() => setOpened(true)}
+        />
       </div>
     );
   return (
     <Budget
       section={section}
+      limits={limits}
+      onGone={gone}
       onRemove={() => {
         set({ budgetCalls: "", budgetTokens: "" });
         setOpened(false);
@@ -643,19 +655,45 @@ function BudgetSection({ section }: { section: Section }) {
   );
 }
 
+/** Set a budget or Remove the budget: each goes once pressed, and says so if it had the focus (WEB-U-599). */
+function BudgetButton({
+  own,
+  label,
+  onGone,
+  onClick,
+}: {
+  own: RefObject<HTMLButtonElement | null>;
+  label: string;
+  onGone: () => void;
+  onClick: () => void;
+}) {
+  useOnGoneFocused(own, onGone);
+  useOnePressPerKey(own);
+  return (
+    <Button ref={own} variant="ghost" type="button" onClick={onClick}>
+      {label}
+    </Button>
+  );
+}
+
 /** The budget's row: each limit with its own error, grouped numbers when not being edited, and the period. */
 function Budget({
   section,
+  limits,
+  onGone,
   onRemove,
 }: {
   section: Section;
+  limits: RefObject<HTMLFieldSetElement | null>;
+  onGone: () => void;
   onRemove: () => void;
 }) {
   const t = useT();
   const { draft, set, problems } = section;
   const typed = draft.kind === "typed_questions_v1";
+  const own = useRef<HTMLButtonElement>(null);
   return (
-    <fieldset className="stack">
+    <fieldset ref={limits} className="stack">
       <legend className="type-small">{t("engines.budget")}</legend>
       <div className="engine-budget-row">
         <Count
@@ -699,9 +737,12 @@ function Budget({
         {draft.budgetPeriod === "total" && t("engines.budgetTotalHint")}
       </p>
       <div>
-        <Button variant="ghost" type="button" onClick={onRemove}>
-          {t("engines.removeBudget")}
-        </Button>
+        <BudgetButton
+          own={own}
+          label={t("engines.removeBudget")}
+          onGone={onGone}
+          onClick={onRemove}
+        />
       </div>
     </fieldset>
   );

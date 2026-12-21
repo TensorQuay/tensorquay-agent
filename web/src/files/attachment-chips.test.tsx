@@ -70,6 +70,24 @@ describe("WEB-U-273 a chip's remove button keeps the keyboard's focus", () => {
     expect(onGone).toHaveBeenCalledOnce();
   });
 
+  it("says so with several files too: the others can't take the focus while the message is sent", () => {
+    const onGone = vi.fn();
+    const other: Attachment = { ...chip, key: "k-2", name: "other.txt" };
+    const chips = (items: readonly Attachment[], disabled: boolean) => (
+      <AttachmentChips
+        items={items}
+        onRemove={vi.fn()}
+        onGone={onGone}
+        disabled={disabled}
+      />
+    );
+    const { rerender } = render(chips([chip, other], false));
+    screen.getByRole("button", { name: /notes\.txt/ }).focus();
+    rerender(chips([chip, other], true));
+    rerender(chips([], true));
+    expect(onGone).toHaveBeenCalledOnce();
+  });
+
   it("says nothing when the person removes it: that is their own move", () => {
     const onGone = vi.fn();
     const chips = (items: readonly Attachment[]) => (
@@ -107,5 +125,94 @@ describe("WEB-U-273 a chip's remove button keeps the keyboard's focus", () => {
     const remove = screen.getByRole("button", { name: /notes\.txt/ });
     expect(remove).toBeDisabled();
     expect(remove).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+// TEST: WEB-U-588
+// WEB-U-588 (decided on 15 Dec 2026, WEB-U-273's rule): a chip the person removes takes its button away; the focus goes to
+// the next chip's remove button, or the previous one's when it was the last, and with no chip left the composer is told
+// (onGone) so the message box takes it, never the page.
+describe("WEB-U-588 removing a chip moves the focus to a neighbour", () => {
+  const three = ["a.txt", "b.txt", "c.txt"].map((name, index): Attachment => ({
+    ...chip,
+    key: `k-${index}`,
+    name,
+  }));
+  function chips(onGone = vi.fn()) {
+    const onRemove = vi.fn();
+    const view = (items: readonly Attachment[]) => (
+      <AttachmentChips items={items} onRemove={onRemove} onGone={onGone} />
+    );
+    const result = render(view(three));
+    const press = (name: string, left: readonly Attachment[]) => {
+      const remove = screen.getByRole("button", { name: `Remove ${name}` });
+      remove.focus();
+      fireEvent.click(remove);
+      result.rerender(view(left));
+    };
+    return { onRemove, onGone, press };
+  }
+
+  it("goes to the next chip's remove button", () => {
+    const { onRemove, onGone, press } = chips();
+    press("b.txt", [three[0], three[2]] as Attachment[]);
+    expect(onRemove).toHaveBeenCalledWith("k-1");
+    expect(screen.getByRole("button", { name: "Remove c.txt" })).toHaveFocus();
+    expect(onGone).not.toHaveBeenCalled();
+  });
+
+  it("goes to the previous one when the last is removed", () => {
+    const { press } = chips();
+    press("c.txt", [three[0], three[1]] as Attachment[]);
+    expect(screen.getByRole("button", { name: "Remove b.txt" })).toHaveFocus();
+  });
+
+  it("leaves a focus that is elsewhere, as after a click that doesn't focus the button", () => {
+    const onGone = vi.fn();
+    const view = (items: readonly Attachment[]) => (
+      <>
+        <AttachmentChips items={items} onRemove={vi.fn()} onGone={onGone} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const { rerender } = render(view([three[0]] as Attachment[]));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.txt" }));
+    rerender(view([]));
+    expect(elsewhere).toHaveFocus();
+    expect(onGone).not.toHaveBeenCalled();
+  });
+
+  it("leaves the neighbour keeping it while the message is then sent", () => {
+    const onGone = vi.fn();
+    const view = (items: readonly Attachment[], disabled: boolean) => (
+      <AttachmentChips
+        items={items}
+        onRemove={vi.fn()}
+        onGone={onGone}
+        disabled={disabled}
+      />
+    );
+    const { rerender } = render(view(three.slice(0, 2), false));
+    const first = screen.getByRole("button", { name: "Remove a.txt" });
+    first.focus();
+    fireEvent.click(first);
+    rerender(view(three.slice(1, 2), false));
+    rerender(view(three.slice(1, 2), true));
+    const next = screen.getByRole("button", { name: "Remove b.txt" });
+    expect(next).toHaveFocus();
+    expect(next).not.toBeDisabled();
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    rerender(view([], true));
+    expect(onGone).toHaveBeenCalledOnce();
+  });
+
+  it("tells the composer when no chip is left", () => {
+    const { onGone, press } = chips();
+    press("c.txt", [three[0], three[1]] as Attachment[]);
+    press("b.txt", [three[0]] as Attachment[]);
+    press("a.txt", []);
+    expect(onGone).toHaveBeenCalledOnce();
   });
 });

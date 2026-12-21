@@ -1,12 +1,13 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { useLanguage, useT } from "../../i18n/I18nProvider";
 import { CheckRow } from "../../ui/CheckRow";
 import { IconAction } from "../../ui/IconAction";
 import { MenuButton } from "../../ui/MenuButton";
+import { useHandOn } from "../../ui/use-hand-on";
 import { PageSection } from "../SettingsPage";
 
 /**
@@ -82,10 +83,8 @@ export function WhoMayUse({
                 return (
                   <li key={id} className="composer-chip">
                     <span className="type-small">{email}</span>
-                    <IconAction
-                      glyph={X}
+                    <PersonRemove
                       name={t("hostKeys.removePerson", { person: email })}
-                      tip={t("hostKeys.removePerson", { person: email })}
                       onClick={() =>
                         onChange(chosen.filter((other) => other !== id))
                       }
@@ -103,5 +102,33 @@ export function WhoMayUse({
         </p>
       )}
     </PageSection>
+  );
+}
+
+/** The "Add a person" picker beside the chips, which takes the focus once nobody is left (WEB-U-592). */
+const pickerOf = (node: Element) =>
+  node
+    .closest(".composer-chips")
+    ?.parentElement?.querySelector<HTMLButtonElement>(".menu-picker button");
+
+/**
+ * A chosen person's × (WEB-U-592): the person's chip goes with it, so if the × still has the focus then, the next
+ * person's × takes it, or the previous one's, or the "Add a person" picker when nobody is left, not the page.
+ */
+function PersonRemove({
+  name,
+  onClick,
+}: {
+  name: string;
+  onClick: () => void;
+}) {
+  const own = useRef<HTMLButtonElement>(null);
+  useHandOn(own, {
+    list: ".composer-chips",
+    controls: ".icon-action button",
+    fallback: pickerOf,
+  });
+  return (
+    <IconAction ref={own} glyph={X} name={name} tip={name} onClick={onClick} />
   );
 }
