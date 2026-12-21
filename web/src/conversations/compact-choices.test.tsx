@@ -269,6 +269,12 @@ describe("WEB-U-705 Thinking is the first of the header's choices to become its 
     expect(bar()).not.toHaveAttribute("data-compact");
     resize(627);
     expect(bar()).toHaveAttribute("data-compact", "thinking");
+    // Found by WEB-E2E-192 on 22 Dec 2026: a waiting state in Tamil was cut at 768 px with Thinking as its icon. The
+    // model and the environment give way too before the state is cut: 408 + 136 = 544.
+    resize(544);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+    resize(543);
+    expect(bar()).toHaveAttribute("data-compact", "all");
   });
 
   it("measures again when the state's words change", async () => {
@@ -293,6 +299,16 @@ describe("WEB-U-705 Thinking is the first of the header's choices to become its 
       await Promise.resolve();
     });
     expect(bar()).toHaveAttribute("data-compact", "thinking");
+  });
+
+  // Found by WEB-E2E-192 on 22 Dec 2026: on a phone, the second row showed every name past the screen's edge until React
+  // rendered the change later. The header changes before the browser paints the new width.
+  it("changes within the resize, before the next paint", () => {
+    showThree();
+    resize(600);
+    barWidth = 407;
+    for (const notify of observers) notify();
+    expect(bar()).toHaveAttribute("data-compact", "all");
   });
 
   it("goes straight to all icons without a Thinking choice", () => {

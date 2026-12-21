@@ -76,7 +76,11 @@ async function open(page: Page, url: string, language: Language) {
 
 /** The header as a person sees it: each part's box, the rows they make, and the state's word. */
 function header(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
+    // What the next frame paints at this width, not the moment before the header has measured it (found on 22 Dec 2026).
+    await new Promise<void>((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+    );
     const bar = document.querySelector<HTMLElement>(".conversation-bar")!;
     const all = (selector: string) => [
       ...bar.querySelectorAll<HTMLElement>(selector),

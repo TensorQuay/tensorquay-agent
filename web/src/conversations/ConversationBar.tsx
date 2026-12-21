@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { useT } from "../i18n/I18nProvider";
 import { NavigationButton } from "../shell/NavigationButton";
@@ -305,13 +306,28 @@ function useCompactChoices(
     const rest = pickers.current;
     const choices = rest?.querySelector(".header-choices");
     if (!bar || !rest || !choices) return;
+    // From an observer the change is made at once, before the browser paints the new width: rendered later, a phone's
+    // second row showed every name past the screen's edge for a frame (WEB-E2E-192, 22 Dec 2026).
+    let observed = false;
+    const set = (value: false | "thinking" | "all") => {
+      if (observed) flushSync(() => setCompact(value));
+      else setCompact(value);
+    };
+    const fromObserver = () => {
+      observed = true;
+      try {
+        measure();
+      } finally {
+        observed = false;
+      }
+    };
     function measure() {
       if (!bar || !rest) return;
       // A phone's header: the pickers' wrapper steps aside, and the names share the second row with Screen alone.
       const row = getComputedStyle(rest).display === "contents" ? "two" : "one";
       if (needed.current[row] === undefined) {
         // The names must show to be measured; this runs again once they do.
-        if (compact) return setCompact(false);
+        if (compact) return set(false);
         const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
         const yielding = rest.querySelector<HTMLElement>(
           "[data-yield] .picker-button",
@@ -354,20 +370,24 @@ function useCompactChoices(
       }
       const room = needed.current[row];
       if (!room) return;
-      // On one row the yielding choice keeps its name only beside the whole state too (WEB-E2E-192 at 768 px: a running
-      // state in Tamil was cut). Read at each measure: the state's words change during a run.
-      const all =
-        row === "one" && room.all !== room.first
-          ? room.all + stateBeyondLeast(bar)
-          : room.all;
+      // On one row, beside Thinking, the names give way before the state is cut (WEB-E2E-192 at 768 px: a running
+      // or waiting state in Tamil was cut). Read at each measure: the state's words change during a run.
+      const state =
+        row === "one" && room.all !== room.first ? stateBeyondLeast(bar) : 0;
       const width = bar.clientWidth;
-      setCompact(
-        width >= all ? false : width >= room.first ? "thinking" : "all",
+      set(
+        width >= room.all + state
+          ? false
+          : width >= room.first + state
+            ? "thinking"
+            : "all",
       );
     }
     measure();
     const sizes =
-      typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(fromObserver)
+        : null;
     sizes?.observe(bar);
     // A name changed (another model chosen), or the title (its automatic one arrives after the first run, WEB-E2E-224):
     // measure again with the names showing.
@@ -375,8 +395,7 @@ function useCompactChoices(
       typeof MutationObserver === "function"
         ? new MutationObserver(() => {
             needed.current = {};
-            if (compact) setCompact(false);
-            else measure();
+            fromObserver();
           })
         : null;
     const watched = { subtree: true, childList: true, characterData: true };
@@ -386,7 +405,7 @@ function useCompactChoices(
     // The state's words: measured again, the names' room kept.
     const state =
       typeof MutationObserver === "function"
-        ? new MutationObserver(measure)
+        ? new MutationObserver(fromObserver)
         : null;
     const status = bar.querySelector(".conversation-status");
     if (status) state?.observe(status, watched);
