@@ -68,6 +68,35 @@ async fn retired(f: &Fixture, when: &str) -> TestResult {
     .map_err(|_| format!("the sandbox still runs {when}").into())
 }
 
+/// Dials the runtime of a sandbox the start found past its lifetime. The worker may retire that sandbox between the
+/// link's registration and its `session.config` (seen on CI): the runtime is then told the gateway is restarting and to
+/// dial again, so that refusal, and only that one, means there is no link. Any other first frame fails the test.
+async fn old_runtime(
+    f: &Fixture,
+    task: &tqa_gateway::Conversation,
+) -> Result<Option<support::runtime::Runtime>, Box<dyn std::error::Error>> {
+    const REFUSED: &str = "configuration must precede every action, got ";
+    match f.runtime(task).await {
+        Ok(runtime) => Ok(Some(runtime)),
+        Err(error) => {
+            let frame = error
+                .to_string()
+                .strip_prefix(REFUSED)
+                .and_then(|frame| serde_json::from_str::<serde_json::Value>(frame).ok());
+            match frame {
+                Some(frame)
+                    if frame["type"] == "error"
+                        && frame["code"] == "restarting"
+                        && frame["retryable"] == true =>
+                {
+                    Ok(None)
+                }
+                _ => Err(error),
+            }
+        }
+    }
+}
+
 // TEST: GW-I-525
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
@@ -109,7 +138,7 @@ async fn gw_i_520_an_idle_sandbox_past_its_lifetime_goes_at_the_start(pool: PgPo
         assert_eq!(destroyed(f), 0, "retired before the restart");
         drop(runtime);
         f.restart_keeping_clock().await?;
-        let _runtime = f.runtime(&task).await?;
+        let _runtime = old_runtime(f, &task).await?;
         retired(f, "after a start that found it two hours old").await?;
         f.until_released(&task.id).await?;
         // The task goes on: its next message gets a new sandbox.
@@ -332,9 +361,11 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
         post(f, &cookie, &task.id, "Are you there?").await?;
         started_ago(f, &task.id, 120).await?;
         f.restart_keeping_clock().await?;
-        let mut old = f.runtime(&task).await?;
-        let handed = support::runtime::expected_turn(&mut old).await;
-        assert_eq!(handed, None, "the old sandbox was given new work");
+        // Refused, the old sandbox has no link to be given work on.
+        if let Some(mut old) = old_runtime(f, &task).await? {
+            let handed = support::runtime::expected_turn(&mut old).await;
+            assert_eq!(handed, None, "the old sandbox was given new work");
+        }
         retired(f, "after a start that found it two hours old").await?;
         tokio::time::timeout(support::DEADLINE, async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
