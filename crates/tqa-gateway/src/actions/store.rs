@@ -38,7 +38,30 @@ pub(super) async fn dispatch_copying(
     let hash = token::digest(&format!("{}:{}", user.id, action.key));
     let lock = i64::from_be_bytes(hash[..8].try_into().map_err(|_| GatewayError::Io)?);
     let retention = f64::from(state.config.limits.idempotency_hours) * 3600.0;
+    let attachments = match &action.frame {
+        tqa_types::ClientFrame::UserMessage { attachments, .. } => Some(attachments),
+        _ => None,
+    };
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+    // A new message names only uploaded files of the task's workspace: checked before the transaction, never while it
+    // holds the task's row, since a microVM's check asks its runtime, whose events wait for that row and whose answer
+    // waits behind them (GW-I-552). A key with a record already gets that record's answer, unchecked, so a replayed key
+    // keeps its first answer; a record gone by the locked lookup (expired, or purged meanwhile) leaves the check
+    // undone, so the transaction goes and the check runs first after all. Its refusal waits for the transaction's own
+    // refusals before it, as when it ran there: a task that's gone or that the person may no longer run says so first.
+    let mut replay_unchecked = true;
+    loop {
+        let mut refused = None;
+        if let Some(attachments) = attachments {
+            let recorded = replay_unchecked
+                && sqlx::query!("SELECT route,response_status,response_body,body_hash,execution_status FROM idempotency WHERE key=$1 AND user_id=$2", action.key, user.id)
+                    .fetch_optional(&state.pool).await?.is_some();
+            if !recorded {
+                // Boxed: its filesystem walk would otherwise enlarge every action future (clippy::large_futures).
+                refused = Box::pin(crate::files::check_attachments(state, user, id, attachments)).await.err();
+                replay_unchecked = false;
+            }
+        }
         let mut transaction = state.pool.begin().await?;
         crate::db::queue(&mut transaction, crate::db::Queue::Key(lock)).await?;
         // Acquire the write lock before global admission, avoiding a shared-lock upgrade cycle.
@@ -54,6 +77,11 @@ pub(super) async fn dispatch_copying(
             let body = serde_json::from_slice(&cached.response_body).map_err(|_| GatewayError::StoreUnavailable)?;
             return response(status,body,&cached.execution_status);
         }
+        if attachments.is_some() && replay_unchecked {
+            drop(transaction);
+            replay_unchecked = false;
+            continue;
+        }
         // The person may still run this task, and that stays so until this commits (GW-I-461). Before the team's rows:
         // switching the person off holds theirs and then wants the team's (GW-I-444).
         crate::workspaces::may_run::hold(&mut transaction, conversation).await?;
@@ -64,11 +92,10 @@ pub(super) async fn dispatch_copying(
         if let Some(team) = action.team {
             super::team_runs_with(&mut transaction, team, conversation).await?;
         }
-        // A new message names only uploaded files of the task's workspace;
-        // checked after the replay lookup so a replayed key keeps its first answer.
-        if let tqa_types::ClientFrame::UserMessage { attachments, .. } = &action.frame {
-            // Boxed: its filesystem walk would otherwise enlarge every action future (clippy::large_futures).
-            Box::pin(crate::files::check_attachments(state, user, id, attachments)).await?;
+        if let Some(error) = refused {
+            return Err(error);
+        }
+        if attachments.is_some() {
             // A new run needs a ready workspace within its quota: refused, nothing is queued.
             let workspace = sqlx::query!("SELECT w.state, w.size_bytes, w.quota_bytes FROM workspaces w JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1", conversation)
                 .fetch_one(&mut *transaction).await?;
@@ -118,13 +145,14 @@ pub(super) async fn dispatch_copying(
             crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => state.manager.nudge_admission(),
             crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id)?,
         }
-        self::response(StatusCode::ACCEPTED,response,"queued")
+        return self::response(StatusCode::ACCEPTED,response,"queued");
+    }
     }).await
 }
 
-/// Readies a message's attachments for the check in the transaction, which holds the task's row: a sandbox may be
-/// started here, so only for a task that may run (GW-I-461). The refusal itself comes after the replay lookup, so a
-/// replayed key keeps its answer.
+/// Readies a message's attachments for the check, which comes before the transaction: a sandbox may be started here, so
+/// only for a task that may run (GW-I-461). The refusal itself comes only for a key without a record, so a replayed
+/// key keeps its answer.
 async fn prepare(
     state: &State,
     user: &User,
