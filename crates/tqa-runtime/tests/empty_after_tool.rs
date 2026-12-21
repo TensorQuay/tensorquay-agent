@@ -46,17 +46,34 @@ async fn run_on(
                 _ => None,
             })
     };
-    let mut end = None;
-    for _ in 0..40 {
+    // Each retry journals its delay before it sleeps: the clock moves past exactly that sleep once it is pending, and
+    // never past another (a write's bound), however slow the runner is.
+    let retries = |f: &Fixture| -> Vec<u64> {
+        f.gateway
+            .stored()
+            .into_iter()
+            .filter_map(|frame| match frame {
+                ServerFrame::Event {
+                    event: Event::ProviderRetry { delay_ms, .. },
+                    ..
+                } => Some(delay_ms),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut advanced = 0;
+    let deadline =
+        tokio::time::Instant::now() + tqa_testkit::deadline::scaled(Duration::from_secs(10));
+    let mut end = ended(&f);
+    while end.is_none() && tokio::time::Instant::now() < deadline {
+        if let Some(&delay_ms) = retries(&f).get(advanced) {
+            let delay = Duration::from_millis(delay_ms);
+            wait_for(|| f.sleeper.pending_durations().contains(&delay)).await?;
+            f.clock.advance(delay)?;
+            advanced += 1;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
         end = ended(&f);
-        if end.is_some() {
-            break;
-        }
-        // The retry's delay is the shortest sleep pending: moved past it, and never past a write's longer bound.
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        if let Some(next) = f.sleeper.pending_durations().into_iter().min() {
-            f.clock.advance(next)?;
-        }
     }
     let journaled = f
         .gateway
