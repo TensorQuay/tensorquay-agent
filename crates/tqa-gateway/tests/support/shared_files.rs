@@ -91,7 +91,7 @@ pub async fn reason(
 }
 
 pub async fn world(f: &Fixture) -> Result<World> {
-    f.admin().await?;
+    f.admin_once().await?;
     let kim = person(f, "kim@example.invalid").await?;
     let lee = person(f, LEE).await?;
     let sam = person(f, "sam@example.invalid").await?;

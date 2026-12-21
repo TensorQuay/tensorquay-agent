@@ -175,9 +175,12 @@ pub enum ServerFrame {
         /// `screen.handed_back` only: how long Take over lasted, in seconds; absent when it ended by a `restart`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seconds: Option<u64>,
-        /// `screen.handed_back` only: Hand back, the holder's socket closed, or the gateway restarted.
+        /// `screen.handed_back` only: what ended the Take over (ADR-0039 section 6, amended 19 Dec 2026).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended: Option<crate::ScreenEnded>,
+        /// `ended: "sandbox_ended"` only, and always with it: why the sandbox ended.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<crate::ScreenEndedWhy>,
         /// `screen.sign_out_failed` only: why it couldn't be confirmed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<crate::ScreenNoticeReason>,

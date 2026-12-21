@@ -26,7 +26,7 @@ Run from the repository root on images built from the commit under test (the `re
 image and `pnpm install` in web/):
     PYTHONPATH=crates/tqa-sandbox/tests TQA_DOCKER_TESTS=1 TQA_GATEWAY_IMAGE=sha256:<gateway image id> \\
     TQA_WORKSTATION_IMAGE=<workstation image id> TQA_DESKTOP_TEST_IMAGE=<desktop image id> \\
-    [TQA_WEB_IMAGE=sha256:<web image id>] python3 -B -m egress.desktop_live tool|record|sign-in|kept|reap
+    [TQA_WEB_IMAGE=sha256:<web image id>] python3 -B -m egress.desktop_live tool|record|sign-in|kept|reap|bridge
 """
 import argparse
 import hashlib
@@ -48,8 +48,8 @@ from . import desktop
 from .stack import ROOT, Stack, compose, keep_logs
 from .upstream import SESSION, SIGNED_IN, SIGNED_OUT
 
-CASES = ("tool", "record", "sign-in", "kept", "reap")
-DEADLINE_SECONDS = {"tool": 900, "record": 900, "sign-in": 1500, "kept": 1800, "reap": 600}
+CASES = ("tool", "record", "sign-in", "kept", "reap", "bridge")
+DEADLINE_SECONDS = {"tool": 900, "record": 900, "sign-in": 1500, "kept": 1800, "reap": 600, "bridge": 1500}
 RUN_SECONDS = 240
 # The runtime's browser's view of its cookies, through its debugging port (the port in its profile's
 # DevToolsActivePort, Node's own WebSocket in the Desktop image): the fixture site's cookies by name and domain, never
@@ -152,7 +152,7 @@ def runs(upstream):
                                      computer("click", ref="e9")],
         # SEC-059: who the site thinks the browser is.
         "whoami": navigate(whoami) + [computer("observe")],
-        "kill": [("shell", {"command": KILL_BROWSER})],
+        "kill": [("shell", {"command": KILL_BROWSER})], "form": navigate(FORM) + [computer("observe")],
         # SBX-C-022: a command, after which the runtime reaps what it leaves behind, then the screen read.
         # SBX-C-022: an application opened from the shell and a plain background process, the reap after that call,
         # then a later call that says which survived; the screen read last.
@@ -169,7 +169,7 @@ ORDER = {
     "sign-in": ["watched", "whoami", "whoami", "whoami", "whoami", "whoami", "whoami"],
     # The kept task's six runs and the second task's three, as desktop_kept.py sends them.
     "kept": ["whoami"] * 3 + ["kill"] + ["whoami"] * 5,
-    "reap": ["reap"],
+    "reap": ["reap"], "bridge": ["form"] * 4,  # WEB-E2E-204 (desktop_bridge.py): the form, then one per phase.
 }
 
 # Each case's conversations, by the phrase of their first message and the runs each holds in order. The scripted model
@@ -187,7 +187,7 @@ CONVERSATIONS = {
                 ("Do the whoami steps", ["whoami"])],
     # Both of the case's tasks follow this one script from its start: the first takes six runs, the second three.
     "kept": [("Do the whoami steps", ["whoami"] * 3 + ["kill"] + ["whoami"] * 2)],
-    "reap": [("Do the reap steps", ["reap"])],
+    "reap": [("Do the reap steps", ["reap"])], "bridge": [("Do the form steps", ["form"] * 4)],
 }
 
 
@@ -973,10 +973,10 @@ def main():
             record(stack, results)
         elif args.case == "reap":
             reap(stack)
-        elif args.case == "kept":
-            # Its own module (G-06): it reads this one's runs and checks.
-            from . import desktop_kept
-            desktop_kept.kept(stack, results)
+        elif args.case in ("kept", "bridge"):
+            # Their own modules (G-06): they read this one's runs and checks.
+            from . import desktop_bridge, desktop_kept
+            (desktop_kept.kept if args.case == "kept" else desktop_bridge.bridge)(stack, results)
         else:
             sign_in(stack, results)
         assert stack.order == [], "scripted runs left over: {}".format(stack.order)

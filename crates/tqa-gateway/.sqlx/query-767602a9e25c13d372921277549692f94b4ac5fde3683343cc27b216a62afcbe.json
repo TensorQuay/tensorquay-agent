@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended,reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING at",
+  "query": "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended,ended_why,reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING at",
   "describe": {
     "columns": [
       {
@@ -25,6 +25,7 @@
         "Int8",
         "Int8",
         "Text",
+        "Text",
         "Text"
       ]
     },
@@ -32,5 +33,5 @@
       false
     ]
   },
-  "hash": "3e3eb4d87a6df54282590391c7e368f0261ee5257bf0d1effbf3d3e56dc45290"
+  "hash": "767602a9e25c13d372921277549692f94b4ac5fde3683343cc27b216a62afcbe"
 }
