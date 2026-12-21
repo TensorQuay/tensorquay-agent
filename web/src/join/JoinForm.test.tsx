@@ -30,13 +30,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-function show(token = "synthetic-invitation-token") {
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+function show(
+  token = "synthetic-invitation-token",
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return render(
+    <QueryClientProvider client={cache}>
       <JoinForm token={token} />
     </QueryClientProvider>,
   );
@@ -147,7 +146,15 @@ describe("WEB-U-023 join", () => {
         ),
       );
     });
-    show();
+    // Another person's link, looked up earlier in this tab: theirs never stays into the new session.
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    cache.setQueryData(["invitation", "another-persons-token"], {
+      ...invitee,
+      email: "someone.else@example.invalid",
+    });
+    const page = show(undefined, cache);
     fireEvent.change(await screen.findByLabelText("Password"), {
       target: { value: "synthetic-joining-password" },
     });
@@ -157,6 +164,14 @@ describe("WEB-U-023 join", () => {
     expect(
       asked.filter((url) => url.endsWith("/api/v1/invitations/lookup")),
     ).toHaveLength(1);
+    expect(
+      cache.getQueryData(["invitation", "another-persons-token"]),
+    ).toBeUndefined();
+    // Once the page has gone, the used link is read anew if opened again.
+    page.unmount();
+    expect(
+      cache.getQueryData(["invitation", "synthetic-invitation-token"]),
+    ).toBeUndefined();
   });
 
   it("shows one plain state for any unusable link", async () => {

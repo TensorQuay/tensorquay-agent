@@ -4,7 +4,7 @@ import "../auth/catalogue";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { api, ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
@@ -43,6 +43,12 @@ export function JoinForm({ token }: { token: string }) {
     retry: false,
     staleTime: Infinity,
   });
+  // The link's lookup goes when the page does: a used link is read anew if opened again (WEB-U-679).
+  useEffect(
+    () => () =>
+      cache.removeQueries({ queryKey: ["invitation", token], exact: true }),
+    [cache, token],
+  );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = passwordProblem(password, true);
@@ -60,10 +66,15 @@ export function JoinForm({ token }: { token: string }) {
     setPassword("");
     // Another person's unsent text goes before any page opens.
     sweepUnsent(result.value.id);
-    // Everything the page held goes, but the link's own lookup: emptied, it would read the used link again, and each
-    // lookup counts against the sign-in limit (WEB-U-679).
+    // Everything the page held goes, but this link's own lookup: emptied, it would read the used link again, and each
+    // lookup counts against the sign-in limit (WEB-U-679). Another link's lookup, someone else's, goes too.
     cache.removeQueries({
-      predicate: (query) => query.queryKey[0] !== "invitation",
+      predicate: (query) =>
+        !(
+          query.queryKey.length === 2 &&
+          query.queryKey[0] === "invitation" &&
+          query.queryKey[1] === token
+        ),
     });
     cache.getMutationCache().clear();
     unanswered.clear();
