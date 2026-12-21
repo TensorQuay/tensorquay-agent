@@ -5,11 +5,23 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **The deploy guide says how to remove an installation for good (INST-U-014, INST-U-015).** Until now it said only
+  how to stop one. Its new section "Removing an installation" lists the installations on the computer, checks the one
+  you name, and removes its containers, database, sandboxes and networks, then its folder. Every step finds them by
+  Docker's labels, never by a name, so another installation, or one made by hand, is never touched; each step stops
+  before it removes anything when something isn't as expected, and can be pasted again. It says what to copy first to
+  be able to come back, and that the images and your backups stay.
+
 ### Fixed
 
 - **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
   title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
   title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
+- **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
+  paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
+  task's answers.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
@@ -31,6 +43,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   start didn't know you held the screen. And a hand-back right after a Take over, or a page closed just after it,
   could be recorded before it: the page showed the two the wrong way round, and the next start took the Desktop for
   one still held. A hand-back now waits for its Take over to be recorded, for at most ten seconds.
+- **A running task keeps its keyed addresses after `rotate-host-ca` (ADR-0037 amendment 5; GW-I-529 to GW-I-531, GW-U-272
+  to GW-U-275).** Tasks whose sandbox was made before the gateway took the new certificate authority up could lose every
+  connection to a keyed address: after the restart when the sandbox was made between the command and that restart, and
+  after a later one when the sandbox was older than `[sandbox] max_lifetime_seconds`. The gateway now keeps the previous
+  authority for exactly the sandboxes made under it, and forgets it at the first start after the last has ended. Until
+  then the command refuses to rotate again, unless you give `--now`.
+- **A rotation cut part-way no longer stops the gateway (GW-U-276 to GW-U-278).** If `rotate-host-ca` was cut between its
+  steps, for example by a restart of the container, the next start failed on the authority's files. The start and the
+  command now finish or undo such a rotation and log what they did, and wait for each other. A key and certificate that
+  don't belong together, with which every keyed connection failed, are replaced at the next start.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
@@ -53,6 +75,38 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   space on it, then run the installer again". Going back to an older release without restoring the database first
   now says that a newer release made it; the installer names both ways on, starting the newer release again or
   restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
+- **A second installation can't take the first one's name any more (INST-U-010).** An installation is its Compose
+  project, named by `--name`, or `tqa` without it. A second installation with a name already used replaced the first
+  one's containers and met its database with another password, so neither answered until the first was brought back
+  by hand. Now the installer refuses before any question, download or file, and says which folder and port the name
+  belongs to, also when that installation is stopped, or when only its database volume or networks are left.
+- **A first start that ran out of time on the database's set-up says so (INST-U-009).** On a busy or slow disk the
+  gateway's first start can stop when the database migrations make no progress for a while. The installer then said
+  "Once the cause is fixed, run deploy/install.sh again", though there was nothing to fix. Now it says that the set-up
+  didn't finish in time, that what it did is kept, and that running it again goes on from where it stopped.
+- **A rerun after a failed first start keeps the administrator it was given (INST-U-008).** The installer said that it
+  kept the answers given, but asked for the first administrator's email and password again, and with `--yes` and
+  no terminal the rerun couldn't finish. Now the first run keeps the email and the password file's full path (never
+  the password), and the rerun it prints finishes without a question and says which answers it kept. A password that
+  was typed, or given through a pipe, isn't kept and is asked again, and only it; options given to the rerun win.
+- **The installer stops when its input ends, instead of asking for ever (INST-U-007).** Run without a terminal (over
+  `ssh -T`, from a script or CI), a question that got no answer was asked again and again: one run printed the same
+  line millions of times, gigabytes in a few minutes, until the disk filled or someone stopped it. The password
+  question ended in a traceback instead. Now the first question without an answer stops it with exit 2 and says to
+  run it in a terminal or give the answers with their options; an installation left unfinished keeps its files and
+  says how to finish it.
+- **A first installation that meets something odd says what it is (INST-U-016 to INST-U-021).** Reported by a person
+  who followed the guide as a new customer.
+  - `--model` (or `--key-file`, `--context`) without `--model-url` installed the scripted test model with `--yes`, and
+    `--fake-model` silently won over a model server's address. Both are refused now, naming the option.
+  - Ctrl+C ended in a traceback. Now it says what is left and how to go on; a folder half written goes.
+  - A folder that can't be used (a file in its place, a parent you can't write in) is refused at once, not with a
+    traceback or after the download. An empty `compose.env` isn't called an installation any more.
+  - Printed commands work for a folder with a space in its name.
+  - A taken `--port` is refused before the first question, which couldn't change it; and a port that was just released is
+    free at once, not after a minute.
+  - The guide's step 1 no longer replaces the image lines that step 0 printed, names the runtime's right revision, and
+    says that a model server isn't needed to try it.
 - **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
