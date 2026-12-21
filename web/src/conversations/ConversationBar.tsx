@@ -301,11 +301,11 @@ function useCompactChoices(
         const yielding = rest.querySelector<HTMLElement>(
           "[data-yield] .picker-button",
         );
+        // The yielding choice keeps its name only beside the whole title: it gives way before the title is cut.
+        const title = bar.querySelector("h1")?.scrollWidth ?? 0;
         needed.current = {
-          all,
-          first: yielding
-            ? all - yielding.offsetWidth + ICON_BUTTON
-            : all,
+          all: yielding ? all + Math.max(0, title - TITLE_LEAST) : all,
+          first: yielding ? all - yielding.offsetWidth + ICON_BUTTON : all,
         };
       }
       if (needed.current === null) return;
