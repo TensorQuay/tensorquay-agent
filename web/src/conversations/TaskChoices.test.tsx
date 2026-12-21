@@ -80,19 +80,24 @@ function header(shown: Conversation = conversation, working = false) {
   });
   cache.setQueryData(["templates"], templates);
   cache.setQueryData(["models"], { items: MODELS });
-  const transcript = {
-    ...emptyTranscript(),
-    sandbox: "ready" as const,
-    run: {
-      id: working ? runId : null,
-      status: working ? ("running" as const) : ("idle" as const),
-    },
+  const view = (task: Conversation, busy: boolean) => {
+    const transcript = {
+      ...emptyTranscript(),
+      sandbox: "ready" as const,
+      run: {
+        id: busy ? runId : null,
+        status: busy ? ("running" as const) : ("idle" as const),
+      },
+    };
+    return (
+      <QueryClientProvider client={cache}>
+        <TaskChoices conversation={task} transcript={transcript} />
+      </QueryClientProvider>
+    );
   };
-  render(
-    <QueryClientProvider client={cache}>
-      <TaskChoices conversation={shown} transcript={transcript} />
-    </QueryClientProvider>,
-  );
+  const { rerender } = render(view(shown, working));
+  /** The same header shown again: another task, or a run going. */
+  return (task: Conversation, busy = false) => rerender(view(task, busy));
 }
 
 const sent = (call = 0) => {
@@ -291,6 +296,53 @@ describe("WEB-U-702 changing the model", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Thinking/ })).toBeNull(),
     );
+    expect(screen.queryByText(/Thinking is back to/)).toBeNull();
+  });
+});
+
+// Found in review on 21 Dec 2026: the line sat over the person's own message under the header and never went.
+describe("WEB-U-702 the line about the level going back", () => {
+  async function switched() {
+    fetch.mockResolvedValue(
+      Response.json({
+        ...conversation,
+        model_route: "small",
+        reasoning_level: null,
+      }),
+    );
+    const show = header({ ...conversation, reasoning_level: "high" });
+    fireEvent.click(screen.getByRole("button", { name: /^Model: GPT/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Small/ }));
+    expect(
+      await screen.findByText(
+        "Thinking is back to Low, the default for Small.",
+      ),
+    ).toBeVisible();
+    return show;
+  }
+  const after = {
+    ...conversation,
+    model_route: "small",
+    reasoning_level: null,
+  };
+
+  it("closes with its button", async () => {
+    await switched();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText(/Thinking is back to/)).toBeNull();
+  });
+
+  it("goes once the next message starts a run, and stays gone after it", async () => {
+    const show = await switched();
+    show(after, true);
+    expect(screen.queryByText(/Thinking is back to/)).toBeNull();
+    show(after, false);
+    expect(screen.queryByText(/Thinking is back to/)).toBeNull();
+  });
+
+  it("isn't shown on another task", async () => {
+    const show = await switched();
+    show({ ...after, id: "00000000-0000-4000-8000-0000000000aa" });
     expect(screen.queryByText(/Thinking is back to/)).toBeNull();
   });
 });

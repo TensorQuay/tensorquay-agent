@@ -31,6 +31,8 @@ for (const width of [1280, 390])
     page,
     request,
   }) => {
+    // Two runs: the muted choice's, and the one the reset line goes with.
+    test.setTimeout(120_000);
     await resetFront(request, ["thinking-levels"]);
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -113,6 +115,29 @@ for (const width of [1280, 390])
       headerBox.y + headerBox.height - 1,
     );
     expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(width);
+    // It closes with its button (found in review on 21 Dec 2026: it sat over the person's message and never went).
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(line).toHaveCount(0);
+    // And it goes once the next message is sent.
+    await header(page)
+      .getByRole("button", { name: /^Model: / })
+      .click();
+    await page.getByRole("menuitemradio", { name: /^GPT/ }).click();
+    await thinking(page).click();
+    await page.getByRole("menuitemradio", { name: "High" }).click();
+    await expect(thinking(page)).toHaveAccessibleName("Thinking: High");
+    await header(page)
+      .getByRole("button", { name: /^Model: / })
+      .click();
+    await page.getByRole("menuitemradio", { name: /^Small/ }).click();
+    await expect(line).toBeVisible();
+    const input = page.getByLabel("Message", { exact: true });
+    await input.fill("List the files");
+    await input.press("Enter");
+    await expect(line).toHaveCount(0);
+    await expect(thinking(page)).not.toHaveAttribute("aria-disabled", "true", {
+      timeout: 60_000,
+    });
 
     // Choosing again takes the line away; a model without levels has no Thinking choice.
     await thinking(page).click();
