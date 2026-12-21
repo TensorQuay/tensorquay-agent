@@ -139,11 +139,12 @@ impl Fixture {
             config: serde_json::Value::Null,
         };
         runtime.config = serde_json::from_str(&runtime.text().await?)?;
-        // An error, not a panic: a test that dials a sandbox being retired (GW-I-251) tries again.
+        // An error, not a panic: a test that dials a sandbox being retired (GW-I-251) tries again. The whole frame is
+        // named, so a refusal says why (its code and message), not only that it was one.
         if runtime.config["type"] != "session.config" {
             return Err(format!(
                 "configuration must precede every action, got {}",
-                runtime.config["type"]
+                runtime.config
             )
             .into());
         }
