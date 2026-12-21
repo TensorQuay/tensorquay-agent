@@ -7,8 +7,9 @@ use tqa_types::ConversationId;
 /// Each attachment must name an existing regular file under the task's workspace `uploads/`, reached without a
 /// link; checked before the message is stored. On a microVM workspace an upload the gateway keeps needs no sandbox
 /// (ADR-0030's amendment of 6 Dec 2026); any other attachment is checked by a live sandbox's runtime (ADR-0030), under
-/// the name the runtime stored a kept upload as. None is started here, since the caller holds the task's row:
-/// [`prepare_attachments`] starts one first.
+/// the name the runtime stored a kept upload as. None is started here: [`prepare_attachments`] starts one first. The
+/// caller checks before its transaction, never while it holds the task's row: the runtime's events wait for that row,
+/// and its answer waits behind them on the link (GW-I-552).
 ///
 /// # Errors
 /// `400 attachment_missing`, the workspace access errors of the file routes, `409 sandbox_not_ready` on a microVM

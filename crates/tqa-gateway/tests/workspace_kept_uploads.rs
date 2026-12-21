@@ -582,3 +582,119 @@ async fn gw_i_411_a_files_read_is_refused_only_when_no_sandbox_can_go(pool: PgPo
     })
     .await
 }
+
+// TEST: GW-I-552
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_552_a_message_with_a_file_goes_while_its_runtime_journals(
+    pool: PgPool,
+) -> TestResult {
+    // A short `io_timeout`, so the gateway's own answer comes before the client's bound.
+    support::run_configured(pool, None, &firecracker("[limits]\nio_timeout=3\n"), async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = conversation.id.clone();
+        // A first message starts the sandbox, and its run goes.
+        assert_eq!(message(f, &cookie, &id, &[]).await?, 202);
+        let mut runtime = started_runtime(f, &id).await?;
+        delivery(&mut runtime, &[], &BTreeMap::new(), &Files::new()).await?;
+        let run: tqa_types::RunId = "r-1".parse()?;
+        let event = |seq: u64, run_id: Option<tqa_types::RunId>, event| ServerFrame::Event {
+            seq: seq.into(),
+            run_id,
+            step: None,
+            ts: "2026-01-01T00:00:00Z".into(),
+            event,
+        };
+        runtime
+            .send(&event(
+                1,
+                None,
+                Event::MessageUser {
+                    text: "Use the files".into(),
+                    attachments: Vec::new(),
+                    lead_brief: None,
+                    team_wake: None,
+                    channel_wake: None,
+                    origin: None,
+                },
+            ))
+            .await?;
+        runtime
+            .send(&event(2, Some(run.clone()), Event::RunStarted { run_id: run.clone() }))
+            .await?;
+        f.until_sequence(&id, 2).await?;
+        // The person sends a message naming a file in the workspace. While the gateway checks the file with the
+        // runtime, the run journals its end, as a real run's events go on while the person types.
+        let path = format!("/api/v1/conversations/{id}/messages");
+        let body = json!({"text": "And this one", "attachments": ["uploads/notes.txt"]});
+        let at = std::time::Instant::now();
+        let (sent, journaled) = tokio::join!(
+            f.action(&path, &cookie, Some("with-a-file"), &body),
+            async {
+                let (asked, op) = link::request(&mut runtime).await?;
+                assert_eq!(op, WorkspaceOp::Stat { paths: vec!["uploads/notes.txt".into()] });
+                runtime
+                    .send(&event(3, Some(run.clone()), Event::RunCompleted { run_id: run.clone() }))
+                    .await?;
+                let stats = json!({"kind": "stats", "items": [{"exists": true, "kind": "file", "size": 6}]});
+                link::reply(&mut runtime, asked, &[stats]).await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+        );
+        journaled?;
+        let sent = sent?;
+        let took = at.elapsed();
+        let status = sent.status().as_u16();
+        let body = sent.text().await.unwrap_or_default();
+        // The message is taken at once, never after the gateway's bound with an error.
+        assert_eq!(status, 202, "after {took:?}: {body}");
+        assert!(took < std::time::Duration::from_secs(1), "the answer took {took:?}");
+        // And the run's end is stored, in order.
+        f.until_sequence(&id, 3).await?;
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-552
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_552_a_replayed_key_keeps_its_first_answer_unchecked(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &firecracker(""), async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = conversation.id.clone();
+        assert_eq!(message(f, &cookie, &id, &[]).await?, 202);
+        let mut runtime = started_runtime(f, &id).await?;
+        delivery(&mut runtime, &[], &BTreeMap::new(), &Files::new()).await?;
+        let path = format!("/api/v1/conversations/{id}/messages");
+        let body = json!({"text": "And this one", "attachments": ["uploads/notes.txt"]});
+        let (sent, checked) = tokio::join!(
+            f.action(&path, &cookie, Some("with-a-file"), &body),
+            async {
+                let (asked, op) = link::request(&mut runtime).await?;
+                assert_eq!(op, WorkspaceOp::Stat { paths: vec!["uploads/notes.txt".into()] });
+                let stats = json!({"kind": "stats", "items": [{"exists": true, "kind": "file", "size": 6}]});
+                link::reply(&mut runtime, asked, &[stats]).await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }
+        );
+        checked?;
+        let sent = sent?;
+        assert_eq!(sent.status(), 202);
+        let first = sent.bytes().await?;
+        // Sent again with the same key: the first answer, and the file isn't asked about again.
+        let again = f.action(&path, &cookie, Some("with-a-file"), &body).await?;
+        assert_eq!(again.status(), 202);
+        assert_eq!(again.bytes().await?, first);
+        while let Some(action) = runtime.try_action(std::time::Duration::from_millis(300)).await? {
+            assert!(
+                !matches!(action, ClientFrame::WorkspaceRequest { op: WorkspaceOp::Stat { .. }, .. }),
+                "asked again: {action:?}"
+            );
+        }
+        Ok(())
+    })
+    .await
+}
