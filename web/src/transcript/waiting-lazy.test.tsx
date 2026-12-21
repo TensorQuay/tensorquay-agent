@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Composer } from "./Composer";
 
@@ -107,5 +107,35 @@ describe("WEB-U-681 the waiting block is not part of the task page's first load"
     );
     rerender(<Composer {...props} run={{ id: "r-1", status: "running" }} />);
     expect(waitingRequested(), "a running task").toBe(true);
+  });
+
+  // A chunk the browser couldn't fetch (a tab open across a deploy): the loader forgets it, a warm-up leaves nothing
+  // unhandled, and the next ask tries again and succeeds.
+  it("forgets a failed load, leaving no unhandled rejection, and the next ask loads it", async () => {
+    const unhandled: unknown[] = [];
+    const listen = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listen);
+    try {
+      vi.resetModules();
+      vi.doMock("./WaitingBlock", () => {
+        throw new Error("chunk failed");
+      });
+      const failing = await import("./waiting-loader");
+      // (vitest wraps a mock factory's throw in its own message.)
+      await expect(failing.preloadWaiting()).rejects.toThrow();
+      expect(failing.waitingLoaded()).toBeNull();
+      failing.warmWaiting();
+      await vi.dynamicImportSettled();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(failing.waitingLoaded()).toBeNull();
+      vi.doUnmock("./WaitingBlock");
+      vi.resetModules();
+      const loader = await import("./waiting-loader");
+      await loader.preloadWaiting();
+      expect(loader.waitingLoaded()?.WaitingBlock).toBeTypeOf("function");
+    } finally {
+      process.off("unhandledRejection", listen);
+    }
   });
 });
