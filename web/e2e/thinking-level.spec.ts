@@ -39,6 +39,26 @@ for (const width of [1280, 390])
 
     // New task: the model's levels in the administrator's order, the default marked.
     await expect(thinking(page)).toHaveAccessibleName("Thinking: Medium");
+    // Where New task's header is narrow the picker is its icon, as the model's and environment's are: the level is in
+    // its tooltip and atop its menu (WEB-U-106).
+    if (width < 768) {
+      await expect(thinking(page).locator(".picker-icon")).toBeVisible();
+      await expect(thinking(page).locator(".picker-name")).toBeHidden();
+      await thinking(page).hover();
+      await expect(
+        header(page).locator(".picker-name-tip", {
+          hasText: "Thinking: Medium",
+        }),
+      ).toBeVisible();
+      await capture(page, `thinking-narrow-tip-${width}`);
+      await thinking(page).click();
+      await expect(
+        page
+          .getByRole("region", { name: "Thinking choices" })
+          .locator(".picker-title"),
+      ).toHaveText("Thinking: Medium");
+      await page.keyboard.press("Escape");
+    }
     await thinking(page).click();
     const menu = page.getByRole("menu", { name: "Thinking" });
     await expect(menu.getByRole("menuitemradio")).toHaveText([
@@ -63,31 +83,16 @@ for (const width of [1280, 390])
     );
     await capture(page, `thinking-muted-${width}`);
 
-    // Where the header is narrow the picker is its icon; the level is in its tooltip and atop its menu.
-    if (width < 768) {
-      await expect(thinking(page).locator(".picker-icon")).toBeVisible();
-      await expect(thinking(page).locator(".picker-name")).toBeHidden();
-    }
+    // A task's own header names its choices, on a phone on a quiet line under the title (WEB-U-154): Thinking too.
+    const model = header(page).getByRole("button", { name: /^Model: / });
+    for (const part of [".picker-name", ".picker-icon"])
+      await expect(thinking(page).locator(part)).toBeVisible({
+        visible: await model.locator(part).isVisible(),
+      });
     await expect(thinking(page)).not.toHaveAttribute("aria-disabled", "true", {
       timeout: 60_000,
     });
-    if (width < 768) {
-      await page.mouse.move(0, 0);
-      await thinking(page).hover();
-      await expect(
-        header(page).locator(".picker-name-tip", { hasText: "Thinking: High" }),
-      ).toBeVisible();
-      await capture(page, `thinking-narrow-tip-${width}`);
-      await thinking(page).click();
-      await expect(
-        page
-          .getByRole("region", { name: "Thinking choices" })
-          .locator(".picker-title"),
-      ).toHaveText("Thinking: High");
-      await page.keyboard.press("Escape");
-    } else {
-      await capture(page, `thinking-header-${width}`);
-    }
+    await capture(page, `thinking-header-${width}`);
 
     // A model without High takes it back to its own default, and one line under the header says so.
     await header(page)

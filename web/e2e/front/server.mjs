@@ -73,7 +73,7 @@ const error = (response, status, code, message) =>
   json(response, status, { error: { code, message, retryable: false } });
 /** As the gateway's refusal of a level the route doesn't offer (ADR-0047): a field refusal, never a code of its own. */
 const levelRefused = (response) =>
-  json(response, 422, {
+  json(response, 400, {
     error: {
       code: "invalid_request",
       message: "invalid request",
@@ -218,7 +218,10 @@ function patch(response, conversation, input, key) {
     else json(response, 200, previous.response);
     return;
   }
-  if ((input.route || input.reasoning_level !== undefined) && conversation.running) {
+  if (
+    (input.route || input.reasoning_level !== undefined) &&
+    conversation.running
+  ) {
     error(response, 409, "run_active", "A run is active.");
     return;
   }

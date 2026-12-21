@@ -192,7 +192,7 @@ describe("WEB-U-701 the task header's Thinking choice", () => {
             ],
           },
         },
-        { status: 422 },
+        { status: 400 },
       ),
     );
     header();
