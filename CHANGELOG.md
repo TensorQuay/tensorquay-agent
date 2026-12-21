@@ -37,6 +37,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   start didn't know you held the screen. And a hand-back right after a Take over, or a page closed just after it,
   could be recorded before it: the page showed the two the wrong way round, and the next start took the Desktop for
   one still held. A hand-back now waits for its Take over to be recorded, for at most ten seconds.
+- **A running task keeps its keyed addresses after `rotate-host-ca` (ADR-0037 amendment 5; GW-I-529 to GW-I-531, GW-U-272
+  to GW-U-275).** Tasks whose sandbox was made before the gateway took the new certificate authority up could lose every
+  connection to a keyed address: after the restart when the sandbox was made between the command and that restart, and
+  after a later one when the sandbox was older than `[sandbox] max_lifetime_seconds`. The gateway now keeps the previous
+  authority for exactly the sandboxes made under it, and forgets it at the first start after the last has ended. Until
+  then the command refuses to rotate again, unless you give `--now`.
+- **A rotation cut part-way no longer stops the gateway (GW-U-276 to GW-U-278).** If `rotate-host-ca` was cut between its
+  steps, for example by a restart of the container, the next start failed on the authority's files. The start and the
+  command now finish or undo such a rotation and log what they did, and wait for each other. A key and certificate that
+  don't belong together, with which every keyed connection failed, are replaced at the next start.
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
