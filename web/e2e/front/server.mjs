@@ -71,6 +71,19 @@ const json = (response, status, value, headers = {}) => {
 };
 const error = (response, status, code, message) =>
   json(response, status, { error: { code, message, retryable: false } });
+/** As the gateway's refusal of a level the route doesn't offer (ADR-0047): a field refusal, never a code of its own. */
+const levelRefused = (response) =>
+  json(response, 422, {
+    error: {
+      code: "invalid_request",
+      message: "invalid request",
+      retryable: false,
+      details: [{ field: "reasoning_level", reason: "level_not_allowed" }],
+    },
+  });
+/** The levels a route offers (ADR-0047); none when it takes no level. */
+const levels = (route) =>
+  models.items.find((model) => model.name === route)?.reasoning?.allowed ?? [];
 async function body(request) {
   let bytes = 0;
   let text = "";
@@ -129,6 +142,7 @@ function metadata(value) {
     connectors = [],
     team = null,
     profile,
+    reasoning_level = null,
   } = value;
   return {
     id,
@@ -149,6 +163,10 @@ function metadata(value) {
     team: teamOf(value) ?? team,
     run_status: runStatus(value.history ?? []),
     ...(profile ? { profile } : {}),
+    // The level in force: one the route no longer offers reads as its default (ADR-0047).
+    reasoning_level: levels(model_route).includes(reasoning_level)
+      ? reasoning_level
+      : null,
   };
 }
 /** As the gateway: the task's last run as recorded, "idle" before any (a first message still waiting for a slot). */
@@ -200,7 +218,7 @@ function patch(response, conversation, input, key) {
     else json(response, 200, previous.response);
     return;
   }
-  if (input.route && conversation.running) {
+  if ((input.route || input.reasoning_level !== undefined) && conversation.running) {
     error(response, 409, "run_active", "A run is active.");
     return;
   }
@@ -231,8 +249,33 @@ function patch(response, conversation, input, key) {
       error(response, 400, "bad_request", "Unknown model.");
       return;
     }
-    conversation.model_route = input.route;
   }
+  // ADR-0047: checked against the route the task will have, before anything changes.
+  const route = input.route ?? conversation.model_route;
+  if (input.reasoning_level !== undefined) {
+    const sets = conversation.profile?.sets ?? [];
+    if (
+      sets.includes("reasoning_level") &&
+      input.reasoning_level !== conversation.reasoning_level
+    ) {
+      error(response, 422, "set_by_profile", "The agent profile sets it.");
+      return;
+    }
+    if (
+      input.reasoning_level !== null &&
+      !levels(route).includes(input.reasoning_level)
+    ) {
+      levelRefused(response);
+      return;
+    }
+    conversation.reasoning_level = input.reasoning_level;
+  } else if (
+    input.route !== undefined &&
+    !levels(route).includes(conversation.reasoning_level)
+  )
+    // A route change that leaves the level out keeps it only where the new route offers it.
+    conversation.reasoning_level = null;
+  if (input.route !== undefined) conversation.model_route = input.route;
   conversation.updated_at = new Date().toISOString();
   const result = metadata(conversation);
   conversation.updates.set(key, { fingerprint, response: result });
@@ -464,6 +507,7 @@ async function handle(request, response) {
         model_route: input.model_route,
         template,
         workspace_id: input.workspace_id,
+        reasoning_level: input.reasoning_level,
       });
       const previous = keys.get(key);
       if (previous) {
@@ -505,6 +549,15 @@ async function handle(request, response) {
         error(response, 409, "profile_unusable", "The profile can't be used.");
         return;
       }
+      if (
+        input.reasoning_level !== undefined &&
+        !levels(made?.model_route ?? input.model_route).includes(
+          input.reasoning_level,
+        )
+      ) {
+        levelRefused(response);
+        return;
+      }
       const conversation = {
         id: identity,
         workspace_id: input.workspace_id ?? identity,
@@ -512,6 +565,7 @@ async function handle(request, response) {
         title: input.title,
         model_route: made?.model_route ?? input.model_route,
         template: made?.template ?? template,
+        reasoning_level: input.reasoning_level ?? null,
         ...(made ? { profile: made.profile } : {}),
         pinned: false,
         // WEB-U-081: a title from the first message until the gateway names the task or its person renames it.

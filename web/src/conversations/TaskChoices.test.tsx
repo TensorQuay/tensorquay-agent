@@ -153,6 +153,8 @@ describe("WEB-U-701 the task header's Thinking choice", () => {
       ...conversation,
       reasoning_level: "high",
       profile: {
+        id: "0195d8c0-0000-7000-8000-0000000000e1",
+        version: 1,
         name: "reviewer",
         display_name: "Reviewer",
         sets: ["reasoning_level"],
