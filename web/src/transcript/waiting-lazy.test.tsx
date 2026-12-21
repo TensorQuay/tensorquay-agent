@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-import { render } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Composer } from "./Composer";
@@ -137,5 +137,35 @@ describe("WEB-U-681 the waiting block is not part of the task page's first load"
     } finally {
       process.off("unhandledRejection", listen);
     }
+  });
+
+  // Found in review on 21 Dec 2026: drawn first while its code was loading and then from the loaded module, the block
+  // changed element type, so React drew it anew: focus on its ✕ went to the box, a removal lost its busy state.
+  it("keeps the same block, and its focus, from before its code arrives to after", async () => {
+    vi.resetModules();
+    const { Composer: Fresh } = await import("./Composer");
+    const { defaults, holding, waiting } = await import("../test/waiting");
+    const held = holding({ held: [waiting("1", "Also list the slow tests.")] });
+    // Shown while its code loads: React retries a part that waits only inside an awaited act (a page has no act).
+    let rerender: ReturnType<typeof render>["rerender"] = () => undefined;
+    await act(async () => {
+      ({ rerender } = render(<Fresh {...defaults} held={held} />));
+      await Promise.resolve();
+    });
+    const shown = await screen.findByRole("region", {
+      name: "Waiting to send",
+    });
+    const remove = within(shown).getByRole("button", {
+      name: "Remove: Also list the slow tests.",
+    });
+    remove.focus();
+    rerender(<Fresh {...defaults} held={held} />);
+    rerender(<Fresh {...defaults} held={{ ...held }} />);
+    expect(
+      screen.getByRole("region", { name: "Waiting to send" }),
+      "the same block",
+    ).toBe(shown);
+    expect(shown).toContainElement(remove);
+    expect(document.activeElement, "focus stays on the ✕").toBe(remove);
   });
 });
