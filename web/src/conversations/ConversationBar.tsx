@@ -264,6 +264,25 @@ const STATUS_LEAST = 64;
 /** An icon alone, as wide as the Files button (--composer-button-size). */
 const ICON_BUTTON = 36;
 
+/** How much more than its least room the state's whole words need: its mark and the like, then all of its words. */
+function stateBeyondLeast(bar: HTMLElement): number {
+  const status = bar.querySelector<HTMLElement>(".conversation-status");
+  if (!status) return 0;
+  const parts = [...status.children] as HTMLElement[];
+  const gap = parseFloat(getComputedStyle(status).columnGap) || 0;
+  const whole =
+    parts.reduce(
+      (sum, part) =>
+        sum +
+        (part.getAttribute("role") === "group"
+          ? part.scrollWidth
+          : part.offsetWidth),
+      0,
+    ) +
+    gap * Math.max(0, parts.length - 1);
+  return Math.max(0, whole - STATUS_LEAST);
+}
+
 /**
  * Whether the task's pickers must show as their icons (WEB-U-106): only when their names don't fit beside the title's
  * and the status's least room (WEB-U-125). The choice marked data-yield (Thinking) gives way first, alone (WEB-U-705);
@@ -335,9 +354,15 @@ function useCompactChoices(
       }
       const room = needed.current[row];
       if (!room) return;
+      // On one row the yielding choice keeps its name only beside the whole state too (WEB-E2E-192 at 768 px: a running
+      // state in Tamil was cut). Read at each measure: the state's words change during a run.
+      const all =
+        row === "one" && room.all !== room.first
+          ? room.all + stateBeyondLeast(bar)
+          : room.all;
       const width = bar.clientWidth;
       setCompact(
-        width >= room.all ? false : width >= room.first ? "thinking" : "all",
+        width >= all ? false : width >= room.first ? "thinking" : "all",
       );
     }
     measure();
@@ -358,9 +383,17 @@ function useCompactChoices(
     names?.observe(choices, watched);
     const title = bar.querySelector(".conversation-title");
     if (title) names?.observe(title, watched);
+    // The state's words: measured again, the names' room kept.
+    const state =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(measure)
+        : null;
+    const status = bar.querySelector(".conversation-status");
+    if (status) state?.observe(status, watched);
     return () => {
       sizes?.disconnect();
       names?.disconnect();
+      state?.disconnect();
     };
   }, [main, pickers, compact]);
   return compact;

@@ -238,6 +238,63 @@ describe("WEB-U-705 Thinking is the first of the header's choices to become its 
     expect(bar()).toHaveAttribute("data-compact", "thinking");
   });
 
+  // Found by WEB-E2E-192 on 22 Dec 2026: at 768 px a running task's state in Tamil was cut (106 of its 148 px) while
+  // Thinking kept its name. Thinking keeps its name only beside the whole state too.
+  const showState = (words: string) =>
+    render(
+      <ConversationBar
+        title="Quarterly numbers"
+        status={
+          <div className="conversation-status">
+            <span role="group">{words}</span>
+          </div>
+        }
+        choices={THREE}
+      />,
+    );
+  const stateWidth = () =>
+    vi
+      .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute("role") === "group"
+          ? (this.textContent?.length ?? 0) * 10
+          : 0;
+      });
+
+  it("turns Thinking into its icon before the state is cut", () => {
+    stateWidth();
+    // A 20-letter state (200 px) beside every name: 492 + (200 - 64) = 628.
+    showState("Working, 12 seconds.");
+    resize(628);
+    expect(bar()).not.toHaveAttribute("data-compact");
+    resize(627);
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+  });
+
+  it("measures again when the state's words change", async () => {
+    stateWidth();
+    // "Ready" (50 px) needs no more than its least room: every name fits at 600 (492 needed).
+    const { rerender } = showState("Ready");
+    resize(600);
+    expect(bar()).not.toHaveAttribute("data-compact");
+    // A run starts: its 20-letter state needs 628 beside every name.
+    rerender(
+      <ConversationBar
+        title="Quarterly numbers"
+        status={
+          <div className="conversation-status">
+            <span role="group">Working, 12 seconds.</span>
+          </div>
+        }
+        choices={THREE}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
+  });
+
   it("goes straight to all icons without a Thinking choice", () => {
     show();
     resize(491);
