@@ -29,7 +29,8 @@ What already exists:
    A person chooses it when starting a task and changes it between runs, as they change the model. It can't change
    during a run.
 2. **The choices are the route's allowed levels, in the administrator's order.** The default is marked. A route that
-   accepts no level offers no choice. A level the route doesn't allow is refused (`422 reasoning_level_not_allowed`).
+   accepts no level offers no choice. A level the route doesn't allow is refused: `422 invalid_request`, naming
+   `reasoning_level` with the reason `level_not_allowed`.
 3. **The gateway sends the task's level in the place of the route's default.** The route snapshot in `session.config`
    and `session.update` carries the task's level as `reasoning.default` when the route allows it. Each fallback route
    gets the same level when it allows it, and its own default otherwise. The runtime and the protocol don't change,
@@ -40,14 +41,15 @@ What already exists:
    default from its next run, and the API reports the level in force. An administrator's change to a route reaches
    open tasks as route changes already do.
 6. **An agent profile may set the level.** A task made from such a profile gets it and can't choose another
-   (`422 set_by_profile`), as with the route. The profile's level must be one its route allows.
+   (`422 set_by_profile`), as with the route, and the conversation lists `reasoning_level` among the fields its
+   profile sets. The profile's level must be one its route allows.
 7. **Out of scope:** a level per message (a run is usually one message, so a change between runs serves the same need);
    levels for an agent team's helpers, which use their own route's default as today.
 
 ## Consequences
 
 - One new column on conversations, one new field on the conversation, its creation and its change, and one on agent
-  profiles. No new endpoint and no protocol revision.
+  profiles; one new refusal reason (`level_not_allowed`). No new endpoint, no new error code and no protocol revision.
 - The web shows a **Thinking** choice beside **Model** and **Environment**: on a new task, in the task header, and on a
   narrow screen as an icon with the level in its tooltip.
 - Usage pages already show reasoning tokens, so people can see what a higher level costs.

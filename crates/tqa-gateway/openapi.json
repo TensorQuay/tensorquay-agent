@@ -21475,7 +21475,8 @@
                             "name_taken",
                             "name_taken_by_user",
                             "removed",
-                            "name_key_shaped"
+                            "name_key_shaped",
+                            "level_not_allowed"
                           ]
                         },
                         "taken_by": {
@@ -21845,7 +21846,8 @@
                     "model_route",
                     "template",
                     "mcp_servers",
-                    "connectors"
+                    "connectors",
+                    "reasoning_level"
                   ]
                 },
                 "description": "The conversation fields the profile sets, which a request may not change or widen (422 set_by_profile): model_route and template when the profile names them, mcp_servers and connectors always (an empty set means none)."
@@ -22026,7 +22028,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "How much the agent thinks (ADR-0047): one of the route's allowed levels (GET /models), else 422 reasoning_level_not_allowed. Omitted: the route's default. With a profile that sets one, only the same value is accepted (422 set_by_profile)."
+            "description": "How much the agent thinks (ADR-0047): one of the route's allowed levels (GET /models), else 422 invalid_request naming reasoning_level with the reason level_not_allowed. Omitted: the route's default. With a profile that sets one, only the same value is accepted (422 set_by_profile)."
           }
         },
         "required": [
@@ -22093,7 +22095,7 @@
                 "maxLength": 64
               }
             ],
-            "description": "How much the agent thinks from the next run (ADR-0047): one of the route's allowed levels, else 422 reasoning_level_not_allowed; null goes back to the route's default. Refused while a run is active, like a route change, and (422 set_by_profile) when the conversation's profile sets the level. A route change that leaves the level out keeps it when the new route allows it and otherwise goes back to the new route's default."
+            "description": "How much the agent thinks from the next run (ADR-0047): one of the route's allowed levels, else 422 invalid_request naming reasoning_level with the reason level_not_allowed; null goes back to the route's default. Refused while a run is active, like a route change, and (422 set_by_profile) when the conversation's profile sets the level. A route change that leaves the level out keeps it when the new route allows it and otherwise goes back to the new route's default."
           }
         }
       },
