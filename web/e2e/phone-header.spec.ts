@@ -8,7 +8,8 @@ import { createConversation, signIn } from "./session";
 import { expect, resetFront, test, type Page } from "./test";
 
 // WEB-E2E-192: a task's header on a phone has two rows in every language and every state: menu, title, state, folder
-// and "…", then model, environment and a desktop task's Screen. What is too long for it is said in the page.
+// and "…", then model, Thinking (where the model has levels, ADR-0047), environment and a desktop task's Screen. What
+// is too long for it is said in the page.
 const LANGUAGES = [
   "en",
   "es",
@@ -65,10 +66,10 @@ async function open(page: Page, url: string, language: Language) {
   );
   await page.goto(url);
   await expect(page.locator("html")).toHaveAttribute("lang", language);
-  // Named once their lists have come: the widths are the final ones.
+  // Named once their lists have come: the widths are the final ones. The model, Thinking and the environment.
   await expect(
     page.locator(".conversation-bar .header-choices .picker-button"),
-  ).toHaveCount(2);
+  ).toHaveCount(3);
   await page.waitForLoadState("domcontentloaded");
   await page.evaluate(() => document.fonts.ready);
 }
@@ -102,8 +103,10 @@ function header(page: Page) {
           .filter((button) => !button.closest(".header-choices"))
           .at(-1),
       ),
+      // The model, Thinking (the route offers levels, ADR-0047) and the environment, in that order.
       model: box(all(".header-choices .picker-button")[0]),
-      environment: box(all(".header-choices .picker-button")[1]),
+      thinking: box(all(".header-choices [data-yield] .picker-button")[0]),
+      environment: box(all(".header-choices .picker-button").at(-1)),
       ...(toggles.length > 1 ? { screen: box(toggles[0]) } : {}),
     };
     return {
@@ -161,8 +164,8 @@ async function faults(
         .join(" "),
     );
     const first = top.filter((name) => shown.some((one) => one.name === name));
-    const second = ["model", "environment", "screen"].filter((name) =>
-      shown.some((one) => one.name === name),
+    const second = ["model", "thinking", "environment", "screen"].filter(
+      (name) => shown.some((one) => one.name === name),
     );
     if (width >= 768) {
       if (rows.length !== 1) found.push(`rows: ${said.join(" / ")}`);
@@ -375,6 +378,12 @@ test("WEB-E2E-192 long names give way to icons, on one row with Screen", async (
   expect(await faults(page)).toEqual([]);
   await expect(model.locator(".picker-icon")).toBeVisible();
   await expect(model.locator(".picker-name")).toBeHidden();
+  // Thinking gave way before the model's name did (WEB-U-708).
+  const thinking = page.locator(
+    ".conversation-bar [data-yield] .picker-button",
+  );
+  await expect(thinking.locator(".picker-icon")).toBeVisible();
+  await expect(thinking.locator(".picker-name")).toBeHidden();
   await capture(page, "long-names-320");
 });
 
