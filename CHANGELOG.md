@@ -21,7 +21,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   sent, it never reached the task, and the task's sandbox counted as busy, past its lifetime and across a restart, so
   the workspace's other tasks waited too. The message now goes out once the database can write again, as long as the
   gateway isn't restarted before then; and a turn whose outcome was lost keeps its sandbox for three `io_timeout`s at
-  most.
+  most. Messages sent one after another before the agent answered the first are no longer lost: each waits for that
+  answer, then they go together.
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.
