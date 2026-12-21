@@ -254,7 +254,19 @@ class Return(Fixture):
                 self.assertEqual(h.order[-1], "swap")
                 self.assertEqual(h.dbs["gateway"], "102")
                 h.fault = ""
+                locator = h.folder / ".tqa-upgrade.json"
+                before = locator.read_bytes()
+                self.assertIs(json.loads(before)["attempt"]["complete"], True)
+                saved = h.dbs.copy(), h.order.copy(), h.snapshot()
+                for option in ("--check", "--dry-run"):
+                    with self.subTest(option=option):
+                        text = self.invoke(h, 2, option)
+                        self.assertIn("Run the upgrade again to finish the verified return.", text)
+                        self.assertIn("Nothing was changed.", text)
+                        self.assertEqual(before, locator.read_bytes())
+                        self.assertEqual(saved, (h.dbs, h.order, h.snapshot()))
                 self.invoke(h, 4)
+                self.assertFalse(locator.exists())
                 for step in ("create", "restore", "swap", "move", "earlier"):
                     self.assertEqual(h.order.count(step), 1)
                 self.original(h)
