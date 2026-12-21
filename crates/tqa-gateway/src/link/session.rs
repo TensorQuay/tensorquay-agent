@@ -95,7 +95,7 @@ pub(super) async fn encode(
     let id = crate::conversations::uuid(conversation)?;
     let record = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         sqlx::query!(
-            "SELECT model_route,template,mcp_servers,connectors,profile,keep_sign_in FROM conversations WHERE id=$1 AND state='active'",
+            "SELECT model_route,template,mcp_servers,connectors,profile,keep_sign_in,reasoning_level FROM conversations WHERE id=$1 AND state='active'",
             id
         )
         .fetch_optional(&state.pool)
@@ -133,8 +133,8 @@ pub(super) async fn encode(
     let decision_engine = engine
         .map(|engine| decision_engine(&settings.decision_engines, &engine))
         .transpose()?;
-    let route = route_snapshot(state, &settings.registry, &name)?;
-    let fallback_routes = fallback_snapshots(state, &settings.registry, &name)?;
+    let (route, fallback_routes) =
+        snapshots_at(state, &settings.registry, &name, record.reasoning_level.as_deref())?;
     let last_stored_seq = state.events.watermark(conversation).await?;
     // A workspace created from git is cloned by the runtime into the empty workspace.
     let workspace = crate::io::bounded(
@@ -227,6 +227,37 @@ pub(crate) fn fallback_snapshots(
         .iter()
         .map(|fallback| route_snapshot(state, registry, fallback))
         .collect()
+}
+
+/// The task's route and its fallbacks as the runtime sees them, each with the task's reasoning level in place of its
+/// default where it allows that level (ADR-0047).
+///
+/// # Errors
+/// As [`route_snapshot`] and [`fallback_snapshots`].
+pub(crate) fn snapshots_at(
+    state: &State,
+    registry: &tqa_llm::Registry,
+    name: &str,
+    level: Option<&str>,
+) -> Result<(RouteSnapshot, Vec<RouteSnapshot>), GatewayError> {
+    let route = with_level(route_snapshot(state, registry, name)?, level);
+    let fallbacks = fallback_snapshots(state, registry, name)?
+        .into_iter()
+        .map(|fallback| with_level(fallback, level))
+        .collect();
+    Ok((route, fallbacks))
+}
+
+/// The snapshot with `level` as its reasoning default when the route allows it (ADR-0047); a level it doesn't allow,
+/// none, or a route that takes no level leaves the route's own default. The runtime sends the default with every
+/// request, so a runtime of any release applies the task's level.
+pub(crate) fn with_level(mut route: RouteSnapshot, level: Option<&str>) -> RouteSnapshot {
+    if let (Some(reasoning), Some(level)) = (route.reasoning.as_mut(), level)
+        && reasoning.allowed.iter().any(|allowed| allowed == level)
+    {
+        level.clone_into(&mut reasoning.default);
+    }
+    route
 }
 
 /// The runtime's view of a registered route: its relay path and limits, never credentials or upstream settings.

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations SET reasoning_level=NULL WHERE model_route=$1 AND reasoning_level IS NOT NULL AND NOT (reasoning_level = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca257844d6f10093971a6434ec4308132ac734ed33e3cefe4b7afeda8e3cd8b6"
+}

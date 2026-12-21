@@ -31,6 +31,19 @@ pub(crate) struct Patch {
     /// The connectors for the next run (ADR-0031); refused while a run is active, like a route change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     connectors: Option<Vec<String>>,
+    /// How much the agent thinks from the next run (ADR-0047): a level the route allows, or null for the route's
+    /// default; refused while a run is active, like a route change.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    reasoning_level: Option<Option<String>>,
+}
+
+/// A field that may be left out (no change), null (back to the default) or given.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 pub(super) async fn apply(
@@ -55,7 +68,7 @@ pub(super) async fn apply(
         }
         let uuid = super::uuid(id)?;
         // The row lock orders this change with event appends, so a run cannot start between the check and the update.
-        let current = sqlx::query!("SELECT state,profile,keep_sign_in,EXISTS (SELECT 1 FROM templates t WHERE t.name=conversations.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM conversations WHERE id=$1 FOR UPDATE", uuid)
+        let current = sqlx::query!("SELECT state,profile,keep_sign_in,model_route,reasoning_level,EXISTS (SELECT 1 FROM templates t WHERE t.name=conversations.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM conversations WHERE id=$1 FOR UPDATE", uuid)
             .fetch_one(&mut *transaction)
             .await?;
         if current.state != "active" {
@@ -72,22 +85,27 @@ pub(super) async fn apply(
                 reason: crate::error::InvalidReason::NoDesktop,
             });
         }
-        if (input.route.is_some() || input.mcp_servers.is_some() || input.connectors.is_some())
+        if (input.route.is_some()
+            || input.mcp_servers.is_some()
+            || input.connectors.is_some()
+            || input.reasoning_level.is_some())
             && crate::events::run_activity(&mut *transaction, uuid)
                 .await?
                 .unfinished()
         {
             return Err(GatewayError::Conflict("run_active"));
         }
+        let level = next_level(state, input, (&current.model_route, current.reasoning_level))?;
         let record = sqlx::query_as!(Record,
-            "UPDATE conversations SET title=COALESCE($2,title),title_source=CASE WHEN $2::text IS NULL THEN title_source ELSE 'person' END,model_route=COALESCE($3,model_route),pinned=COALESCE($4,pinned),mcp_servers=COALESCE($5,mcp_servers),connectors=COALESCE($6,connectors),keep_sign_in=COALESCE($7,keep_sign_in),updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\"",
-            uuid, title, input.route.as_deref(), input.pinned, input.mcp_servers.as_deref(), input.connectors.as_deref(), input.keep_sign_in).fetch_one(&mut *transaction).await?;
+            "UPDATE conversations SET reasoning_level=$8,title=COALESCE($2,title),title_source=CASE WHEN $2::text IS NULL THEN title_source ELSE 'person' END,model_route=COALESCE($3,model_route),pinned=COALESCE($4,pinned),mcp_servers=COALESCE($5,mcp_servers),connectors=COALESCE($6,connectors),keep_sign_in=COALESCE($7,keep_sign_in),updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
+            uuid, title, input.route.as_deref(), input.pinned, input.mcp_servers.as_deref(), input.connectors.as_deref(), input.keep_sign_in, level.as_deref()).fetch_one(&mut *transaction).await?;
         // The servers and connectors share the runtime's bound (and one name space, which the file and the API keep apart).
         if record.mcp_servers.len() + record.connectors.len() > crate::config::MAX_MCP_SERVERS {
             return Err(GatewayError::BadRequest(
                 "mcp_servers and connectors together name at most 8",
             ));
         }
+        let (record_route, record_level) = (record.model_route.clone(), record.reasoning_level.clone());
         let body = serde_json::to_value(Conversation::try_from(record)?)?;
         keyed
             .record_about(&mut transaction, uuid, StatusCode::OK, &body)
@@ -100,14 +118,15 @@ pub(super) async fn apply(
             StatusCode::OK,
             body,
             Changed {
-                route: input.route.is_some(),
+                route: (input.route.is_some() || input.reasoning_level.is_some())
+                    .then(|| (record_route, record_level)),
                 keep_sign_in: switched.then_some(input.keep_sign_in.unwrap_or(false)),
             },
         ))
     })
     .await?;
-    if let (true, Some(route)) = (changed.route, input.route.as_deref()) {
-        update_link(state, id, route).await;
+    if let Some((route, level)) = &changed.route {
+        update_link(state, id, route, level.as_deref()).await;
     }
     if let Some(on) = changed.keep_sign_in {
         sign_in_switched(state, user, id, on).await;
@@ -128,9 +147,10 @@ fn checked<'a>(state: &State, input: &'a Patch) -> Result<Option<&'a str>, Gatew
         && input.keep_sign_in.is_none()
         && input.mcp_servers.is_none()
         && input.connectors.is_none()
+        && input.reasoning_level.is_none()
     {
         return Err(GatewayError::BadRequest(
-            "a title, a route, a pin, keep_sign_in, mcp_servers or connectors is required",
+            "a title, a route, a pin, keep_sign_in, mcp_servers, connectors or reasoning_level is required",
         ));
     }
     if let Some(servers) = input.mcp_servers.as_deref() {
@@ -147,7 +167,8 @@ fn checked<'a>(state: &State, input: &'a Patch) -> Result<Option<&'a str>, Gatew
 
 /// What a patch changed beyond the row, for the steps after the commit.
 struct Changed {
-    route: bool,
+    /// The task's route and reasoning level after a patch that changed either, for its runtime.
+    route: Option<(String, Option<String>)>,
     /// The switch's new value when the patch flipped it; None when it stayed or wasn't named.
     keep_sign_in: Option<bool>,
 }
@@ -155,7 +176,7 @@ struct Changed {
 impl Changed {
     /// A patch answered from its earlier record: nothing changed now.
     const NONE: Self = Self {
-        route: false,
+        route: None,
         keep_sign_in: None,
     };
 }
@@ -215,7 +236,38 @@ fn within_profile(input: &Patch, profile: &crate::profiles::Profile) -> Result<(
     {
         return Err(GatewayError::SetByProfile { field: "route" });
     }
+    // A profile that sets the level keeps it: asking for another, or for the route's default, is refused.
+    if let (Some(asked), Some(set)) = (&input.reasoning_level, profile.reasoning_level.as_deref())
+        && asked.as_deref() != Some(set)
+    {
+        return Err(GatewayError::SetByProfile {
+            field: "reasoning_level",
+        });
+    }
     Ok(())
+}
+
+/// The task's reasoning level after the patch (ADR-0047): a level asked for, checked against the route it will run
+/// on; null for the route's default; on a route change without one, the current level where the new route allows it,
+/// else the new route's default; otherwise unchanged.
+///
+/// # Errors
+/// `400 invalid_request` (`level_not_allowed`) for a level the route doesn't allow.
+fn next_level(
+    state: &State,
+    input: &Patch,
+    (route, level): (&str, Option<String>),
+) -> Result<Option<String>, GatewayError> {
+    let route = input.route.as_deref().unwrap_or(route);
+    match (&input.reasoning_level, input.route.is_some()) {
+        (Some(Some(asked)), _) => {
+            service::level_allowed(state, route, asked)?;
+            Ok(Some(asked.clone()))
+        }
+        (Some(None), _) => Ok(None),
+        (None, true) => Ok(level.filter(|level| service::level_allowed(state, route, level).is_ok())),
+        (None, false) => Ok(level),
+    }
 }
 
 /// Tells the live runtime of every active task whose route is `name`, or falls back to it, its route as it now is
@@ -235,9 +287,24 @@ pub(crate) async fn route_changed(state: &State, name: &str) {
         })
         .map(str::to_owned)
         .collect();
+    // A level the route no longer allows goes: its tasks take the route's default from their next run, and the API
+    // reads what is in force (ADR-0047 decision 5). Allowing it again later doesn't bring it back.
+    let allowed: Vec<String> = settings
+        .registry
+        .get(name)
+        .and_then(|route| route.reasoning.as_ref())
+        .map(|reasoning| reasoning.allowed.clone())
+        .unwrap_or_default();
     let tasks = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query!(
+            "UPDATE conversations SET reasoning_level=NULL WHERE model_route=$1 AND reasoning_level IS NOT NULL AND NOT (reasoning_level = ANY($2))",
+            name,
+            &allowed
+        )
+        .execute(&state.pool)
+        .await?;
         Ok(sqlx::query!(
-            "SELECT id::text AS \"id!\",model_route FROM conversations WHERE state='active' AND model_route = ANY($1)",
+            "SELECT id::text AS \"id!\",model_route,reasoning_level FROM conversations WHERE state='active' AND model_route = ANY($1)",
             &routes
         )
         .fetch_all(&state.pool)
@@ -253,23 +320,24 @@ pub(crate) async fn route_changed(state: &State, name: &str) {
     };
     for task in tasks {
         if let Ok(id) = task.id.parse::<ConversationId>() {
-            update_link(state, &id, &task.model_route).await;
+            update_link(state, &id, &task.model_route, task.reasoning_level.as_deref()).await;
         }
     }
 }
 
 /// Tells a live runtime about the new route. The stored route is authoritative: a runtime that misses this frame
 /// receives the same route in the `session.config` of its next registration, and the relay accepts only it.
-async fn update_link(state: &State, id: &ConversationId, route: &str) {
+async fn update_link(state: &State, id: &ConversationId, route: &str, level: Option<&str>) {
     if !state.links.is_ready(id).await {
         return;
     }
     let result = async {
-        // One snapshot for the route and its fallbacks (ADR-0028).
+        // One snapshot for the route and its fallbacks (ADR-0028), each at the task's reasoning level (ADR-0047).
         let settings = state.settings.current();
+        let (route, fallback_routes) = crate::link::snapshots_at(state, &settings.registry, route, level)?;
         let frame = ClientFrame::SessionUpdate {
-            route: crate::link::route_snapshot(state, &settings.registry, route)?,
-            fallback_routes: crate::link::fallback_snapshots(state, &settings.registry, route)?,
+            route,
+            fallback_routes,
         };
         crate::io::bounded(
             state.config.io_timeout(),

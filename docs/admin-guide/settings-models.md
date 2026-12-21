@@ -187,7 +187,10 @@ usage pages count. Turn it off only for a server that refuses the request: the r
 turn it off for you.
 **Fallbacks, in order** are up to three other routes the gateway switches to when this one is unavailable, shown and
 chosen by their display names; **Up**, **Down** and **Remove** reorder them. **Reasoning**, when **This route accepts a reasoning level** is on, sets the
-**Request field**, the **Allowed levels**, the **Default level** and optional **Token budgets** per level.
+**Request field**, the **Allowed levels**, the **Default level** and optional **Token budgets** per level. Tasks start at
+the default level, and people choose among the allowed levels per task with **Thinking** in the task header; an agent
+profile can set the level for its tasks. Removing a level from the allowed list puts the tasks that chose it back on
+the default from their next run.
 
 **Tool calls and instructions** adjusts how the gateway sends tools and instructions, for providers that differ:
 

@@ -156,11 +156,13 @@ pub enum InvalidReason {
     /// A secret's name, or a reference's, looks like a key rather than a name (SEC-033, `tqa_types::is_key_shaped_name`):
     /// most likely a key pasted where its name belongs. The value is never echoed.
     NameKeyShaped,
+    /// A reasoning level the task's route doesn't allow, or a route that takes none (ADR-0047).
+    LevelNotAllowed,
 }
 
 impl InvalidReason {
     /// Every reason, in documentation order.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 76] = [
         Self::ParameterInvalid,
         Self::DateInvalid,
         Self::RangeReversed,
@@ -236,6 +238,7 @@ impl InvalidReason {
         Self::NameTakenByUser,
         Self::Removed,
         Self::NameKeyShaped,
+        Self::LevelNotAllowed,
     ];
 
     /// The wire code.
@@ -317,6 +320,7 @@ impl InvalidReason {
             Self::NameTakenByUser => "name_taken_by_user",
             Self::Removed => "removed",
             Self::NameKeyShaped => "name_key_shaped",
+            Self::LevelNotAllowed => "level_not_allowed",
         }
     }
 }

@@ -84,7 +84,13 @@ fn references(state: &State, profile: &Profile) -> Result<(), GatewayError> {
     let references = super::References::of(profile);
     super::unknown(&snapshot, state.config.mcp.servers(), &references).map_or(Ok(()), |field| {
         Err(GatewayError::UnknownReference { field })
-    })
+    })?;
+    // The level must be one the profile's route allows now (ADR-0047 decision 6); the document check made sure there
+    // is a route.
+    if let (Some(level), Some(route)) = (profile.reasoning_level.as_deref(), profile.model_route.as_deref()) {
+        crate::conversations::level_allowed(state, route, level)?;
+    }
+    Ok(())
 }
 
 /// A stored profile as the API shows it, usable or not against the install's names now (GW-I-086).

@@ -44,8 +44,16 @@ pub(super) async fn create(
             profile.and_then(|profile| profile.template.as_deref()),
         )?
         .map(str::to_owned);
+        // A profile that sets the level gives it, and another one asked for is refused (ADR-0047 decision 6).
+        let level = crate::profiles::set(
+            "reasoning_level",
+            input.reasoning_level.as_deref(),
+            profile.and_then(|profile| profile.reasoning_level.as_deref()),
+        )?
+        .map(str::to_owned);
         let creation = Creation::new(state, owner, &input.title, &route)?
             .with_template(state, template.as_deref())?
+            .with_level(state, level.as_deref())?
             .with_profile(chosen)?;
         let id = Uuid::now_v7();
         let configured = state.config.backend;

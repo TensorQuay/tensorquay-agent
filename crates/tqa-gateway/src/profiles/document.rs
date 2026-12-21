@@ -101,6 +101,9 @@ pub(crate) struct ProfileInput {
     limits: Limits,
     #[serde(default)]
     busy_policy: Option<BusyPolicy>,
+    /// How much the agent thinks in the profile's tasks (ADR-0047); needs a route.
+    #[serde(default)]
+    reasoning_level: Option<String>,
     /// Removed with `git_push` (ADR-0037 §7): read only so a profile that still sets it is refused by name.
     #[serde(default)]
     repositories: Option<serde::de::IgnoredAny>,
@@ -124,6 +127,10 @@ pub(crate) struct Profile {
     pub decision_engine: Option<String>,
     pub limits: Limits,
     pub busy_policy: Option<BusyPolicy>,
+    /// The reasoning level its tasks get and keep (ADR-0047); one its route allows, checked against the install when
+    /// written. None: the route's default, and people choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_level: Option<String>,
 }
 
 type Refusal = (&'static str, InvalidReason);
@@ -163,6 +170,17 @@ fn route(name: Option<&str>) -> Result<(), Refusal> {
         return Err(("model_route", InvalidReason::RouteNameInvalid));
     }
     Ok(())
+}
+
+/// A reasoning level is a short name, and only a profile that sets a route can set one (ADR-0047); whether the route
+/// allows it is checked against the install when the profile is written.
+fn level(level: Option<&str>, route: Option<&str>) -> Result<(), Refusal> {
+    match level {
+        Some(level) if route.is_none() || level.is_empty() || level.len() > 64 || level.chars().any(char::is_control) => {
+            Err(("reasoning_level", InvalidReason::LevelNotAllowed))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn tools(list: Option<&[String]>) -> Result<(), Refusal> {
@@ -252,6 +270,7 @@ pub(crate) fn validate(input: ProfileInput) -> Result<Profile, Refusal> {
         return Err(("repositories", InvalidReason::Removed));
     }
     route(input.model_route.as_deref())?;
+    level(input.reasoning_level.as_deref(), input.model_route.as_deref())?;
     references(input.template.as_deref(), input.decision_engine.as_deref())?;
     tools(input.tools.as_deref())?;
     if let Skills::Only(list) = &input.skills {
@@ -291,5 +310,6 @@ pub(crate) fn validate(input: ProfileInput) -> Result<Profile, Refusal> {
         decision_engine: input.decision_engine,
         limits: input.limits,
         busy_policy: input.busy_policy,
+        reasoning_level: input.reasoning_level,
     })
 }

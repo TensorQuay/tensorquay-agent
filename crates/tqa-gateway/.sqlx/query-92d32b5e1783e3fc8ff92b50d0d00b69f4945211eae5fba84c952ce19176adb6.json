@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT state,profile,keep_sign_in,EXISTS (SELECT 1 FROM templates t WHERE t.name=conversations.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM conversations WHERE id=$1 FOR UPDATE",
+  "query": "SELECT state,profile,keep_sign_in,model_route,reasoning_level,EXISTS (SELECT 1 FROM templates t WHERE t.name=conversations.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM conversations WHERE id=$1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,28 @@
       },
       {
         "ordinal": 3,
+        "name": "model_route",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "model_route"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reasoning_level",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "reasoning_level"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "desktop!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -52,8 +74,10 @@
       false,
       true,
       false,
+      false,
+      true,
       null
     ]
   },
-  "hash": "2aa5433eaa1d42cb8dac0f22490b9d2a3b4bd6ae4fc0c8b4fe5f8ebfc361dc90"
+  "hash": "92d32b5e1783e3fc8ff92b50d0d00b69f4945211eae5fba84c952ce19176adb6"
 }
