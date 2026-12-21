@@ -24,6 +24,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
+  used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
+  when it came, "At step 80 of 100: the step limit is near", in every language.
+- **The arrows in a team's messages keep one size (WEB-E2E-024).** On a narrow screen a long message squeezed
+  its arrow to about two thirds of its width, so the arrows in the list had different sizes.
 - **A database that stops starts again by itself, and the pages say why (DEP-U-008, INST-U-052, INST-U-053, GW-U-279 to
   GW-U-283, GW-I-545 to GW-I-547, WEB-U-672 to WEB-U-676, WEB-E2E-205, WEB-E2E-206).** When the database's disk filled,
   PostgreSQL stopped and stayed down after space was freed, until someone ran the guide's `up` again; every page said

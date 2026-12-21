@@ -153,6 +153,10 @@
   text-align: start;
   cursor: pointer;
 }
+/* The arrow keeps its 16 px however long the line beside it (WEB-E2E-024). */
+.team-line-toggle > svg {
+  flex-shrink: 0;
+}
 .team-line-text {
   min-width: 0;
   overflow: hidden;

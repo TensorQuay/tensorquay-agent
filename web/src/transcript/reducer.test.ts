@@ -226,8 +226,8 @@ describe("WEB-U-001 sequence and replay", () => {
 
 describe("WEB-U-013 attempts and interleaved calls", () => {
   it.each([
-    ["steps", "Step budget: 80 of 100 steps used"],
-    ["wall_clock", "Time budget: 80 of 100 s used"],
+    ["steps", "At step 80 of 100: the step limit is near"],
+    ["wall_clock", "At 80 of 100 s: the time limit is near"],
     ["output_tokens", "Reply length: 80% of this task's limit"],
     ["no_progress", "The agent made no progress in its last 80 steps"],
   ] as const)("renders %s as a quiet notice", (budget, text) => {
@@ -251,8 +251,8 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
   // WEB-U-252 (a pass over the pages before 17.0): "Time budget: 1530 of 1800 s used" read raw beside
   // "Worked for 1 643 s".
   it.each([
-    ["wall_clock", "Time budget: 1\u202f530 of 1\u202f800 s used"],
-    ["steps", "Step budget: 1\u202f200 of 1\u202f500 steps used"],
+    ["wall_clock", "At 1\u202f530 of 1\u202f800 s: the time limit is near"],
+    ["steps", "At step 1\u202f200 of 1\u202f500: the step limit is near"],
     ["no_progress", "The agent made no progress in its last 1\u202f530 steps"],
   ] as const)("groups %s's thousands as every number does", (budget, text) => {
     const warning = frame(2, {
@@ -379,7 +379,8 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
     expect(
       state.items.filter((item) => item.kind === "notice").map(said),
     ).toEqual([
-      expect.stringContaining("80"),
+      // Read after the end too: when the warning came, never a count that looks current (seen on 19 Dec 2026).
+      "At step 80 of 100: the step limit is near",
       "The task reached its step limit",
     ]);
     expect(state.run.status).toBe("failed");
