@@ -9,6 +9,7 @@ mod config;
 mod connectors;
 mod conversations;
 mod db;
+mod db_disk_full;
 mod decision_engines;
 mod delivery;
 mod description;
@@ -44,6 +45,7 @@ mod skills;
 mod startup;
 mod storage;
 mod stream;
+mod sweep_quiet;
 mod task_messages;
 #[cfg_attr(
     not(test),

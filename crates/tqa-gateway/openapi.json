@@ -21371,6 +21371,15 @@
               "retryable": {
                 "type": "boolean"
               },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "unreachable",
+                  "disk_full",
+                  "newer_database"
+                ],
+                "description": "Present on 503 `store_unavailable`: what kind of trouble it is, so a page that can't reach the database can say why, with no sign-in. `unreachable`: no connection to the database could be made or kept. `disk_full`: the database said in the last ten minutes that its disk is full. `newer_database`: a newer release has opened the database. Never the database's own text."
+              },
               "supported": {
                 "type": "array",
                 "items": {

@@ -5,7 +5,6 @@ deploy/install.sh checks the Docker versions and hands over. INST-U-001 tests it
 Exit status: 0 ready; 2 a refused answer or an existing installation (nothing written); 3 a step failed (files written
 so far stay); 4 ready, but the first administrator couldn't be created."""
 import argparse
-import datetime
 import getpass
 import io as text_io
 import ipaddress
@@ -39,6 +38,9 @@ from install_model import (  # noqa: E402
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
 from shell import InputEnded, MigrationsCut, Refused, StepFailed  # noqa: E402
+from install_why import (  # noqa: E402,F401
+    DISK_FULL, DOCKER_OWN_NETWORKS, FULL_WORDS, NETWORK_FORMAT, NEWER_DATABASE, POOL_CLASH, POOL_HELP,
+    commands_environment, docker_network, engine_time, gateway_says)
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
@@ -63,6 +65,9 @@ MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a bus
                     "again).")
 FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
               "creates the administrator, keeping the answers given.")
+# The first start's own override (the database-stops design, D2): no restart for the database and the gateway, so a
+# start that fails is read at once. Used until the installer has finished once; the guide's `up` follows without it.
+FIRST_START = ["-f", "deploy/compose/first-start.yml"]
 CONTAINER_UID = 1000
 BOOTSTRAP_TRIES = 3
 DEFAULT_POOL = ipaddress.ip_network("10.213.0.0/16")
@@ -190,116 +195,6 @@ def parse(argv):
     if args.yes and args.model_url is None and given:
         parser.error("{} needs --model-url, the model server's address".format(given[0]))
     return args
-
-
-def commands_environment():
-    """This shell's environment for the installer's commands, without its own TQA_ and COMPOSE_ settings: Compose
-    takes a variable from the shell over --env-file, so a shell that followed the guide's steps by hand (export
-    TQA_INSTALL_DIR=..., the image lines) would start another installation's files or images. TQA_IMAGE_REGISTRY stays:
-    it is deploy/pull-images.sh's own setting, a mirror of the release's images."""
-    return {name: value for name, value in os.environ.items()
-            if not name.startswith(("TQA_", "COMPOSE_")) or name == "TQA_IMAGE_REGISTRY"}
-
-
-POOL_CLASH = "the sandbox network pool overlaps an existing network or route"
-# Docker's own networks, which `docker network rm` refuses.
-DOCKER_OWN_NETWORKS = ("bridge", "host", "none")
-NETWORK_FORMAT = ('{{.Name}}\t{{index .Labels "com.docker.compose.project"}}\t{{index .Labels "tqa.instance"}}\t'
-                  '{{range .IPAM.Config}}{{.Subnet}} {{end}}')
-POOL_HELP = ("A run again keeps this pool. To use another, give it in {}/gateway.toml under [sandbox.network_pool] "
-             "(cidr = \"10.214.0.0/16\", prefix = 29, with one nothing uses), as the install guide's Sandbox networks "
-             "says, and run again.")
-
-
-def engine_time(system, elapsed):
-    """The Unix time `elapsed` seconds ago by the container engine's clock, which stamps the logs, 2 s early; by this
-    computer's clock when the engine can't say. Docker Desktop's clock is its VM's, which can lag after a sleep."""
-    try:
-        now = system.run(["docker", "info", "--format", "{{.SystemTime}}"], env=commands_environment(), capture=True,
-                         timeout=60).strip()
-        now = datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", now)).timestamp()
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
-        now = time.time()
-    return int(now - elapsed) - 2
-
-
-# A failed migration the gateway names (GW-I-513): SQLSTATE 53100 only, not its class (53200 is memory), and sqlx's
-# record of a migration this release doesn't know.
-DISK_FULL, NEWER_DATABASE = "53100", "a newer release made it"
-FULL_WORDS = "the database's disk is full: free space on it, then run the installer again."
-
-
-def gateway_says(system, compose, elapsed, env, extra=()):
-    """Why the gateway stopped, read from its log of a start that failed `elapsed` seconds after it began:
-    "\nThe gateway says: …" with the cause and its fields, else its last words ("tqa-gateway: …"); and, for a sandbox
-    pool that overlaps a Docker network, that network and who made it, with the command that removes it (nothing more
-    for another conflict: the gateway sees its own container's routes, never the host's). "" when the log says neither
-    or can't be read.
-
-    The cause is the pool clash when one is logged, else the first error of the last unbroken run of errors: the last
-    error only names the start-up step it stopped (11 Dec 2026: a pool overlapping an empty Docker network ended
-    "sandbox configure failed: backend preflight failed", and the installer said only that the container exited), and
-    an error logged earlier, with other lines after it, didn't stop the start."""
-    try:
-        log = system.run(compose("logs", "--no-log-prefix", "--since", str(engine_time(system, elapsed)), "gateway"),
-                         env=commands_environment(), capture=True, timeout=60)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
-        return ""
-    errors, last_run, last, previous = [], [], "", False
-    for line in log.splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            if line.startswith("tqa-gateway: "):
-                last = line[len("tqa-gateway: "):].strip()
-            continue
-        error = isinstance(entry, dict) and entry.get("level") == "ERROR" and isinstance(entry.get("fields"), dict)
-        if error:
-            last_run = (last_run if previous else []) + [dict(entry["fields"])]
-            errors.append(last_run[-1])
-        previous = error
-    fields = next((found for found in errors if found.get("message") == POOL_CLASH), None)
-    fields = dict(fields or (last_run[0] if last_run else {}))
-    said = str(fields.pop("message", "")).strip()
-    if said and fields:
-        said += " ({})".format(", ".join("{} {}".format(name, value) for name, value in fields.items()))
-    said = said or last
-    if not said:
-        return ""
-    words = "\nThe gateway says: " + shell.redact(said, env, extra)[:500]
-    if fields.get("sqlstate") == DISK_FULL:
-        words += "\nThat means " + FULL_WORDS
-    if fields.get("reason") == NEWER_DATABASE:
-        words += ('\nA newer release made this database: start the newer release again, or restore the backup made '
-                  'before the upgrade, as "To go back" under "Upgrading to a new release" in deploy/README.md says.')
-    conflict = fields.get("conflict") if said.startswith(POOL_CLASH) else None
-    network = docker_network(system, conflict) if conflict else None
-    if network:
-        name, made_by = network
-        if name in DOCKER_OWN_NETWORKS:
-            words += "\n{} is Docker's own network {}, which stays: the pool must be another.".format(conflict, name)
-        else:
-            words += "\n{} is Docker's network {}{}: if nothing needs it, docker network rm {} removes it.".format(
-                conflict, name, ", made by " + made_by if made_by else "", name)
-    return words
-
-
-def docker_network(system, subnet):
-    """The Docker network whose subnet is `subnet` and who made it ("the Compose project …", "TensorQuay for …" or
-    ""), or None: none has it, or Docker can't say."""
-    try:
-        names = system.run(["docker", "network", "ls", "--format", "{{.Name}}"], env=commands_environment(),
-                           capture=True, timeout=60).split()
-        listed = system.run(["docker", "network", "inspect", "--format", NETWORK_FORMAT, *names],
-                            env=commands_environment(), capture=True, timeout=60) if names else ""
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
-        return None
-    for line in listed.splitlines():
-        name, project, instance, subnets = (line.split("\t") + ["", "", ""])[:4]
-        if subnet in subnets.split():
-            return name, ("the Compose project " + project if project else
-                          "TensorQuay for " + instance if instance else "")
-    return None
 
 
 def default_install_dir():
@@ -443,6 +338,12 @@ class Installer:
                 return check(self.io.secret(prompt))
             except Refused as refused:
                 self.io.say(str(refused))
+
+    def starts_said(self):
+        """The two starts, as a preview says them."""
+        return "{}, then, once it is ready, {}".format(
+            self.printed(*FIRST_START, "up", "-d", "--no-build", "--wait"),
+            self.printed("up", "-d", "--no-build", "--wait"))
 
     def compose(self, *more):
         return ["docker", "compose", "--env-file", str(self.compose_env), "-f", "deploy/compose/docker.yml", *more]
@@ -643,8 +544,7 @@ class Installer:
         if args.dry_run:
             self.io.say("Would write in {}: install.key, secrets.toml, models.toml, gateway.toml, compose.env and "
                         "storage/.".format(self.install_dir))
-            self.io.say("Would run: " + shlex.join(self.pull_command()) + ", "
-                        + self.printed("up", "-d", "--no-build", "--wait") + ".")
+            self.io.say("Would run: " + shlex.join(self.pull_command()) + ", " + self.starts_said() + ".")
             if args.microvms:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
@@ -699,8 +599,8 @@ class Installer:
             if name == "TQA_MODEL_BASE_URL":
                 self.model_url = value
         if self.args.dry_run:
-            self.io.say("Would run: " + self.printed("up", "-d", "--no-build", "--wait")
-                        + (", the test model" if self.fake else "") + ", then create the administrator.")
+            self.io.say("Would run: " + self.starts_said() + (", the test model" if self.fake else "")
+                        + ", then create the administrator.")
             return 0
         return self.start(self.images_written())
 
@@ -770,6 +670,25 @@ class Installer:
                     "offer it as its Workstation environment. Before the first task, check it in Settings › "
                     "Environments (the install guide's \"Which image an environment runs\").".format(found[:19]))
 
+    def compose_up(self, name, files, started, migrations=None):
+        """One of the two starts (the first with the first start's file, D2), each with the same bound and the words of
+        what stopped it; the first also says how far the migrations are (the second finds them done)."""
+        try:
+            self.step(name, self.compose(*files, "up", "-d", "--no-build", "--wait"), 900, watch=migrations)
+        except StepFailed as failed:
+            elapsed = time.monotonic() - started
+            said = gateway_says(self.system, self.compose, elapsed, self.secrets_env, self.extra)
+            if FULL_WORDS not in said and install_progress.postgres_full(
+                    self.system, self.compose, str(engine_time(self.system, elapsed)), commands_environment()):
+                said += "\nPostgreSQL says " + FULL_WORDS
+            if "\nThe gateway says: " + POOL_CLASH in said:
+                # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
+                # folder would meet the first one's database volume, and its storage belongs to the gateway's user.
+                said += "\n" + POOL_HELP.format(self.install_dir)
+            if "\nThe gateway says: " + MIGRATIONS_CUT in said:
+                raise MigrationsCut(str(failed) + said) from None
+            raise StepFailed(str(failed) + said) from None
+
     def start(self, images):
         if not images["TQA_RUNTIME_IMAGE"].startswith("sha256:"):
             self.step("Pulling the runtime image", ["docker", "pull", images["TQA_RUNTIME_IMAGE"]], 3600, pull=True)
@@ -791,21 +710,7 @@ class Installer:
             if count is not None and count != shown[0]:
                 shown[0] = count
                 self.io.say("Updating the database: {} of {}".format(*count))
-        try:
-            self.step("Starting the stack", self.compose("up", "-d", "--no-build", "--wait"), 900, watch=migrations)
-        except StepFailed as failed:
-            elapsed = time.monotonic() - started
-            said = gateway_says(self.system, self.compose, elapsed, self.secrets_env, self.extra)
-            if FULL_WORDS not in said and install_progress.postgres_full(
-                    self.system, self.compose, str(engine_time(self.system, elapsed)), commands_environment()):
-                said += "\nPostgreSQL says " + FULL_WORDS
-            if "\nThe gateway says: " + POOL_CLASH in said:
-                # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
-                # folder would meet the first one's database volume, and its storage belongs to the gateway's user.
-                said += "\n" + POOL_HELP.format(self.install_dir)
-            if "\nThe gateway says: " + MIGRATIONS_CUT in said:
-                raise MigrationsCut(str(failed) + said) from None
-            raise StepFailed(str(failed) + said) from None
+        self.compose_up("Starting the stack", FIRST_START, started, migrations)
         if self.fake:
             self.start_test_model()
         base = "http://127.0.0.1:{}".format(self.address.port)
@@ -827,6 +732,17 @@ class Installer:
         if self.address.https:
             self.io.say("Behind your TLS proxy, send {} to http://127.0.0.1:{} and pass the Host and Origin headers "
                         "through.".format(self.address.origin, self.address.port))
+        # Ready: the guide's own start, without the first start's file, gives the database and the gateway their
+        # restart policy (D2). Compose recreates the two, migrations done, before anyone uses the installation; a
+        # failure here leaves the installation unfinished, and a rerun does it again.
+        self.compose_up("Keeping the stack running by itself", [], started)
+        waited = 0
+        while not self.ready(base):
+            if waited >= READY_SECONDS:
+                raise StepFailed("The gateway didn't answer ready within 3 minutes. Its log: {}".format(
+                    self.printed("logs", "gateway")))
+            self.system.sleep(2)
+            waited += 2
         # Finished: what is left is exactly step 2's files, as an installation made by hand.
         self.unfinished.unlink(missing_ok=True)
         self.ready_for_use = True
