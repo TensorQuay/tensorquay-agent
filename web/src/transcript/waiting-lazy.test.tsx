@@ -1,0 +1,111 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Composer } from "./Composer";
+
+/** The task page's entries: what its first load is built from. */
+const ENTRIES = [
+  "src/app/layout.tsx",
+  "src/app/(app)/layout.tsx",
+  "src/app/(app)/c/[id]/page.tsx",
+];
+
+/** A file's static imports (`import ... from`, `export ... from`, `import "..."`), never `import()`. */
+function staticImports(file: string): string[] {
+  const source = readFileSync(file, "utf8");
+  const found = [
+    ...source.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s+"([^"]+)"/gm),
+    ...source.matchAll(/^\s*import\s+"([^"]+)"/gm),
+  ];
+  return found
+    .filter((match) => !/^\s*import\s+type\s/.test(match[0]))
+    .map((match) => match[1] as string)
+    .filter((path) => path.startsWith("."));
+}
+
+function resolved(from: string, path: string): string | null {
+  const base = normalize(join(dirname(from), path));
+  for (const candidate of [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, "index.ts"),
+    join(base, "index.tsx"),
+  ])
+    if (/\.(tsx?|json)$/.test(candidate) && existsSync(candidate))
+      return candidate;
+  return null;
+}
+
+/** Every source file the task page's first load reaches by static imports. */
+function firstLoad(): Set<string> {
+  const seen = new Set<string>();
+  const next = [...ENTRIES];
+  while (next.length > 0) {
+    const file = next.pop() as string;
+    if (seen.has(file) || file.endsWith(".json")) continue;
+    seen.add(file);
+    for (const path of staticImports(file)) {
+      const target = resolved(file, path);
+      if (target) next.push(target);
+    }
+  }
+  return seen;
+}
+
+// The task page's first scripts (WEB-U-014/015): the waiting block (B1, WEB-U-645 to 650) and its words load only
+// when something can wait: a run that works, or a message held. Every other task page never loads them.
+describe("WEB-U-681 the waiting block is not part of the task page's first load", () => {
+  it("is reached from the task page only through import()", () => {
+    const reached = firstLoad();
+    expect(
+      reached.has("src/transcript/Composer.tsx"),
+      "the walk reaches the composer",
+    ).toBe(true);
+    expect(reached.has("src/transcript/WaitingBlock.tsx")).toBe(false);
+    expect(reached.has("src/transcript/waiting-catalogue.ts")).toBe(false);
+  });
+
+  it("keeps its own words out of the core catalogue", () => {
+    const core = JSON.parse(
+      readFileSync("src/i18n/generated/en.core.json", "utf8"),
+    ) as { messages: Record<string, string> };
+    for (const key of [
+      "composer.waitingTitle",
+      "composer.waitingGoes",
+      "composer.waitingGoesHandBack",
+      "composer.heldList",
+      "composer.waitingFrom",
+      "composer.editWaiting",
+      "composer.editingWaiting",
+      "composer.removeWaiting",
+    ])
+      expect(core.messages, key).not.toHaveProperty([key]);
+  });
+
+  it("is asked for once the task's run works, so it shows at once when the person sends", async () => {
+    // Named at run time, so this file runs where the loader doesn't exist yet (its red commit).
+    const loader = "./waiting-loader";
+    const { waitingRequested } = (await import(/* @vite-ignore */ loader)) as {
+      waitingRequested: () => boolean;
+    };
+    const props = {
+      sandbox: "ready" as const,
+      sending: false,
+      cancelling: false,
+      onSend: () => Promise.resolve(true),
+      onStop: () => Promise.resolve(),
+    };
+    const { rerender } = render(
+      <Composer {...props} run={{ id: null, status: "idle" }} />,
+    );
+    expect(waitingRequested(), "an idle task without a waiting message").toBe(
+      false,
+    );
+    rerender(<Composer {...props} run={{ id: "r-1", status: "running" }} />);
+    expect(waitingRequested(), "a running task").toBe(true);
+  });
+});
