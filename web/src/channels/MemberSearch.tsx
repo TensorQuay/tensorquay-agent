@@ -3,12 +3,13 @@
 import "./catalogue";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { RelativeTime } from "../conversations/RelativeTime";
 import { taskTitle } from "../conversations/task-title";
 import { useT } from "../i18n/I18nProvider";
 import { Icon } from "../ui/Icon";
+import { useHandOn } from "../ui/use-hand-on";
 
 import type { ChannelsApi, OwnTask } from "./contract";
 
@@ -218,15 +219,11 @@ export function MemberSearch({
   const chip = (name: string, onRemove: () => void, key: string) => (
     <li key={key} className="member-chip" aria-label={name}>
       {name}
-      <button
-        type="button"
-        className="member-chip-remove"
-        aria-label={t("channels.removeName", { name })}
+      <MemberRemove
+        label={t("channels.removeName", { name })}
         disabled={disabled}
         onClick={onRemove}
-      >
-        <Icon glyph={X} />
-      </button>
+      />
     </li>
   );
   return (
@@ -278,5 +275,35 @@ export function MemberSearch({
         }
       />
     </div>
+  );
+}
+
+/** The search box beside the chips, which takes the focus once no × is left (WEB-U-594). */
+const searchBox = (node: Element) =>
+  node.closest(".member-search")?.querySelector<HTMLInputElement>("input");
+
+/** A chosen member's ×: the chip goes with it, and the focus goes on (WEB-U-594). */
+function MemberRemove({
+  label,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const own = useRef<HTMLButtonElement>(null);
+  useHandOn(own, { list: ".member-chips", fallback: searchBox });
+  return (
+    <button
+      ref={own}
+      type="button"
+      className="member-chip-remove"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon glyph={X} />
+    </button>
   );
 }

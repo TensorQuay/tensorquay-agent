@@ -2,10 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { Workspace } from "../protocol/generated/api";
 import { profile } from "../test/profiles";
 import { addFromPlus, openChoices } from "../test/start-choices";
 import { templates } from "../test/templates";
-import { fakeGateway, me, problem, task } from "../test/workspaces";
+import { fakeGateway, me, problem, task, workspace } from "../test/workspaces";
+import { carriedFocusKey } from "../transcript/carried-focus";
 
 import { NewConversation } from "./NewConversation";
 
@@ -56,14 +58,16 @@ const created = task(
 );
 
 function start(
-  create: () => Response = () => Response.json(created, { status: 201 }),
+  create: () => Response | Promise<Response> = () =>
+    Response.json(created, { status: 201 }),
   session: () => Response | Promise<Response> = () => Response.json(me),
+  workspaces: Workspace[] = [],
 ) {
   const gateway = fakeGateway({
     "GET /api/v1/auth/me": session,
     "GET /api/v1/models": () => Response.json(models),
     "GET /api/v1/templates": () => Response.json(templates),
-    "GET /api/v1/workspaces": () => Response.json({ items: [] }),
+    "GET /api/v1/workspaces": () => Response.json({ items: workspaces }),
     "GET /api/v1/profiles": () =>
       Response.json({ items: [notes, team, legacy] }),
     "POST /api/v1/conversations": create,
@@ -87,7 +91,7 @@ function start(
       <NewConversation />
     </QueryClientProvider>,
   );
-  return gateway;
+  return Object.assign(gateway, { cache });
 }
 async function choose(name: RegExp) {
   // "+" adds the profile chip, its picker open at once (the UI standard's composer).
@@ -191,5 +195,224 @@ describe("WEB-U-196 New task asks for its choices without waiting for the sessio
         ]),
       ),
     );
+  });
+});
+
+// TEST: WEB-U-587
+// WEB-U-587 (decided on 15 Dec 2026, WEB-U-273's rule): while New task's first message is on its way, its workspace and
+// profile chips are unavailable but keep the keyboard's focus: aria-disabled, never natively disabled.
+describe("WEB-U-587 New task's chips while the first message is sent", () => {
+  it.each([
+    ["Agent profile…", /^Agent:/, /Notes only/],
+    ["Workspace…", /^Workspace:/, /Pipeline notes/],
+  ] as const)(
+    "the %s chip keeps the focus, aria-disabled",
+    async (item, name, choice) => {
+      // The task is still being made: the first message stays on its way.
+      start(() => new Promise<Response>(() => {}), undefined, [
+        workspace({ name: "Pipeline notes" }),
+      ]);
+      await addFromPlus(item);
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: choice }),
+      );
+      const chip = await screen.findByRole("button", { name });
+      fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+        target: { value: "Summarise the notes" },
+      });
+      chip.focus();
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() =>
+        expect(chip).toHaveAttribute("aria-disabled", "true"),
+      );
+      expect(chip).toHaveFocus();
+      expect(chip).toHaveProperty("disabled", false);
+    },
+  );
+});
+
+// TEST: WEB-U-589
+// WEB-U-589 (decided on 15 Dec 2026, WEB-U-273's rule): New task's workspace or profile chip removed with its X while the
+// X has the focus takes the X away; the other chip's X takes the focus, or the message box when no chip is left, never
+// the page. A focus elsewhere stays, and on a touch screen the box isn't focused (its keyboard would open).
+describe("WEB-U-589 removing a New task chip hands the focus on", () => {
+  const removeWorkspace = { name: /^Remove workspace Pipeline notes/ };
+  const removeProfile = { name: /^Remove agent profile Notes only/ };
+  async function chips(both: boolean) {
+    start(undefined, undefined, [workspace({ name: "Pipeline notes" })]);
+    await addFromPlus("Workspace…");
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Pipeline notes/ }),
+    );
+    if (both) await choose(/Notes only/);
+    return screen.findByRole("button", removeWorkspace);
+  }
+  const box = () => screen.getByRole("textbox", { name: "Message" });
+
+  it("gives the other chip's X the focus", async () => {
+    const x = await chips(true);
+    x.focus();
+    fireEvent.click(x);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", removeWorkspace)).toBeNull(),
+    );
+    expect(screen.getByRole("button", removeProfile)).toHaveFocus();
+    // And the last one, to the box.
+    fireEvent.click(screen.getByRole("button", removeProfile));
+    await waitFor(() => expect(box()).toHaveFocus());
+  });
+
+  it("gives the box the focus when no chip is left", async () => {
+    const x = await chips(false);
+    x.focus();
+    fireEvent.click(x);
+    await waitFor(() => expect(box()).toHaveFocus());
+  });
+
+  it("leaves a focus that is elsewhere", async () => {
+    const x = await chips(false);
+    const add = screen.getByRole("button", { name: "Add" });
+    add.focus();
+    fireEvent.click(x);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", removeWorkspace)).toBeNull(),
+    );
+    expect(add).toHaveFocus();
+  });
+
+  it("doesn't focus the box on a touch screen", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(pointer: coarse)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    const x = await chips(false);
+    x.focus();
+    fireEvent.click(x);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", removeWorkspace)).toBeNull(),
+    );
+    expect(box()).not.toHaveFocus();
+  });
+});
+
+// TEST: WEB-U-591
+// WEB-U-591 (decided on 15 Dec 2026, WEB-U-273's rule): New task's first message failed; its Retry pressed from the
+// keyboard goes once the retry starts, and the message box takes the focus, in its kept form while the message is sent,
+// not the page. A focus elsewhere stays, and on a touch screen the box isn't focused.
+describe("WEB-U-591 New task's Retry that goes hands the focus to the box", () => {
+  async function retried(focus?: () => HTMLElement, succeeds = false) {
+    let tries = 0;
+    const page = start(() => {
+      tries++;
+      // The first try fails; the retry stays on its way, or is made.
+      return tries === 1
+        ? problem(500, "internal")
+        : succeeds
+          ? Response.json(created, { status: 201 })
+          : new Promise<Response>(() => {});
+    });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message" }), {
+      target: { value: "Summarise the notes" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const retry = await screen.findByRole("button", { name: "Retry message" });
+    const focused = focus?.() ?? retry;
+    focused.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retry message" }),
+      ).toBeNull(),
+    );
+    return Object.assign(focused, { page });
+  }
+  const box = () => screen.getByRole("textbox", { name: "Message" });
+
+  it("gives the box the focus while the retry is sent", async () => {
+    await retried();
+    await waitFor(() => expect(box()).toHaveFocus());
+    expect(box()).not.toBeDisabled();
+  });
+
+  it("carries the focus on to the task page when the retry is made", async () => {
+    const { page } = await retried(undefined, true);
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(page.cache.getQueryData(carriedFocusKey(created.id))).toEqual(
+      expect.any(Number),
+    );
+  });
+
+  it("carries nothing when the box took the focus only after the Retry was pressed elsewhere", async () => {
+    let made: (response: Response) => void = () => {};
+    let tries = 0;
+    const page = start(() => {
+      tries++;
+      return tries === 1
+        ? problem(500, "internal")
+        : new Promise<Response>((resolve) => {
+            made = resolve;
+          });
+    });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message" }), {
+      target: { value: "Summarise the notes" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const retry = await screen.findByRole("button", { name: "Retry message" });
+    screen.getByRole("button", { name: "Add" }).focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(tries).toBe(2));
+    // The person goes to the box while the retry is on its way.
+    screen.getByRole("textbox", { name: "Message" }).focus();
+    made(Response.json(created, { status: 201 }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(
+      page.cache.getQueryData(carriedFocusKey(created.id)),
+    ).toBeUndefined();
+  });
+
+  it("carries nothing when the focus was elsewhere", async () => {
+    const { page } = await retried(
+      () => screen.getByRole("button", { name: "Add" }),
+      true,
+    );
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(
+      page.cache.getQueryData(carriedFocusKey(created.id)),
+    ).toBeUndefined();
+  });
+
+  it("leaves a focus that is elsewhere", async () => {
+    const add = await retried(() =>
+      screen.getByRole("button", { name: "Add" }),
+    );
+    expect(add).toHaveFocus();
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("doesn't focus the box on a touch screen", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(pointer: coarse)",
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    await retried();
+    expect(box()).not.toHaveFocus();
   });
 });

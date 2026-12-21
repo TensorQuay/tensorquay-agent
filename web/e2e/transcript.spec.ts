@@ -194,9 +194,12 @@ test("WEB-U-014/WEB-U-015 follows a long Markdown stream and copies code on HTTP
     scriptBytes,
     // 18 KiB under the budget since 18.0 (WEB-U-472, WEB-U-473); 16 KiB since 18.5, whose watchers and task messages
     // every task page needs at once (a wake's or a task's message, its origin in the waiting list and the transcript,
-    // a watcher's notices: 1.3 KB once their bar loads only with a watcher). Still 6 KiB more than WEB-U-014's 10 KiB.
-    "Conversation JavaScript must retain at least 16 KiB of headroom",
-  ).toBeLessThanOrEqual(234 * 1024);
+    // a watcher's notices: 1.3 KB once their bar loads only with a watcher). 14 KiB since 18.6, whose focus kept when a
+    // row, a file or a notification goes is on every page (1.3 KB, WEB-U-586 to 601), with the note for a page that
+    // never went live and the task's Thinking level; messages waiting for the agent load once a run starts. Still
+    // 4 KiB more than WEB-U-014's 10 KiB.
+    "Conversation JavaScript must retain at least 14 KiB of headroom",
+  ).toBeLessThanOrEqual(236 * 1024);
   await expect(
     page.getByText("End of streamed answer.", { exact: true }),
   ).toBeInViewport();

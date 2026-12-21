@@ -516,6 +516,18 @@ describe("WEB-U-273 a focused chip that goes hands the focus to the box", () => 
     expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
   });
+
+  // TEST: WEB-U-588
+  it("WEB-U-588 gives the box the focus when the person removes the last chip", () => {
+    const { rerender } = render(
+      <Composer {...defaults} attachments={files([chip])} />,
+    );
+    const remove = screen.getByRole("button", { name: /notes\.txt/ });
+    remove.focus();
+    fireEvent.click(remove);
+    rerender(<Composer {...defaults} attachments={files([])} />);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
 });
 
 // WEB-U-273: Stop pressed with the keyboard became natively disabled while the stop was sent, then an empty Send, so
