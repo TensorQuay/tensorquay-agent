@@ -34,7 +34,9 @@ What already exists:
 3. **The gateway sends the task's level in the place of the route's default.** The route snapshot in `session.config`
    and `session.update` carries the task's level as `reasoning.default` when the route allows it. Each fallback route
    gets the same level when it allows it, and its own default otherwise. The runtime and the protocol don't change,
-   and a runtime from an earlier release applies the level too.
+   and a runtime from an earlier release applies the level too. The gateway's own short call that names a new task
+   (its title, recorded as `title` usage) keeps the route's default: it isn't the agent's work, and a higher level
+   would only cost more for a few words and risk running out of its small output allowance.
 4. **Changing the model keeps the level when the new route allows it.** Otherwise the task goes back to the new route's
    default, and the answer says so (`reasoning_level` is empty), so the page can tell the person.
 5. **The administrator's settings stay the limit.** If a route stops allowing a task's level, the gateway clears the
