@@ -162,7 +162,7 @@ function Choices({
     });
     if (!result.ok) return false;
     const line = resetLine(body, result.value);
-    setReset(line && { task: conversation.id, text: line });
+    setReset(line ? { task: conversation.id, text: line } : null);
     keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
