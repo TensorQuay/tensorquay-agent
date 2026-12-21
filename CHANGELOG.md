@@ -16,6 +16,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
+  moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
+  pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
 - **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
   used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
   when it came, "At step 80 of 100: the step limit is near", in every language.
