@@ -453,6 +453,7 @@ impl SandboxManager {
         slot: &Slot,
         lifecycle: i64,
     ) -> Result<(), GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
         let Some((rows, frame)) = self.claim_turn(id).await? else {
             return Ok(());
         };
@@ -466,16 +467,8 @@ impl SandboxManager {
             at: Instant::now(),
             delivery,
         });
-        // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
-        crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame).await;
-        crate::files::changes::before_delivery(&self.services, &self.config, id, &frame).await;
-        // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
-        if let Some(turn) = slot.turns.lock().turn.as_mut() {
-            turn.at = Instant::now();
-        }
         // A channel's wake in this turn is the one its run is charged to (ADR-0014's amendment of 20 Nov 2026, A5):
         // marked before the hand-over, since the run may start before anything after it, and unmarked if it fails.
-        let conversation = crate::conversations::uuid(id)?;
         let wakes = matches!(
             &frame,
             ClientFrame::UserMessage {
@@ -483,20 +476,35 @@ impl SandboxManager {
                 ..
             }
         );
-        if wakes {
-            self.mark_handed(conversation, &keys, true).await?;
-        }
-        let delivered = self.bounded(self.services.links.deliver(id, frame)).await;
-        let status = if delivered.is_ok() {
+        let handed = self
+            .while_sending(&keys, &users, async {
+                // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
+                crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame)
+                    .await;
+                crate::files::changes::before_delivery(&self.services, &self.config, id, &frame)
+                    .await;
+                // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
+                if let Some(turn) = slot.turns.lock().turn.as_mut() {
+                    turn.at = Instant::now();
+                }
+                if wakes {
+                    self.mark_handed(conversation, &keys, true).await?;
+                }
+                self.bounded(self.services.links.deliver(id, frame)).await
+            })
+            .await;
+        let status = if handed.is_ok() {
             "delivered"
         } else {
             "queued"
         };
-        if delivered.is_err() {
+        // Unmarked (harmless for a wake whose mark failed) before the outcome is written, which happens either way.
+        let mut unmarked = Ok(());
+        if handed.is_err() {
             slot.turns.lock().turn = None;
             self.drop_host_keys(delivery).await;
             if wakes {
-                self.mark_handed(conversation, &keys, false).await?;
+                unmarked = self.mark_handed(conversation, &keys, false).await;
             }
         }
         if let Err(error) = self.write_outcome(&keys, &users, status).await {
@@ -505,13 +513,47 @@ impl SandboxManager {
             slot.turns.lock().unrecorded = Some((rows, status));
             return Err(error);
         }
-        delivered?;
+        unmarked?;
+        handed?;
         // Only a turn that waited is news to the clients (an ordinary message to an idle task isn't).
         if rows.iter().any(|row| row.held) {
             let sent = rows.iter().map(|row| row.ordinal.to_string()).collect();
             self.notify_queue(id, Some(sent)).await;
         }
         Ok(())
+    }
+
+    /// Runs a hand-over's `work`, marking its rows as still being sent every `io_timeout` meanwhile: being sent counts as
+    /// in flight for 3 x `io_timeout` from the last write (`lease::turn_in_flight`), and copying kept uploads in and the
+    /// snapshot have no bound of their own that short. A failed mark is logged; the hand-over goes on.
+    async fn while_sending<T>(
+        &self,
+        keys: &[String],
+        users: &[uuid::Uuid],
+        work: impl std::future::Future<Output = T>,
+    ) -> T {
+        let every = self.config.io_timeout();
+        let marks = async {
+            let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+            loop {
+                ticks.tick().await;
+                let marked = self.bounded(async {
+                    sqlx::query!("UPDATE idempotency SET updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users)
+                        .execute(&self.services.pool).await?;
+                    Ok(())
+                }).await;
+                if let Err(error) = marked {
+                    tracing::warn!(
+                        code = error.code(),
+                        "a hand-over in progress wasn't marked as still being sent"
+                    );
+                }
+            }
+        };
+        tokio::select! {
+            done = work => done,
+            () = marks => unreachable!("the marks go on until the hand-over ends"),
+        }
     }
 
     /// Records a hand-over's outcome on its rows still being sent.
