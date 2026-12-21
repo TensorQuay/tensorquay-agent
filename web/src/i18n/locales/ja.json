@@ -3171,6 +3171,9 @@
     "health.openSandboxes": "サンドボックスを開く",
     "health.hours": "{count, plural, other {# 時間}}",
     "health.minutes": "{count, plural, other {# 分}}",
-    "screen.noticeSandboxStopped": "管理者がこのタスクのサンドボックスを停止しました。メッセージを送ると再起動します。"
+    "screen.noticeSandboxStopped": "管理者がこのタスクのサンドボックスを停止しました。メッセージを送ると再起動します。",
+    "page.notLive": "このページの読み込みが完了しませんでした。",
+    "page.notLiveReload": "ページを再読み込み。",
+    "page.notLiveNewTab": "それでも読み込めない場合は、このタブを閉じて、もう一度アドレスを開いてください。"
   }
 }

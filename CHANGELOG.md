@@ -7,6 +7,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A page whose files didn't all arrive says so, with a reload (WEB-U-643, WEB-E2E-195).** When one of a page's
+  files didn't arrive while it loaded, for example when the connection dropped for a moment, its button could stay
+  greyed out without saying why: Sign in on the sign-in page, Create administrator on the setup page. Now, after 10
+  seconds, the page says "This page didn't finish loading." in your language, with a link that reloads it, and that
+  if it still doesn't load you should close the tab and open the address again, as Safari can keep a lost file for
+  the tab. The note goes away if the page finishes loading after all.
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
+import { LIVE_SCRIPT } from "../shell/live-script";
 import { SIDEBAR_SCRIPT } from "../shell/sidebar";
 import { SkipLink } from "../shell/SkipLink";
 import { THEME_SCRIPT } from "../shell/theme";
@@ -32,6 +33,8 @@ export default async function RootLayout({
       <head>
         <script nonce={nonce}>{THEME_SCRIPT}</script>
         <script nonce={nonce}>{SIDEBAR_SCRIPT}</script>
+        {/* Says so when the page never goes live, whatever script file is missing (WEB-U-643). */}
+        <script nonce={nonce}>{LIVE_SCRIPT}</script>
       </head>
       <body>
         <Providers>

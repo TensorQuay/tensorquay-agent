@@ -1688,3 +1688,28 @@ textarea.form-control {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* WEB-U-643: the layout's inline script shows this when a control never went live (a script file never arrived). It
+   must read well with no other script and before the person's language loads, so it is plain: a line and a link. */
+.page-not-live {
+  position: fixed;
+  inset-block-start: var(--space-4);
+  inset-inline: var(--space-4);
+  z-index: 40;
+  max-inline-size: var(--measure);
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--elevation);
+  font-family: var(--font-ui);
+}
+.page-not-live p {
+  margin: 0;
+}
+.page-not-live a {
+  color: var(--accent);
+  text-decoration: underline;
+}

@@ -407,3 +407,26 @@ describe("WEB-U-548 the sign-in and setup forms wait until the page is ready", (
     },
   );
 });
+
+// WEB-U-643 (18.6.0): the layout's inline script finds a page that never went live by this mark on its waiting control.
+describe("WEB-U-643 the sign-in and setup forms mark their waiting button", () => {
+  it.each(["login", "setup"] as const)(
+    "%s: the first HTML's submit carries data-awaits-live; the live page's doesn't",
+    async (mode) => {
+      const { renderToString } = await import("react-dom/server");
+      const html = renderToString(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthForm mode={mode} />
+        </QueryClientProvider>,
+      );
+      const submit = /<button[^>]*type="submit"[^>]*>/.exec(html)?.[0] ?? "";
+      expect(submit).toMatch(/\sdata-awaits-live=""/);
+      page(mode);
+      const button = screen.getByRole("button", {
+        name: mode === "login" ? "Sign in" : "Create administrator",
+      });
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(button).not.toHaveAttribute("data-awaits-live");
+    },
+  );
+});

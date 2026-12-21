@@ -3164,6 +3164,9 @@
     "health.sandboxesWhat": "{count, plural, one {# {kind, select, containers {contenedor} networks {red} other {volumen}}} other {# {kind, select, containers {contenedores} networks {redes} other {volúmenes}}}}",
     "health.sandboxesNoVolumes": "Los volúmenes no se cuentan: los espacios de trabajo son carpetas en el host, no volúmenes.",
     "health.openSandboxes": "Abrir Sandboxes",
-    "screen.noticeSandboxStopped": "Un administrador detuvo el sandbox de esta tarea. Se inicia de nuevo cuando envías un mensaje."
+    "screen.noticeSandboxStopped": "Un administrador detuvo el sandbox de esta tarea. Se inicia de nuevo cuando envías un mensaje.",
+    "page.notLive": "Esta página no terminó de cargarse.",
+    "page.notLiveReload": "Recargar la página.",
+    "page.notLiveNewTab": "Si sigue sin cargarse, cierra esta pestaña y vuelve a abrir la dirección."
   }
 }
