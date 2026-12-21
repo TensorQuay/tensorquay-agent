@@ -7,6 +7,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
+  reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
+  asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The
+  check now asks the model to reply with what the tool returned, as a task's instructions ask for an answer, and the
+  model passes. A model that still answers with nothing fails the check, as its tasks would.
 - **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
   moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
   pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.

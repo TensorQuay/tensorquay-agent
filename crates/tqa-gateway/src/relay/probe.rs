@@ -731,7 +731,9 @@ fn message(role: Role, text: &str) -> Message {
 }
 
 /// The fixed probe conversation; nothing in it comes from a user or a workspace. The stacks' fake model recognises it
-/// by these strings and the tool names (tqa-testkit `standalone/route_check.rs`, TK-U-037): change both together.
+/// by these strings and the tool names (tqa-testkit `standalone/route_check.rs`, TK-U-037): change both together. The
+/// user asks for a reply after the tool's result, as a task's instructions do: a model asked only to call the tool may
+/// end with an empty answer, and the round trip needs text (GW-U-303).
 fn first_request(route: &Route, nonce: &str) -> CompletionRequest {
     let tools = if route.native_tools {
         vec![ToolSpec {
@@ -749,7 +751,10 @@ fn first_request(route: &Route, nonce: &str) -> CompletionRequest {
                 Role::System,
                 "You are a connectivity test. Call the tool exactly once.",
             ),
-            message(Role::User, &format!("Call {TOOL} with value {nonce}.")),
+            message(
+                Role::User,
+                &format!("Call {TOOL} with value {nonce}, then reply with what it returned."),
+            ),
         ],
         tools,
         max_output: Some(output_tokens(route)),
