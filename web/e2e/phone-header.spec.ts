@@ -1,0 +1,549 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import { settled } from "./motion";
+import { createConversation, signIn } from "./session";
+import { expect, resetFront, test, type Page } from "./test";
+
+// WEB-E2E-192: a task's header on a phone has two rows in every language and every state: menu, title, state, folder
+// and "…", then model, environment and a desktop task's Screen. What is too long for it is said in the page.
+const LANGUAGES = [
+  "en",
+  "es",
+  "fr",
+  "ja",
+  "ko",
+  "ms",
+  "ta",
+  "th",
+  "vi",
+  "zh-Hans",
+] as const;
+type Language = (typeof LANGUAGES)[number];
+const WIDTHS = [320, 390, 768] as const;
+
+const copy = (language: Language) =>
+  (
+    JSON.parse(readFileSync(`src/i18n/locales/${language}.json`, "utf8")) as {
+      messages: Record<string, string>;
+    }
+  ).messages;
+
+/** The longest run of plain words in a message, so a sentence is found whatever its numbers are. */
+function words(language: Language, key: string): string {
+  const message = copy(language)[key];
+  if (!message) throw new Error(`${key} is missing in ${language}`);
+  const pieces = [""];
+  let depth = 0;
+  for (const letter of message) {
+    if (letter === "{" && depth++ === 0) pieces.push("");
+    if (depth === 0) pieces[pieces.length - 1] += letter;
+    if (letter === "}") depth--;
+  }
+  const longest = pieces
+    .map((piece) => piece.replace(/^[\s·;,.:]+|[\s·;,.:]+$/g, ""))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!longest) throw new Error(`${key} has no words in ${language}`);
+  return longest;
+}
+
+async function capture(page: Page, name: string) {
+  const directory = process.env.TQA_WEB_EVIDENCE_DIR;
+  if (!directory) return;
+  await settled(page);
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `phone-header-${name}.png`) });
+}
+
+/** The page in `language`, read again: a stored state is there as before. */
+async function open(page: Page, url: string, language: Language) {
+  await page.evaluate(
+    (code) => localStorage.setItem("tensorquay-language", code),
+    language,
+  );
+  await page.goto(url);
+  await expect(page.locator("html")).toHaveAttribute("lang", language);
+  // Named once their lists have come: the widths are the final ones.
+  await expect(
+    page.locator(".conversation-bar .header-choices .picker-button"),
+  ).toHaveCount(2);
+  await page.waitForLoadState("domcontentloaded");
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** The header as a person sees it: each part's box, the rows they make, and the state's word. */
+function header(page: Page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".conversation-bar")!;
+    const all = (selector: string) => [
+      ...bar.querySelectorAll<HTMLElement>(selector),
+    ];
+    const box = (element: HTMLElement | undefined) => {
+      if (!element) return null;
+      const { left, right, top, bottom, width } =
+        element.getBoundingClientRect();
+      return { left, right, width, middle: (top + bottom) / 2 };
+    };
+    const toggles = all(".files-toggle");
+    const state = all('.conversation-status > [role="group"]')[0];
+    const title = all("h1")[0];
+    const names = all(".header-choices .picker-name").filter(
+      (name) => name.offsetParent !== null,
+    );
+    const parts = {
+      menu: box(all(".conversation-bar-main > button")[0]),
+      title: box(title),
+      state: box(state),
+      folder: box(toggles.at(-1)),
+      more: box(
+        all('button[aria-haspopup="menu"]')
+          .filter((button) => !button.closest(".header-choices"))
+          .at(-1),
+      ),
+      model: box(all(".header-choices .picker-button")[0]),
+      environment: box(all(".header-choices .picker-button")[1]),
+      ...(toggles.length > 1 ? { screen: box(toggles[0]) } : {}),
+    };
+    return {
+      parts,
+      stateCut: state ? state.scrollWidth > state.clientWidth + 1 : false,
+      namesCut: names.some((name) => name.scrollWidth > name.clientWidth + 1),
+      sideways: document.documentElement.scrollWidth - innerWidth,
+      width: innerWidth,
+    };
+  });
+}
+
+/**
+ * What is wrong with the header, in words; nothing when it is right. `whole`: a state whose word is never cut, where the
+ * title gives way completely if it must. `tall`: text at 200 %, where rows may be added but nothing may be lost.
+ */
+async function faults(
+  page: Page,
+  { whole = false, tall = false }: { whole?: boolean; tall?: boolean } = {},
+): Promise<string[]> {
+  const { parts, stateCut, namesCut, sideways, width } = await header(page);
+  const found: string[] = [];
+  const top = ["menu", "title", "state", "folder", "more"];
+  const gone = (name: string) => whole && name === "title";
+  const shown = Object.entries(parts).flatMap(([name, box]) => {
+    if (!box) {
+      found.push(`${name} is missing`);
+      return [];
+    }
+    // "Ready" and "Done" may be off the screen (1 px), and the title may give way to a word that is never cut.
+    if (box.width <= 1) {
+      if (name !== "state" && !gone(name)) found.push(`${name} has no width`);
+      return [];
+    }
+    if (box.left < -1 || box.right > width + 1)
+      found.push(`${name} leaves the screen`);
+    return [{ name, ...box }];
+  });
+  const rows: (typeof shown)[] = [];
+  for (const part of [...shown].sort((a, b) => a.middle - b.middle)) {
+    const row = rows.at(-1);
+    if (row?.[0] && part.middle - row[0].middle < 14) row.push(part);
+    else rows.push([part]);
+  }
+  if (!tall) {
+    const said = rows.map((row) =>
+      [...row]
+        .sort((a, b) => a.left - b.left)
+        .map(({ name }) => name)
+        .join(" "),
+    );
+    const first = top.filter((name) => shown.some((one) => one.name === name));
+    const second = ["model", "environment", "screen"].filter((name) =>
+      shown.some((one) => one.name === name),
+    );
+    if (width >= 768) {
+      if (rows.length !== 1) found.push(`rows: ${said.join(" / ")}`);
+    } else if (said.join(" / ") !== `${first.join(" ")} / ${second.join(" ")}`)
+      found.push(`rows: ${said.join(" / ")}`);
+    const title = parts.title?.width ?? 0;
+    if (!whole && title < 47) found.push(`title ${Math.round(title)} px`);
+  }
+  for (const row of rows) {
+    const line = [...row].sort((a, b) => a.left - b.left);
+    line.forEach((part, index) => {
+      const next = line[index + 1];
+      if (next && part.right > next.left + 1)
+        found.push(`${part.name} lies over ${next.name}`);
+    });
+  }
+  // At 320 px a running or waiting state may be cut; from 390 px on, and where it says that something is wrong, never.
+  if (stateCut && (whole || width >= 390)) found.push("the state is cut");
+  if (namesCut) found.push("a model's or environment's name is cut");
+  if (sideways > 0) found.push(`the page scrolls ${sideways} px sideways`);
+  return found;
+}
+
+async function send(page: Page, text: string) {
+  const input = page.locator(".composer textarea, form textarea").first();
+  await input.fill(text);
+  await input.press("Enter");
+}
+
+async function fixture(page: Page, url: string, path: string, data = {}) {
+  const id = url.split("/").at(-1);
+  const answer = await page.request.post(
+    `/api/v1/conversations/${id}/_fixture/${path}`,
+    { data },
+  );
+  expect(answer.status()).toBe(200);
+}
+
+async function desktopTask(page: Page): Promise<string> {
+  const made = await page.request.post("/api/v1/conversations", {
+    headers: { "Idempotency-Key": randomUUID() },
+    data: {
+      title: "Workspace review",
+      model_route: "local",
+      template: "desktop",
+    },
+  });
+  expect(made.status()).toBe(201);
+  return `/c/${((await made.json()) as { id: string }).id}`;
+}
+
+/** Each state the gateway keeps, so a reload in another language shows it again. */
+const STATES: {
+  name: string;
+  whole?: boolean;
+  make: (page: Page, url: string) => Promise<void>;
+}[] = [
+  { name: "ready", make: () => Promise.resolve() },
+  { name: "working", make: (page) => send(page, "Wait for cancellation") },
+  {
+    name: "waiting for a slot",
+    make: (page) => send(page, "Wait for a free slot"),
+  },
+  {
+    name: "starting",
+    make: async (page, url) => {
+      await send(page, "Wait for a free slot");
+      await expect(
+        page.locator(".conversation-status .run-mark"),
+      ).toBeVisible();
+      for (let step = 0; step < 3; step++)
+        await fixture(page, url, "admission");
+    },
+  },
+  {
+    name: "stopped",
+    whole: true,
+    make: async (page) => {
+      await send(page, "Wait for cancellation");
+      await page.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(page.getByLabel("Run status")).toContainText("Stopped");
+    },
+  },
+  {
+    name: "failed",
+    whole: true,
+    make: async (page) => {
+      await send(page, "Fail with repeated_failure");
+      await expect(page.getByLabel("Run status")).toContainText("Failed");
+    },
+  },
+];
+
+for (const desktop of [false, true])
+  for (const { name, whole = false, make } of STATES)
+    test(`WEB-E2E-192 the header has two rows on a phone: ${name}${desktop ? ", a desktop task" : ""}`, async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(240_000);
+      await resetFront(request, desktop ? ["desktop"] : []);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await signIn(page);
+      const url = desktop
+        ? await desktopTask(page)
+        : await createConversation(page);
+      await page.goto(url);
+      await make(page, url);
+      // The mark says that the state has come; a state that is over has none.
+      if (["working", "waiting for a slot", "starting"].includes(name))
+        await expect(
+          page.locator(".conversation-status .run-mark"),
+        ).toBeVisible();
+      const wrong: string[] = [];
+      for (const language of LANGUAGES) {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await open(page, url, language);
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 568 });
+          await settled(page);
+          for (const fault of await faults(page, { whole }))
+            wrong.push(`${language} ${width}: ${fault}`);
+        }
+        if (["en", "ta", "fr"].includes(language)) {
+          await page.setViewportSize({ width: 320, height: 568 });
+          await capture(
+            page,
+            `${name.replaceAll(" ", "-")}${desktop ? "-desktop" : ""}-${language}-320`,
+          );
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+
+// The gateway never had these two: they are this page's own, so the width changes under them instead of a reload.
+for (const [name, key] of [
+  ["not sent", "run.notSent"],
+  ["sending", "run.sending"],
+] as const)
+  test(`WEB-E2E-192 the header has two rows on a phone: ${name}`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signIn(page);
+    const url = await createConversation(page);
+    await page.goto(url);
+    await page.route("**/api/v1/conversations/*/messages", (route) =>
+      name === "sending"
+        ? new Promise<void>(() => undefined)
+        : route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: "workspace_busy",
+                message: "Busy.",
+                retryable: true,
+              },
+            },
+          }),
+    );
+    const wrong: string[] = [];
+    for (const language of LANGUAGES) {
+      await open(page, url, language);
+      await send(page, "Hello");
+      const state = page.locator('.conversation-status > [role="group"]');
+      await expect
+        .poll(() =>
+          state.evaluate(
+            (group) => `${group.dataset.short ?? ""} ${group.textContent}`,
+          ),
+        )
+        .toContain(copy(language)[key]);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 568 });
+        await settled(page);
+        for (const fault of await faults(page, { whole: name === "not sent" }))
+          wrong.push(`${language} ${width}: ${fault}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+test("WEB-E2E-192 long names give way to icons, on one row with Screen", async ({
+  page,
+  request,
+}) => {
+  await resetFront(request, ["desktop"]);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await signIn(page);
+  await page.route("**/api/v1/models*", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      body: (await answer.text()).replaceAll(
+        '"Local model"',
+        '"The long name of a large local model"',
+      ),
+    });
+  });
+  const url = await desktopTask(page);
+  await page.goto(url);
+  const model = page.locator(".conversation-bar .picker-button").first();
+  await expect(model).toHaveAccessibleName(/The long name of a large/);
+  await settled(page);
+  expect(await faults(page)).toEqual([]);
+  await expect(model.locator(".picker-icon")).toBeVisible();
+  await expect(model.locator(".picker-name")).toBeHidden();
+  await capture(page, "long-names-320");
+});
+
+/** Where the sentence `key` is in the header, or isn't in the page whole and in sight, in any language and width. */
+async function saidElsewhere(
+  page: Page,
+  url: string,
+  key: string,
+): Promise<string[]> {
+  const wrong: string[] = [];
+  for (const language of LANGUAGES)
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 568 });
+      await open(page, url, language);
+      const sentence = page
+        .locator(".conversation-page > :not(.conversation-bar)")
+        .getByText(words(language, key));
+      // Whole, and in the window without scrolling: a person who waits sees it.
+      const seen = await sentence
+        .first()
+        .waitFor({ state: "visible", timeout: 2_000 })
+        .then(
+          () =>
+            sentence.first().evaluate((element) => {
+              const { left, right, top, bottom } =
+                element.getBoundingClientRect();
+              return (
+                element.scrollWidth <= element.clientWidth + 1 &&
+                left >= 0 &&
+                right <= innerWidth &&
+                top >= 0 &&
+                bottom <= innerHeight
+              );
+            }),
+          () => false,
+        );
+      if (!seen) wrong.push(`${language} ${width}: not in the page`);
+      // Off the screen (1 px) the header may keep it: there it is read aloud, once, as it changes.
+      if (
+        await page
+          .locator(".conversation-bar")
+          .getByText(words(language, key))
+          .evaluateAll((found) =>
+            found.some((each) => each.getBoundingClientRect().width > 1),
+          )
+      )
+        wrong.push(`${language} ${width}: still in the header`);
+    }
+  return wrong;
+}
+
+for (const [name, key] of [
+  ["its place in the queue", "run.freeSlotAhead"],
+  ["that its environment was lost", "run.recoveryIn"],
+] as const)
+  test(`WEB-E2E-192 the page says ${name}, not the header`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+    const url = await createConversation(page);
+    await page.goto(url);
+    if (key === "run.freeSlotAhead") {
+      await send(page, "Wait for a free slot");
+      await expect(
+        page.locator(".conversation-status .run-mark"),
+      ).toBeVisible();
+    } else
+      await fixture(page, url, "recovery", {
+        state: "creating",
+        losses: 2,
+        retry_in_secs: 600,
+      });
+    expect(await saidElsewhere(page, url, key)).toEqual([]);
+  });
+
+// A lead whose run is over while its team still runs: its words are sentences, and the second is twice as long.
+for (const [name, key, reminders] of [
+  ["that its lead has yet to finish", "team.leadWaiting", 0],
+  ["that its lead stopped without finishing", "team.leadUnfinished", 2],
+] as const)
+  test(`WEB-E2E-192 the page says ${name}, not the header`, async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(240_000);
+    await resetFront(request, ["agent-teams"]);
+    await signIn(page);
+    const listed = await page.request.get("/api/v1/conversations?scope=top");
+    const { items } = (await listed.json()) as {
+      items: { id: string; title?: string | null }[];
+    };
+    const lead = items.find((item) => item.title === "Report on Q3");
+    if (!lead) throw new Error("the fake front has no lead");
+    const url = `/c/${encodeURIComponent(lead.id)}`;
+    // The gateway's reminders, which the lead hasn't answered.
+    await page.route("**/team/messages*", async (route) => {
+      const answer = await route.fetch();
+      const body = (await answer.json()) as { items: { seq: number }[] };
+      const last = Math.max(0, ...body.items.map(({ seq }) => seq));
+      // With the first page only: a later read asks for what came after it.
+      const first = !Number(
+        new URL(route.request().url()).searchParams.get("after"),
+      );
+      for (let index = 1; first && index <= reminders; index++)
+        body.items.push({
+          seq: last + index,
+          type: "notice",
+          kind: "lead_unfinished",
+          from: { kind: "gateway" },
+          to: { kind: "lead" },
+          at: "2026-12-16T09:00:00Z",
+          text: "The team still runs.",
+        } as { seq: number });
+      await route.fulfill({ response: answer, json: body });
+    });
+    await page.goto(url);
+    await send(page, "Hello");
+    // It only counts once the lead's run is over and the team has had its word.
+    await expect(
+      page.getByText(words("en", key)).filter({ visible: true }).first(),
+    ).toBeVisible();
+    expect(await saidElsewhere(page, url, key)).toEqual([]);
+    const wrong: string[] = [];
+    for (const language of LANGUAGES)
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 568 });
+        await open(page, url, language);
+        // With two reminders unanswered the word is Stopped, which is never cut.
+        for (const fault of await faults(page, { whole: reminders > 0 }))
+          wrong.push(`${language} ${width}: ${fault}`);
+      }
+    expect(wrong).toEqual([]);
+  });
+
+test("WEB-E2E-192 at twice the text size nothing in the header is lost", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await resetFront(request, ["desktop"]);
+  await signIn(page);
+  const url = await desktopTask(page);
+  await page.goto(url);
+  await send(page, "Wait for cancellation");
+  await expect(page.locator(".conversation-status .run-mark")).toBeVisible();
+  const wrong: string[] = [];
+  for (const language of ["en", "ta", "fr"] as const)
+    for (const width of [320, 390] as const) {
+      await page.setViewportSize({ width, height: 568 });
+      await open(page, url, language);
+      const before = await page
+        .locator(".conversation-bar h1")
+        .evaluate((title) => parseFloat(getComputedStyle(title).fontSize));
+      // The text's sizes are variables in px, which a larger root size doesn't reach: each is doubled, as a browser's
+      // own text zoom does, and the boxes stay.
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        const now = getComputedStyle(root);
+        const twice = ["heading", "body", "small", "label", "nav-font"].map(
+          (name) => {
+            const size = parseFloat(now.getPropertyValue(`--${name}-size`));
+            return [`--${name}-size`, `${size * 2}px`] as const;
+          },
+        );
+        for (const [name, size] of twice) root.style.setProperty(name, size);
+      });
+      // It only counts if the text did grow.
+      await expect
+        .poll(() =>
+          page
+            .locator(".conversation-bar h1")
+            .evaluate((title) => parseFloat(getComputedStyle(title).fontSize)),
+        )
+        .toBeGreaterThan(before * 1.9);
+      for (const fault of await faults(page, { tall: true }))
+        wrong.push(`${language} ${width}: ${fault}`);
+      await capture(page, `twice-${language}-${width}`);
+    }
+  expect(wrong).toEqual([]);
+});

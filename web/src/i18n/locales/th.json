@@ -505,7 +505,6 @@
     "run.queued": "อยู่ในคิว",
     "run.desktopSessions": "กำลังรอเดสก์ท็อปว่าง: งานอื่นกำลังใช้ทั้งหมด หนึ่งตัวจะว่างลงเมื่ออีกงานเสร็จ",
     "run.desktopSessionsAhead": "กำลังรอเดสก์ท็อปว่าง · {ahead, plural, other {# ตัวอยู่ข้างหน้า}}",
-    "run.desktopSessionsShort": "กำลังรอ…",
     "run.notSent": "ยังไม่ได้ส่ง",
     "run.ready": "พร้อม",
     "run.sending": "กำลังส่ง…",

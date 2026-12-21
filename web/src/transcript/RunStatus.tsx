@@ -24,21 +24,7 @@ import type { Transcript } from "./types";
  */
 export const DONE_IN_HEADER: "hidden" | "muted" = "hidden";
 
-export function RunStatus({
-  transcript,
-  sending = false,
-  failure = null,
-  waitingForYou = false,
-  stored,
-  storedAt,
-  team = null,
-  leadWaiting = null,
-  leadCarriesOn = null,
-  teamPending = false,
-  teamStopped = false,
-  helperStopped = false,
-  done = DONE_IN_HEADER,
-}: {
+type RunWords = {
   transcript: Transcript;
   sending?: boolean;
   failure?: string | null;
@@ -52,6 +38,8 @@ export function RunStatus({
   team?: TeamRole | null;
   /** A lead whose run is over while its team runs: the team layer's words, in Done's place (WEB-U-398). */
   leadWaiting?: string | null;
+  /** That lead won't go on by itself: the word is Stopped, as its person has to act (WEB-U-638). */
+  leadGaveUp?: boolean;
   /** A lead whose run failed while a helper works waits for its helpers: short and whole words (WEB-U-401). */
   leadCarriesOn?: { short: string; whole: string } | null;
   /**
@@ -69,9 +57,23 @@ export function RunStatus({
    * Stopped, never Ready, as its page says it was stopped before it started.
    */
   helperStopped?: boolean;
-  /** A finished run's "Done": off the screen (still read) or grey (DONE_IN_HEADER). */
-  done?: "hidden" | "muted";
-}) {
+};
+
+/** The state's words: the header's short one and its whole, and the sentence that the page says (WEB-U-638). */
+function useRunWords({
+  transcript,
+  failure = null,
+  waitingForYou = false,
+  stored,
+  storedAt,
+  team = null,
+  leadWaiting = null,
+  leadGaveUp = false,
+  leadCarriesOn = null,
+  teamPending = false,
+  teamStopped = false,
+  helperStopped = false,
+}: RunWords) {
   const [now, setNow] = useState(() => Date.now());
   const working = isWorking(transcript, stored, storedAt);
   // How the run ended as the header shows it, so the team's words take Done's or Failed's place on an opened page too
@@ -86,98 +88,77 @@ export function RunStatus({
   }, [ticking]);
   const t = useT();
   const announcement = recoveryAnnouncement(transcript, t);
-  const status: {
-    word: string;
-    elapsed: string | null;
-    environment: string | null;
-    tone: string;
-    took?: string | null;
-    short?: string | null;
-    finished?: boolean;
-  } = failure
-    ? {
-        word: notSentMessage(failure, t),
-        elapsed: null,
-        environment: null,
-        tone: "danger",
-      }
-    : waitingForYou
-      ? {
-          ...runPresentation(transcript, now, t, stored, team, storedAt),
-          word: t("team.waitingForYou"),
-          elapsed: null,
-          tone: "warn",
-          took: null,
-          finished: false,
-          short: null,
-        }
-      : leadCarriesOn && ended === "failed" && !working
-        ? {
-            ...runPresentation(transcript, now, t, stored, team, storedAt),
-            word: leadCarriesOn.whole,
-            elapsed: null,
-            tone: "warn",
-            took: null,
-            finished: false,
-            short: leadCarriesOn.short,
-          }
-        : (teamStopped && ended === "completed" && !working) ||
-            (helperStopped && !working)
-          ? {
-              ...runPresentation(transcript, now, t, stored, team, storedAt),
-              word: t("run.stopped"),
-              elapsed: null,
-              tone: "muted",
-              took: null,
-              finished: false,
-              short: null,
-            }
-          : leadWaiting && ended === "completed" && !working
-            ? {
-                ...runPresentation(transcript, now, t, stored, team, storedAt),
-                word: leadWaiting,
-                elapsed: null,
-                tone: "muted",
-                took: null,
-                finished: false,
-                short: null,
-              }
-            : teamPending &&
-                (ended === "completed" || ended === "failed") &&
-                !working
-              ? {
-                  ...runPresentation(
-                    transcript,
-                    now,
-                    t,
-                    stored,
-                    team,
-                    storedAt,
-                  ),
-                  word: t("run.waitingShort"),
-                  elapsed: null,
-                  tone: ended === "failed" ? "warn" : "muted",
-                  took: null,
-                  finished: false,
-                  short: null,
-                }
-              : runPresentation(transcript, now, t, stored, team, storedAt);
+  const shown = runPresentation(transcript, now, t, stored, team, storedAt);
+  /** Other words over the run's own, which then says nothing of itself. */
+  const over = (
+    word: string,
+    tone: string,
+    rest: Partial<typeof shown> = {},
+  ): typeof shown => ({
+    label: word,
+    word,
+    elapsed: null,
+    environment: shown.environment,
+    tone,
+    ...rest,
+  });
+  let status = shown;
+  if (failure)
+    status = over(notSentMessage(failure, t), "danger", {
+      short: t("run.notSent"),
+      environment: null,
+      whole: true,
+    });
+  else if (waitingForYou) status = over(t("team.waitingForYou"), "warn");
+  else if (!working) {
+    if (leadCarriesOn && ended === "failed")
+      status = over(leadCarriesOn.whole, "warn", {
+        short: leadCarriesOn.short,
+      });
+    else if ((teamStopped && ended === "completed") || helperStopped)
+      status = over(t("run.stopped"), "muted", { whole: true });
+    else if (leadWaiting && ended === "completed")
+      status = over(leadWaiting, "muted", {
+        short: t(leadGaveUp ? "run.stopped" : "run.waitingShort"),
+        whole: leadGaveUp,
+        sentence: leadWaiting,
+      });
+    else if (teamPending && (ended === "completed" || ended === "failed"))
+      status = over(
+        t("run.waitingShort"),
+        ended === "failed" ? "warn" : "muted",
+      );
+  }
+  return { status, announcement };
+}
+
+export function RunStatus({
+  done = DONE_IN_HEADER,
+  ...words
+}: RunWords & {
+  /** A finished run's "Done": off the screen (still read) or grey (DONE_IN_HEADER). */
+  done?: "hidden" | "muted";
+}) {
+  const { transcript, sending = false, failure = null } = words;
+  const { stored, storedAt } = words;
+  const { status, announcement } = useRunWords(words);
+  const t = useT();
   const { word: label, elapsed } = status;
   // A finished run's Done, as runPresentation says it outright: off the screen, or grey (DONE_IN_HEADER). Every other
   // status keeps its word, whatever its tone.
   const finished = !sending && !failure && status.finished === true;
   // The header shows one short word at every width (WEB-U-155): a failure's state alone, a working run without its
   // count. The whole is still read, and in the tooltip.
-  const short = sending
-    ? null
-    : failure
-      ? t("run.notSent")
-      : (status.short ?? (elapsed ? label : null));
+  const short = sending ? null : (status.short ?? (elapsed ? label : null));
   // The one run mark (17.3): a calm pulse before the words while the run is under way, the same as the sidebar's.
   const active =
     !sending && !failure && runActive(transcript, stored, storedAt);
   return (
-    <div className="conversation-status">
+    <div
+      className="conversation-status"
+      // Never cut: the title gives way completely (WEB-U-638).
+      data-whole={(!sending && status.whole) || undefined}
+    >
       {active && <span className="run-mark" aria-hidden="true" />}
       <span
         role="group"
@@ -213,11 +194,30 @@ export function RunStatus({
           <span className="run-elapsed">{` · ${elapsed}`}</span>
         )}
       </span>
-      {!sending && status.environment && (
-        <span className="environment-status type-small muted">
-          <span>{status.environment}</span>
-        </span>
-      )}
     </div>
+  );
+}
+
+/**
+ * The state's sentence on the task's page, in the same words the header reads: the place in the queue, what a team's
+ * lead has yet to do, a lost environment (WEB-U-638). A phone's header cut the first and left the last out. The header
+ * announces it; here it is text, so it isn't told twice as it changes.
+ */
+export function RunSentence(words: RunWords) {
+  const { status } = useRunWords(words);
+  if (words.sending) return null;
+  return (
+    <>
+      {status.sentence && (
+        <p className="type-small muted composer-reason run-sentence">
+          {status.sentence}
+        </p>
+      )}
+      {status.environment && (
+        <p className="type-small muted composer-reason run-sentence environment-status">
+          {status.environment}
+        </p>
+      )}
+    </>
   );
 }

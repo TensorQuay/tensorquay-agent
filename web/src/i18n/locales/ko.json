@@ -505,7 +505,6 @@
     "run.queued": "대기열에 있음",
     "run.desktopSessions": "가용 데스크톱 대기 중: 다른 작업이 모두 사용 중입니다. 다른 작업이 끝나면 곧 하나가 비어집니다.",
     "run.desktopSessionsAhead": "가용 데스크톱 대기 중 · {ahead, plural, other {#명 대기}}",
-    "run.desktopSessionsShort": "대기 중…",
     "run.notSent": "보내지 않음",
     "run.ready": "준비됨",
     "run.sending": "보내는 중…",

@@ -36,8 +36,11 @@ export function leadWaiting(
   t: Translate,
 ): string | null {
   if (!lead || state !== "running") return null;
-  return t(reminders >= 2 ? "team.leadUnfinished" : "team.leadWaiting");
+  return t(leadGaveUp(reminders) ? "team.leadUnfinished" : "team.leadWaiting");
 }
+
+/** Two reminders unanswered: the gateway sends no more, so nothing wakes the lead and its person has to act. */
+export const leadGaveUp = (reminders: number) => reminders >= 2;
 
 /**
  * A lead whose last run failed while its team runs and a helper still works (WEB-U-401, real-world use before 17.0):

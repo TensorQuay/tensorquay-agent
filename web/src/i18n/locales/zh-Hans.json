@@ -505,7 +505,6 @@
     "run.queued": "排队中",
     "run.desktopSessions": "正在等待空闲的桌面：其他任务正在使用全部桌面。另一个任务完成后不久，就会空出一个。",
     "run.desktopSessionsAhead": "等待空闲的桌面 · 前面还有 {ahead, plural, other {# 个}}",
-    "run.desktopSessionsShort": "等待中…",
     "run.notSent": "未发送",
     "run.ready": "就绪",
     "run.sending": "正在发送…",

@@ -271,8 +271,8 @@ function useCompactChoices(
   pickers: RefObject<HTMLDivElement | null>,
 ): boolean {
   const [compact, setCompact] = useState(false);
-  // The bar width the names need; null until measured with the names showing.
-  const needed = useRef<number | null>(null);
+  // The bar width the names need, on the one row and on a phone's second; absent until measured with the names showing.
+  const needed = useRef<{ one?: number; two?: number }>({});
   useLayoutEffect(() => {
     const bar = main.current;
     const rest = pickers.current;
@@ -280,22 +280,37 @@ function useCompactChoices(
     if (!bar || !rest || !choices) return;
     function measure() {
       if (!bar || !rest) return;
-      if (needed.current === null && !compact) {
+      // A phone's header: the pickers' wrapper steps aside, and the names share the second row with Screen alone.
+      const row = getComputedStyle(rest).display === "contents" ? "two" : "one";
+      if (needed.current[row] === undefined) {
+        // The names must show to be measured; this runs again once they do.
+        if (compact) return setCompact(false);
         const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
-        const others = [...bar.children].filter(
-          (child) =>
-            child instanceof HTMLElement &&
-            !child.classList.contains("conversation-title") &&
-            !child.classList.contains("conversation-status") &&
-            getComputedStyle(child).position !== "absolute",
-        ) as HTMLElement[];
-        needed.current =
-          others.reduce((sum, child) => sum + child.offsetWidth, 0) +
-          TITLE_LEAST +
-          STATUS_LEAST +
-          gap * (others.length + 1);
+        if (row === "two") {
+          const second = [
+            ...rest.querySelectorAll<HTMLElement>(
+              ".header-choices, .screen-toggle",
+            ),
+          ];
+          needed.current.two =
+            second.reduce((sum, child) => sum + child.offsetWidth, 0) +
+            gap * (second.length - 1);
+        } else {
+          const others = [...bar.children].filter(
+            (child) =>
+              child instanceof HTMLElement &&
+              !child.classList.contains("conversation-title") &&
+              !child.classList.contains("conversation-status") &&
+              getComputedStyle(child).position !== "absolute",
+          ) as HTMLElement[];
+          needed.current.one =
+            others.reduce((sum, child) => sum + child.offsetWidth, 0) +
+            TITLE_LEAST +
+            STATUS_LEAST +
+            gap * (others.length + 1);
+        }
       }
-      if (needed.current !== null) setCompact(bar.clientWidth < needed.current);
+      setCompact(bar.clientWidth < (needed.current[row] ?? 0));
     }
     measure();
     const sizes =
@@ -305,7 +320,7 @@ function useCompactChoices(
     const names =
       typeof MutationObserver === "function"
         ? new MutationObserver(() => {
-            needed.current = null;
+            needed.current = {};
             if (compact) setCompact(false);
             else measure();
           })

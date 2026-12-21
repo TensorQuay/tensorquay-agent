@@ -505,7 +505,6 @@
     "run.queued": "Đang xếp hàng",
     "run.desktopSessions": "Đang chờ máy tính để bàn trống: các tác vụ khác đang dùng hết. Một máy sẽ trống ngay sau khi một tác vụ khác kết thúc.",
     "run.desktopSessionsAhead": "Đang chờ máy tính để bàn trống · {ahead, plural, other {# xếp trước}}",
-    "run.desktopSessionsShort": "Đang chờ…",
     "run.notSent": "Chưa gửi",
     "run.ready": "Sẵn sàng",
     "run.sending": "Đang gửi…",

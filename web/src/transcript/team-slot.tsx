@@ -44,6 +44,8 @@ export type TeamOutputs = {
   stopHint: string | null;
   /** A lead whose run is over while its team runs: the header's words in Done's place (WEB-U-398). */
   leadWaiting: string | null;
+  /** That lead has left the gateway's reminders unanswered: nothing wakes it, so its person has to act (WEB-U-638). */
+  leadGaveUp: boolean;
   /** A leading lead's page: a held message's line, as the lead reads it at its next check of the team (WEB-U-402). */
   heldLine: ((text: string, author: string | null) => string) | null;
   /** A lead whose run failed while a helper works: the header's words in Failed's place, the turn's next step (WEB-U-401). */
@@ -80,6 +82,7 @@ export const NO_TEAM: TeamOutputs = {
   menu: [],
   stopHint: null,
   leadWaiting: null,
+  leadGaveUp: false,
   heldLine: null,
   leadCarriesOn: null,
   stoppedByPerson: null,

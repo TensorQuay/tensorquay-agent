@@ -192,7 +192,6 @@
     "run.queued": "Queued",
     "run.desktopSessions": "Waiting for a free desktop: other tasks are using them all. One frees soon after another task finishes.",
     "run.desktopSessionsAhead": "Waiting for a free desktop · {ahead, plural, other {# ahead}}",
-    "run.desktopSessionsShort": "Waiting…",
     "run.notSent": "Not sent",
     "run.ready": "Ready",
     "run.sending": "Sending…",

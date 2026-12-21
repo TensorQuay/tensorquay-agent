@@ -40,11 +40,11 @@ export function composerReason(
 ): string | null {
   if (sending) return null;
   if (sandbox === "creating") return t("composer.starting");
-  // The waiting itself is the header's to say (WEB-U-161); here, what the person can do. A wait for a free desktop also
-  // says when one frees, which the header's short "Waiting…" leaves out (a pass over the pages before 17.0); so does a
-  // wait for the workspace, its reason in the header's tooltip alone (WEB-U-410, 17.0's release candidate). In a team,
-  // the team's words (a turn on the lead's files), from its lazily loaded layer: none (null) until it has loaded, none
-  // at all (undefined) in no team.
+  // A wait for a slot is said on the line above the box (WEB-U-161, WEB-U-638); here, what the person can do. A wait
+  // for a free desktop also says when one frees, which the header's short "Waiting…" leaves out (a pass over the pages
+  // before 17.0); so does a wait for the workspace, its reason in the header's tooltip alone (WEB-U-410, 17.0's release
+  // candidate). In a team, the team's words (a turn on the lead's files), from its lazily loaded layer: none (null)
+  // until it has loaded, none at all (undefined) in no team.
   if (sandbox === "queued" || run.status === "queued")
     return queue?.reason === "desktop_sessions"
       ? t("composer.desktopWait", { ahead: queue.ahead })

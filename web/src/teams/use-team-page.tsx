@@ -15,6 +15,7 @@ import { Button } from "../ui/Button";
 
 import {
   leadCarriesOn,
+  leadGaveUp,
   leadReminders,
   leadWaiting,
   teamWaitWords,
@@ -296,6 +297,7 @@ export function useTeamPage({
       </p>
     );
   else if (place?.role === "member") bar = <HelperOf team={place} />;
+  const reminders = leadReminders(messages.data ?? []);
   return {
     place,
     team: team.data ?? null,
@@ -322,10 +324,11 @@ export function useTeamPage({
       {
         lead,
         state: team.data?.state,
-        reminders: leadReminders(messages.data ?? []),
+        reminders,
       },
       t,
     ),
+    leadGaveUp: leadGaveUp(reminders),
     leadCarriesOn: carriesOn,
     stoppedByPerson,
     workspaceWait: teamWaitWords(place, t, holder),

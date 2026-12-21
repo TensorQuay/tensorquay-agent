@@ -4,8 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 import { frame, ready, runId } from "../test/frames";
 
 import { apply, applyAt, emptyTranscript } from "./reducer";
-import { RunStatus } from "./RunStatus";
+import { RunSentence, RunStatus } from "./RunStatus";
 import { TranscriptView } from "./TranscriptView";
+
+/** What the task's page says of the run: the header's word and, under the transcript, its sentence (WEB-U-638). */
+const Page = (words: Parameters<typeof RunSentence>[0]) => (
+  <>
+    <RunStatus {...words} />
+    <RunSentence {...words} />
+  </>
+);
 
 describe("WEB-U-001 starting and failed work", () => {
   it("prioritizes the unacknowledged prompt over a busy environment or an early run frame", () => {
@@ -83,7 +91,7 @@ describe("WEB-U-068 the recovery countdown", () => {
     vi.useFakeTimers({ now: Date.parse("2026-09-28T08:00:00Z") });
     try {
       const idle = emptyTranscript();
-      const { container, rerender } = render(<RunStatus transcript={idle} />);
+      const { container, rerender } = render(<Page transcript={idle} />);
       // Ten idle seconds pass with no clock running, then a loss is reported.
       act(() => {
         vi.setSystemTime(Date.parse("2026-09-28T08:00:10Z"));
@@ -100,7 +108,7 @@ describe("WEB-U-068 the recovery countdown", () => {
         },
         Date.now(),
       );
-      rerender(<RunStatus transcript={lost} />);
+      rerender(<Page transcript={lost} />);
       // The visible line, not the announcement beside it (which always gives the notice's own seconds).
       expect(container.querySelector(".environment-status")).toHaveTextContent(
         /^Environment stopped once; restarting in 3 s$/,
@@ -125,8 +133,8 @@ describe("WEB-U-068 the recovery countdown", () => {
         },
         Date.now(),
       );
-      render(<RunStatus transcript={transcript} />);
-      const line = screen.getByLabelText("Run status").parentElement;
+      const { container } = render(<Page transcript={transcript} />);
+      const line = container.querySelector(".environment-status");
       expect(line).toHaveTextContent("restarting in 5 s");
       // Announced once as the notice gave it; the ticking countdown stays out of the live region.
       const announced = screen.getByRole("status");
@@ -310,9 +318,7 @@ describe("WEB-U-249 an opened task's status before its replay", () => {
         Date.now(),
       );
       expect(lost.lastSeq).toBe(0);
-      const { container } = render(
-        <RunStatus transcript={lost} stored="idle" />,
-      );
+      const { container } = render(<Page transcript={lost} stored="idle" />);
       expect(container.querySelector(".environment-status")).toHaveTextContent(
         /^Environment stopped once; restarting in 3 s$/,
       );
@@ -344,8 +350,8 @@ describe("WEB-U-616 a failed start is told once", () => {
       retryable: true,
     } as Parameters<typeof apply>[1]);
 
-  it("keeps the header's sentence while nothing else says it", () => {
-    render(<RunStatus transcript={failed} />);
+  it("keeps the state's sentence while nothing else says it", () => {
+    render(<Page transcript={failed} />);
     expect(screen.getByText(sentence)).toBeVisible();
   });
 
@@ -354,7 +360,7 @@ describe("WEB-U-616 a failed start is told once", () => {
     (code) => {
       const told = error(code);
       expect(told.banner).not.toBeNull();
-      render(<RunStatus transcript={told} />);
+      render(<Page transcript={told} />);
       expect(screen.queryByText(sentence)).toBeNull();
     },
   );
@@ -362,7 +368,7 @@ describe("WEB-U-616 a failed start is told once", () => {
   it("keeps it beside red text about something else, a full workspace", () => {
     const told = error("workspace_quota");
     expect(told.banner).not.toBeNull();
-    render(<RunStatus transcript={told} />);
+    render(<Page transcript={told} />);
     expect(screen.getByText(sentence)).toBeVisible();
   });
 
@@ -371,7 +377,7 @@ describe("WEB-U-616 a failed start is told once", () => {
       ...error("sandbox_failed"),
       recovery: { losses: 5, seconds: null, from: null, at: null },
     };
-    const { container } = render(<RunStatus transcript={told} />);
+    const { container } = render(<Page transcript={told} />);
     expect(container.querySelector(".environment-status")).toHaveTextContent(
       /^Environment stopped 5 times;/,
     );

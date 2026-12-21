@@ -68,6 +68,7 @@ import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
 import { isWorking, recordedRun, runEnded } from "./run-status";
+import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
 import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
@@ -484,6 +485,23 @@ export function LiveConversation({
   const newest = cards.at(-1);
   const unsentReason = newest ? reasonOf(newest) : null;
   const refusedAgain = keptUnstarted(actions.error) ? null : actions.error;
+  // What the header and the page say of the run, from the same facts (WEB-U-638). A message that wasn't sent says why
+  // there, unless a message is being sent or the task waits for its place.
+  const state = {
+    transcript: now,
+    sending: actions.sending,
+    failure:
+      actions.prompt || slotWait
+        ? (actions.prompt?.failure ?? null)
+        : unsentReason,
+    waitingForYou: team.outputs.asked !== null,
+    leadWaiting: team.outputs.leadWaiting,
+    leadGaveUp: team.outputs.leadGaveUp,
+    leadCarriesOn: team.outputs.leadCarriesOn,
+    teamStopped: stoppedBefore(transcript, team.outputs.stoppedByPerson),
+    // Only while the page shows that it never ran: a helper stopped after it started reads its run's end.
+    helperStopped: beginning && team.outputs.stoppedLine !== null,
+  };
   return (
     <div className="conversation-layout" data-panel={panel.open} ref={layout}>
       {/* Its icon buttons' tooltips stay inside the page, never under the Files panel beside it (a first-hour check
@@ -496,13 +514,7 @@ export function LiveConversation({
       >
         <ConversationControls
           conversation={conversation}
-          transcript={now}
-          sending={actions.sending}
-          failure={
-            actions.prompt || slotWait
-              ? (actions.prompt?.failure ?? null)
-              : unsentReason
-          }
+          {...state}
           panel={
             <>
               {desktop && (
@@ -516,14 +528,8 @@ export function LiveConversation({
             </>
           }
           more={team.outputs.menu}
-          waitingForYou={team.outputs.asked !== null}
-          leadWaiting={team.outputs.leadWaiting}
-          leadCarriesOn={team.outputs.leadCarriesOn}
           teamKnown={team.outputs.known}
           teamSeen={team.joining}
-          teamStopped={stoppedBefore(transcript, team.outputs.stoppedByPerson)}
-          // Only while the page shows that it never ran: a helper stopped after it started reads its run's end.
-          helperStopped={beginning && team.outputs.stoppedLine !== null}
           choices={
             <TaskChoices
               conversation={conversation}
@@ -680,6 +686,11 @@ export function LiveConversation({
             {team.outputs.answerProblem}
           </p>
         )}
+        <RunSentence
+          {...state}
+          stored={conversation.run_status}
+          storedAt={storedAt}
+        />
         <CannotRun code={conversation.cannot_run} />
         <PanelBoundary>
           <Composer
