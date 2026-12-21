@@ -68,15 +68,18 @@ async fn run() -> Result<(), GatewayError> {
         return reset_password(&path, &email).await;
     }
     if first.as_deref() == Some(std::ffi::OsStr::new("rotate-host-ca")) {
-        let path = arguments
-            .next()
-            .map_or_else(|| PathBuf::from("gateway.toml"), PathBuf::from);
-        if arguments.next().is_some() {
+        let (now, paths): (Vec<_>, Vec<_>) =
+            arguments.partition(|argument| argument.as_os_str() == std::ffi::OsStr::new("--now"));
+        let ([] | [_]) = paths.as_slice() else {
             return Err(GatewayError::Configuration(
                 "unexpected rotate-host-ca argument",
             ));
-        }
-        return rotate_host_ca(&path).await;
+        };
+        let path = paths
+            .into_iter()
+            .next()
+            .map_or_else(|| PathBuf::from("gateway.toml"), PathBuf::from);
+        return rotate_host_ca(&path, !now.is_empty()).await;
     }
     let path = first.map_or_else(|| PathBuf::from("gateway.toml"), PathBuf::from);
     if arguments.next().is_some() {
@@ -118,16 +121,25 @@ async fn reset_password(path: &std::path::Path, email: &str) -> Result<(), Gatew
     Ok(())
 }
 
-/// `tqa-gateway rotate-host-ca [gateway.toml]`: a new install CA for host keys in `[host_keys] ca_directory` (ADR-0037
-/// §6), read at the gateway's next start; the previous one serves sandboxes made before it for one sandbox lifetime.
-async fn rotate_host_ca(path: &std::path::Path) -> Result<(), GatewayError> {
+/// `tqa-gateway rotate-host-ca [--now] [gateway.toml]`: a new install CA for host keys in `[host_keys] ca_directory`
+/// (ADR-0037 §6), read at the gateway's next start; the previous one serves the sandboxes made before that start. While
+/// an older one is still kept, only with `--now`.
+async fn rotate_host_ca(path: &std::path::Path, forget_older: bool) -> Result<(), GatewayError> {
     use std::io::Write as _;
     let config = GatewayConfig::read(path, &CancellationToken::new()).await?;
     let directory = config.host_ca_directory();
-    tqa_gateway::rotate_host_ca(directory, time::OffsetDateTime::now_utc()).await?;
+    // A gateway that starts at this moment holds the files no longer than this.
+    let wait = std::time::Duration::from_secs(10);
+    let now = time::OffsetDateTime::now_utc();
+    let did = match tqa_gateway::rotate_host_ca(directory, now, forget_older, wait).await? {
+        tqa_gateway::Rotated::New => "host keys CA rotated",
+        tqa_gateway::Rotated::Finished => {
+            "the earlier rotation had stopped part-way and is finished now"
+        }
+    };
     let _ = writeln!(
         std::io::stdout(),
-        "host keys CA rotated; it takes effect at the gateway's next start"
+        "{did}; it takes effect at the gateway's next start"
     );
     Ok(())
 }
