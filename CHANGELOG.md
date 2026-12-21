@@ -16,6 +16,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
+  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.
