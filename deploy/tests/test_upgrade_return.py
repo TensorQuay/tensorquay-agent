@@ -1,5 +1,6 @@
 """The only automatic return is from a start that never became ready."""
 import hashlib
+import json
 from pathlib import Path
 import re
 
@@ -100,6 +101,8 @@ class BrokenStart(Writer):
             return super().run(*args, **kwargs)
         self.calls.append(args)
         if args == self.saved + ("stop", "web", "gateway"):
+            if self.fault == "stop-new":
+                raise StepFailed(PRIVATE)
             self.stopped = self.back = True
             self.order.append("stop-new")
             return ""
@@ -127,6 +130,8 @@ class BrokenStart(Writer):
                     raise PowerLoss
                 return ""
             if command == PGSQL + (IDENTITY,):
+                if self.back and self.fault == "return-postgres":
+                    raise StepFailed(PRIVATE)
                 return "123456789"
             return super().run(*self.exec, *command, **kwargs)
         if args == ("docker", "stop", "a", "b"):
@@ -177,7 +182,7 @@ class Return(Fixture):
         for fault in ("restore", "earlier-503"):
             with self.subTest(fault=fault):
                 h = self.host(fault, BrokenStart)
-                text = self.invoke(h, 3)
+                text = self.invoke(h, 3, manual_return=fault == "restore")
                 self.assertEqual(len(h.dbs), 2)
                 self.assertNotIn("rm -r --", text)
                 self.assertNotIn("docker image rm", text)
@@ -187,6 +192,30 @@ class Return(Fixture):
                 if fault == "restore":
                     self.assertNotIn("swap", h.order)
                     self.assertEqual(h.dbs["gateway"], "101")
+
+    def test_inst_u_038_incomplete_return_names_the_manual_steps_on_failure_and_retry(self):
+        for fault in ("stop-new", "return-postgres", "restore"):
+            with self.subTest(fault=fault):
+                h = self.host(fault, BrokenStart)
+                text = self.invoke(h, 3, manual_return=True)
+                self.assertIn("Keep all copies", text)
+                self.assertIn(str(next(h.backups.iterdir())), text)
+                locator = h.folder / ".tqa-upgrade.json"
+                before = locator.read_bytes()
+                record = json.loads(before)
+                self.assertEqual("return", record["operation"])
+                self.assertIs(record["attempt"]["complete"], False)
+                self.assertEqual(h.dbs["gateway"], "101")
+                self.assertEqual(record["attempt"]["fresh"] in h.dbs, fault == "restore")
+                self.assertNotIn("swap", h.order)
+                saved = h.dbs.copy(), h.order.copy(), h.snapshot()
+                h.fault = ""
+                for options in ([], ["--check"], ["--dry-run"]):
+                    again = self.invoke(h, 2, *options, manual_return=True)
+                    self.assertIn("Nothing was changed.", again)
+                    self.assertIn(".tqa-upgrade.json", again)
+                    self.assertEqual(before, locator.read_bytes())
+                    self.assertEqual(saved, (h.dbs, h.order, h.snapshot()))
 
     def test_inst_u_038_return_interrupted_after_rename(self):
         for fault in ("power-loss", "interrupt"):

@@ -21,7 +21,7 @@ class Fixture(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         return cls(Path(temp.name).resolve(), fault)
 
-    def invoke(self, h, code, *options, unattended=True):
+    def invoke(self, h, code, *options, unattended=True, manual_return=False):
         out = io.StringIO()
         argv = ["--install-dir", str(h.folder), "--backup-dir", str(h.backups), *options]
         if unattended:
@@ -39,7 +39,13 @@ class Fixture(unittest.TestCase):
         self.assertEqual(code, actual, text)
         if code:
             self.assertNotIn("Upgraded", text)
-        if code == 3:
+        if manual_return:
+            self.assertIn("deploy/README.md, To go back", text)
+            self.assertIn("Do not drop the current database.", text)
+            self.assertIn("fresh database", text)
+            self.assertNotIn("Next:", text)
+            self.assertNotIn("deploy/upgrade.sh --install-dir", text)
+        elif code == 3:
             self.assertIn("deploy/upgrade.sh --install-dir " + shlex.quote(str(h.folder)), text)
         return text
 

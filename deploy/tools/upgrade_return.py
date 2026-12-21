@@ -7,7 +7,7 @@ import stat
 
 import install
 import upgrade_backup as backup
-from upgrade_change import FAILED, Plan, command, report, warn
+from upgrade_change import FAILED, MANUAL_RETURN, Plan, command, report, warn
 import upgrade_images as images
 import upgrade_look as look
 from upgrade_look import require
@@ -234,7 +234,7 @@ def interrupted(folder):
     message = "Resolve the unfinished upgrade recorded in .tqa-upgrade.json first."
     try:
         record = private_json(folder / backup.LOCATOR)
-        require(record["operation"] == "return" and record["attempt"]["complete"] is True, message)
+        require(record["operation"] == "return" and isinstance(record["attempt"]["complete"], bool), message)
         run = record["run_id"]
         require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", run), message)
         finished = Path(record["finished"])
@@ -254,13 +254,13 @@ def interrupted(folder):
         journal.folder, journal.locator, journal.id = folder, folder / backup.LOCATOR, run
         journal.partial, journal.finished, journal.directory = Path(record["partial"]), finished, finished
         journal.data, journal.attempt = data, attempt
-        return journal
     except FAILED:
         require(False, message)
+    require(attempt["complete"], MANUAL_RETURN)
+    return journal
 
 
-def resume(system, folder, args):
-    journal = interrupted(folder)
+def resume(system, folder, args, journal):
     data = journal.data
     plan = Plan.__new__(Plan)
     plan.journal, plan.system, plan.folder = journal, system, folder
