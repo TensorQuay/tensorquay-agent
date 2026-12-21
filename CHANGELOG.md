@@ -16,6 +16,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
+  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
 - **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
   title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
   title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
