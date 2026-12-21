@@ -7,6 +7,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
+  brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
+  started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was
+  left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
+  the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
+  start, as before; a restart of the gateway while the copy is made ends the same way.
 - **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
   moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
   pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
