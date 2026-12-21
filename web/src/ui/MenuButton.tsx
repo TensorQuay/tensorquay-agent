@@ -20,6 +20,8 @@ import { prefetchMenus, useMenus } from "./lazy-menus";
 export type MenuChoice = {
   id: string;
   label: string;
+  /** What the closed button shows once it is chosen, when that differs from its row ("Medium", not "Medium (default)"). */
+  chosen?: string | undefined;
   decoration?: ReactNode;
   detail?: ReactNode;
   /** Why it can't be chosen now, shown as its line (the UI standard: a disabled choice says why). */
@@ -47,6 +49,7 @@ export function MenuButton({
   onDismiss,
   placeholder,
   icon,
+  iconWithName = false,
   field = false,
   invalid = false,
   describedBy,
@@ -74,6 +77,8 @@ export function MenuButton({
    * instead, never a cut name; the name is then in its tooltip and, while the icon shows, its menu's title (WEB-U-106).
    */
   icon?: LucideIcon;
+  /** Whether its icon goes before its name wherever the name shows too: a name that alone says too little ("Medium"). */
+  iconWithName?: boolean;
   /** In a form (the shared Select, WEB-U-134): the trigger looks like a field, its label shown above it. */
   field?: boolean;
   /** A form refused its value: marked for FormRefusal and assistive technology. */
@@ -112,7 +117,11 @@ export function MenuButton({
   // Its list's code comes when it is about to open (WEB-U-014's budget); a picker that can't get it closes.
   const menus = useMenus(open, dismiss, anchor);
   const shownName =
-    current?.label ?? placeholder ?? fallback ?? t("menu.unavailable");
+    current?.chosen ??
+    current?.label ??
+    placeholder ??
+    fallback ??
+    t("menu.unavailable");
   const name = t("menu.current", { label, value: shownName });
   function choose(option: MenuChoice) {
     if (option.disabled) return;
@@ -133,6 +142,7 @@ export function MenuButton({
         aria-controls={open && menus ? id : undefined}
         aria-disabled={unavailable || undefined}
         aria-invalid={invalid || undefined}
+        data-icon-named={iconWithName || undefined}
         aria-describedby={
           [disabledReason ? `${id}-reason` : undefined, describedBy]
             .filter(Boolean)

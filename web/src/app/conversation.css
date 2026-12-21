@@ -648,52 +648,101 @@ textarea.composer-input {
 .conversation-bar {
   container: task-header / inline-size;
 }
-.conversation-bar[data-compact] .header-choices .picker-icon {
+/* All the choices as icons, or first only Thinking's (data-yield, WEB-U-705). */
+.conversation-bar[data-compact="all"] .header-choices .picker-icon,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .picker-icon {
   display: block;
 }
-.conversation-bar[data-compact] .header-choices .picker-name {
+.conversation-bar[data-compact="all"] .header-choices .picker-name,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .picker-name {
   display: none;
 }
 /* The icon alone, as square as the Files icon: its chevron would cost the status its word. */
-.conversation-bar[data-compact] .header-choices .picker-button.button {
+.conversation-bar[data-compact="all"] .header-choices .picker-button.button,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .picker-button.button {
   width: var(--composer-button-size);
   padding-inline: 0;
   justify-content: center;
 }
-.conversation-bar[data-compact]
+.conversation-bar[data-compact="all"]
   .header-choices
+  .picker-button
+  .button-label
+  > svg:last-child,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
   .picker-button
   .button-label
   > svg:last-child {
   display: none;
 }
-.conversation-bar[data-compact] .header-choices .picker-name-tip {
+.conversation-bar[data-compact="all"] .header-choices .picker-name-tip,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .picker-name-tip {
   display: block;
 }
-.conversation-bar[data-compact] .header-choices .choice-row,
-.conversation-bar[data-compact] .header-choices .menu-picker {
+.conversation-bar[data-compact="all"] .header-choices .choice-row,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  .choice-row[data-yield],
+.conversation-bar[data-compact="all"] .header-choices .menu-picker,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .menu-picker {
   position: static;
 }
-.conversation-bar[data-compact] .header-choices .picker-tooltip {
+.conversation-bar[data-compact="all"] .header-choices .picker-tooltip,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
+  .picker-tooltip {
   top: 100%;
   right: var(--space-2);
   bottom: auto;
   left: auto;
   max-width: calc(100% - var(--space-4));
 }
-.conversation-bar[data-compact]
+.conversation-bar[data-compact="all"]
   .header-choices
   .menu-picker:not(:has([aria-expanded="true"])):hover
   .picker-tooltip.picker-tooltip-name,
-.conversation-bar[data-compact]
+.conversation-bar[data-compact="thinking"]
   .header-choices
+  [data-yield]
+  .menu-picker:not(:has([aria-expanded="true"])):hover
+  .picker-tooltip.picker-tooltip-name,
+.conversation-bar[data-compact="all"]
+  .header-choices
+  .menu-picker:not(:has([aria-expanded="true"])):has(:focus-visible)
+  .picker-tooltip.picker-tooltip-name,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
   .menu-picker:not(:has([aria-expanded="true"])):has(:focus-visible)
   .picker-tooltip.picker-tooltip-name {
   display: block;
 }
 /* Never over its own open menu. */
-.conversation-bar[data-compact]
+.conversation-bar[data-compact="all"]
   .header-choices
+  .menu-picker:has([aria-expanded="true"])
+  .picker-tooltip,
+.conversation-bar[data-compact="thinking"]
+  .header-choices
+  [data-yield]
   .menu-picker:has([aria-expanded="true"])
   .picker-tooltip {
   display: none;
@@ -757,6 +806,15 @@ textarea.composer-input {
   border-radius: var(--control-radius);
   background: var(--surface-raised);
   box-shadow: var(--elevation);
+}
+/* The line a model switch earns (ADR-0047), with its Close at the end. */
+.choices-reset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.choices-reset > p {
+  flex: 1;
 }
 .composer-card {
   background: var(--paper);
@@ -1583,19 +1641,39 @@ textarea.composer-input {
     margin-left: 0;
   }
   .conversation-bar[data-compact] .task-choices .picker-icon,
-  .conversation-bar[data-compact] .task-choices .picker-name-tip {
+  .conversation-bar[data-compact] .task-choices [data-yield] .picker-icon,
+  .conversation-bar[data-compact] .task-choices .picker-name-tip,
+  .conversation-bar[data-compact] .task-choices [data-yield] .picker-name-tip {
     display: none;
   }
-  .conversation-bar[data-compact] .task-choices .picker-name {
+  .conversation-bar[data-compact] .task-choices .picker-name,
+  .conversation-bar[data-compact] .task-choices [data-yield] .picker-name {
     display: inline;
   }
-  .conversation-bar[data-compact] .task-choices .picker-button.button {
+  /* Thinking's icon stays before its level, by name too (ADR-0047). */
+  .conversation-bar[data-compact]
+    .task-choices
+    .picker-button[data-icon-named]
+    .picker-icon {
+    display: block;
+  }
+  .conversation-bar[data-compact] .task-choices .picker-button.button,
+  .conversation-bar[data-compact]
+    .task-choices
+    [data-yield]
+    .picker-button.button {
     width: auto;
     padding-inline: var(--space-2);
     justify-content: flex-start;
   }
   .conversation-bar[data-compact]
     .task-choices
+    .picker-button
+    .button-label
+    > svg:last-child,
+  .conversation-bar[data-compact]
+    .task-choices
+    [data-yield]
     .picker-button
     .button-label
     > svg:last-child {

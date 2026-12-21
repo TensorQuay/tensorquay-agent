@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { knownFailure } from "../src/transcript/failure-keys";
+import { knownFailure } from "../src/transcript/failure-table";
 
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
@@ -133,4 +133,27 @@ test("WEB-U-016 a command the shell couldn't find says so", async ({
   await expect(
     page.getByText("Didn't succeed (code 127: command not found)"),
   ).toBeVisible();
+});
+
+// WEB-E2E-223 (WEB-U-706): the failures' table and words load on first use, so a page opened fresh on a task whose run
+// failed starts without them. Its run status and outcome still read the failure's own words once they arrive.
+test("WEB-E2E-223 a task opened fresh after its run failed reads the failure in its own words", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill("Fail with sandbox_failed diag.sandbox_failed");
+  await input.press("Enter");
+  const known = knownFailure("sandbox_failed", "diag.sandbox_failed");
+  if (!known) throw new Error("No words for sandbox_failed");
+  const sentence = `${words(known.reason)}. ${words(known.next)}`;
+  await expect(page.locator(".turn-outcome")).toHaveText(sentence);
+  // A fresh page: nothing of the failure copy is loaded yet.
+  await page.reload();
+  await expect(page.getByLabel("Run status")).toHaveText(
+    `Failed: ${words(known.reason)}`,
+  );
+  await expect(page.locator(".turn-outcome")).toHaveText(sentence);
+  await neverSays(page, "diag.sandbox_failed");
 });
