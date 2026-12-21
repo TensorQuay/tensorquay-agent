@@ -24,6 +24,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
+  moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
+  pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
 - **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
   used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
   when it came, "At step 80 of 100: the step limit is near", in every language.
@@ -40,8 +43,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Plain `/readyz` answers within 1 second when the database can't be reached, and the background sweeps log one warning
   when it begins, at most one every 10 minutes, and one line when it works again. The guide's new part "When the
   database stops" says what to do.
-- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
-  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
 - **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
   title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
   title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
@@ -84,6 +85,32 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
   that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
   `workspace_in_use`.
+- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
+  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
+  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
+  of one brought back, now takes the task before its workspace, as a message does.
+- **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
+  person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
+  workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
+- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
+  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
+- **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
+  that reached an unused workspace while a new task was being made on it could delete the workspace and its files
+  anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
+- **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
+  helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
+  their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
+
+## 18.5.2 (21 December 2026)
+
+A fix release: a model route's page keeps every setting it has, a first installation that meets something odd says
+what it is and how to go on, and a start whose database migrations are slow but making progress goes on instead of
+stopping. No database migration and no runtime protocol change (revision 17, as in 18.5.0): upgrade in place.
+
+### Fixed
+
+- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
+  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
 - **A new installation or an upgrade no longer stops while its database migrations are making progress (GW-I-494,
   GW-I-504 to GW-I-509, GW-I-511, GW-I-512, INST-U-012).** All the migrations of a start shared one `io_timeout`
   (10 s by default), and each statement had the same bound, so on a busy disk a new installation's gateway exited at "a
@@ -101,6 +128,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   space on it, then run the installer again". Going back to an older release without restoring the database first
   now says that a newer release made it; the installer names both ways on, starting the newer release again or
   restoring the backup made before the upgrade, and the upgrade guide's way back points to the restore.
+
+- **The deploy guide says how to remove an installation for good (INST-U-014, INST-U-015).** Until now it said only
+  how to stop one. Its new section "Removing an installation" lists the installations on the computer, checks the one
+  you name, and removes its containers, database, sandboxes and networks, then its folder. Every step finds them by
+  Docker's labels, never by a name, so another installation, or one made by hand, is never touched; each step stops
+  before it removes anything when something isn't as expected, and can be pasted again. It says what to copy first to
+  be able to come back, and that the images and your backups stay.
+
 - **A second installation can't take the first one's name any more (INST-U-010).** An installation is its Compose
   project, named by `--name`, or `tqa` without it. A second installation with a name already used replaced the first
   one's containers and met its database with another password, so neither answered until the first was brought back
@@ -133,21 +168,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
     free at once, not after a minute.
   - The guide's step 1 no longer replaces the image lines that step 0 printed, names the runtime's right revision, and
     says that a model server isn't needed to try it.
-- **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
-  message sent to a task just as its agent started a helper could wait for the start while the start waited for the
-  message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
-  of one brought back, now takes the task before its workspace, as a message does.
-- **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
-  person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
-  workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
-- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
-  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
-- **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
-  that reached an unused workspace while a new task was being made on it could delete the workspace and its files
-  anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
-- **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
-  helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
-  their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
 
 ## 18.5.1 (20 December 2026)
 
