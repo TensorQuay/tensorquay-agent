@@ -358,3 +358,65 @@ describe("WEB-U-708 on a phone's second row Thinking gives way first", () => {
     expect(bar()).not.toHaveAttribute("data-compact");
   });
 });
+
+// The observers that measure the header go with it (a task switch remounts it, keyed by the task), and only one set
+// watches at a time, however often the compaction changes (the state's words change once a second during a run).
+describe("WEB-U-705 the header's observers are given back", () => {
+  it("keeps one set while it lives and disconnects them on a task switch and when it goes", () => {
+    const live = { resize: 0, mutation: 0 };
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: () => void) {
+          observers.push(() => this.callback());
+        }
+        observe() {
+          live.resize += 1;
+        }
+        disconnect() {
+          live.resize -= 1;
+        }
+      },
+    );
+    const Real = globalThis.MutationObserver;
+    vi.stubGlobal(
+      "MutationObserver",
+      class extends Real {
+        watched = false;
+        override observe(target: Node, options?: MutationObserverInit) {
+          if (!this.watched) live.mutation += 1;
+          this.watched = true;
+          super.observe(target, options);
+        }
+        override disconnect() {
+          if (this.watched) live.mutation -= 1;
+          this.watched = false;
+          super.disconnect();
+        }
+      },
+    );
+    const task = (id: string) => (
+      <ConversationBar
+        key={id}
+        title={`Task ${id}`}
+        status={
+          <div className="conversation-status">
+            <span role="group">Ready</span>
+          </div>
+        }
+        choices={THREE}
+      />
+    );
+    const { rerender, unmount } = render(task("a"));
+    // The bar's size, and the choices' and the state's words.
+    expect(live).toEqual({ resize: 1, mutation: 2 });
+    resize(491);
+    resize(407);
+    resize(800);
+    expect(live).toEqual({ resize: 1, mutation: 2 });
+    rerender(task("b"));
+    expect(live).toEqual({ resize: 1, mutation: 2 });
+    unmount();
+    expect(live).toEqual({ resize: 0, mutation: 0 });
+  });
+});
