@@ -155,6 +155,16 @@ describe("WEB-U-057 tool calls and instructions in the route form", () => {
       instructions_role: "developer",
       first_response_secs: 77,
     });
+    // Each goes back to its default: left out of the write, which replaces the route whole.
+    await edit("Local model");
+    choose("Instructions go as", "The protocol's default");
+    fireEvent.change(within(dialog()).getByLabelText("First response within"), {
+      target: { value: "" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fake.writes).toHaveLength(2));
+    expect(fake.writes[1]?.fields).not.toHaveProperty("instructions_role");
+    expect(fake.writes[1]?.fields).not.toHaveProperty("first_response_secs");
   });
 
   it("keeps them in a collapsed Advanced group, offering each protocol's roles", async () => {
