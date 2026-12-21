@@ -127,7 +127,10 @@ pub async fn take_over(f: &Fixture, id: &ConversationId, cookie: &str) -> Result
 }
 
 /// `id`'s hand-backs, oldest first: how each ended, why, and whether it has a length.
-pub async fn hand_backs(f: &Fixture, id: &ConversationId) -> Result<Vec<(String, Option<String>, bool)>> {
+pub async fn hand_backs(
+    f: &Fixture,
+    id: &ConversationId,
+) -> Result<Vec<(String, Option<String>, bool)>> {
     let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
         "SELECT ended, ended_why, seconds FROM screen_notices \
          WHERE conversation_id = $1 AND kind = 'screen.handed_back' ORDER BY at, id",

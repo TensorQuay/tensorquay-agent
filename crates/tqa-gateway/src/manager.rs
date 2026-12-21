@@ -150,7 +150,10 @@ impl Teardown {
 pub(crate) fn teardown_begun(conversation_id: &dyn std::fmt::Display, reason: Teardown) {
     tracing::info!(conversation_id = %conversation_id, reason = reason.as_str(), "sandbox teardown begun");
     // Before anything is destroyed: a held screen's hand-back is told by this cause (GW-I-500).
-    if let Ok(conversation) = conversation_id.to_string().parse::<tqa_types::ConversationId>() {
+    if let Ok(conversation) = conversation_id
+        .to_string()
+        .parse::<tqa_types::ConversationId>()
+    {
         crate::screen::teardown_begun(&conversation, reason);
     }
 }

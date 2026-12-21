@@ -366,7 +366,10 @@ fn proto_u_052_the_schema_lists_the_causes_and_whys() -> Result<(), Box<dyn std:
         "socket_closed",
         "environment_changed",
     ] {
-        assert!(schema.contains(&format!("\"{value}\"")), "{value} missing from the schema");
+        assert!(
+            schema.contains(&format!("\"{value}\"")),
+            "{value} missing from the schema"
+        );
     }
     Ok(())
 }

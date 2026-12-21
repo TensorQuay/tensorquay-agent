@@ -256,6 +256,9 @@ async fn hand_back(
     }
 }
 
+/// A stored notice's kind, its `ended` and `why`, and its seconds.
+type Notice<'a> = (&'a str, (Option<&'a str>, Option<&'a str>), Option<i64>);
+
 // TEST: GW-I-501
 // The migration for the hand-back's cause (ADR-0039 section 6, amended 19 Dec 2026) keeps every stored notice and
 // refuses a cause without its pair. The fixture holds a `hand_back` and a `restart`; a `socket_closed` one, as 18.5
@@ -291,7 +294,10 @@ async fn gw_i_501_the_hand_back_cause_s_migration_keeps_old_rows_and_checks_pair
     let before: Vec<(String, Option<String>, Option<i64>)> =
         sqlx::query_as(old).fetch_all(&pool).await?;
     assert_eq!(
-        before.iter().map(|row| row.1.as_deref()).collect::<Vec<_>>(),
+        before
+            .iter()
+            .map(|row| row.1.as_deref())
+            .collect::<Vec<_>>(),
         [Some("hand_back"), Some("restart"), Some("socket_closed")]
     );
 
@@ -315,22 +321,48 @@ async fn gw_i_501_the_hand_back_cause_s_migration_keeps_old_rows_and_checks_pair
     }
     for why in ["lost", "environment_changed", "other"] {
         assert!(
-            hand_back(&pool, "screen.handed_back", (Some("sandbox_ended"), Some(why)), Some(95)).await?,
+            hand_back(
+                &pool,
+                "screen.handed_back",
+                (Some("sandbox_ended"), Some(why)),
+                Some(95)
+            )
+            .await?,
             "sandbox_ended {why}"
         );
     }
     assert!(hand_back(&pool, "screen.handed_back", (Some("restart"), None), None).await?);
 
     // Refused by the database.
-    let refused: [(&str, (Option<&str>, Option<&str>), Option<i64>); 8] = [
-        ("screen.handed_back", (Some("sandbox_ended"), None), Some(95)),
-        ("screen.handed_back", (Some("page_closed"), Some("lost")), Some(95)),
-        ("screen.handed_back", (Some("hand_back"), Some("other")), Some(95)),
+    let refused: [Notice<'_>; 8] = [
+        (
+            "screen.handed_back",
+            (Some("sandbox_ended"), None),
+            Some(95),
+        ),
+        (
+            "screen.handed_back",
+            (Some("page_closed"), Some("lost")),
+            Some(95),
+        ),
+        (
+            "screen.handed_back",
+            (Some("hand_back"), Some("other")),
+            Some(95),
+        ),
         ("screen.taken_over", (None, Some("lost")), None),
         ("screen.handed_back", (Some("timeout"), None), Some(95)),
-        ("screen.handed_back", (Some("sandbox_ended"), Some("idle")), Some(95)),
+        (
+            "screen.handed_back",
+            (Some("sandbox_ended"), Some("idle")),
+            Some(95),
+        ),
         ("screen.handed_back", (Some("restart"), None), Some(95)),
-        ("screen.handed_back", (Some("bridge_lost"), Some("environment_changed")), Some(95)),
+        (
+            "screen.handed_back",
+            (Some("bridge_lost"), Some("environment_changed")),
+            Some(95),
+        ),
     ];
     for (kind, cause, seconds) in refused {
         assert!(

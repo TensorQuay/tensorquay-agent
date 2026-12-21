@@ -7,10 +7,10 @@
 //! - GW-I-500: the hand-back notice names what ended the Take over, stored and live (ADR-0039 section 6, amended 19 Dec
 //!   2026): Hand back, the page closed, the sandbox lost, its environment changed, the share withdrawn, the person
 //!   disabled, a restart. A bridge that drops while the sandbox still runs is GW-I-502's (`screen_viewer.rs`).
-#[path = "support/fixture.rs"]
-mod support;
 #[path = "support/shared_files.rs"]
 mod shared_files;
+#[path = "support/fixture.rs"]
+mod support;
 #[path = "support/take_over.rs"]
 mod take_over;
 
@@ -202,7 +202,8 @@ async fn told(
         let frame = match stream.next().await {
             Ok((_, frame)) => frame,
             Err(error)
-                if error.is::<tokio::time::error::Elapsed>() && tokio::time::Instant::now() < until =>
+                if error.is::<tokio::time::error::Elapsed>()
+                    && tokio::time::Instant::now() < until =>
             {
                 continue;
             }
@@ -252,11 +253,10 @@ async fn exactly(
         "one hand-back only"
     );
     assert_eq!(stored, [ended(expected.0, expected.1)]);
-    let never: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM screen_notices WHERE ended = 'socket_closed'",
-    )
-    .fetch_one(&f.pool)
-    .await?;
+    let never: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM screen_notices WHERE ended = 'socket_closed'")
+            .fetch_one(&f.pool)
+            .await?;
     assert_eq!(never, 0, "socket_closed is never written");
     Ok(())
 }
@@ -273,7 +273,9 @@ async fn gw_i_500_hand_back_and_a_closed_page_say_so(pool: PgPool) -> TestResult
         let mut stream = f.stream(&task.id, &cookie, 0).await?;
         let mut held = take_over(f, &task.id, &cookie).await?;
         held.page
-            .send(tokio_tungstenite::tungstenite::Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                r#"{"type":"hand_back"}"#.into(),
+            ))
             .await?;
         exactly(f, &task.id, &mut stream, ("hand_back", None)).await?;
         // The page closes (a closed tab, a reload, a lost connection): its socket ends from the page's side, the

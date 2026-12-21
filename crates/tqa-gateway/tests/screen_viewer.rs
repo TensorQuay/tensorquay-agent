@@ -8,10 +8,10 @@
 //! - GW-I-220: the bridge's dial: paired with a viewer that opens, `403` without a desktop.
 //! - GW-I-502: a bridge that drops while the sandbox still runs doesn't end a Take over at once: the holder waits, told
 //!   the screen is reconnecting, and a new bridge within the bound resumes the picture with control kept.
-#[path = "support/fixture.rs"]
-mod support;
 #[path = "support/shared_files.rs"]
 mod shared_files;
+#[path = "support/fixture.rs"]
+mod support;
 #[path = "support/take_over.rs"]
 mod take_over;
 
@@ -819,7 +819,9 @@ async fn served_again(bridge: &mut Socket) -> Result<Vec<Vec<u8>>> {
     heard.push(binary(bridge).await?);
     bridge.send(Message::Binary(vec![1, 1].into())).await?;
     heard.push(binary(bridge).await?);
-    bridge.send(Message::Binary(vec![0, 0, 0, 0].into())).await?;
+    bridge
+        .send(Message::Binary(vec![0, 0, 0, 0].into()))
+        .await?;
     heard.push(binary(bridge).await?);
     let mut init = [WIDTH.as_slice(), HEIGHT.as_slice()].concat();
     init.extend([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]);
@@ -841,7 +843,8 @@ struct Cut {
 }
 
 /// Room for the four desktops one test's ends leave running (a desktop sandbox each).
-const ROOMY: &str = "[sandbox]\nmax_live=8\n[admission]\nslots=8\nper_user=8\n[desktop]\nmax_sessions=8";
+const ROOMY: &str =
+    "[sandbox]\nmax_live=8\n[admission]\nslots=8\nper_user=8\n[desktop]\nmax_sessions=8";
 
 async fn cut(f: &Fixture) -> Result<Cut> {
     f.gateway.screen_bridge_wait_for_test(BRIDGE_BACK);
@@ -1037,9 +1040,10 @@ async fn gw_i_502_within_the_wait_the_other_ends_say_their_own_cause(pool: PgPoo
         );
         // Past the bound, none of them also became bridge_lost.
         tokio::time::sleep(BRIDGE_BACK * 2).await;
-        let lost: i64 = sqlx::query_scalar("SELECT count(*) FROM screen_notices WHERE ended = 'bridge_lost'")
-            .fetch_one(&f.pool)
-            .await?;
+        let lost: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM screen_notices WHERE ended = 'bridge_lost'")
+                .fetch_one(&f.pool)
+                .await?;
         assert_eq!(lost, 0);
         Ok(())
     })
