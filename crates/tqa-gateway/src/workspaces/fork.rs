@@ -220,11 +220,15 @@ async fn copy_image_in_background(
 }
 
 /// Records the copy's outcome, then starts an agent team member waiting on this copy (ADR-0034): its first turn
-/// goes now, or it fails with a notice to its lead.
+/// goes now, or it fails with a notice to its lead; a brought-back helper's fresh copy then decides its old one.
 async fn finish(state: &State, fork: Uuid, copied: Option<u64>) -> Result<(), GatewayError> {
     record(state, fork, copied).await?;
     if let Err(error) = crate::teams::first_turn::copy_ended(state, fork).await {
         tracing::warn!(workspace_id = %fork, code = error.code(), "a helper's first turn wasn't sent after its copy");
+    }
+    // A brought-back helper's fresh copy decides the copy it replaces (GW-I-553).
+    if let Err(error) = crate::teams::bring_back::fresh_copy_ended(state, fork).await {
+        tracing::warn!(workspace_id = %fork, code = error.code(), "a replaced copy wasn't decided, for the sweep");
     }
     Ok(())
 }

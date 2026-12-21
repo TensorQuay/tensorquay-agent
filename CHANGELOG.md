@@ -25,6 +25,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   first button, so it removes one thing and never sends a draft. A focus you moved elsewhere stays there, and on a touch
   screen the box isn't focused, so its keyboard doesn't open. New task's workspace and profile keep their focus while
   the first message is sent, as before; a test now holds them to it.
+- **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
+  brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
+  started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was
+  left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
+  the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
+  start, as before; a restart of the gateway while the copy is made ends the same way.
+- **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
+  naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
+  "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
+  while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
+  first, so the message goes at once, and one the page sends again is still taken only once.
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The

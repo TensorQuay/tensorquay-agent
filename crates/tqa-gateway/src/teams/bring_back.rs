@@ -187,8 +187,8 @@ pub(crate) async fn start(
     })
 }
 
-/// A fresh copy for a helper brought back: a new fork of its lead's files now, the helper's task moved to it; its old
-/// copy is answered, to delete once the new one is ready.
+/// A fresh copy for a helper brought back: a new fork of its lead's files now, the helper's task moved to it, and the
+/// copy it replaces recorded on it: the old one goes once the new one is ready ([`fresh_copy_ended`]).
 async fn fresh_copy(
     connection: &mut PgConnection,
     state: &crate::app::State,
@@ -217,6 +217,15 @@ async fn fresh_copy(
         "UPDATE conversations SET workspace_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
         copy,
         back.conversation
+    )
+    .execute(&mut *connection)
+    .await?;
+    // The old copy goes only once the fresh one is ready, and comes back if it fails: its outcome reads this, also
+    // after a restart (GW-I-553).
+    sqlx::query!(
+        "UPDATE workspaces SET replaces_workspace = $2 WHERE id = $1",
+        copy,
+        old
     )
     .execute(&mut *connection)
     .await?;
@@ -309,18 +318,57 @@ async fn narrow_profile(
     Ok(())
 }
 
-/// Deletes a brought-back helper's old copy once its fresh one is made: the purge takes its files. Only a copy no
-/// active task still works in. Its row first, in a statement of its own, so that the next sees a task made on it
-/// meanwhile: that task holds the row until its commit, and an update that only waited for it would go on with what it
-/// read before (GW-I-540).
+/// A brought-back helper's fresh copy has ended (ADR-0034's rounds amendment, A3; GW-I-553): the copy it replaces is
+/// decided now, never while it is still being made. Ready: the old copy is deleted, if no active task works in it.
+/// Failed (also one a restart cut short, or deleted with its task): the helper's task goes back onto its old copy, as
+/// before it was brought back, and the failed copy is deleted; the member has failed first and its lead was told, as
+/// for any copy that fails. Either way the record is cleared, so a second call does nothing. Every copy ends through
+/// here (`workspaces::fork::finish`, folder or image); the members' sweep calls it for one a restart left.
 ///
 /// # Errors
-/// Storage failure.
-pub(crate) async fn delete_old_copy(
+/// Storage failure; the record stays, and the sweep tries again.
+pub(crate) async fn fresh_copy_ended(
     state: &crate::app::State,
-    old: Uuid,
+    fresh: Uuid,
 ) -> Result<(), GatewayError> {
+    let Some(row) = sqlx::query!(
+        "SELECT state, replaces_workspace FROM workspaces WHERE id = $1",
+        fresh
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    else {
+        return Ok(());
+    };
+    let Some(old) = row.replaces_workspace else {
+        return Ok(());
+    };
+    match row.state.as_str() {
+        "forking" => Ok(()),
+        "ready" => keep_fresh(state, fresh, old).await,
+        _ => {
+            // Back on its old copy, a member still starting would get its turn there: it fails first.
+            super::first_turn::copy_ended(state, fresh).await?;
+            give_back(state, fresh, old).await
+        }
+    }
+}
+
+/// The fresh copy is ready: its old copy goes, only if no active task works in it. Its row first, in a statement of its
+/// own, so that the next sees a task made on it meanwhile: that task holds the row until its commit, and an update that
+/// only waited for it would go on with what it read before (GW-I-540).
+async fn keep_fresh(state: &crate::app::State, fresh: Uuid, old: Uuid) -> Result<(), GatewayError> {
     let mut transaction = state.pool.begin().await?;
+    let still = sqlx::query_scalar!(
+        "SELECT replaces_workspace FROM workspaces WHERE id = $1 FOR UPDATE",
+        fresh
+    )
+    .fetch_optional(&mut *transaction)
+    .await?
+    .flatten();
+    if still != Some(old) {
+        return Ok(());
+    }
     sqlx::query!("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", old)
         .fetch_optional(&mut *transaction)
         .await?;
@@ -331,6 +379,68 @@ pub(crate) async fn delete_old_copy(
     )
     .execute(&mut *transaction)
     .await?;
+    cleared(&mut transaction, fresh).await?;
     transaction.commit().await?;
+    Ok(())
+}
+
+/// The fresh copy failed: the helper's task goes back onto its old copy, and the failed copy (nothing in it) is
+/// deleted. A helper whose task was deleted meanwhile has no task to go back: its old copy goes as for a ready one. The
+/// tasks' rows first, as a task delete takes them before its copy's.
+async fn give_back(state: &crate::app::State, fresh: Uuid, old: Uuid) -> Result<(), GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query!(
+        "SELECT id FROM conversations WHERE workspace_id = $1 ORDER BY id FOR UPDATE",
+        fresh
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    let still = sqlx::query_scalar!(
+        "SELECT replaces_workspace FROM workspaces WHERE id = $1 FOR UPDATE",
+        fresh
+    )
+    .fetch_optional(&mut *transaction)
+    .await?
+    .flatten();
+    if still != Some(old) {
+        return Ok(());
+    }
+    sqlx::query!("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", old)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    sqlx::query!(
+        "UPDATE conversations SET workspace_id = $2, updated_at = CURRENT_TIMESTAMP \
+         WHERE workspace_id = $1 AND state <> 'deleted'",
+        fresh,
+        old
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "UPDATE workspaces SET state = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND state <> 'deleted'",
+        fresh
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "UPDATE workspaces SET state = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND state <> 'deleted' \
+         AND NOT EXISTS (SELECT 1 FROM conversations WHERE workspace_id = $1 AND state = 'active')",
+        old
+    )
+    .execute(&mut *transaction)
+    .await?;
+    cleared(&mut transaction, fresh).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// The fresh copy replaces nothing any more: its outcome is applied.
+async fn cleared(connection: &mut PgConnection, fresh: Uuid) -> Result<(), GatewayError> {
+    sqlx::query!(
+        "UPDATE workspaces SET replaces_workspace = NULL WHERE id = $1",
+        fresh
+    )
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
