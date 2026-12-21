@@ -106,6 +106,59 @@ describe("WEB-U-023 join", () => {
     );
   });
 
+  // WEB-U-679: one look at the link is one lookup, and each counts against the sign-in limit (ten a minute for each
+  // address). A real installation saw two per join (19 Dec 2026): after Join, emptying the cache read the link again.
+  it("looks the link up once, also after joining", async () => {
+    const asked: string[] = [];
+    fetch.mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      asked.push(url);
+      if (url.endsWith("/api/v1/invitations/lookup"))
+        return Promise.resolve(
+          asked.length === 1
+            ? Response.json(invitee)
+            : Response.json(
+                {
+                  error: {
+                    code: "invitation_invalid",
+                    message: "diagnostic",
+                    retryable: false,
+                  },
+                },
+                { status: 400 },
+              ),
+        );
+      return Promise.resolve(
+        Response.json(
+          {
+            id: "0195d8c0-0000-7000-8000-000000000003",
+            email: invitee.email,
+            role: invitee.role,
+            internet: "none",
+            limits: LIMITS,
+            features: { agent_teams: false },
+          },
+          { status: 201 },
+        ),
+      );
+    });
+    show();
+    fireEvent.change(await screen.findByLabelText("Password"), {
+      target: { value: "synthetic-joining-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(
+      asked.filter((url) => url.endsWith("/api/v1/invitations/lookup")),
+    ).toHaveLength(1);
+  });
+
   it("shows one plain state for any unusable link", async () => {
     fetch.mockImplementationOnce(() => problem(400, "invitation_invalid"));
     show();
