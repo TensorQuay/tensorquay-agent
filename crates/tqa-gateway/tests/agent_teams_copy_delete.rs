@@ -416,6 +416,17 @@ async fn state_or_gone(f: &Fixture, workspace: Uuid) -> Result<Option<String>> {
     )
 }
 
+/// The copy `fresh` still replaces: none once its outcome is applied, so the sweep never applies it again.
+async fn replaces(f: &Fixture, fresh: Uuid) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT replaces_workspace FROM workspaces WHERE id = $1",
+    )
+    .bind(fresh)
+    .fetch_optional(&f.pool)
+    .await?
+    .flatten())
+}
+
 /// The researcher's member state, and the `member_failed` notices its lead got.
 async fn failed_member(f: &Fixture, t: &Team) -> Result<(String, i64)> {
     Ok(sqlx::query_as(
@@ -472,6 +483,11 @@ async fn gw_i_553_b_a_failed_fresh_copy_gives_the_helper_its_old_copy_back(
             failed_member(f, &t).await?,
             ("failed".to_owned(), 1),
             "the member failed, its lead told once"
+        );
+        assert_eq!(
+            replaces(f, fresh).await?,
+            None,
+            "the outcome is applied once"
         );
         let again = bring_back(f, &t, "r-5:c-2", "keep").await?;
         assert_eq!(
@@ -533,6 +549,11 @@ async fn gw_i_553_c_a_ready_fresh_copy_deletes_the_old_one_then(pool: PgPool) ->
             workspace_of(f, &t.researcher.0).await?,
             fresh,
             "the helper stays on its fresh copy"
+        );
+        assert_eq!(
+            replaces(f, fresh).await?,
+            None,
+            "the outcome is applied once"
         );
         Ok(())
     })
@@ -605,6 +626,11 @@ async fn gw_i_553_d_a_restart_while_the_fresh_copy_is_made_keeps_the_old_one(
             failed_member(f, &t).await?,
             ("failed".to_owned(), 1),
             "the member failed, its lead told once"
+        );
+        assert_eq!(
+            replaces(f, fresh).await?,
+            None,
+            "the outcome is applied once"
         );
         Ok(())
     })
