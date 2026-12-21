@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use support::{Fixture, TestResult};
-use tqa_types::{ClientFrame, ErrorCode, Event, ServerFrame};
+use support::{Fixture, TestResult, workspace_link as link};
+use tqa_types::{ClientFrame, ErrorCode, Event, ServerFrame, WorkspaceOp};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -471,6 +471,43 @@ async fn gw_i_550_a_turn_left_being_sent_by_a_restart_is_listed_as_sent_and_free
             retired.is_ok(),
             "the idle sandbox stayed past its lifetime, kept for a turn left being sent"
         );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_hand_over_longer_than_the_bound_stays_in_flight(pool: PgPool) -> TestResult {
+    // A microVM workspace, whose snapshot asks its runtime first: one that never answers holds the hand-over for the
+    // snapshot's walk (3/4 of 12 s), past the 3 s that being sent counts as in flight from its last write.
+    let config = format!(
+        "[firecracker]\nvmm_image='sha256:{}'\ngateway_address='192.0.2.10'\n\
+         [limits]\nio_timeout=1\n[files]\nsnapshot_seconds=12\n",
+        "b".repeat(64)
+    );
+    support::run_configured(pool, None, &config, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        send(f, &cookie, created.id.as_str(), "slow", "after a long snapshot").await?;
+        let (_, op) = link::request(&mut runtime).await?;
+        assert!(matches!(op, WorkspaceOp::Manifest { .. }));
+        for _ in 0..3 {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            let fresh: bool = sqlx::query_scalar(
+                "SELECT updated_at > CURRENT_TIMESTAMP - interval '3 seconds' FROM idempotency WHERE key = 'slow'",
+            )
+            .fetch_one(&f.pool)
+            .await?;
+            assert_eq!(state_of(f, "slow").await?, "sending");
+            assert!(fresh, "a hand-over in progress stopped counting as in flight");
+        }
+        assert!(matches!(
+            link::next_action(&mut runtime).await?,
+            ClientFrame::UserMessage { .. }
+        ));
         Ok(())
     })
     .await
