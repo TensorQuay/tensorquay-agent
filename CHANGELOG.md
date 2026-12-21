@@ -7,6 +7,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
+  With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
+  person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting
+  line and the free places. An idle sandbox is also no longer asked to go when a place has just come free.
+
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
   it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
   WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
