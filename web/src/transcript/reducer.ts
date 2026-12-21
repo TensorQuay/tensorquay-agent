@@ -523,7 +523,12 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
         status: event.status,
         exitCode: event.exit_code ?? null,
         failure: event.failure ?? undefined,
-        durationMs: duration(tool.startedAt, frame.ts),
+        // An interrupted call ended when its step was closed, which can be long after it stopped (a sandbox lost and
+        // recovered): no time, rather than a wrong one (WEB-U-678).
+        durationMs:
+          event.status === "interrupted"
+            ? null
+            : duration(tool.startedAt, frame.ts),
       }));
     case "tool.result":
       return updateTool(state, frame, event.call_id, (tool) => ({

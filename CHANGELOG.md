@@ -16,6 +16,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **An interrupted command no longer shows a wrong time (WEB-U-678).** A command cut off when its sandbox was
+  lost showed the time until its step was closed, such as "sleep 240, Interrupted, 4182.46 s" after a 69-minute gap. An
+  interrupted command now shows no time; finished and cancelled ones keep theirs.
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
