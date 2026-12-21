@@ -326,14 +326,21 @@ async fn gw_i_553_an_old_copy_stays_until_its_fresh_one_is_ready(pool: PgPool) -
             .bind(COPY_LOCK)
             .execute(&mut *holder)
             .await?;
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
-        while state_of(f, fresh).await? == "forking" {
-            if tokio::time::Instant::now() > deadline {
-                return Err("the fresh copy never ended".into());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert_eq!(state_of(f, fresh).await?, "failed", "the fresh copy is over its quota");
+        // A failed copy is "failed" only a moment: its outcome deletes it and gives the helper its old copy back
+        // (GW-I-553 b). So the test waits for that outcome, which a ready copy never has, checking at every look that
+        // the old copy is not purgeable, and not for the moment's state, which a slow runner reads after it.
+        until_settled(f, old, async || {
+            Ok(workspace_of(f, &t.researcher.0).await? == old)
+        })
+        .await?;
+        assert_eq!(
+            state_or_gone(f, fresh)
+                .await?
+                .as_deref()
+                .unwrap_or("deleted"),
+            "deleted",
+            "the fresh copy, over its quota, failed and was deleted"
+        );
         let after_failing = purgeable(f, old).await?;
         assert_eq!(
             (while_forking, after_failing),
