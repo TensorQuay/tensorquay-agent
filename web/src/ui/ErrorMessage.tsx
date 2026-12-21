@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiError } from "../api/error";
+import { ApiError, type StoreReason } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 
@@ -18,10 +18,24 @@ const COPY: Readonly<Record<string, MessageKey>> = {
   copy_failed: "error.copy_failed",
 };
 
+/** A `503 store_unavailable` by its reason; one with none (an older server) is the database that can't be reached. */
+const STORE: Readonly<Record<StoreReason, MessageKey>> = {
+  unreachable: "store.unreachable",
+  disk_full: "store.diskFull",
+  newer_database: "store.newerDatabase",
+};
+
 /** Announces an actionable error once, in the reader's language, with the gateway's retry delay when supplied. */
 export function ErrorMessage({ error }: { error: Error | string | null }) {
   const t = useT();
   if (!error) return null;
+  // The database's trouble says why, with no countdown: the wait is the database's, not a second's (D6).
+  if (error instanceof ApiError && error.code === "store_unavailable")
+    return (
+      <p role="alert" className="error-message type-small">
+        {t(STORE[error.reason ?? "unreachable"])}
+      </p>
+    );
   const message =
     typeof error === "string"
       ? error

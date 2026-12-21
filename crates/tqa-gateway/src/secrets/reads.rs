@@ -314,16 +314,20 @@ pub(crate) fn start(state: &Arc<State>) {
     state.tasks.spawn(async move {
         let mut interval = tokio::time::interval(SWEEP);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut audit = crate::sweep_quiet::Quiet::new("audit retention sweep");
+        let mut placeholders = crate::sweep_quiet::Quiet::new("host key placeholder sweep");
         loop {
             tokio::select! {biased;
                 () = owned.cancel.cancelled() => break,
                 _ = interval.tick() => {
-                    if sweep(&owned).await.is_err() && !owned.cancel.is_cancelled() {
-                        tracing::warn!("audit retention sweep failed");
+                    let outcome = sweep(&owned).await;
+                    if !owned.cancel.is_cancelled() {
+                        audit.note(&outcome, tokio::time::Instant::now());
                     }
                     // A run's placeholders, a day after it ended (ADR-0037 §3).
-                    if crate::host_keys::sweep_ended(&owned).await.is_err() && !owned.cancel.is_cancelled() {
-                        tracing::warn!("host key placeholder sweep failed");
+                    let outcome = crate::host_keys::sweep_ended(&owned).await;
+                    if !owned.cancel.is_cancelled() {
+                        placeholders.note(&outcome, tokio::time::Instant::now());
                     }
                 },
             }

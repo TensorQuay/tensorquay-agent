@@ -194,11 +194,13 @@ pub(crate) fn start(state: &Arc<State>) {
     state.tasks.spawn(async move {
         let mut interval = tokio::time::interval(SWEEP_EVERY);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut quiet = crate::sweep_quiet::Quiet::new("the channel uploads sweep");
         loop {
             tokio::select! {biased;
                 () = owned.cancel.cancelled() => break,
-                _ = interval.tick() => if let Err(error) = sweep_uploads(&owned).await {
-                    tracing::warn!(code = error.code(), "the channel uploads sweep failed");
+                _ = interval.tick() => {
+                    let outcome = sweep_uploads(&owned).await;
+                    quiet.note(&outcome, tokio::time::Instant::now());
                 },
             }
         }

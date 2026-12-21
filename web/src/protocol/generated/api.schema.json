@@ -18,6 +18,14 @@
             "retryable": {
               "type": "boolean"
             },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "unreachable",
+                "disk_full",
+                "newer_database"
+              ]
+            },
             "supported": {
               "type": "array",
               "items": {
