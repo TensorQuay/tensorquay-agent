@@ -56,7 +56,13 @@ async fn gw_i_179_the_ca_is_made_under_storage_when_the_secrets_are_read_only(
         );
         assert!(!mounted.contains(&*place.to_string_lossy()), "{mounted}");
         // Rotation works on the same place.
-        tqa_gateway::rotate_host_ca(&place, time::OffsetDateTime::now_utc()).await?;
+        tqa_gateway::rotate_host_ca(
+            &place,
+            time::OffsetDateTime::now_utc(),
+            false,
+            support::DEADLINE,
+        )
+        .await?;
         assert!(
             place.join("host-ca-previous.pem").exists(),
             "the previous CA kept beside the new one"

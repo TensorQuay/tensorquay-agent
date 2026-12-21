@@ -197,7 +197,7 @@ class MicroVMs:
                 "docker", "run", "--rm", "--network", "none", "--mount",
                 "type=bind,source={},target=/etc/tqa/gateway.toml,readonly".format(self.gateway_toml),
                 self.env["TQA_GATEWAY_IMAGE"], "check", "/etc/tqa/gateway.toml"], 120)
-        except StepFailed:
+        except (StepFailed, KeyboardInterrupt):
             self.gateway_toml.write_text(before)
             raise
         return True
@@ -268,6 +268,10 @@ def main(argv=None, io=None, system=None, repository=None):
         for line in str(failed).splitlines():
             io.say(line)
         return 3
+    except KeyboardInterrupt:
+        io.say("\nStopped. To go on, run the same command again: it repeats what was done, finishes it and brings the "
+               "gateway back if it was just restarting.")
+        return 130
 
 
 if __name__ == "__main__":

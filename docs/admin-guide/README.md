@@ -182,9 +182,17 @@ docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docke
   exec gateway /tqa-gateway rotate-host-ca /etc/tqa/gateway.toml
 ```
 
-It takes effect at the gateway's next start. Tasks already running keep working: their sandboxes trust the previous
-authority, which the gateway keeps using for them for one sandbox lifetime (`[sandbox] max_lifetime_seconds`) and then
-deletes. New sandboxes trust both.
+It takes effect at the gateway's next start. Tasks already running keep working: the gateway keeps using the previous
+authority for every sandbox made before that start, and deletes it at the first start after the last of them has ended.
+New sandboxes trust both until then.
+
+While the previous authority is still there, the command refuses to rotate again, since those sandboxes would lose their
+keyed addresses. Restart the gateway once they have ended, and run it again. If the key may have been copied and it can't
+wait, add `--now` before the file's path: tasks in older sandboxes can't use keyed addresses until they get a new sandbox.
+
+A rotation that was cut short, for example by a restart of the container, is finished or undone at the next start, and the
+gateway's log says so. If a start stops because the directory's files are incomplete in a way no rotation leaves, restore
+the directory from a backup of it, or move every `host-ca` file out of it: the next start then makes a new authority.
 
 The gateway opens a task's connection only to an address the task's running run holds a key for; every other site's
 connection passes through unseen, with the site's own certificate. It keeps at most 16 such keyed connections per

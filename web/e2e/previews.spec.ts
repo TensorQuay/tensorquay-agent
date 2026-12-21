@@ -33,6 +33,38 @@ test("WEB-U-022 a brief renders as a document, with its source a toggle away", a
   ).toContainText("# Findings");
 });
 
+// A brief reads as a document in the panel and expanded: its heading larger than its text, space between its blocks
+// and its list with bullets, as the transcript's Markdown (it had none of them).
+test("WEB-U-022 a brief's headings, paragraphs and lists look like a document, in the panel and expanded", async ({
+  page,
+}) => {
+  const panel = await made(page);
+  await open(panel, ["brief\\.md"]);
+  const looks = async () => {
+    const heading = panel.getByRole("heading", { name: "Findings" });
+    await expect(heading).toBeVisible();
+    return heading.evaluate((h) => {
+      const text = h.nextElementSibling!;
+      const list = text.nextElementSibling!;
+      const size = (e: Element) => parseFloat(getComputedStyle(e).fontSize);
+      return {
+        larger: size(h) > size(text),
+        gap:
+          text.getBoundingClientRect().top - h.getBoundingClientRect().bottom,
+        bullets: getComputedStyle(list).listStyleType,
+      };
+    });
+  };
+  for (const where of ["panel", "expanded"]) {
+    if (where === "expanded")
+      await panel.getByRole("button", { name: "Expand" }).click();
+    const seen = await looks();
+    expect(seen.larger, where).toBe(true);
+    expect(seen.gap, where).toBeGreaterThan(4);
+    expect(seen.bullets, where).toBe("disc");
+  }
+});
+
 test("WEB-U-022 a CSV shows as a table with its row count", async ({
   page,
 }) => {

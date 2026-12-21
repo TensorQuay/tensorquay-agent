@@ -268,6 +268,38 @@ class MicroVMsTests(unittest.TestCase):
         self.assertFalse([command for command in system.commands if command[:2] == ["docker", "compose"]])
 
     # TEST: REL-U-017
+    def interrupted(self, *words):
+        """Ctrl+C while the command that holds these words runs (INST-U-019)."""
+        system, real = FakeSystem(), FakeSystem.run
+
+        def run(args, **options):
+            if all(word in args for word in words):
+                system.commands.append(list(args))
+                raise KeyboardInterrupt
+            return real(system, args, **options)
+        system.run = run
+        try:
+            return (*self.run_it(system), system)
+        except KeyboardInterrupt:
+            self.fail("Ctrl+C ended in a traceback")  # unittest itself would stop at it
+
+    def test_ctrl_c_ends_in_words_and_never_leaves_a_section_the_gateway_hasnt_checked(self):
+        before = self.toml.read_text()
+        code, out, system = self.interrupted("check", "/etc/tqa/gateway.toml")
+        self.assertEqual(code, 130)
+        self.assertIn("Stopped. To go on, run the same command again", "\n".join(out))
+        self.assertEqual(self.toml.read_text(), before)
+        self.assertFalse(any("up" in command for command in system.commands))
+
+    def test_ctrl_c_while_the_gateway_restarts_is_finished_by_the_same_command(self):
+        code, out, _ = self.interrupted("compose", "up")
+        self.assertEqual(code, 130)
+        self.assertIn("brings the gateway back", " ".join(out))
+        again = FakeSystem()
+        code, out = self.run_it(again)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(any("up" in command for command in again.commands), "the gateway was never started again")
+
     def test_a_gateway_that_says_microvms_arent_ready_is_reported_with_its_reason(self):
         code, said = self.run_it(FakeSystem(log=READY_LOG + UNREADY_LOG))
         self.assertEqual(code, 3)

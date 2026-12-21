@@ -328,6 +328,33 @@ relay's types stay in the protocol schema until a revision can take them out, an
 interrupted `git_push` call in an old journal. The tables and those leftovers go in the next release. Tests: GW-I-164,
 GW-I-136, GW-U-083, GW-U-114, WEB-U-265; retired: GW-I-014, GW-I-149, SEC-019, TOOL-U-020.
 
+## Amendment 5 (21 Dec 2026): which CA a sandbox gets after a rotation
+
+§6 kept the previous CA for one sandbox lifetime after the rotation and compared a sandbox's start with the time of the
+command. Both were wrong for a run that goes on, which trusts only the certificates it started with:
+
+- A sandbox can be there longer than one lifetime (a Desktop a person holds, and before 18.6.0 any sandbox after a
+  restart). The first start past the lifetime dropped the previous CA, and every keyed connection of the run failed.
+- A sandbox made between the command and the start that takes the new CA up was made under the old one, yet counted as
+  newer than the rotation, and got leaves it doesn't trust.
+
+Decided: the new CA issues from the first start that reads it; that start writes the time, by the database's clock, to
+`host-ca-issuing` in the CA's directory, with the certificate's digest, as an earlier release may rotate again after a way
+back to it and leaves the file as it was. A sandbox whose runtime credential is older than that gets leaves of the previous
+CA, and the previous CA goes at the first start that finds no such sandbox. Both times come from the database, so the
+gateway's own clock decides nothing, and neither does the lifetime setting. `host-ca-rotated` is still written, for an
+administrator and for an earlier release, which doesn't start without it.
+
+While a previous CA is kept, `rotate-host-ca` refuses, as a second rotation would take it from the sandboxes that need it;
+`--now` goes ahead, for a key that may have been copied.
+
+A rotation is several steps on files. One cut between them (the gateway's container restarted while the command ran) left
+files on which the next start stopped, and the command needs a running gateway. Every file is written whole, so the files
+that are there say where it stopped: the start and the command finish or undo it, with one line in the log. A key and a
+certificate of two different CAs, which a start and the command at the same moment could leave, are replaced; no sandbox
+ever trusted a leaf of such a pair. A lock on `host-ca.lock` keeps the two apart from now on. Files that no rotation leaves
+are not touched: the start and the command name them and say what to do. Tests: GW-I-529 to GW-I-531, GW-U-272 to GW-U-278.
+
 ## Amendments to earlier records
 
 **ADR-0023 (pushing from the workspace).** Superseded in full except its credential boundary, which moves to the

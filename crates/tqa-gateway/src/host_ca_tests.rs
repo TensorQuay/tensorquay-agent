@@ -1,15 +1,20 @@
 //! GW-U-105 (ADR-0037 §6): the install CA is P-256 with its private key in a 0600 file beside the install key, made
 //! once and read back unchanged; a leaf per keyed host names exactly that host, lasts 24 hours and is cached; a rotation
-//! makes a new CA that issues from then on, while the previous one keeps issuing to sandboxes made before it for one
-//! sandbox lifetime and stays in the bundle until then.
-use super::{HostCa, rotate};
+//! makes a new CA that issues from the next start on, while the previous one keeps issuing to the sandboxes made before
+//! that start and stays in the bundle until none of them is left.
+use super::{HostCa, Sandboxes, rotate};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use std::{os::unix::fs::PermissionsExt, time::Duration};
 use time::OffsetDateTime;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const LIFETIME: Duration = Duration::from_hours(8);
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A start at `now` without a sandbox.
+const fn none(now: OffsetDateTime) -> Sandboxes {
+    Sandboxes { now, oldest: None }
+}
 
 fn at(now: OffsetDateTime) -> Result<UnixTime, Box<dyn std::error::Error>> {
     Ok(UnixTime::since_unix_epoch(Duration::from_secs(
@@ -52,12 +57,12 @@ async fn gw_u_105_the_install_ca_issues_a_leaf_per_host_and_rotates_on_demand() 
     // The CA makes its own directory, private (0700).
     let directory = Private(temporary.path().join("ca"));
     let now = OffsetDateTime::now_utc();
-    let first = HostCa::load(directory.path(), LIFETIME, now).await?;
+    let first = HostCa::load(directory.path(), none(now), now, WAIT).await?;
     // P-256, the private key readable only by the gateway; loading again reads the same CA.
     assert!(first.is_p256());
     let key = std::fs::metadata(directory.path().join("host-ca-key.pem"))?;
     assert_eq!(key.permissions().mode() & 0o7777, 0o600);
-    let again = HostCa::load(directory.path(), LIFETIME, now).await?;
+    let again = HostCa::load(directory.path(), none(now), now, WAIT).await?;
     assert_eq!(again.bundle_pem(), first.bundle_pem());
     let certificates = first.certificates();
     let [ca] = certificates.as_slice() else {
@@ -112,21 +117,25 @@ async fn gw_u_105_the_install_ca_issues_a_leaf_per_host_and_rotates_on_demand() 
 
 // TEST: GW-U-105
 #[tokio::test]
-async fn gw_u_105_a_rotation_keeps_the_previous_ca_for_one_sandbox_lifetime() -> TestResult {
+async fn gw_u_105_a_rotation_keeps_the_previous_ca_for_the_sandboxes_made_before() -> TestResult {
     let temporary = tempfile::tempdir()?;
     // The CA makes its own directory, private (0700).
     let directory = Private(temporary.path().join("ca"));
     let now = OffsetDateTime::now_utc();
-    let first = HostCa::load(directory.path(), LIFETIME, now).await?;
+    let first = HostCa::load(directory.path(), none(now), now, WAIT).await?;
     let certificates = first.certificates();
     let [ca] = certificates.as_slice() else {
         return Err("one CA before a rotation".into());
     };
-    // A rotation: the new CA issues for sandboxes made after it, the previous one for those made before, and the
-    // bundle carries both.
+    // A rotation and a start: the new CA issues for sandboxes made from then on, the previous one for those made before,
+    // and the bundle carries both.
     let rotated = now + time::Duration::hours(1);
-    rotate(directory.path(), rotated).await?;
-    let after = HostCa::load(directory.path(), LIFETIME, rotated).await?;
+    rotate(directory.path(), rotated, false, WAIT).await?;
+    let sandboxes = Sandboxes {
+        now: rotated,
+        oldest: Some(now),
+    };
+    let after = HostCa::load(directory.path(), sandboxes, rotated, WAIT).await?;
     let certificates = after.certificates();
     let [new, previous] = certificates.as_slice() else {
         return Err("two CAs after a rotation".into());
@@ -152,9 +161,9 @@ async fn gw_u_105_a_rotation_keeps_the_previous_ca_for_one_sandbox_lifetime() ->
         assert!(after.bundle_pem().contains(&pem_of(pem)));
     }
 
-    // One sandbox lifetime after the rotation the previous CA is gone, and every sandbox gets the new one's leaves.
-    let gone = rotated + time::Duration::hours(8) + time::Duration::minutes(1);
-    let last = HostCa::load(directory.path(), LIFETIME, gone).await?;
+    // At the first start without one of them the previous CA is gone, and every sandbox gets the new one's leaves.
+    let gone = rotated + time::Duration::minutes(1);
+    let last = HostCa::load(directory.path(), none(gone), gone, WAIT).await?;
     assert_eq!(last.certificates().as_slice(), std::slice::from_ref(new));
     let leaf = last.leaf("api.example.com", now, gone)?;
     assert!(trusted(new, leaf.certificate(), "api.example.com", gone)?);
@@ -185,7 +194,8 @@ async fn gw_u_118_an_existing_directory_others_can_read_is_refused()
     let open = temporary.path().join("open");
     std::fs::create_dir(&open)?;
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755))?;
-    let refused = HostCa::load(&open, LIFETIME, OffsetDateTime::now_utc()).await;
+    let now = OffsetDateTime::now_utc();
+    let refused = HostCa::load(&open, none(now), now, WAIT).await;
     assert!(
         matches!(refused, Err(crate::GatewayError::Configuration(message)) if message.contains("must be private")),
         "a world-readable directory is refused"
@@ -196,12 +206,12 @@ async fn gw_u_118_an_existing_directory_others_can_read_is_refused()
     );
     // One the CA makes is private, and so is reused.
     let made = temporary.path().join("made");
-    HostCa::load(&made, LIFETIME, OffsetDateTime::now_utc()).await?;
+    HostCa::load(&made, none(now), now, WAIT).await?;
     assert_eq!(
         std::fs::metadata(&made)?.permissions().mode() & 0o777,
         0o700
     );
-    HostCa::load(&made, LIFETIME, OffsetDateTime::now_utc()).await?;
+    HostCa::load(&made, none(now), now, WAIT).await?;
     Ok(())
 }
 
@@ -212,8 +222,8 @@ async fn gw_u_118_an_existing_directory_others_can_read_is_refused()
 async fn gw_u_105_the_install_ca_is_found_in_a_bundle_that_holds_it() -> TestResult {
     let temporary = tempfile::tempdir()?;
     let now = OffsetDateTime::now_utc();
-    let install = HostCa::load(&temporary.path().join("install"), LIFETIME, now).await?;
-    let other = HostCa::load(&temporary.path().join("other"), LIFETIME, now).await?;
+    let install = HostCa::load(&temporary.path().join("install"), none(now), now, WAIT).await?;
+    let other = HostCa::load(&temporary.path().join("other"), none(now), now, WAIT).await?;
     assert!(install.among(install.bundle_pem().as_bytes()));
     assert!(install.among(format!("{}{}", other.bundle_pem(), install.bundle_pem()).as_bytes()));
     assert!(!install.among(other.bundle_pem().as_bytes()));

@@ -288,11 +288,7 @@ impl Gateway {
             Some(_) => Some(Arc::new(
                 step(
                     "host keys CA",
-                    crate::host_ca::HostCa::load(
-                        &config.host_ca_directory,
-                        std::time::Duration::from_secs(config.sandbox.max_lifetime_seconds.into()),
-                        time::OffsetDateTime::now_utc(),
-                    ),
+                    crate::host_ca::HostCa::start(pool, config, cancel),
                 )
                 .await?,
             )),
