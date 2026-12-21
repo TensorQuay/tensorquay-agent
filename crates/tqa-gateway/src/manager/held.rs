@@ -779,9 +779,11 @@ impl SandboxManager {
         Ok(())
     }
 
-    /// Whether messages wait out a busy backoff. The turn in flight is forgotten once a later lifecycle event shows the
-    /// runtime took it, or past the bound; it's kept only so that a busy refusal finds it. A message right after a turn
-    /// isn't held for it: if it comes too early, the runtime refuses it as busy and it is put back.
+    /// Whether messages wait: out a busy backoff, or for the answer to the turn in flight. That turn is forgotten once a
+    /// later lifecycle event shows the runtime took it, or past the bound (3 x `io_timeout`, then `reclaim`'s). Until
+    /// then no other turn goes: a busy refusal names no turn, and the slot keeps one, so a second turn sent before the
+    /// first was answered replaced it, and the refusals put back only the last; the others stayed recorded as sent and
+    /// never reached the task (GW-I-550, found in a real try on 21 Dec 2026).
     fn backing_off(&self, slot: &Slot, latest: Option<&Latest>) -> bool {
         let mut state = slot.turns.lock();
         let now = Instant::now();
@@ -798,7 +800,7 @@ impl SandboxManager {
                 state.turn = None;
             }
         }
-        state.not_before.is_some_and(|until| now < until)
+        state.turn.is_some() || state.not_before.is_some_and(|until| now < until)
     }
 
     /// A busy refusal puts the turn in flight back, to wait for the run's end and a backoff that doubles up to 4 s.

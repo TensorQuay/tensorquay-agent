@@ -201,9 +201,10 @@ async fn next_turn(
     }
 }
 
-/// An idle task after one run, then two messages in a row, as in the real try: the first goes out, and so does the
-/// second, before the runtime has journaled the first one's run. The runtime refuses the second as busy, and the
-/// write that puts it back to wait fails once. Then the first one's run starts and ends: every lifecycle event is now
+/// An idle task after one run, then two messages in a row, as in the real try: the first goes out and is never
+/// answered, so the second goes once the first's bound (3 x `io_timeout`) has passed, still before the runtime has
+/// journaled the first one's run. The runtime refuses the second as busy, and the write that puts it back to wait fails
+/// once. Then the first one's run starts and ends: every lifecycle event is now
 /// later than the second message's last write. Returns the task's id and its runtime.
 async fn second_refused_and_put_back_fails(
     f: &Fixture,
