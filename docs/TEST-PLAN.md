@@ -2342,7 +2342,8 @@ Use an isolated engine with the same registry and helper images as `install_chec
 tag. Set `TQA_GATEWAY_IMAGE`, `TQA_WEB_IMAGE`, `TQA_RUNTIME_IMAGE` and `TQA_FAKE_MODEL_IMAGE` to the
 local v18.5.0 images. Set the corresponding `TQA_NEW_*` variables to the v18.5.1 images. For 010 install
 the Python Playwright package and Chromium. Optionally set `TQA_TEST_CHROMIUM` to the browser executable.
-Use a fresh private output directory outside the checkout for each run.
+Use a fresh private output directory outside the checkout for each run. A private registry setup
+failure must show the redacted Docker error and fail the check.
 
 ```sh
 TQA_DOCKER_TESTS=1 python3 deploy/tests/upgrade_check.py --case 010 --output "$results/010"

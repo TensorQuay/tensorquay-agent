@@ -177,7 +177,11 @@ def check_image(service, actual, expected):
 
 def exercise(check, case):
     check.version = OLD
-    registry = check.mirror()
+    try:
+        registry = check.mirror()
+    except fixture.shell.CommandFailed as error:
+        fixture.shell.command_failure(error.cmd, check.env, error, extra=check.secret_values())
+        raise
     run(["git", "clone", "--shared", "--quiet", "-b", "v" + OLD, str(fixture.ROOT), str(check.clone)])
     port = fixture.free_port()
     status, _ = check.installer(registry, port, fixture.free_pool(check.env))

@@ -1,5 +1,8 @@
 """Image checks across the fixture's private registry."""
+import contextlib
+import io
 import json
+from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -8,6 +11,23 @@ import upgrade_check as check
 
 
 class RegistryRoundTrip(unittest.TestCase):
+    def test_registry_start_failure_shows_redacted_stderr_and_still_fails(self):
+        host = check.fixture.Check(Path.cwd(), {"TQA_STACK_PASSWORD": "test-only-value"})
+        self.addCleanup(host.scratch.rmdir)
+        def refuse(args):
+            self.assertEqual(args[:2], ["docker", "run"])
+            self.assertEqual(args[-1], check.fixture.REGISTRY)
+            detail = "port already allocated " + host.password + " test-only-value"
+            raise check.fixture.shell.CommandFailed(args, 125, detail)
+        error = io.StringIO()
+        with patch.object(check.fixture, "run", refuse), contextlib.redirect_stderr(error):
+            with self.assertRaises(check.fixture.shell.CommandFailed) as failed:
+                check.exercise(host, "016")
+        self.assertEqual(failed.exception.returncode, 125)
+        self.assertIn("port already allocated [REDACTED] [REDACTED]", error.getvalue())
+        self.assertNotIn(host.password, error.getvalue())
+        self.assertNotIn("test-only-value", error.getvalue())
+
     def compare(self, pulled, source):
         def inspect(command, check=True):
             prefix = ["docker", "image", "inspect", "--format"]
