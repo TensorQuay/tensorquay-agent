@@ -47,7 +47,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `message.queue` | client | The messages waiting behind the task's run changed |
 | `task.titled` | client | The model named the task |
 | `team.changed` | client | The task's agent team changed (ADR-0034) |
-| `screen.notice` | client | A screen notice the gateway stored (ADR-0039) |
+| `screen.notice` | client | A screen notice the gateway stored (ADR-0039); a hand-back carries what ended it, `ended`, and with `sandbox_ended` its `why` (section 6, amended 19 Dec 2026) |
 | `host_key.used` | client | The run used a host key, once per run and key (ADR-0037) |
 | `host_key.refused` | client | The proxy refused a keyed call; nothing reached the host |
 | `permission.request` | retired | An approval request (ADR-0035) |
@@ -146,6 +146,6 @@ The schema's remaining definitions, by area; their fields and bounds are in the 
 - **Watchers and task messages** (ADR-0042, revision 17): `TurnOrigin` (a turn's source on `user.message` and
   `message.user`: a watcher, or another of the person's tasks with its hop), `WatcherEndReason`, `WatcherExit`.
 - **Computer use:** `CapturePhase`, `ScreenEvidence`, `ScreenNoticeKind`, `ScreenNoticeReason`, `ScreenPerson`,
-  `ScreenRole`, `ScreenTarget`, `ScreenEnded`, `SignOutFailure`, `StoreRefusal`.
+  `ScreenRole`, `ScreenTarget`, `ScreenEnded`, `ScreenEndedWhy`, `SignOutFailure`, `StoreRefusal`.
 - **Retired Git push** (ADR-0037 §7): `GitPushAuthorization`, `GitPushFailure`, `GitPushOperationId`,
   `GitPushOperationRequest`, `GitPushReceipt`, `GitPushRelayError`, `GitPushTarget`.
