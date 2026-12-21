@@ -6,6 +6,9 @@ export type FieldProblem = { field: string; reason: string };
 /** What still uses a template, on `409 template_in_use` (ADR-0032). */
 export type InUse = NonNullable<ApiErrorBody["error"]["in_use"]>;
 
+/** The database's trouble behind a `503 store_unavailable` (the database-stops design, D5). */
+export type StoreReason = NonNullable<ApiErrorBody["error"]["reason"]>;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -14,6 +17,8 @@ export class ApiError extends Error {
     readonly retryAfter?: number,
     readonly details: readonly FieldProblem[] = [],
     readonly inUse?: InUse,
+    /** Why a `503 store_unavailable` came: the database can't be reached, its disk is full, or it is newer. */
+    readonly reason?: StoreReason,
   ) {
     super(message);
     this.name = "ApiError";
@@ -32,6 +37,7 @@ export async function failure(
   await validators().catch(() => undefined);
   let details: FieldProblem[] = [];
   let inUse: InUse | undefined;
+  let reason: StoreReason | undefined;
   let code = "invalid_response";
   let message = "The server response could not be read. Please try again."; // copy-lint: not user copy
   try {
@@ -43,6 +49,7 @@ export async function failure(
       ? response.error.details
       : [];
     inUse = response.error.in_use;
+    reason = response.error.reason;
   } catch {
     /* Invalid error bodies use the bounded local message. */
   }
@@ -62,6 +69,7 @@ export async function failure(
       : undefined,
     details,
     inUse,
+    reason,
   );
 }
 

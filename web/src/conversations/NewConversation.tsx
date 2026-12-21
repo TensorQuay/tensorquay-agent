@@ -241,7 +241,14 @@ export function NewConversation({
         )}
         <ErrorMessage error={error} />
         {unread && (
-          <Button variant="secondary" onClick={() => void unread.refetch()}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              // Every list that never came, at once: a database that was gone failed them all (WEB-U-676).
+              for (const query of [session, models, templates])
+                if (query.isLoadingError) void query.refetch();
+            }}
+          >
             {t("common.tryAgain")}
           </Button>
         )}

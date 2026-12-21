@@ -26,7 +26,16 @@ pub(super) async fn ready(
         return Err(GatewayError::BadRequest("detail must be zero or one"));
     }
     if query.detail != Some(1) {
-        database(&state).await?;
+        // A closed pool (the gateway stopping) serves nothing, whatever the database says (GW-I-017).
+        if state.pool.is_closed() {
+            return Err(GatewayError::StoreUnavailable);
+        }
+        reachable(
+            &state.pool.connect_options(),
+            state.config.io_timeout(),
+            &state.cancel,
+        )
+        .await?;
         return Ok(StatusCode::OK.into_response());
     }
     if auth?.0.role != crate::Role::Admin {
@@ -89,25 +98,57 @@ async fn runs_active(state: &AppState) -> serde_json::Value {
     counted.map_or(serde_json::Value::Null, |count| serde_json::json!(count))
 }
 
-async fn database(state: &AppState) -> Result<(), GatewayError> {
-    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        let versions =
-            sqlx::query!("SELECT version,checksum,success FROM _sqlx_migrations ORDER BY version")
-                .fetch_all(&state.pool)
-                .await?;
-        let expected = crate::MIGRATOR.iter().collect::<Vec<_>>();
-        if versions.len() != expected.len()
-            || versions.iter().zip(expected).any(|(actual, expected)| {
-                !actual.success
-                    || actual.version != expected.version
-                    || actual.checksum.as_slice() != expected.checksum.as_ref()
-            })
-        {
-            return Err(GatewayError::StoreUnavailable);
-        }
-        Ok(())
-    })
+/// How long plain `/readyz` waits for its own connection (the database-stops design, D7): monitors and the installer
+/// poll it, so a database that can't be reached answers in 1 s, not the pool's acquire bound.
+const CONNECT_BOUND: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Plain `/readyz`'s database check: its own connection, outside the pool, so a busy pool never reads as down and a
+/// database that can't be reached answers within [`CONNECT_BOUND`]. Its connect error passes through
+/// `From<sqlx::Error>`, so a disk-full FATAL marks the disk full (D5).
+async fn reachable(
+    options: &sqlx::postgres::PgConnectOptions,
+    io: std::time::Duration,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<(), GatewayError> {
+    use sqlx::Connection as _;
+    let mut connection = tokio::time::timeout(
+        CONNECT_BOUND,
+        sqlx::postgres::PgConnection::connect_with(options),
+    )
     .await
+    .map_err(|_| GatewayError::StoreUnavailable)??;
+    let checked = crate::io::bounded(io, cancel, migrations_match(&mut connection)).await;
+    // A close that hangs never holds the answer: the connection is dropped at the bound.
+    let _closed = tokio::time::timeout(CONNECT_BOUND, connection.close()).await;
+    checked
+}
+
+async fn database(state: &AppState) -> Result<(), GatewayError> {
+    crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        migrations_match(&state.pool),
+    )
+    .await
+}
+
+/// Whether the database has exactly this release's migrations, each applied whole.
+async fn migrations_match<'e>(executor: impl sqlx::PgExecutor<'e>) -> Result<(), GatewayError> {
+    let versions =
+        sqlx::query!("SELECT version,checksum,success FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(executor)
+            .await?;
+    let expected = crate::MIGRATOR.iter().collect::<Vec<_>>();
+    if versions.len() != expected.len()
+        || versions.iter().zip(expected).any(|(actual, expected)| {
+            !actual.success
+                || actual.version != expected.version
+                || actual.checksum.as_slice() != expected.checksum.as_ref()
+        })
+    {
+        return Err(GatewayError::StoreUnavailable);
+    }
+    Ok(())
 }
 
 pub(super) async fn metrics(State(state): State<Arc<AppState>>) -> Response {
@@ -117,3 +158,7 @@ pub(super) async fn metrics(State(state): State<Arc<AppState>>) -> Response {
     )
         .into_response()
 }
+
+#[cfg(test)]
+#[path = "ready_tests.rs"]
+mod tests;
