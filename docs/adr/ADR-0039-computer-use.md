@@ -318,6 +318,71 @@ thing.
   the heartbeats that keep the workspace's lease, so while a person holds the screen, and once at the hand-back, the
   gateway extends it itself, never shortening it (amended 20 Dec 2026, GW-I-499): the task isn't taken for dead,
   neither during the Take over nor at the hand-back.
+- **The hand-back notice names its real cause (amended 19 Dec 2026, for 18.6.0; found with GW-I-498).** Until now
+  every close of the holder's viewer socket was recorded as `ended: "socket_closed"`, and the page read that as "handed
+  back when its page closed", also when the sandbox under it had ended (GW-I-498's Desktop, retired as idle, was told
+  as a page that closed). The gateway now records why the Take over ended, from the side that ended it:
+  - `hand_back`: the person pressed **Hand back** (unchanged).
+  - `page_closed`: the holder's viewer socket closed from the page's side, while the sandbox stayed: a closed tab, a
+    reload, or a page that lost its connection (the gateway can't tell these apart, and the wording says so).
+  - `sandbox_ended`, with `why`: the sandbox under the screen ended, so its bridge went. The manager records the cause
+    when a teardown begins, before it destroys anything, so the relay finds it when the bridge closes. `why` is a
+    closed list read from the teardown's reason: `lost` (it stopped unexpectedly, its link refused it, or it was lost
+    too often to replace; also a bridge that closed with no teardown begun and the sandbox no longer running),
+    `environment_changed` (the task's environment changed, or its runtime was replaced for a newer revision),
+    and `other` for any reason this list doesn't name (a deleted workspace takes its tasks, and their notices, with it,
+    so it is never told). Idle, the lifetime, giving way, handing
+    the workspace to another task and an administrator's Stop never end a held screen (GW-I-498, GW-I-499, the
+    Sandboxes page's refusal); should one ever come, it reads `other`, never a page that closed. The quota's retirement
+    ends only a run that didn't stop, and no run goes while the screen is held, so it reads `other` too.
+  - `access_changed`: the person's right to the task ended (the share taken back or lowered, GW-I-461; the person
+    switched off, GW-I-444), which ends the sandbox; recorded as this, not as `sandbox_ended`.
+  - `restart`: unchanged, recorded at the next start, with no length.
+  - `bridge_lost`: the desktop's screen stopped answering and didn't come back (below).
+  **A bridge that drops while the sandbox still runs doesn't end a Take over at once** (decided on 19 Dec 2026, by
+  the rule that only the person ends a Take over). Until now the gateway closed every viewer with `4409
+  screen_unavailable` and the holder's close ended the Take over, though the runtime redials its bridge by itself. Now
+  the holder's page socket stays open and the hold stays: the screen is still taken over (no turn goes to the agent,
+  and GW-I-498's and GW-I-499's guards hold), the holder is told the screen is reconnecting, and input from the page is
+  dropped, never queued, since the person can't see what it would type into. When the runtime's next bridge for the
+  same sandbox comes, the holder's picture resumes on it with control kept, and no notice is written. If none comes
+  within 60 s, the Take over ends with `ended: "bridge_lost"` and the page is closed with `4409 screen_unavailable`,
+  which it retries as today. Why 60 s: the runtime redials a failed bridge after 1 s, doubling to a 30 s cap with
+  jitter below one, so its first five redials come within about 31 s; the desktop's VNC server may take 5 s more to
+  accept; 60 s covers that with room, and longer leaves the person looking at a frozen picture with no word. The
+  bound is the gateway's own, not a setting. Within the wait the other ends win as they would have: the page closing
+  (`page_closed`), Hand back (`hand_back`, as its seconds count to then), the sandbox's end (`sandbox_ended` or
+  `access_changed`) and a restart (`restart`). Other viewers are closed with `4409 screen_unavailable` as before and
+  retry; each is told who holds the screen when it comes back (GW-I-502; the page on the real stack, WEB-E2E-204). The page keeps its own socket open rather
+  than retrying: a retried socket is a new viewer, and a hold left on a closed socket couldn't be told from a closed
+  tab. `socket_closed` is never written again; rows stored before 18.6.0 keep it, and the page
+  words it neutrally ("when its connection closed"), since their cause is unknown. A deleted task's notices go with
+  it, so its own deletion is never told. Nothing here changes who may end a Take over: only what the notice says about
+  it. The stored row gains `ended_why` (a migration widens the `ended` check and adds a check that `ended_why` comes
+  with `sandbox_ended` and only with it); the notice's wire form gains `why`, present only with `sandbox_ended`
+  (PROTO-U-052). The migration, `0117_screen_notice_cause.sql`:
+  ```sql
+  ALTER TABLE screen_notices DROP CONSTRAINT screen_notices_ended_check;
+  ALTER TABLE screen_notices ADD CONSTRAINT screen_notices_ended_check CHECK (ended IN ('hand_back', 'socket_closed',
+      'page_closed', 'sandbox_ended', 'access_changed', 'bridge_lost', 'restart'));
+  ALTER TABLE screen_notices ADD COLUMN ended_why text
+      CHECK (ended_why IN ('lost', 'environment_changed', 'other'));
+  ALTER TABLE screen_notices ADD CONSTRAINT screen_notices_ended_why_pair
+      CHECK (COALESCE(ended = 'sandbox_ended', false) = (ended_why IS NOT NULL));
+  ```
+  (The check's name is the one PostgreSQL gave 0091's inline check; the migration's test, GW-I-501, reads it from the
+  catalogue first.) The page's sentences, in English; each locale gets its own in the same change (WEB-U-656):
+  - `hand_back`: "You handed back the desktop after {time}." (unchanged)
+  - `page_closed`: "The desktop was handed back when its page closed or lost its connection, after {time}."
+  - `sandbox_ended`, `lost`: "The desktop stopped unexpectedly after {time}, which ended the Take over."
+  - `sandbox_ended`, `environment_changed`: "The desktop was replaced after {time} because the task's environment
+    changed, which ended the Take over."
+  - `sandbox_ended`, `other`: "The desktop stopped after {time}, which ended the Take over."
+  - `access_changed`: "The Take over ended after {time} because access to this task changed."
+  - `bridge_lost`: "The desktop's screen stopped answering, which ended the Take over after {time}."
+  - while the bridge is away (the panel, not a notice): "Reconnecting to the desktop's screen… You keep control."
+  - `restart`: "The desktop was handed back when the server restarted." (unchanged)
+  - `socket_closed`, stored before 18.6.0: "The desktop was handed back when its connection closed, after {time}."
 - **Sign-ins.** A person who needs the agent to work in an account signs in by hand during Take over. The agent never
   types a password the person gave it in a message, and no credential of the gateway's (ADR-0037's host keys included)
   enters the desktop.
@@ -667,7 +732,9 @@ task's own sandbox (T13), which the sandbox and the allow-list bound as they bou
     frame on every viewer socket, and another on every change, is `{"type": "control", "holder": "none" | "you" |
     "other"}`, so a tab knows its own state without remembering it. Take over belongs to the socket, not the tab: when
     the holder's socket closes for any reason (a dropped network included) Take over ends at once and is recorded as
-    `screen.handed_back` with `ended: "socket_closed"`. A gateway restart ends it too: at its next start, before it
+    `screen.handed_back` with `ended: "socket_closed"` (amended 19 Dec 2026, for 18.6.0: with the cause it ended
+    by, `page_closed`, `sandbox_ended` with `why`, `access_changed` or `bridge_lost`; and a bridge that drops no longer
+    ends it at once; see section 6). A gateway restart ends it too: at its next start, before it
     listens, the gateway records `screen.handed_back` with `ended: "restart"` and no length (the time held before the
     restart isn't known). A tab that reconnects therefore never holds Take over; it reads
     `holder` (`none`, or `other` if another tab took over meanwhile) and may take over again.
@@ -702,7 +769,9 @@ task's own sandbox (T13), which the sandbox and the allow-list bound as they bou
     "screen.signed_out", "by": {"id", "name"}, "at": "<RFC 3339>", "after_seq": <the conversation's last stored
     event seq when it happened>}` (`name` is the person's sign-in address, at most 254 bytes: the gateway keeps no
     other name for a person; amended in slice 5), and for `screen.handed_back` also `"ended": "hand_back" |
-    "socket_closed" | "restart"` and, but for a restart, `"seconds"` (how long Take over lasted). Never what was typed or pasted. `after_seq` places the notice in the
+    "socket_closed" | "restart"` (amended 19 Dec 2026, for 18.6.0: also `"page_closed" | "sandbox_ended" |
+    "access_changed" | "bridge_lost"`, and with `sandbox_ended` a `"why"`; `socket_closed` only on rows stored before) and, but for a
+    restart, `"seconds"` (how long Take over lasted). Never what was typed or pasted. `after_seq` places the notice in the
     transcript after that event, so the page interleaves it without the runtime's sequence holding it.
   - **Read** with `GET /api/v1/conversations/{id}/screen/notices` (owner only, refusals as the transcript's): the
     newest 100, oldest first, `{"items": [...]}`; deleting the task deletes them.
