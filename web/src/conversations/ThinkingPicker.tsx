@@ -56,6 +56,8 @@ export function ThinkingPicker({
       disabledReason={disabledReason}
       {...(placement ? { placement } : {})}
       icon={Brain}
+      // A lone "Medium" beside the model's name says nothing of what it is (found in review on 21 Dec 2026).
+      iconWithName
       options={reasoning.allowed.map((allowed) => {
         const name = levelName(allowed, t);
         // The default is marked in the list; the closed button names the level alone.

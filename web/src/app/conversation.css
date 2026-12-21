@@ -1650,6 +1650,13 @@ textarea.composer-input {
   .conversation-bar[data-compact] .task-choices [data-yield] .picker-name {
     display: inline;
   }
+  /* Thinking's icon stays before its level, by name too (ADR-0047). */
+  .conversation-bar[data-compact]
+    .task-choices
+    .picker-button[data-icon-named]
+    .picker-icon {
+    display: block;
+  }
   .conversation-bar[data-compact] .task-choices .picker-button.button,
   .conversation-bar[data-compact]
     .task-choices

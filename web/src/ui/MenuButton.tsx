@@ -49,6 +49,7 @@ export function MenuButton({
   onDismiss,
   placeholder,
   icon,
+  iconWithName = false,
   field = false,
   invalid = false,
   describedBy,
@@ -76,6 +77,8 @@ export function MenuButton({
    * instead, never a cut name; the name is then in its tooltip and, while the icon shows, its menu's title (WEB-U-106).
    */
   icon?: LucideIcon;
+  /** Whether its icon goes before its name wherever the name shows too: a name that alone says too little ("Medium"). */
+  iconWithName?: boolean;
   /** In a form (the shared Select, WEB-U-134): the trigger looks like a field, its label shown above it. */
   field?: boolean;
   /** A form refused its value: marked for FormRefusal and assistive technology. */
@@ -139,6 +142,7 @@ export function MenuButton({
         aria-controls={open && menus ? id : undefined}
         aria-disabled={unavailable || undefined}
         aria-invalid={invalid || undefined}
+        data-icon-named={iconWithName || undefined}
         aria-describedby={
           [disabledReason ? `${id}-reason` : undefined, describedBy]
             .filter(Boolean)
