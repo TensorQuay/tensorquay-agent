@@ -60,7 +60,12 @@ export function JoinForm({ token }: { token: string }) {
     setPassword("");
     // Another person's unsent text goes before any page opens.
     sweepUnsent(result.value.id);
-    cache.clear();
+    // Everything the page held goes, but the link's own lookup: emptied, it would read the used link again, and each
+    // lookup counts against the sign-in limit (WEB-U-679).
+    cache.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "invitation",
+    });
+    cache.getMutationCache().clear();
     unanswered.clear();
     cache.setQueryData(["session"], result.value);
     if (!request.left()) router.replace("/");
