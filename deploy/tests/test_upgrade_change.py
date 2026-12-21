@@ -1,6 +1,7 @@
 """The forward operation and its compensation before any live edit."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import shlex
@@ -155,6 +156,31 @@ class Change(Fixture):
                 self.assertFalse(h.snapshot()["verified"])
                 self.inventory(h, text, True)
                 self.original(h)
+
+    def test_inst_u_035_failed_recovery_keeps_the_only_journal_and_image_holds(self):
+        h = self.host("dump")
+        run = h.run
+        def fail_restart(*args, **options):
+            if args == h.compose + ("start", "web", "gateway"):
+                raise StepFailed(PRIVATE)
+            return run(*args, **options)
+        h.run = fail_restart
+        text = self.invoke(h, 3)
+        self.assertIn("Recovery is incomplete. Keep all copies.", text)
+        self.assertTrue(h.stopped)
+        directory, = h.backups.iterdir()
+        self.assertTrue(directory.name.endswith(".partial"))
+        locator = json.loads((h.folder / ".tqa-upgrade.json").read_text())
+        self.assertEqual(locator["journal"], str(directory / "backup.json"))
+        self.assertNotIn("rm -r --", text)
+        self.assertNotIn("docker image rm", text)
+        self.assertIn("Keep the recovery journal in " + str(directory), text)
+        self.assertIn("keys", text)
+        holds = h.snapshot()["tags"]["holds"]
+        self.assertTrue(holds)
+        for tag in holds:
+            self.assertIn(tag, text)
+            self.assertIn(tag, h.tags)
 
     def test_inst_u_035_disk_stays_full_during_compensation(self):
         import upgrade_backup

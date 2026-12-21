@@ -67,7 +67,7 @@ def diagnostics(plan):
         print("Gateway logs are unavailable.")
 
 
-def report(plan):
+def cleanup_commands(plan):
     journal = plan.journal
     print("Only after recovery and checking tasks, remove unneeded copies by hand.")
     holds = journal.data["tags"]["holds"]
@@ -95,6 +95,20 @@ def report(plan):
             print(removal)
     else:
         print("Check the backup directory before cleanup.")
+
+
+def report(plan):
+    journal = plan.journal
+    if journal.closed:
+        cleanup_commands(plan)
+    else:
+        print("Keep the recovery journal in", journal.directory)
+        print("The folder may contain copies of keys.")
+        holds = journal.data["tags"]["holds"]
+        if not holds:
+            print("No holding tags.")
+        for tag in holds:
+            print("Keep holding tag", tag)
     if not plan.retained:
         print("No retained databases or runtime-state directories.")
     for line in plan.retained:

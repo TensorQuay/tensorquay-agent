@@ -177,8 +177,13 @@ class Return(Fixture):
         for fault in ("restore", "earlier-503"):
             with self.subTest(fault=fault):
                 h = self.host(fault, BrokenStart)
-                self.invoke(h, 3)
+                text = self.invoke(h, 3)
                 self.assertEqual(len(h.dbs), 2)
+                self.assertNotIn("rm -r --", text)
+                self.assertNotIn("docker image rm", text)
+                self.assertNotIn("dropdb", text)
+                for name in h.dbs.keys() - {"gateway"}:
+                    self.assertIn(name, text)
                 if fault == "restore":
                     self.assertNotIn("swap", h.order)
                     self.assertEqual(h.dbs["gateway"], "101")

@@ -185,12 +185,16 @@ def retained(plan, attempt):
     for key, oid in (("prior", "original"), ("fresh", "restored")):
         name = attempt[key]
         if name in found:
-            if found[name] == attempt[oid] and found[name] != found["gateway"]:
+            if not plan.journal.closed:
+                plan.retained.append("Keep database " + name)
+            elif found[name] == attempt[oid] and found[name] != found["gateway"]:
                 plan.retained.append(command(*plan.postgres, "dropdb", "-U", "tqa", name))
             else:
                 plan.retained.append("Check the database identity before cleaning up " + name)
     if attempt["state"] in storage(plan):
-        plan.retained.append(command(*helper(plan), "rm", "-r", "--", "/install/storage/" + attempt["state"]))
+        saved = "/install/storage/" + attempt["state"]
+        plan.retained.append(command(*helper(plan), "rm", "-r", "--", saved) if plan.journal.closed
+                             else "Keep runtime state in " + saved)
 
 
 def earlier_release(plan):

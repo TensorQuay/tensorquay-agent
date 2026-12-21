@@ -132,6 +132,9 @@ def validate(directory, record):
 
 
 class Journal:
+    # A final step on disk does not prove that clearing the active locator succeeded.
+    closed = False
+
     def __init__(self, folder, parent, identity):
         self.compensating = False
         self.folder = folder
@@ -178,6 +181,7 @@ class Journal:
         self.done(result)
         self.locator.unlink()
         sync_dir(self.folder)
+        self.closed = True
 
     def capture(self, stream, postgres, compose_blob):
         # Release these real blocks on every exit so recovery can journal changes on a shared filesystem.
