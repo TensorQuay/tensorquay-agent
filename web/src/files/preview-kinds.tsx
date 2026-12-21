@@ -141,7 +141,8 @@ export function DocumentPreview({
       {source ? (
         <TextView name={name} text={text} />
       ) : (
-        <div className="file-document">
+        // markdown-body: the transcript's headings, spacing and lists (WEB-U-022).
+        <div className="file-document markdown-body">
           <DeferredMarkdown text={text} />
         </div>
       )}

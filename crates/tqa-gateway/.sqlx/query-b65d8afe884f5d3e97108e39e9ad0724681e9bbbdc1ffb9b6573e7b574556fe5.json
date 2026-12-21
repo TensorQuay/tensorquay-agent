@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CURRENT_TIMESTAMP AS \"now!\", (SELECT min(created_at) FROM runtime_tokens WHERE sandbox_id IS NOT NULL) AS oldest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "oldest",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b65d8afe884f5d3e97108e39e9ad0724681e9bbbdc1ffb9b6573e7b574556fe5"
+}

@@ -76,7 +76,7 @@ pub use error::{ConnectorFailure, GatewayError, InvalidReason};
 pub use events::AppendHold;
 pub use events::EventStore;
 pub use events::{OpenPoint, StreamOpenHold};
-pub use host_ca::rotate as rotate_host_ca;
+pub use host_ca::{Rotated, rotate as rotate_host_ca};
 pub use link::RuntimeHeartbeat;
 pub use manager::{IdleClock, SandboxManager};
 pub use purge::Cycle;
