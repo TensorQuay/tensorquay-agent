@@ -27,6 +27,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Plain `/readyz` answers within 1 second when the database can't be reached, and the background sweeps log one warning
   when it begins, at most one every 10 minutes, and one line when it works again. The guide's new part "When the
   database stops" says what to do.
+- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
+  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
+- **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
+  title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
+  title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.
