@@ -147,7 +147,9 @@ class FailedStart(Case):
         self.assertEqual(code, 3, out.text)
         self.assertIn("The gateway says: the database refused the connection (attempts 3)", out.lines)
         self.assertNotIn("network pool", out.text)
-        self.assertFalse([command for command in system.commands if command[:2] == ["docker", "network"]])
+        # No network is looked up for pool advice; the name check's list before the start (INST-U-010) isn't one.
+        self.assertFalse([command for command in system.commands if command[:2] == ["docker", "network"]
+                          and command[-1] != install.PROJECT_NETWORKS_FORMAT])
 
     def test_a_log_without_an_error_gives_the_last_words_and_an_unreadable_log_nothing_more(self):
         log = ('{"level":"INFO","fields":{"message":"settings loaded"}}\n'

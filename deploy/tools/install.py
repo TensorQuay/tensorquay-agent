@@ -28,16 +28,21 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install_files  # noqa: E402
+import install_folder  # noqa: E402
+import install_mark  # noqa: E402
 import install_progress  # noqa: E402
+import install_project  # noqa: E402
 import shell  # noqa: E402
+from install_model import (  # noqa: E402
+    DEFAULT_CONTEXT, OLLAMA_LISTEN, check_context, check_model_name, check_model_url, check_reachable_url, is_local,
+    loopback, server_options)
 # In shell.py, not here: deploy/install.sh runs this file as __main__ and microvms.py imports it again as `install`, so
 # classes defined here would be two classes and its refusals a traceback (5 Dec 2026).
-from shell import Refused, StepFailed  # noqa: E402
+from shell import InputEnded, MigrationsCut, Refused, StepFailed  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
-DEFAULT_PORT = 8080
-DEFAULT_CONTEXT = 32768
+DEFAULT_PORT = install_folder.DEFAULT_PORT
 READY_SECONDS = 180
 # The release's images in one step: with Workstation (the default, INST-U-004) about 3.3 GB more, so a slow line gets
 # four hours, not one.
@@ -46,7 +51,18 @@ PROBE_SECONDS = 60
 FAKE_IMAGE = "tqa-fake-model:local"
 # What an installation this installer started and hasn't finished says about itself (its answers), beside its files.
 # It goes once the administrator exists, so a finished installation is step 2's files exactly, as one made by hand is.
-UNFINISHED = ".install-unfinished"
+UNFINISHED = install_mark.UNFINISHED
+YES_ADMINISTRATOR = "With --yes, give the first administrator with --admin-email and --admin-password-file."
+PROJECT_NETWORKS_FORMAT = install_project.NETWORKS_FORMAT
+# The gateway's words when its bound on the database migrations ended the start (INST-U-009): what was applied is kept,
+# and the next start goes on from there.
+MIGRATIONS_CUT = "a start-up step timed out (step database migrations)"
+# The database is in Docker's volume, not in the folder: the words never send anyone to the folder for it.
+MIGRATIONS_AGAIN = ("The database's set-up didn't finish in time, often on a busy or slow disk; what it did is kept. "
+                    "Run deploy/install.sh again{1}: it goes on from where it stopped (more than once if it stops "
+                    "again).")
+FILES_STAY = ("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is left and "
+              "creates the administrator, keeping the answers given.")
 CONTAINER_UID = 1000
 BOOTSTRAP_TRIES = 3
 DEFAULT_POOL = ipaddress.ip_network("10.213.0.0/16")
@@ -54,8 +70,6 @@ ADDRESS_HELP = ("Use http://localhost:8080 (this computer; any free port from 10
                 "proxy serves, such as https://agent.example.org.")
 UPGRADE = ("The installer doesn't upgrade an installation: an upgrade moves the database and the images at once, so "
            "follow \"Upgrading to a new release\" in deploy/README.md, which backs up the database first.")
-OLLAMA_LISTEN = ("Ollama listens on 127.0.0.1 only unless it is started with OLLAMA_HOST=0.0.0.0:11434, which also "
-                 "opens it to your network")
 STRICT_FIX = ("  With strict tools the server dropped the line break from a tool's text. Fix: in Settings › Models, "
               "set Strict tool schemas to Never on the route local, then check again.")
 
@@ -86,7 +100,8 @@ def check_address(text, port_free, port=None):
         if url_port is None or not 1024 <= url_port <= 65535:
             raise Refused("Give http://localhost a port from 1024 to 65535. " + ADDRESS_HELP)
         if port is not None and port != url_port:
-            raise Refused("--port {} isn't the address's port {}. ".format(port, url_port) + ADDRESS_HELP)
+            raise Refused("--port {0} fixes the port: use http://localhost:{0} or the https:// address your TLS proxy "
+                          "serves, or run again without --port.".format(port))
         local, origin = url_port, "http://localhost:{}".format(url_port)
     else:
         local = port or DEFAULT_PORT
@@ -94,76 +109,12 @@ def check_address(text, port_free, port=None):
             raise Refused("--port must be from 1024 to 65535.")
         origin = "https://" + parts.hostname.lower() + (":{}".format(url_port) if url_port else "")
     if not port_free(local):
-        raise Refused("Port {} is already in use on this computer. Choose another (with --port for an https:// "
-                      "address).".format(local))
+        other = ("Stop what uses it, or run again with another --port." if port is not None else
+                 "Choose another, such as http://localhost:{}.".format(local + 1 if local < 65535 else local - 1)
+                 if parts.scheme == "http" else "Your proxy would reach this installation there: run again with --port "
+                 "and a free one.")
+        raise Refused("Port {} is already in use on this computer. {}".format(local, other))
     return Address(origin, local, parts.scheme == "https")
-
-
-def check_model_url(text):
-    text = text.strip()
-    parts = urllib.parse.urlsplit(text)
-    if parts.scheme not in ("http", "https") or not parts.hostname or re.search(r"\s", text):
-        raise Refused("Give the server's chat-completions address with http:// or https://, such as "
-                      "https://models.example/v1 or http://host.docker.internal:8000/v1.")
-    return text
-
-
-def loopback(url):
-    """A loopback address: from the gateway's container it names the container itself, never this computer."""
-    host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_unspecified
-
-
-def check_reachable_url(text, platform, network_address):
-    """check_model_url, refusing a loopback address with the address that reaches this computer instead: the gateway
-    calls the model server from its own container, where localhost is the container (the newcomer's first answer for
-    a server on this computer, such as Ollama's http://localhost:11434/v1)."""
-    url = check_model_url(text)
-    if not loopback(url):
-        return url
-    parts = urllib.parse.urlsplit(url)
-    rest = (":{}".format(parts.port) if parts.port else "") + parts.path
-    lead = "Here {} would be the gateway's own container, not this computer.".format(parts.hostname)
-    if platform == "darwin":
-        raise Refused(lead + " With Docker Desktop, this computer is host.docker.internal: {}://host.docker.internal{}"
-                      .format(parts.scheme, rest))
-    where = ("{}://{}{}".format(parts.scheme, network_address, rest) if network_address else
-             "its address on your network, with the same port (hostname -I shows it)")
-    raise Refused(lead + " Use this computer's network address instead: {}. The model server must listen on that "
-                         "address: {}.".format(where, OLLAMA_LISTEN))
-
-
-def is_local(url):
-    """A server on this computer or the owner's network, as the gateway tells it (a local route's check)."""
-    host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
-    if host in ("localhost", "host.docker.internal") or host.endswith((".localhost", ".local", ".internal")):
-        return True
-    try:
-        return not ipaddress.ip_address(host).is_global
-    except ValueError:
-        return "." not in host
-
-
-def check_model_name(text):
-    text = text.strip()
-    if not text or "\n" in text or "\r" in text or len(text) > 200:
-        raise Refused("Give the model's name as the server knows it, on one line.")
-    return text
-
-
-def check_context(text):
-    text = text.strip()
-    if not text:
-        return DEFAULT_CONTEXT
-    if not text.isdigit() or not 1024 <= int(text) <= 10_000_000:
-        raise Refused("Give the model's context in tokens as the server sets it, such as 32768.")
-    return int(text)
 
 
 def check_key_file(text, repository):
@@ -232,6 +183,12 @@ def parse(argv):
     args = parser.parse_args(argv)
     if args.no_workstation and (args.workstation or args.desktop):
         parser.error("--no-workstation can't go with --workstation or --desktop (Desktop includes Workstation)")
+    given = server_options(args)
+    if args.fake_model and (args.model_url is not None or given):
+        parser.error("--fake-model can't go with {}: the test model has its own".format(
+            "--model-url" if args.model_url is not None else given[0]))
+    if args.yes and args.model_url is None and given:
+        parser.error("{} needs --model-url, the model server's address".format(given[0]))
     return args
 
 
@@ -357,10 +314,15 @@ class TerminalIO:
         try:
             return input(prompt + " ")
         except EOFError:
-            raise Refused("No answer was given.") from None
+            print(flush=True)  # the prompt's line ends, so the words that follow begin on their own
+            raise InputEnded from None
 
     def secret(self, prompt):
-        return getpass.getpass(prompt + " ")
+        try:
+            return getpass.getpass(prompt + " ")
+        except EOFError:
+            print(flush=True)
+            raise InputEnded from None
 
     def say(self, line):
         print(line, flush=True)
@@ -416,7 +378,16 @@ class HostSystem:
         return None if ipaddress.ip_address(address).is_loopback else address
 
     def port_free(self, port):
+        """Whether nothing listens there. A closed connection keeps its port for a minute (TIME-WAIT), which stops
+        neither Docker nor this probe (SO_REUSEADDR); a Mac would then allow 127.0.0.1 beside a listener on every
+        address, so a listener is looked for first. A program that shares the port and doesn't listen yet can't be
+        told from a closed connection's: Docker says so at the start."""
+        with socket.socket() as caller:
+            caller.settimeout(1)
+            if caller.connect_ex(("127.0.0.1", port)) == 0:
+                return False
         with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
@@ -448,6 +419,10 @@ class Installer:
         self.secrets_env = {}
         self.extra = ()
         self.email, self.password = None, None
+        # Whether --admin-password-file came from the mark of an earlier run (INST-U-008), not from this run's flags.
+        self.kept_password_file = False
+        # Set once the administrator exists and the mark is gone: what Ctrl+C then says (INST-U-019).
+        self.ready_for_use = False
         self.model_url = None
 
     # One answer: from its flag (checked once), or asked until it passes; --yes takes the default.
@@ -472,41 +447,30 @@ class Installer:
     def compose(self, *more):
         return ["docker", "compose", "--env-file", str(self.compose_env), "-f", "deploy/compose/docker.yml", *more]
 
+    def printed(self, *more):
+        """A Compose command as it is printed: it can be pasted whatever the folder's name (INST-U-016)."""
+        return shlex.join(self.compose(*more))
+
     def left_unfinished(self):
-        """The answers of an installation this installer started here and didn't finish, or None. One made by hand,
-        or one this installer finished, has no such file: it is never touched."""
-        if not (self.unfinished.is_file() and self.compose_env.is_file()):
-            return None
-        try:
-            state = json.loads(self.unfinished.read_text())
-        except (OSError, ValueError):
-            return None
-        keys = {"origin", "port", "https", "fake", "name"}
-        return state if isinstance(state, dict) and keys <= state.keys() else None
+        return install_mark.read(self.unfinished, self.compose_env)
+
+    def refuse_taken_name(self, own_env=None):
+        """Another installation's name is never taken (INST-U-010): before any question, pull, file or start."""
+        said = install_project.refusal(self.system, commands_environment(), self.args.name, own_env)
+        if said:
+            raise Refused(said)
 
     def refuse_existing(self):
-        if self.compose_env.exists():
-            port = DEFAULT_PORT
-            match = re.search(r"^TQA_HTTP_PORT=(\d+)$", self.compose_env.read_text(), re.M)
-            if match:
-                port = int(match[1])
-            raise Refused(
-                "There is already an installation in {dir}, at http://localhost:{port}. The installer never changes "
-                "one. To upgrade it, follow \"Upgrading to a new release\" in deploy/README.md: a backup, "
-                "deploy/pull-images.sh for the new release, then the same up line. To remove the stack and keep its "
-                "files: {down}".format(
-                    dir=self.install_dir, port=port, down=" ".join(self.compose("down"))))
-        if self.install_dir.exists():
-            empty = not any(self.install_dir.iterdir())
-            raise Refused("{} is already there{}. The installer makes its own folder: choose another with "
-                          "--install-dir.".format(self.install_dir, " (empty)" if empty else " and isn't empty"))
+        said = install_folder.taken(self.install_dir, self.compose_env, self.printed("down"))
+        if said:
+            raise Refused(said)
 
     def gather(self):
         args = self.args
         if self.install_dir.is_relative_to(self.repository.resolve()):
             raise Refused("Keep the installation outside this checkout (--install-dir).")
         if args.yes and not (args.admin_email and args.admin_password_file):
-            raise Refused("With --yes, give the first administrator with --admin-email and --admin-password-file.")
+            raise Refused(YES_ADMINISTRATOR)
         if args.name is not None:
             if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", args.name):
                 raise Refused("--name takes lower-case letters, digits, - and _, such as tensorquay-staging.")
@@ -521,6 +485,11 @@ class Installer:
             if pool.version != 4 or not 8 <= pool.prefixlen <= 24 or pool.overlaps(DEFAULT_POOL):
                 raise Refused("--network-pool takes an IPv4 network from /8 to /24 that isn't the first "
                               "installation's 10.213.0.0/16, such as 10.214.0.0/16.")
+        # After the checks of the flags alone, before the first question.
+        self.refuse_taken_name()
+        if args.port is not None and args.address is None:
+            # No answer to the question could change it (INST-U-020).
+            check_address("https://localhost", self.system.port_free, args.port)
         self.address = self.answer(
             args.address, "Where will people open TensorQuay Agent? [http://localhost:{}]".format(
                 args.port or DEFAULT_PORT),
@@ -528,8 +497,7 @@ class Installer:
         self.fake = args.fake_model or (args.model_url is None and args.yes)
         if not self.fake:
             url = self.answer(args.model_url, "Which model server? Its chat-completions address, or Enter for the "
-                                              "test model:", lambda text: "" if not text.strip() else
-                              check_reachable_url(text, self.system.platform(), self.system.network_address()))
+                                              "test model:", self.check_server)
             self.fake = not url
         self.key_file = None
         if self.fake:
@@ -545,6 +513,15 @@ class Installer:
             if is_local(url) or args.context is not None:
                 self.context = self.answer(args.context, "  Context window in tokens [32768]:", check_context)
         self.email, self.password = self.administrator()
+
+    def check_server(self, text):
+        if text.strip():
+            return check_reachable_url(text, self.system.platform(), self.system.network_address())
+        given = server_options(self.args)
+        if given:
+            raise Refused("{} is for a model server: give its address, or run again without it for the test "
+                          "model.".format(given[0]))
+        return ""
 
     def fake_name(self):
         return "tqa-fake-model" + ("-" + self.args.name if self.args.name else "")
@@ -613,6 +590,9 @@ class Installer:
         return env
 
     def write_files(self, images, detected):
+        appeared = "{} appeared while installing; nothing was written.".format(self.install_dir)
+        if self.install_dir.exists():
+            raise Refused(appeared)
         try:
             with tempfile.TemporaryDirectory(prefix="tqa-install-") as scratch:
                 key_file = self.key_file
@@ -622,21 +602,22 @@ class Installer:
                     key_file.write_text("local\n")
                     key_file.chmod(0o600)
                 install_files.create(self.environment(images, detected, key_file), self.repository)
-        except (OSError, SystemExit) as error:
+            if self.args.network_pool:
+                with (self.install_dir / "gateway.toml").open("a") as toml:
+                    toml.write('[sandbox.network_pool]\ncidr = "{}"\nprefix = 29\n'.format(self.args.network_pool))
+            # Last: a folder with its mark is whole, so a run again can finish it.
+            install_mark.write(self.unfinished, self.address, self.fake, self.args.name, self.email,
+                               self.args.admin_password_file)
+        except FileExistsError:
+            raise Refused(appeared) from None
+        except (OSError, SystemExit, KeyboardInterrupt) as error:
             # The folder didn't exist before (refuse_existing, and create's own exist_ok=False): a half-made one is
             # this run's, and goes, so a rerun starts clean instead of finding a folder "that isn't empty".
-            if isinstance(error, FileExistsError):
-                raise Refused("{} appeared while installing; nothing was written.".format(self.install_dir)) from None
             shutil.rmtree(self.install_dir, ignore_errors=True)
+            if isinstance(error, KeyboardInterrupt):
+                raise
             raise StepFailed("Writing the installation's files failed: {}".format(
                 error if isinstance(error, SystemExit) else error.strerror or error)) from None
-        self.unfinished.write_text(json.dumps({
-            "origin": self.address.origin, "port": self.address.port, "https": self.address.https,
-            "fake": self.fake, "name": self.args.name}) + "\n")
-        self.unfinished.chmod(0o600)
-        if self.args.network_pool:
-            with (self.install_dir / "gateway.toml").open("a") as toml:
-                toml.write('[sandbox.network_pool]\ncidr = "{}"\nprefix = 29\n'.format(self.args.network_pool))
         for line in self.compose_env.read_text().splitlines():
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:
@@ -646,6 +627,9 @@ class Installer:
         args = self.args
         if args.upgrade:
             raise Refused(UPGRADE)
+        said = install_folder.unusable(self.install_dir)
+        if said:
+            raise Refused(said)
         state = self.left_unfinished()
         if state is not None:
             return self.finish(state)
@@ -659,8 +643,8 @@ class Installer:
         if args.dry_run:
             self.io.say("Would write in {}: install.key, secrets.toml, models.toml, gateway.toml, compose.env and "
                         "storage/.".format(self.install_dir))
-            self.io.say("Would run: " + " ".join(self.pull_command()) + ", " + " ".join(
-                self.compose("up", "-d", "--no-build", "--wait")) + ".")
+            self.io.say("Would run: " + shlex.join(self.pull_command()) + ", "
+                        + self.printed("up", "-d", "--no-build", "--wait") + ".")
             if args.microvms:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
@@ -702,8 +686,12 @@ class Installer:
         self.fake = bool(state["fake"])
         if state["name"] != self.args.name:
             self.args.name = state["name"]
+        self.refuse_taken_name(self.compose_env)
         self.io.say("Finishing the installation an earlier run left unfinished in {}, with the answers it was given "
                     "({}).".format(self.install_dir, self.address.origin))
+        kept, self.kept_password_file = install_mark.take(self.args, state)  # INST-U-008
+        if kept:
+            self.io.say(kept)
         for line in self.compose_env.read_text().splitlines():
             name, _, value = line.partition("=")
             if name in shell.SECRET_NAMES:
@@ -711,7 +699,7 @@ class Installer:
             if name == "TQA_MODEL_BASE_URL":
                 self.model_url = value
         if self.args.dry_run:
-            self.io.say("Would run: " + " ".join(self.compose("up", "-d", "--no-build", "--wait"))
+            self.io.say("Would run: " + self.printed("up", "-d", "--no-build", "--wait")
                         + (", the test model" if self.fake else "") + ", then create the administrator.")
             return 0
         return self.start(self.images_written())
@@ -731,11 +719,17 @@ class Installer:
     def administrator(self):
         """The first administrator's email and password: from their flags, else asked."""
         args = self.args
+        # A --yes rerun never asks for what its mark didn't keep (INST-U-008): nobody may be there to answer.
+        if args.yes and not (args.admin_email and args.admin_password_file):
+            raise Refused(YES_ADMINISTRATOR)
         email = self.answer(args.admin_email, "First administrator's email:", check_email)
         if args.admin_password_file:
             try:
                 text = Path(args.admin_password_file).expanduser().read_text()
             except OSError:
+                if self.kept_password_file:
+                    raise Refused("Can't read {}, the password file the first run was given. Give it again, or "
+                                  "another, with --admin-password-file.".format(args.admin_password_file)) from None
                 raise Refused("Can't read {}.".format(args.admin_password_file)) from None
             password = check_password(text.splitlines()[0] if text.splitlines() else "")
         else:
@@ -809,6 +803,8 @@ class Installer:
                 # A run again keeps the answers given, the pool among them (INST-U-002); a new installation in a new
                 # folder would meet the first one's database volume, and its storage belongs to the gateway's user.
                 said += "\n" + POOL_HELP.format(self.install_dir)
+            if "\nThe gateway says: " + MIGRATIONS_CUT in said:
+                raise MigrationsCut(str(failed) + said) from None
             raise StepFailed(str(failed) + said) from None
         if self.fake:
             self.start_test_model()
@@ -817,7 +813,7 @@ class Installer:
         while not self.ready(base):
             if waited >= READY_SECONDS:
                 raise StepFailed("The gateway didn't answer ready within 3 minutes. Its log: {}".format(
-                    " ".join(self.compose("logs", "gateway"))))
+                    self.printed("logs", "gateway")))
             self.system.sleep(2)
             waited += 2
         # Started, not yet ready for a person: "Ready" is said once the administrator exists, and this wait is only
@@ -833,6 +829,7 @@ class Installer:
                         "through.".format(self.address.origin, self.address.port))
         # Finished: what is left is exactly step 2's files, as an installation made by hand.
         self.unfinished.unlink(missing_ok=True)
+        self.ready_for_use = True
         self.io.say("Ready. Open {} and sign in as {}.".format(self.address.origin, self.email))
         if self.args.microvms:
             return self.add_microvms()
@@ -897,6 +894,18 @@ class Installer:
             return ""
         return " with --install-dir " + shlex.quote(str(self.install_dir))
 
+    def interrupted(self):
+        """What Ctrl+C left, and how to go on (INST-U-019)."""
+        if self.ready_for_use:
+            # It was adding microVMs, which restarts the gateway.
+            return ("The installation at {} stays. To go on adding microVMs, run deploy/microvms.sh{}: it repeats what "
+                    "was done, finishes it and brings the gateway back if it was just restarting.".format(
+                        self.address.origin, self.install_dir_flag().removeprefix(" with")))
+        if self.unfinished.exists():
+            return ("The files stay in {}. To go on, run deploy/install.sh again{}: it does what is left and creates "
+                    "the administrator, keeping the answers given.".format(self.install_dir, self.install_dir_flag()))
+        return "Nothing was installed; images already pulled stay for the next run."
+
     def ready(self, base):
         try:
             status, _ = self.system.http("GET", base + "/readyz", timeout=5)
@@ -960,13 +969,23 @@ def main(argv=None, io=None, system=None, repository=None):
     except Refused as refused:
         io.say(str(refused))
         return 2
+    except InputEnded:
+        # INST-U-007: said once, never asked again; an unfinished installation keeps its files and says how to go on.
+        io.say("No answer was given: the input ended. Run deploy/install.sh in a terminal, or give every answer with "
+               "its option (deploy/install.sh --help lists them).")
+        if installer.unfinished.exists():
+            io.say(FILES_STAY.format(installer.install_dir, installer.install_dir_flag()))
+        return 2
+    except KeyboardInterrupt:
+        # The terminal printed ^C: the words begin on a line of their own.
+        io.say("\nStopped. " + installer.interrupted())
+        return 130
     except StepFailed as failed:
         for line in str(failed).splitlines():
             io.say(line)
         if installer.unfinished.exists():
-            io.say("The files stay in {}. Once the cause is fixed, run deploy/install.sh again{}: it does what is "
-                   "left and creates the administrator, keeping the answers given.".format(
-                       installer.install_dir, installer.install_dir_flag()))
+            words = MIGRATIONS_AGAIN if isinstance(failed, MigrationsCut) else FILES_STAY
+            io.say(words.format(installer.install_dir, installer.install_dir_flag()))
         return 3
 
 
