@@ -22,11 +22,18 @@ const LIFETIME_CONFIG: &str =
 /// Past `reclaim`'s 6 s bound and a busy backoff, with room to spare.
 const SENT_AGAIN_WITHIN: Duration = Duration::from_secs(15);
 
-/// The function both faults use: SQLSTATE 53100, as on a full disk, on the first try only. A sequence counts the tries
+/// The function the faults use: SQLSTATE 53100, as on a full disk, on the first try only. A sequence counts the tries
 /// (it isn't rolled back with the failed transaction), so the database is "back" at once.
 const FULL_ONCE: &str = "CREATE SEQUENCE gw_i_550_tries;
      CREATE FUNCTION gw_i_550_full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
          IF nextval('gw_i_550_tries') = 1 THEN
+             RAISE EXCEPTION 'could not extend file gw-i-550-made-up' USING ERRCODE = 'disk_full';
+         END IF;
+         RETURN NEW; END $$;";
+/// As `FULL_ONCE`, failing the first two tries.
+const FULL_TWICE: &str = "CREATE SEQUENCE gw_i_550_tries;
+     CREATE FUNCTION gw_i_550_full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+         IF nextval('gw_i_550_tries') <= 2 THEN
              RAISE EXCEPTION 'could not extend file gw-i-550-made-up' USING ERRCODE = 'disk_full';
          END IF;
          RETURN NEW; END $$;";
@@ -38,22 +45,42 @@ const PUT_BACK: &str = "CREATE TRIGGER gw_i_550_full BEFORE UPDATE ON idempotenc
 const WRITE_BACK: &str = "CREATE TRIGGER gw_i_550_full BEFORE UPDATE ON idempotency FOR EACH ROW
      WHEN (OLD.execution_status = 'sending' AND NEW.execution_status IN ('delivered', 'queued'))
      EXECUTE FUNCTION gw_i_550_full();";
+/// Only the write that puts a turn back to waiting when its hand-over failed.
+const WRITE_BACK_QUEUED: &str =
+    "CREATE TRIGGER gw_i_550_full BEFORE UPDATE ON idempotency FOR EACH ROW
+     WHEN (OLD.execution_status = 'sending' AND NEW.execution_status = 'queued')
+     EXECUTE FUNCTION gw_i_550_full();";
+/// The first claim of a turn takes 2 s, counted, so that its link can go in between and the hand-over fails.
+const SLOW_CLAIM: &str = "CREATE SEQUENCE gw_i_550_claims;
+     CREATE FUNCTION gw_i_550_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+         IF nextval('gw_i_550_claims') = 1 THEN PERFORM pg_sleep(2); END IF;
+         RETURN NEW; END $$;
+     CREATE TRIGGER gw_i_550_slow BEFORE UPDATE ON idempotency FOR EACH ROW
+         WHEN (OLD.execution_status = 'queued' AND NEW.execution_status = 'sending')
+         EXECUTE FUNCTION gw_i_550_slow();";
 
-/// Makes the `trigger`'s write fail once.
-async fn fail_once(pool: &PgPool, trigger: &'static str) -> TestResult {
-    sqlx::raw_sql(FULL_ONCE).execute(pool).await?;
+/// Makes the `trigger`'s write fail as `function` says.
+async fn fail(pool: &PgPool, function: &'static str, trigger: &'static str) -> TestResult {
+    sqlx::raw_sql(function).execute(pool).await?;
     sqlx::raw_sql(trigger).execute(pool).await?;
     Ok(())
 }
 
-/// Waits until the one failing write has been tried.
-async fn until_failed(pool: &PgPool) -> TestResult {
+/// Makes the `trigger`'s write fail once.
+async fn fail_once(pool: &PgPool, trigger: &'static str) -> TestResult {
+    fail(pool, FULL_ONCE, trigger).await
+}
+
+/// Waits until `sequence` has counted `tries`.
+async fn until_counted(pool: &PgPool, sequence: &str, tries: i64) -> TestResult {
+    let query = match sequence {
+        "claims" => "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM gw_i_550_claims",
+        _ => "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM gw_i_550_tries",
+    };
     tokio::time::timeout(support::DEADLINE, async {
         loop {
-            let tried: bool = sqlx::query_scalar("SELECT is_called FROM gw_i_550_tries")
-                .fetch_one(pool)
-                .await?;
-            if tried {
+            let counted: i64 = sqlx::query_scalar(query).fetch_one(pool).await?;
+            if counted >= tries {
                 return Ok::<_, sqlx::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -61,6 +88,11 @@ async fn until_failed(pool: &PgPool) -> TestResult {
     })
     .await??;
     Ok(())
+}
+
+/// Waits until the one failing write has been tried.
+async fn until_failed(pool: &PgPool) -> TestResult {
+    until_counted(pool, "tries", 1).await
 }
 
 fn lifecycle(seq: u64, event: Event) -> ServerFrame {
@@ -177,6 +209,7 @@ async fn second_refused_and_put_back_fails(
     f: &Fixture,
     cookie: &str,
     owner: &tqa_gateway::User,
+    function: &'static str,
 ) -> Result<(String, support::runtime::Runtime)> {
     let created = f.conversation(owner.id).await?;
     let mut runtime = f.runtime(&created).await?;
@@ -188,7 +221,7 @@ async fn second_refused_and_put_back_fails(
     assert_eq!(user_turn(&mut runtime).await?, "first, the tests");
     send(f, cookie, &id, "second", "then the docs").await?;
     assert_eq!(user_turn(&mut runtime).await?, "then the docs");
-    fail_once(&f.pool, PUT_BACK).await?;
+    fail(&f.pool, function, PUT_BACK).await?;
     runtime.send(&busy()).await?;
     until_failed(&f.pool).await?;
     runtime.send(&started(3, "run-2")?).await?;
@@ -205,7 +238,7 @@ async fn gw_i_550_a_refused_turn_whose_put_back_fails_once_goes_out_again(
 ) -> TestResult {
     support::run_restarting_with(pool, None, CONFIG, async |f| {
         let (owner, cookie) = f.admin().await?;
-        let (id, mut runtime) = second_refused_and_put_back_fails(f, &cookie, &owner).await?;
+        let (id, mut runtime) = second_refused_and_put_back_fails(f, &cookie, &owner, FULL_ONCE).await?;
         let again = next_turn(&mut runtime, SENT_AGAIN_WITHIN).await?;
         assert_eq!(
             again.as_deref(),
@@ -227,7 +260,7 @@ async fn gw_i_550_a_refused_turn_whose_put_back_failed_goes_out_after_a_restart(
 ) -> TestResult {
     support::run_restarting_with(pool, None, CONFIG, async |f| {
         let (owner, cookie) = f.admin().await?;
-        let (id, runtime) = second_refused_and_put_back_fails(f, &cookie, &owner).await?;
+        let (id, runtime) = second_refused_and_put_back_fails(f, &cookie, &owner, FULL_ONCE).await?;
         drop(runtime);
         f.restart().await?;
         let mut runtime = f.runtime_for(&id.parse()?).await?;
@@ -293,6 +326,131 @@ async fn gw_i_550_a_turn_whose_write_back_fails_once_is_recorded_and_frees_its_s
             state_of(f, "held").await?,
             "sending",
             "never left being sent"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_put_back_that_fails_twice_goes_out_once(pool: PgPool) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let (id, mut runtime) =
+            second_refused_and_put_back_fails(f, &cookie, &owner, FULL_TWICE).await?;
+        let again = next_turn(&mut runtime, SENT_AGAIN_WITHIN).await?;
+        assert_eq!(
+            again.as_deref(),
+            Some("then the docs"),
+            "the refused message never went out again; its record says {:?}",
+            state_of(f, "second").await?
+        );
+        // Taken this time: a put-back tried again after its failures never puts it back, or sends it, a second time.
+        runtime.send(&started(5, "run-3")?).await?;
+        runtime.send(&completed(6, "run-3")?).await?;
+        f.until_sequence(&id.parse()?, 6).await?;
+        assert_eq!(
+            next_turn(&mut runtime, Duration::from_secs(8)).await?,
+            None,
+            "sent once more, not twice"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_hand_over_that_fails_and_whose_write_back_fails_goes_out_later(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        let mut runtime = runtime;
+        runtime.send(&started(1, "run-1")?).await?;
+        f.until_sequence(&created.id, 1).await?;
+        send(f, &cookie, &id, "held", "once the link is back").await?;
+        sqlx::raw_sql(SLOW_CLAIM).execute(&f.pool).await?;
+        fail_once(&f.pool, WRITE_BACK_QUEUED).await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        // The turn is being claimed: its link goes now, so the hand-over fails, and so does the write that puts it back.
+        until_counted(&f.pool, "claims", 1).await?;
+        drop(runtime);
+        until_failed(&f.pool).await?;
+        let mut runtime = f.runtime_for(&created.id).await?;
+        let again = next_turn(&mut runtime, SENT_AGAIN_WITHIN).await?;
+        assert_eq!(
+            again.as_deref(),
+            Some("once the link is back"),
+            "the message never went out; its record says {:?} and the person's list {:?}",
+            state_of(f, "held").await?,
+            listed(f, &cookie, &id).await?
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_turn_left_being_sent_by_a_restart_is_listed_as_sent_and_frees_its_sandbox(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, LIFETIME_CONFIG, async |f| {
+        f.clock.freeze();
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        runtime.send(&started(1, "run-1")?).await?;
+        f.until_sequence(&created.id, 1).await?;
+        send(f, &cookie, &id, "held", "and the release notes").await?;
+        // Every write that records it fails until the restart: the outcome is lost with the gateway's memory.
+        sqlx::raw_sql(
+            "CREATE FUNCTION gw_i_550_never() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 RAISE EXCEPTION 'could not extend file gw-i-550-made-up' USING ERRCODE = 'disk_full'; END $$;
+             CREATE TRIGGER gw_i_550_never BEFORE UPDATE ON idempotency FOR EACH ROW
+                 WHEN (OLD.execution_status = 'sending' AND NEW.execution_status IN ('delivered', 'queued'))
+                 EXECUTE FUNCTION gw_i_550_never();",
+        )
+        .execute(&f.pool)
+        .await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        assert_eq!(user_turn(&mut runtime).await?, "and the release notes");
+        runtime.send(&started(3, "run-2")?).await?;
+        runtime.send(&completed(4, "run-2")?).await?;
+        f.until_sequence(&created.id, 4).await?;
+        drop(runtime);
+        f.restart_keeping_clock().await?;
+        sqlx::raw_sql("DROP TRIGGER gw_i_550_never ON idempotency")
+            .execute(&f.pool)
+            .await?;
+        let _runtime = f.runtime_for(&created.id).await?;
+        assert_eq!(state_of(f, "held").await?, "sending", "the outcome was lost");
+        // What the person reads for it: sent (it was handed over, and its run ran).
+        assert_eq!(
+            listed(f, &cookie, &id).await?,
+            vec![("and the release notes".to_owned(), "sent".to_owned())]
+        );
+        // Past the bound it no longer counts as in flight: the idle sandbox goes at its lifetime.
+        tokio::time::sleep(Duration::from_secs(7)).await;
+        let retired = tokio::time::timeout(support::DEADLINE, async {
+            while f.backend.destroys.load(Ordering::SeqCst) == 0 {
+                f.clock.advance(Duration::from_mins(1));
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(
+            retired.is_ok(),
+            "the idle sandbox stayed past its lifetime, kept for a turn left being sent"
         );
         Ok(())
     })
