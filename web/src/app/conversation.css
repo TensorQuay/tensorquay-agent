@@ -1635,9 +1635,12 @@ textarea.composer-input {
   .conversation-pickers:has(> .task-choices) {
     display: contents;
   }
+  /* Three named choices (Thinking too, ADR-0047) don't fit one phone line in every language: the one that doesn't
+     starts a second line, never cut or past the header (WEB-E2E-141). */
   .conversation-pickers > .task-choices {
     order: 1;
     flex: 1 0 100%;
+    flex-wrap: wrap;
     margin-left: 0;
   }
   .conversation-bar[data-compact] .task-choices .picker-icon,
