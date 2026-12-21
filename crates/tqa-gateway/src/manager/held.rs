@@ -715,24 +715,24 @@ impl SandboxManager {
     }
 
     /// A busy refusal puts the turn in flight back, to wait for the run's end and a backoff that doubles up to 4 s.
+    /// The refusal and the turn stay in memory until the put-back commits: a write that fails (a full disk, GW-I-550)
+    /// is tried again on the next pass, and the rows are locked and read again each time, so they go back once.
     async fn put_back(&self, id: &ConversationId, slot: &Slot) -> Result<(), GatewayError> {
-        if !slot.busy.swap(false, Ordering::AcqRel) {
+        if !slot.busy.load(Ordering::Acquire) {
             return Ok(());
         }
-        let turn = {
-            let mut state = slot.turns.lock();
-            let wait = state
-                .backoff
-                .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
-            state.backoff = Some(wait);
-            state.not_before = Some(Instant::now() + wait);
-            state.turn.take()
-        };
-        let Some(turn) = turn else {
+        let rows = slot
+            .turns
+            .lock()
+            .turn
+            .as_ref()
+            .map(|turn| turn.rows.clone());
+        let Some(rows) = rows else {
+            slot.busy.store(false, Ordering::Release);
+            self.back_off(slot);
             return Ok(());
         };
-        self.drop_host_keys(turn.delivery).await;
-        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = turn.rows.into_iter().unzip();
+        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = rows.into_iter().unzip();
         let conversation = crate::conversations::uuid(id)?;
         self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
@@ -750,9 +750,26 @@ impl SandboxManager {
             transaction.commit().await?;
             Ok(())
         }).await?;
+        // Put back: only now is the refusal answered and the turn no longer in flight.
+        slot.busy.store(false, Ordering::Release);
+        self.back_off(slot);
+        let turn = slot.turns.lock().turn.take();
+        if let Some(turn) = turn {
+            self.drop_host_keys(turn.delivery).await;
+        }
         tracing::info!(conversation_id = %id, "the runtime was busy; the messages wait for its run to end");
         self.notify_queue(id, None).await;
         Ok(())
+    }
+
+    /// The next try waits a backoff that doubles up to 4 s.
+    fn back_off(&self, slot: &Slot) {
+        let mut state = slot.turns.lock();
+        let wait = state
+            .backoff
+            .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
+        state.backoff = Some(wait);
+        state.not_before = Some(Instant::now() + wait);
     }
 
     /// Messages sent but never confirmed by a lifecycle event after them go back to waiting: the gateway restarted
