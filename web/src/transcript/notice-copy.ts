@@ -1,14 +1,16 @@
 import type { MessageValues } from "../i18n/message";
 import { english, type MessageKey, type Translate } from "../i18n/translate";
 
-import { failureSentence } from "./action-failure";
+import { actionFailure, failureSentence } from "./action-failure";
 import type { Failure } from "./failure-keys";
 
 /** What a transcript notice says: a catalogue message, or text the runtime supplied (never translated). */
 export type Copy =
   | { key: MessageKey; values?: MessageValues }
   | { raw: string }
-  | { failure: Failure };
+  | { failure: Failure }
+  // A refusal's code, worded when shown: the failures' table may arrive after the notice is made (WEB-U-706).
+  | { failureOf: string };
 
 /** A catalogue message for a notice. */
 export function message(key: MessageKey, values?: MessageValues): Copy {
@@ -19,5 +21,7 @@ export function message(key: MessageKey, values?: MessageValues): Copy {
 export function noticeText(copy: Copy, t: Translate = english): string {
   if ("raw" in copy) return copy.raw;
   if ("failure" in copy) return failureSentence(copy.failure, t);
+  if ("failureOf" in copy)
+    return failureSentence(actionFailure(copy.failureOf), t);
   return t(copy.key, copy.values);
 }

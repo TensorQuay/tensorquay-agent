@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { knownFailure } from "../src/transcript/failure-keys";
+import { knownFailure } from "../src/transcript/failure-table";
 
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";

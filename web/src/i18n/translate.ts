@@ -59,11 +59,20 @@ export function onReference(listener: () => void): () => void {
   return () => arrivals.delete(listener);
 }
 
+const companions: (() => Promise<unknown>)[] = [];
+/** Code that only the failure copy needs (the failures' table), downloaded with it so the two arrive together. */
+export function loadsWithFailures(load: () => Promise<unknown>) {
+  companions.push(load);
+}
+
 /** Starts the failure copy's one download in the browser; the server renders it empty, as hydration's first render does. */
-function loadFailures() {
+export function loadFailures() {
   if (typeof window === "undefined") return;
-  failures ??= import("./generated/en.failures.json").then(
-    (loaded) => {
+  failures ??= Promise.all([
+    import("./generated/en.failures.json"),
+    Promise.all(companions.map((load) => load())),
+  ]).then(
+    ([loaded]) => {
       addReference("failures", loaded.default.messages);
       for (const listener of arrivals) listener();
     },

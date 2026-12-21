@@ -6,7 +6,7 @@ import type {
 } from "../protocol/generated/protocol";
 import type { ParsedFrame } from "../protocol/validate";
 
-import { actionFailure, quotaKey } from "./action-failure";
+import { quotaKey } from "./action-failure";
 import { blockedAccess, destination, EGRESS_REPEAT_MS } from "./egress";
 import { failureCopy, gatewayCode } from "./failure-copy";
 import { message, type Copy } from "./notice-copy";
@@ -121,7 +121,7 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       const quota = quotaKey(frame.code, frame.retryable);
       return {
         ...state,
-        banner: quota ? message(quota) : { failure: actionFailure(frame.code) },
+        banner: quota ? message(quota) : { failureOf: frame.code },
         bannerEndsOnReconnect: quota === null,
         actionFailure: [
           "sandbox_failed",
