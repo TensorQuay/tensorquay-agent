@@ -188,6 +188,8 @@ impl SandboxManager {
             super::recovery::Recovery::Stopped => return Ok(true),
         }
         self.take_age(id, slot, idle).await?;
+        // Past the lifetime too, so a message sent but never taken can't keep the sandbox from its retirement.
+        self.take_back_held(id, slot).await?;
         // A sandbox past its lifetime takes no new work: queued actions wait for its replacement.
         if !idle.past_lifetime() {
             // Boxed: holding and joining make this future large (clippy::large_futures).

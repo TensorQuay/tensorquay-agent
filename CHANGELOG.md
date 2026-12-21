@@ -48,6 +48,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
   the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
   start, as before; a restart of the gateway while the copy is made ends the same way.
+- **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
+  (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
+  its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now
+  the message goes back to waiting, after three times `[limits] io_timeout` (30 s by default), and the sandbox's
+  replacement gets it.
 - **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
   naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
   "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
