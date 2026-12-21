@@ -20,7 +20,11 @@ fn scenario(text: &str) -> String {
 fn text(wire: &str) -> Result<String, Box<dyn std::error::Error>> {
     Ok(chunks(wire)?
         .iter()
-        .filter_map(|chunk| chunk["choices"][0]["delta"]["content"].as_str().map(str::to_owned))
+        .filter_map(|chunk| {
+            chunk["choices"][0]["delta"]["content"]
+                .as_str()
+                .map(str::to_owned)
+        })
         .collect())
 }
 

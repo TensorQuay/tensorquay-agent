@@ -226,7 +226,8 @@ async fn dispatch(
 }
 
 /// Streams `reply`. One with a `seq_of` placeholder takes its seq from this request's history, or is refused loudly,
-/// naming the placeholder: never a guessed seq (TK-U-042).
+/// naming the placeholder: never a guessed seq (TK-U-042). A text quoting its request is filled from this request's
+/// body (TK-U-056).
 fn stream_reply(
     shared: &Shared,
     reply: &scenario::Response,
