@@ -104,7 +104,10 @@ export default defineConfig({
                                               ]
                                             : process.env.TQA_STACK_SUITE ===
                                                 "reply-cut"
-                                              ? ["reply-cut-stack.spec.ts", "thinking-level-stack.spec.ts"]
+                                              ? [
+                                                  "reply-cut-stack.spec.ts",
+                                                  "thinking-level-stack.spec.ts",
+                                                ]
                                               : process.env.TQA_STACK_SUITE ===
                                                   "key-use"
                                                 ? "key-use-stack.spec.ts"
