@@ -74,6 +74,17 @@ class Discovery(unittest.TestCase):
         for _, env in self.h.calls:
             self.assertEqual({k: v for k, v in env.items() if k.startswith(("COMPOSE_", "TQA_"))}, keep)
 
+    def test_inst_u_031_other_project_with_an_unresolvable_label(self):
+        import upgrade_look
+        loop = self.root / "loop"
+        loop.symlink_to(loop)
+        self.h.containers.append(dict(Config=dict(Labels={COMPOSE + "project": "red",
+            COMPOSE + "service": "gateway", COMPOSE + "project.environment_file": str(loop / "compose.env")})))
+        self.check(words=["Running: 18.5.0"])
+        for error in (OSError, RuntimeError):
+            with self.subTest(error=error), patch.object(Path, "resolve", side_effect=error):
+                self.assertFalse(upgrade_look.same_path(str(loop), self.env))
+
     def test_inst_u_031_installation_and_labels_through_a_symlink(self):
         h = self.h
         alias = self.root / "home"
@@ -101,6 +112,9 @@ class Discovery(unittest.TestCase):
             self.refuse("The image and --from conflict. Check the running gateway.", "--check", "--from", "18.4.2")
         with self.subTest("unique release"):
             self.check(words=["Running: 18.5.0"])
+        with patch.dict(h.image, RepoTags=[GATEWAY + ":18.5.0", "mirror/tools:1.0.0"]):
+            self.check("--check", code=2, words=[GATEWAY + ":18.5.0", "mirror/tools:1.0.0",
+                        "Cannot identify the running release. Supply --from VERSION. Nothing was changed."])
         h.image["RepoTags"].append("mirror:18.4.0")
         self.refuse("Cannot identify the running release. Supply --from VERSION.")
         self.refuse("The image and --from conflict. Check the running gateway.", "--check", "--from", "18.4.2")
@@ -315,9 +329,8 @@ class Discovery(unittest.TestCase):
 
     def test_inst_u_048_no_terminal(self):
         with patch("builtins.input", side_effect=AssertionError("blocked")):
-            self.refuse("No terminal for confirmation. This release only previews upgrades. Use --check or --dry-run.",
+            self.refuse("No terminal for confirmation. Use --yes to upgrade or --check to inspect.",
                         "--from", "18.5.0")
-            self.refuse("This release only previews upgrades. Use --check or --dry-run.", "--yes")
 
     def test_inst_u_049_preview_includes_recovery(self):
         self.check("--dry-run", "--backup-dir", str(self.root), words=[str(self.root), "pull-images.sh",
