@@ -94,3 +94,30 @@ async fn gw_u_068_a_call_cut_at_the_output_limit_is_named_as_cut() -> TestResult
     server.shutdown().await?;
     Ok(())
 }
+
+// TEST: GW-U-303
+#[tokio::test]
+async fn gw_u_303_a_round_trip_answered_with_no_text_and_stop_is_verified() -> TestResult {
+    // The model calls the check's tool, then answers its result with no text and finish `stop`, as a model with nothing
+    // to add does; a task on the same model runs (RT-I-087).
+    for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
+        let server = start_model(vec![
+            Script::new(vec![call(NONCE), usage()]),
+            Script::new(vec![Scripted::Finish(FinishReason::Stop), usage()]),
+            Script::new(vec![lines(&format!("{NONCE}\n{NONCE}")), usage()]),
+        ])
+        .await?;
+        let route = route(protocol, server.base_url(), "")?;
+        let observed = probe(&route, limiter(&route)).await?;
+        server.shutdown().await?;
+        assert!(
+            observed.ok,
+            "{protocol}: {:?}",
+            observed
+                .failure
+                .as_ref()
+                .map(|failure| (failure.code, failure.detail.clone()))
+        );
+    }
+    Ok(())
+}
