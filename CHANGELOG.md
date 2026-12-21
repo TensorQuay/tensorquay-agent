@@ -16,6 +16,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
+  reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
+  asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The
+  check now asks the model to reply with what the tool returned, as a task's instructions ask for an answer, and the
+  model passes. A model that still answers with nothing fails the check, as its tasks would.
 - **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
   used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
   when it came, "At step 80 of 100: the step limit is near", in every language.

@@ -124,7 +124,7 @@ async fn gw_u_303_a_round_trip_answered_with_nothing_every_time_fails() -> TestR
 // TEST: GW-U-303
 #[tokio::test]
 async fn gw_u_303_the_check_asks_for_a_reply_after_its_tool_result() -> TestResult {
-    // Asked only to call the tool, gpt-5.6-luna answers the result with an empty final answer every time (3 of 3 on 21
+    // Asked only to call the tool, a hosted reasoning model (Responses) answers the result with an empty final answer every time (3 of 3 on 21
     // Dec 2026); asked to reply with what the tool returned, it says so every time (6 of 6). A task's instructions ask
     // for an answer, so the check's request asks for one too, and an answer without text still fails it (above).
     for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
