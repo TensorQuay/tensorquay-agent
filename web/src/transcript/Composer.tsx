@@ -2,12 +2,14 @@
 
 import { ArrowUp, Square } from "lucide-react";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 
@@ -22,6 +24,8 @@ import type { SandboxState } from "../protocol/generated/protocol";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
+import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
@@ -35,12 +39,18 @@ import { warmTurns } from "./turns-loader";
 import type { RunStatus, Transcript } from "./types";
 import { useComposerSize } from "./use-composer-size";
 import type { RemoveOutcome } from "./use-held";
-import {
-  StopAndSendNow,
-  turnsOf,
-  WaitingBlock,
-  WaitingText,
-} from "./WaitingBlock";
+import { preloadWaiting, waitingLoaded, warmWaiting } from "./waiting-loader";
+import { turnsOf, WaitingText } from "./waiting-text";
+
+// The waiting block and its Stop and send now (WEB-U-645 to 648) load only when something can wait, off the task page's
+// first load (WEB-U-014, WEB-U-681): the composer asks for them once the run works or a message is held, and draws them
+// in the same pass once they are here. A load that fails says so in their place, with Try again (part.tsx).
+const LazyWaitingBlock = part(() =>
+  preloadWaiting().then(({ WaitingBlock }) => WaitingBlock),
+);
+const LazyStopAndSendNow = part(() =>
+  preloadWaiting().then(({ StopAndSendNow }) => StopAndSendNow),
+);
 
 type Props = {
   /**
@@ -191,6 +201,16 @@ export function Composer({
   const people = (held?.held ?? NONE).filter((message) => !message.origin);
   const others = (held?.held ?? NONE).filter((message) => message.origin);
   const heldList = useNewestInView(people, held?.me ?? null);
+  // Something can wait: the block's code starts loading now, so it shows at once when the person sends (WEB-U-681).
+  const canWait =
+    run.status === "running" ||
+    run.status === "queued" ||
+    (held?.held.length ?? 0) > 0;
+  useEffect(() => {
+    if (canWait) warmWaiting();
+  }, [canWait]);
+  // Drawn in the same pass once their code is here; until then behind a boundary that waits for it, or says it failed.
+  const loadedWaiting = waitingLoaded();
   // The waiting message put in the box to edit: the page's own state, never the gateway's, so a reload, another tab or
   // another device sees it waiting as usual (design note waiting-messages, way (b)).
   const [editing, setEditing] = useState<string | null>(null);
@@ -373,6 +393,37 @@ export function Composer({
         : said.run === null || end === "completed" || end === "failed"
           ? t("composer.sentNow")
           : null;
+  // The waiting block's props (WEB-U-645 to 648), the same whichever way it is drawn.
+  const block: ComponentProps<typeof LazyWaitingBlock> | null =
+    held && people.length > 0
+      ? {
+          messages: people,
+          turns: turnsOf(held.held),
+          me: held.me,
+          canCancel: held.canCancel,
+          // The person's own, while none is being edited: never another person's words, which would go as theirs
+          // (WEB-U-647).
+          canEdit: (message) =>
+            Boolean(held.onReplace) &&
+            editing === null &&
+            message.author.id === held.me,
+          editing,
+          untilHandBack: Boolean(held.untilHandBack),
+          line: held.line ?? null,
+          stop: offerStop
+            ? { cancelling, onPress: () => void stopAndSend() }
+            : null,
+          listRef: heldList,
+          onEdit: edit,
+          onRemove: remove,
+          onGone: handToBox,
+        }
+      : null;
+  const stopAlone = {
+    cancelling,
+    onPress: () => void stopAndSend(),
+    onGone: handToBox,
+  };
   return (
     <ComposerHandoff.Provider value={handToBox}>
       <form
@@ -406,41 +457,28 @@ export function Composer({
               limit={attachments.limit}
             />
           )}
-          {held && people.length > 0 && (
-            <WaitingBlock
-              messages={people}
-              turns={turnsOf(held.held)}
-              me={held.me}
-              canCancel={held.canCancel}
-              // The person's own, while none is being edited: never another person's words, which would go as
-              // theirs (WEB-U-647).
-              canEdit={(message) =>
-                Boolean(held.onReplace) &&
-                editing === null &&
-                message.author.id === held.me
-              }
-              editing={editing}
-              untilHandBack={Boolean(held.untilHandBack)}
-              line={held.line ?? null}
-              stop={
-                offerStop
-                  ? { cancelling, onPress: () => void stopAndSend() }
-                  : null
-              }
-              listRef={heldList}
-              onEdit={edit}
-              onRemove={remove}
-              onGone={handToBox}
-            />
-          )}
+          {block &&
+            (loadedWaiting ? (
+              <loadedWaiting.WaitingBlock {...block} />
+            ) : (
+              <PanelBoundary>
+                <Suspense fallback={null}>
+                  <LazyWaitingBlock {...block} />
+                </Suspense>
+              </PanelBoundary>
+            ))}
           {/* No message of the person's waits, only a turn no person typed: Stop and send now stands on its own. */}
           {held && people.length === 0 && offerStop && (
             <div className="waiting-stop-alone">
-              <StopAndSendNow
-                cancelling={cancelling}
-                onPress={() => void stopAndSend()}
-                onGone={handToBox}
-              />
+              {loadedWaiting ? (
+                <loadedWaiting.StopAndSendNow {...stopAlone} />
+              ) : (
+                <PanelBoundary>
+                  <Suspense fallback={null}>
+                    <LazyStopAndSendNow {...stopAlone} />
+                  </Suspense>
+                </PanelBoundary>
+              )}
             </div>
           )}
           {held && (others.length > 0 || held.dropped.length > 0) && (
