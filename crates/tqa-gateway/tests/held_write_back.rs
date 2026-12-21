@@ -512,3 +512,157 @@ async fn gw_i_550_a_hand_over_longer_than_the_bound_stays_in_flight(pool: PgPool
     })
     .await
 }
+
+/// The turns the runtime is handed within `within`, answered as it would: nothing yet (the caller answers).
+async fn handed(runtime: &mut support::runtime::Runtime, within: Duration) -> Result<Vec<String>> {
+    let mut turns = Vec::new();
+    while let Some(text) = next_turn(runtime, within).await? {
+        turns.push(text);
+    }
+    Ok(turns)
+}
+
+/// Collects turns until one holds every text of `wanted`, or `within` passes; returns them all.
+async fn until_sent(
+    runtime: &mut support::runtime::Runtime,
+    wanted: &[&str],
+    within: Duration,
+) -> Result<Vec<String>> {
+    let until = tokio::time::Instant::now() + within;
+    let mut turns: Vec<String> = Vec::new();
+    while !wanted
+        .iter()
+        .all(|text| turns.iter().any(|turn| turn.contains(text)))
+    {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        match next_turn(runtime, left).await? {
+            Some(text) => turns.push(text),
+            None => break,
+        }
+    }
+    Ok(turns)
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_turn_sent_behind_another_unconfirmed_one_is_never_lost(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        runtime.send(&started(1, "run-1")?).await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        f.until_sequence(&created.id, 2).await?;
+        send(f, &cookie, &id, "a", "the tests").await?;
+        assert_eq!(user_turn(&mut runtime).await?, "the tests");
+        // Sent before the runtime answers the first: as in the real try, each may go out as a turn of its own.
+        send(f, &cookie, &id, "b", "then the docs").await?;
+        let mut early = handed(&mut runtime, Duration::from_millis(800)).await?;
+        send(f, &cookie, &id, "c", "then the changelog").await?;
+        early.extend(handed(&mut runtime, Duration::from_millis(800)).await?);
+        // The runtime answers in order: the first starts its run, every later one is refused as busy.
+        runtime.send(&started(3, "run-2")?).await?;
+        for _ in &early {
+            runtime.send(&busy()).await?;
+        }
+        runtime.send(&completed(4, "run-2")?).await?;
+        f.until_sequence(&created.id, 4).await?;
+        let list = listed(f, &cookie, &id).await?;
+        assert!(
+            !list.contains(&("then the docs".to_owned(), "sent".to_owned())),
+            "listed as sent before it went: {list:?}"
+        );
+        let turns = until_sent(&mut runtime, &["then the docs", "then the changelog"], SENT_AGAIN_WITHIN).await?;
+        assert!(
+            turns.iter().any(|turn| turn.contains("then the docs"))
+                && turns.iter().any(|turn| turn.contains("then the changelog")),
+            "a message was lost: handed early {early:?}, then {turns:?}; b's record says {:?}, the list {:?}",
+            state_of(f, "b").await?,
+            listed(f, &cookie, &id).await?
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_turn_behind_a_started_run_waits_for_its_end(pool: PgPool) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        runtime.send(&started(1, "run-1")?).await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        f.until_sequence(&created.id, 2).await?;
+        send(f, &cookie, &id, "a", "the tests").await?;
+        assert_eq!(user_turn(&mut runtime).await?, "the tests");
+        runtime.send(&started(3, "run-2")?).await?;
+        f.until_sequence(&created.id, 3).await?;
+        send(f, &cookie, &id, "b", "then the docs").await?;
+        assert_eq!(
+            next_turn(&mut runtime, Duration::from_secs(2)).await?,
+            None,
+            "handed over while the run went on"
+        );
+        runtime.send(&completed(4, "run-2")?).await?;
+        assert_eq!(
+            next_turn(&mut runtime, SENT_AGAIN_WITHIN).await?.as_deref(),
+            Some("then the docs")
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_turn_never_answered_holds_the_next_for_its_bound_and_is_sent_again(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        runtime.send(&started(1, "run-1")?).await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        f.until_sequence(&created.id, 2).await?;
+        send(f, &cookie, &id, "a", "the tests").await?;
+        assert_eq!(user_turn(&mut runtime).await?, "the tests");
+        let sent = tokio::time::Instant::now();
+        send(f, &cookie, &id, "b", "then the docs").await?;
+        // No answer: the next turn waits for the first's bound (3 x io_timeout, 6 s), not one more turn at once.
+        assert_eq!(
+            next_turn(&mut runtime, Duration::from_secs(4)).await?,
+            None,
+            "handed over behind a turn nobody answered"
+        );
+        let turns = until_sent(
+            &mut runtime,
+            &["then the docs", "the tests"],
+            Duration::from_secs(30),
+        )
+        .await?;
+        assert!(sent.elapsed() >= Duration::from_secs(5), "{turns:?}");
+        assert!(
+            turns.iter().any(|turn| turn.contains("then the docs")),
+            "the second never went: {turns:?}"
+        );
+        // The first, never answered, is reclaim's: sent again, not lost.
+        assert!(
+            turns.iter().any(|turn| turn.contains("the tests")),
+            "the unanswered first was lost: {turns:?}; its record says {:?}",
+            state_of(f, "a").await?
+        );
+        Ok(())
+    })
+    .await
+}
