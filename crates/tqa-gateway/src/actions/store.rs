@@ -33,35 +33,37 @@ pub(super) async fn dispatch_copying(
     (action, mut copy): (Action, Option<&mut Copied>),
 ) -> Result<Response, GatewayError> {
     conversations::authorize(state, user, id, false).await?;
-    let conversation = conversations::uuid(id)?;
     prepare(state, user, id, &action.frame).await?;
-    let hash = token::digest(&format!("{}:{}", user.id, action.key));
-    let lock = i64::from_be_bytes(hash[..8].try_into().map_err(|_| GatewayError::Io)?);
-    let retention = f64::from(state.config.limits.idempotency_hours) * 3600.0;
-    let attachments = match &action.frame {
-        tqa_types::ClientFrame::UserMessage { attachments, .. } => Some(attachments),
-        _ => None,
-    };
-    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
     // A new message names only uploaded files of the task's workspace: checked before the transaction, never while it
     // holds the task's row, since a microVM's check asks its runtime, whose events wait for that row and whose answer
     // waits behind them (GW-I-552). A key with a record already gets that record's answer, unchecked, so a replayed key
     // keeps its first answer; a record gone by the locked lookup (expired, or purged meanwhile) leaves the check
-    // undone, so the transaction goes and the check runs first after all. Its refusal waits for the transaction's own
-    // refusals before it, as when it ran there: a task that's gone or that the person may no longer run says so first.
-    let mut replay_unchecked = true;
-    loop {
-        let mut refused = None;
-        if let Some(attachments) = attachments {
-            let recorded = replay_unchecked
-                && sqlx::query!("SELECT route,response_status,response_body,body_hash,execution_status FROM idempotency WHERE key=$1 AND user_id=$2", action.key, user.id)
-                    .fetch_optional(&state.pool).await?.is_some();
-            if !recorded {
-                // Boxed: its filesystem walk would otherwise enlarge every action future (clippy::large_futures).
-                refused = Box::pin(crate::files::check_attachments(state, user, id, attachments)).await.err();
-                replay_unchecked = false;
-            }
-        }
+    // undone, so that pass stores nothing and a second one checks first.
+    if let Some(answer) = stored(state, user, id, (&action, copy.as_deref_mut(), false)).await? {
+        return Ok(answer);
+    }
+    stored(state, user, id, (&action, copy, true))
+        .await?
+        .ok_or(GatewayError::Io)
+}
+
+/// One pass of [`dispatch_copying`]: the files checked unless `checks` is off and the key has a record, then the
+/// transaction. `None` when the check was skipped for a record that the locked lookup no longer finds.
+async fn stored(
+    state: &State,
+    user: &User,
+    id: &ConversationId,
+    (action, mut copy, checks): (&Action, Option<&mut Copied>, bool),
+) -> Result<Option<Response>, GatewayError> {
+    let conversation = conversations::uuid(id)?;
+    let hash = token::digest(&format!("{}:{}", user.id, action.key));
+    let lock = i64::from_be_bytes(hash[..8].try_into().map_err(|_| GatewayError::Io)?);
+    let retention = f64::from(state.config.limits.idempotency_hours) * 3600.0;
+    let attachments = matches!(action.frame, tqa_types::ClientFrame::UserMessage { .. });
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        // Its refusal waits for the transaction's own refusals before it, as when it ran there: a task that's gone or
+        // that the person may no longer run says so first.
+        let (recorded, refused) = checked_first(state, user, id, (action, checks)).await?;
         let mut transaction = state.pool.begin().await?;
         crate::db::queue(&mut transaction, crate::db::Queue::Key(lock)).await?;
         // Acquire the write lock before global admission, avoiding a shared-lock upgrade cycle.
@@ -75,12 +77,10 @@ pub(super) async fn dispatch_copying(
             if cached.body_hash.as_deref() != Some(action.fingerprint.as_slice()) { return Err(GatewayError::IdempotencyKeyReused); }
             let status = u16::try_from(cached.response_status).ok().and_then(|value| StatusCode::from_u16(value).ok()).ok_or(GatewayError::StoreUnavailable)?;
             let body = serde_json::from_slice(&cached.response_body).map_err(|_| GatewayError::StoreUnavailable)?;
-            return response(status,body,&cached.execution_status);
+            return response(status,body,&cached.execution_status).map(Some);
         }
-        if attachments.is_some() && replay_unchecked {
-            drop(transaction);
-            replay_unchecked = false;
-            continue;
+        if recorded {
+            return Ok(None);
         }
         // The person may still run this task, and that stays so until this commits (GW-I-461). Before the team's rows:
         // switching the person off holds theirs and then wants the team's (GW-I-444).
@@ -95,7 +95,7 @@ pub(super) async fn dispatch_copying(
         if let Some(error) = refused {
             return Err(error);
         }
-        if attachments.is_some() {
+        if attachments {
             // A new run needs a ready workspace within its quota: refused, nothing is queued.
             let workspace = sqlx::query!("SELECT w.state, w.size_bytes, w.quota_bytes FROM workspaces w JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1", conversation)
                 .fetch_one(&mut *transaction).await?;
@@ -125,8 +125,8 @@ pub(super) async fn dispatch_copying(
         }
         let pending=sqlx::query_scalar!("SELECT count(*) FROM idempotency WHERE conversation_id=$1 AND execution_status='queued'",conversation).fetch_one(&mut *transaction).await?.unwrap_or(0);
         if pending>=i64::try_from(state.config.limits.action_capacity).map_err(|_|GatewayError::Busy)? {return Err(GatewayError::Busy);}
-        let (response, held) = record(&mut transaction, user, id, conversation, &action).await?;
-        let copied = copy_for_lead(&mut transaction, state, (conversation, user), (&action, copy.is_some(), held)).await?;
+        let (response, held) = record(&mut transaction, user, id, conversation, action).await?;
+        let copied = copy_for_lead(&mut transaction, state, (conversation, user), (action, copy.is_some(), held)).await?;
         transaction.commit().await?;
         if let Some(copy) = copy.as_deref_mut() {
             *copy = copied;
@@ -145,9 +145,39 @@ pub(super) async fn dispatch_copying(
             crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => state.manager.nudge_admission(),
             crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id)?,
         }
-        return self::response(StatusCode::ACCEPTED,response,"queued");
-    }
+        self::response(StatusCode::ACCEPTED,response,"queued").map(Some)
     }).await
+}
+
+/// A message's files checked before [`stored`]'s transaction: whether the check was skipped for a key with a record
+/// (never when `checks`), and the check's refusal.
+async fn checked_first(
+    state: &State,
+    user: &User,
+    id: &ConversationId,
+    (action, checks): (&Action, bool),
+) -> Result<(bool, Option<GatewayError>), GatewayError> {
+    let tqa_types::ClientFrame::UserMessage { attachments, .. } = &action.frame else {
+        return Ok((false, None));
+    };
+    let recorded = !checks
+        && sqlx::query!("SELECT route,response_status,response_body,body_hash,execution_status FROM idempotency WHERE key=$1 AND user_id=$2", action.key, user.id)
+            .fetch_optional(&state.pool).await?.is_some();
+    if recorded {
+        return Ok((true, None));
+    }
+    // Boxed: its filesystem walk would otherwise enlarge every action future (clippy::large_futures).
+    Ok((
+        false,
+        Box::pin(crate::files::check_attachments(
+            state,
+            user,
+            id,
+            attachments,
+        ))
+        .await
+        .err(),
+    ))
 }
 
 /// Readies a message's attachments for the check, which comes before the transaction: a sandbox may be started here, so
