@@ -165,8 +165,6 @@ const PARTS: Record<
   "files/LazyFilesPanel.tsx Panel": "in its place",
   "shell/Shell.tsx NavigationDrawer": "notice",
   "transcript/ActivityLine.tsx LazyToolCard": "in its place",
-  "transcript/Composer.tsx LazyStopAndSendNow": "in its place",
-  "transcript/Composer.tsx LazyWaitingBlock": "in its place",
   "transcript/DeferredMarkdown.tsx Markdown": "transcript",
   "transcript/TranscriptTurns.tsx BriefCard": "in its place",
   "transcript/TranscriptView.tsx LazyTurns": "transcript",

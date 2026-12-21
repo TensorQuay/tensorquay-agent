@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Composer } from "./Composer";
@@ -167,5 +167,34 @@ describe("WEB-U-681 the waiting block is not part of the task page's first load"
     ).toBe(shown);
     expect(shown).toContainElement(remove);
     expect(document.activeElement, "focus stays on the ✕").toBe(remove);
+  });
+
+  // A chunk the browser couldn't fetch: the block's place says so, with Try again, and the try loads it.
+  it("says in its place that it couldn't load, and Try again loads it", async () => {
+    vi.resetModules();
+    vi.doMock("./WaitingBlock", () => {
+      throw new Error("chunk failed");
+    });
+    const { Composer: Fresh } = await import("./Composer");
+    const { defaults, holding, waiting } = await import("../test/waiting");
+    const held = holding({ held: [waiting("1", "Also list the slow tests.")] });
+    const loader = await import("./waiting-loader");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => {
+      render(<Fresh {...defaults} held={held} />);
+      await loader.preloadWaiting().catch(() => undefined);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This panel could not be displayed.",
+    );
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
+    vi.doUnmock("./WaitingBlock");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await loader.preloadWaiting();
+    });
+    expect(
+      await screen.findByRole("region", { name: "Waiting to send" }),
+    ).toHaveTextContent("Also list the slow tests.");
   });
 });

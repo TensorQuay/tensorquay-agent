@@ -2,7 +2,6 @@
 
 import { ArrowUp, Square } from "lucide-react";
 import {
-  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -24,8 +23,6 @@ import type { SandboxState } from "../protocol/generated/protocol";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
-import { PanelBoundary } from "../ui/PanelBoundary";
-import { part } from "../ui/part";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
@@ -39,18 +36,9 @@ import { warmTurns } from "./turns-loader";
 import type { RunStatus, Transcript } from "./types";
 import { useComposerSize } from "./use-composer-size";
 import type { RemoveOutcome } from "./use-held";
-import { preloadWaiting, waitingLoaded, warmWaiting } from "./waiting-loader";
+import { warmWaiting } from "./waiting-loader";
+import { StopAndSendNowPart, WaitingBlockPart } from "./waiting-part";
 import { turnsOf, WaitingText } from "./waiting-text";
-
-// The waiting block and its Stop and send now (WEB-U-645 to 648) load only when something can wait, off the task page's
-// first load (WEB-U-014, WEB-U-681): the composer asks for them once the run works or a message is held, and draws them
-// in the same pass once they are here. A load that fails says so in their place, with Try again (part.tsx).
-const LazyWaitingBlock = part(() =>
-  preloadWaiting().then(({ WaitingBlock }) => WaitingBlock),
-);
-const LazyStopAndSendNow = part(() =>
-  preloadWaiting().then(({ StopAndSendNow }) => StopAndSendNow),
-);
 
 type Props = {
   /**
@@ -209,8 +197,6 @@ export function Composer({
   useEffect(() => {
     if (canWait) warmWaiting();
   }, [canWait]);
-  // Drawn in the same pass once their code is here; until then behind a boundary that waits for it, or says it failed.
-  const loadedWaiting = waitingLoaded();
   // The waiting message put in the box to edit: the page's own state, never the gateway's, so a reload, another tab or
   // another device sees it waiting as usual (design note waiting-messages, way (b)).
   const [editing, setEditing] = useState<string | null>(null);
@@ -394,7 +380,7 @@ export function Composer({
           ? t("composer.sentNow")
           : null;
   // The waiting block's props (WEB-U-645 to 648), the same whichever way it is drawn.
-  const block: ComponentProps<typeof LazyWaitingBlock> | null =
+  const block: ComponentProps<typeof WaitingBlockPart> | null =
     held && people.length > 0
       ? {
           messages: people,
@@ -457,28 +443,12 @@ export function Composer({
               limit={attachments.limit}
             />
           )}
-          {block &&
-            (loadedWaiting ? (
-              <loadedWaiting.WaitingBlock {...block} />
-            ) : (
-              <PanelBoundary>
-                <Suspense fallback={null}>
-                  <LazyWaitingBlock {...block} />
-                </Suspense>
-              </PanelBoundary>
-            ))}
+          {/* Off the first load, and one element from its first showing on (waiting-part.tsx, WEB-U-681). */}
+          {block && <WaitingBlockPart {...block} />}
           {/* No message of the person's waits, only a turn no person typed: Stop and send now stands on its own. */}
           {held && people.length === 0 && offerStop && (
             <div className="waiting-stop-alone">
-              {loadedWaiting ? (
-                <loadedWaiting.StopAndSendNow {...stopAlone} />
-              ) : (
-                <PanelBoundary>
-                  <Suspense fallback={null}>
-                    <LazyStopAndSendNow {...stopAlone} />
-                  </Suspense>
-                </PanelBoundary>
-              )}
+              <StopAndSendNowPart {...stopAlone} />
             </div>
           )}
           {held && (others.length > 0 || held.dropped.length > 0) && (
