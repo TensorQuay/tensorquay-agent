@@ -20,8 +20,15 @@ use uuid::Uuid;
 
 /// A one-hour lifetime and a one-day idle window, so only the lifetime acts.
 const CONFIG: &str = "[sandbox]\nmax_lifetime_seconds=3600\nidle_seconds=86400";
+/// `[limits] io_timeout`, short: a message sent but never taken goes back to waiting after three of them.
+const SHORT_IO: Duration = Duration::from_secs(2);
 /// The gateway's grace for a busy sandbox at its lifetime (`manager::idle::LIFETIME_GRACE`).
 const GRACE: Duration = Duration::from_mins(2);
+
+/// [`CONFIG`] with [`SHORT_IO`].
+fn short_io() -> String {
+    format!("{CONFIG}\n[limits]\nio_timeout={}", SHORT_IO.as_secs())
+}
 
 const fn minutes(count: u64) -> Duration {
     Duration::from_mins(count)
@@ -352,10 +359,11 @@ async fn post(f: &Fixture, cookie: &str, id: &ConversationId, text: &str) -> Tes
 // TEST: GW-I-520
 /// A message that waited while the gateway was away isn't handed to a sandbox past its lifetime, whose run would keep it
 /// going: it goes to the replacement.
+/// The stopped gateway may already have begun to hand it over (GW-I-555), so `io_timeout` is short here too.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool) -> TestResult {
-    support::run_restarting_with(pool, None, CONFIG, async |f| {
+    support::run_restarting_with(pool, None, &short_io(), async |f| {
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         f.clock.freeze();
@@ -390,9 +398,6 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
     .await
 }
 
-/// `[limits] io_timeout`, short: a message sent but never taken goes back to waiting after three of them.
-const SHORT_IO: Duration = Duration::from_secs(2);
-
 // TEST: GW-I-555
 /// A gateway that stops while it hands a message to a sandbox leaves the message as being sent. When the next start
 /// finds that sandbox past its lifetime, the message must neither hold the sandbox forever nor be lost: it goes back
@@ -402,8 +407,7 @@ const SHORT_IO: Duration = Duration::from_secs(2);
 async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
     pool: PgPool,
 ) -> TestResult {
-    let config = format!("{CONFIG}\n[limits]\nio_timeout={}", SHORT_IO.as_secs());
-    support::run_restarting_with(pool, None, &config, async |f| {
+    support::run_restarting_with(pool, None, &short_io(), async |f| {
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         f.clock.freeze();
