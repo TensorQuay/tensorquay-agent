@@ -611,10 +611,11 @@ impl Drop for ReadDone {
     }
 }
 
-/// Logs a lock timeout with its row at once and, when this process has a pool to read from and no read is due
-/// soon, its holders a moment later. Called from `From<sqlx::Error>`; the caller's error is unchanged
-/// (`store_unavailable`).
+/// Notes a disk-full error (the database-stops design, D5), and logs a lock timeout with its row at once and, when this
+/// process has a pool to read from and no read is due soon, its holders a moment later. Called from
+/// `From<sqlx::Error>`; the caller's error is unchanged (`store_unavailable`).
 pub(crate) fn report(error: &sqlx::Error) {
+    crate::db_disk_full::MARK.note_error(error, tokio::time::Instant::now());
     let Some(timeout) = LockTimeout::of(error) else {
         return;
     };

@@ -264,9 +264,9 @@ fn after_reasoning(answer: &str) -> Option<&str> {
     }
 }
 
-/// The answer as a title: its first non-empty line after any reasoning block, without a `Title:` label (plain or in
-/// Markdown), quotes, emphasis, control characters or a closing full stop; `None` for markup, or unless it is 1 to 8
-/// words and at most 80 characters.
+/// The answer as a title: its first non-empty line after any reasoning block, without a Markdown heading's marks, a
+/// `Title:` label (plain or in Markdown), quotes, emphasis, bold spans' or code marks, control characters or a closing
+/// full stop; `None` for markup, or unless it is 1 to 8 words and at most 80 characters.
 pub(crate) fn clean(answer: &str) -> Option<String> {
     let line = after_reasoning(answer)?
         .lines()
@@ -275,14 +275,16 @@ pub(crate) fn clean(answer: &str) -> Option<String> {
     if line.starts_with('<') {
         return None;
     }
+    let line = heading_text(line);
     let unmarked = line.trim_start_matches(['*', '_']);
     let line = unmarked
         .get(..6)
         .filter(|label| label.eq_ignore_ascii_case("title:"))
         .map_or(line, |_| unmarked[6..].trim_start_matches(['*', '_']));
-    let kept: String = line
+    // Bold and code marks inside it too ("Fix the **login** page"); a `__` may be part of a name (`__init__.py`).
+    let kept: String = unbold(line)
         .chars()
-        .filter(|character| !character.is_control())
+        .filter(|character| !character.is_control() && *character != '`')
         .collect();
     // Quotes, emphasis and a closing full stop, in any order ("Name". or "Name.").
     let mut trimmed = kept.as_str();
@@ -301,6 +303,56 @@ pub(crate) fn clean(answer: &str) -> Option<String> {
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     let title = words.join(" ");
     ((1..=MAX_WORDS).contains(&words.len()) && title.chars().count() <= MAX_CHARS).then_some(title)
+}
+
+/// `line` without the marks of its bold spans: a `**` that no letter or digit comes before and a letter, a digit or a
+/// quote follows, up to the next `**` that follows a word and no letter or digit comes after. Any other `**` stays: a
+/// power ("x**2"), a path's pattern ("src/**/*.rs").
+fn unbold(line: &str) -> String {
+    let marks: Vec<usize> = line.match_indices("**").map(|(at, _)| at).collect();
+    let before = |at: usize| line[..at].chars().next_back();
+    let after = |at: usize| line[at + 2..].chars().next();
+    let opens = |at: usize| {
+        !before(at).is_some_and(char::is_alphanumeric)
+            && after(at).is_some_and(|next| {
+                next.is_alphanumeric() || matches!(next, '"' | '\'' | '`' | '“')
+            })
+    };
+    let closes = |at: usize| {
+        before(at).is_some_and(|last| !last.is_whitespace())
+            && !after(at).is_some_and(char::is_alphanumeric)
+    };
+    let mut gone = Vec::new();
+    let mut index = 0;
+    while index < marks.len() {
+        let open = marks[index];
+        if opens(open)
+            && let Some(close) = (index + 1..marks.len()).find(|&each| closes(marks[each]))
+        {
+            gone.extend([open, marks[close]]);
+            index = close + 1;
+        } else {
+            index += 1;
+        }
+    }
+    let mut kept = String::with_capacity(line.len());
+    let mut from = 0;
+    for at in gone {
+        kept.push_str(&line[from..at]);
+        from = at + 2;
+    }
+    kept.push_str(&line[from..]);
+    kept
+}
+
+/// A Markdown heading's text: `line` without its one to six `#` and the space after them; any other line as it is
+/// ("#hashtag", "C# build").
+fn heading_text(line: &str) -> &str {
+    let marks = line.len() - line.trim_start_matches('#').len();
+    match line[marks..].strip_prefix([' ', '\t']) {
+        Some(text) if (1..=6).contains(&marks) => text.trim_start(),
+        _ => line,
+    }
 }
 
 /// Names the task after its first completed run, in the background; a failure is only logged (the task keeps the

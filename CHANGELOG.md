@@ -19,6 +19,27 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
   moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
   pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
+- **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
+  used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
+  when it came, "At step 80 of 100: the step limit is near", in every language.
+- **The arrows in a team's messages keep one size (WEB-E2E-024).** On a narrow screen a long message squeezed
+  its arrow to about two thirds of its width, so the arrows in the list had different sizes.
+- **A database that stops starts again by itself, and the pages say why (DEP-U-008, INST-U-052, INST-U-053, GW-U-279 to
+  GW-U-283, GW-I-545 to GW-I-547, WEB-U-672 to WEB-U-676, WEB-E2E-205, WEB-E2E-206).** When the database's disk filled,
+  PostgreSQL stopped and stayed down after space was freed, until someone ran the guide's `up` again; every page said
+  "Something went wrong. Please try again. Try again in 1 s.", and the gateway's log filled with the same warning. Now
+  Docker starts the database, the gateway and web again by themselves (`restart: unless-stopped`; the installer's
+  first start alone doesn't, so a failed one is read at once), each with at most 50 MB of log. A `503
+  store_unavailable` carries a `reason` (`unreachable`, `disk_full`, `newer_database`), and the pages say it in those
+  terms in all ten languages, with no countdown; a task that couldn't open opens by itself once the database answers.
+  Plain `/readyz` answers within 1 second when the database can't be reached, and the background sweeps log one warning
+  when it begins, at most one every 10 minutes, and one line when it works again. The guide's new part "When the
+  database stops" says what to do.
+- **A route's page keeps every setting it has (WEB-U-680).** "Instructions go as" and "First response within"
+  opened on their defaults on the route's page, and saving any other change there set them back to the defaults.
+- **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
+  title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
+  title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.

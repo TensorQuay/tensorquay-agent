@@ -715,6 +715,42 @@ write-ahead log. A heartbeat's workspace lease renewal that fails the same way i
 while at least half the lease remains. Each case logs a WARN line naming the operation (`journal_append` or
 `lease_renewal`).
 
+### When the database stops
+
+Docker starts the database, the gateway and web again by themselves when they stop, waiting a little longer each time,
+and after a restart of the computer (when Docker itself starts with it); a stop by hand (`docker compose stop` or
+`down`, and also `docker stop` or `docker kill`) is for good, until the guide's `up`. Each keeps at most 50 MB of log.
+While the database is gone, a page that can't go on without it says so in the words of the gateway's answer, a `503
+store_unavailable` whose `"reason"` is `unreachable` (the gateway can't reach it), `disk_full` (it said its disk is full
+in the last 10 minutes) or `newer_database` (a newer release migrated it). A page says it after about 5 seconds, the
+pool's wait (`io_timeout`); plain `/readyz` answers 503 within 1 second. The gateway's log has one warning when it
+began, at most one every 10 minutes after that, and one line when it works again; never the database's own text.
+
+To see why, read the database's own log:
+
+```sh
+docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 postgres
+```
+
+- **"No space left on device"**: free space on the disk that holds the database's volume (`docker volume inspect` on
+  the installation's `postgres` volume names its mountpoint). The database then starts again by itself within a
+  minute or two, and the pages follow: an open task by itself, any other page on Try again.
+- **It doesn't start again**, or was stopped by hand: start it with the guide's own line, as in step 3:
+
+  ```sh
+  docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml up -d --no-build --wait
+  ```
+
+- **`newer_database`**: start that newer release again, or restore the backup made before the upgrade, as "To go back"
+  under [Upgrading to a new release](#upgrading-to-a-new-release) says.
+
+Of what the installation had saved, nothing is lost: PostgreSQL refuses a change it can't write rather than keep part
+of it. A message or change sent while the database was gone was refused with those words; send it again once the page
+is back.
+
+The gateway can't read the host's free space, so it can't warn before the disk is full: have your monitoring watch the
+disk that holds the database's volume, beside the storage root's.
+
 ### Removing an installation
 
 This removes one installation for good: its containers, its database, its sandboxes and their networks, and then its

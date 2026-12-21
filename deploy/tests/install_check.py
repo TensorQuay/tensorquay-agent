@@ -338,6 +338,11 @@ class Check:
         if compose_env.exists():
             run(["docker", "compose", "--env-file", str(compose_env), "-f", "deploy/compose/docker.yml", "down", "-v"],
                 cwd=self.clone, **quiet)
+        # Each sandbox has its own network, labelled with the installation's (deploy/README.md removes them the same way).
+        networks = run(["docker", "network", "ls", "-q", "--filter", "label=tqa.instance=tqa-sandboxes-" + self.name],
+                       **quiet).stdout.split()
+        if networks:
+            run(["docker", "network", "rm", *networks], **quiet)
         run(["docker", "network", "rm", "tqa-sandboxes-" + self.name], **quiet)
         run(["docker", "rm", "-f", "-v", self.registry_name], **quiet)
         if self.registry_port:
