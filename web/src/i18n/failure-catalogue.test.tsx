@@ -88,8 +88,11 @@ describe("WEB-U-392 run-failure copy loads on its first use", () => {
       `Not sent. ${retry}`,
     );
     await vi.waitFor(() => expect(arrived).toHaveBeenCalledOnce());
-    expect(failureSentence(failure, english)).toBe(
-      `${reference[failure.reason] ?? ""}. ${reference[failure.next] ?? ""}`,
+    // The failures' table arrives with the copy (WEB-U-706): the failure is looked up again and reads its own words.
+    expect(
+      failureSentence(actionFailure("runtime_start_failed"), english),
+    ).toBe(
+      `${reference["fail.runtimeStart"] ?? ""}. ${reference["fail.runtimeStartNext"] ?? ""}`,
     );
     stop();
   });
