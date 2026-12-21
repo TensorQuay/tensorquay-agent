@@ -110,26 +110,23 @@ describe("WEB-U-125 the header's pickers show their names whenever they fit", ()
 
 // ADR-0047's third choice in the header: Thinking gives way first, as its icon (36 px, the Files button's size), while
 // the model and the environment keep their names; all three are icons only when that isn't enough either.
+const THREE = (
+  <span className="header-choices">
+    <span className="choice-row">
+      <button className="picker-button">Model</button>
+    </span>
+    <span className="choice-row" data-yield="">
+      <button className="picker-button">Thinking</button>
+    </span>
+    <span className="choice-row">
+      <button className="picker-button">Environment</button>
+    </span>
+  </span>
+);
+
 describe("WEB-U-705 Thinking is the first of the header's choices to become its icon", () => {
-  function showThree() {
-    return render(
-      <ConversationBar
-        title="Quarterly numbers"
-        choices={
-          <span className="header-choices">
-            <span className="choice-row">
-              <button className="picker-button">Model</button>
-            </span>
-            <span className="choice-row" data-yield="">
-              <button className="picker-button">Thinking</button>
-            </span>
-            <span className="choice-row">
-              <button className="picker-button">Environment</button>
-            </span>
-          </span>
-        }
-      />,
-    );
+  function showThree(title = "Quarterly numbers") {
+    return render(<ConversationBar title={title} choices={THREE} />);
   }
 
   it("turns Thinking into its icon first, then all three", () => {
@@ -161,6 +158,31 @@ describe("WEB-U-705 Thinking is the first of the header's choices to become its 
     expect(bar()).toHaveAttribute("data-compact", "thinking");
     resize(664);
     expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
+  // Found in review on 21 Dec 2026: a task's automatic title arrives after its first run, and the header didn't measure
+  // again, so at 1280 beside Files the long title was cut while Thinking kept its name.
+  it("measures again when the title changes", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.tagName === "H1" ? (this.textContent?.length ?? 0) * 10 : 0;
+      },
+    );
+    // A 7-letter title (70 px) needs no more than its least room: every name fits at 600 (492 needed).
+    const { rerender } = showThree("Untitled");
+    resize(600);
+    expect(bar()).not.toHaveAttribute("data-compact");
+    // A 30-letter title (300 px): every name beside it needs 664.
+    rerender(
+      <ConversationBar
+        title="Quarterly numbers by its region"
+        choices={THREE}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bar()).toHaveAttribute("data-compact", "thinking");
   });
 
   it("goes straight to all icons without a Thinking choice", () => {

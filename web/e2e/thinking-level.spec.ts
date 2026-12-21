@@ -174,3 +174,33 @@ test("WEB-E2E-222 at the narrowest width that keeps the choices on the title's l
   }
   await capture(page, "thinking-compact-all-560");
 });
+
+// WEB-E2E-224 (WEB-U-705; found in review on 21 Dec 2026): a task's automatic title arrives after its first run. The
+// header measures again, so Thinking gives way rather than the long title. At 1280 with Files closed: beside Files,
+// Thinking is an icon already with a short title (WEB-E2E-222).
+test("WEB-E2E-224 a long title arriving after the first run makes Thinking give way, not the title", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await page.goto(await createConversation(page));
+  await expect(thinking(page).locator(".picker-name")).toBeVisible();
+  const title =
+    "Quarterly sales by region with the returns and the regional notes";
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill(`Title the task ${title}`);
+  await input.press("Enter");
+  const heading = header(page).getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText(title);
+  await expect(thinking(page).locator(".picker-icon")).toBeVisible();
+  await expect(thinking(page).locator(".picker-name")).toBeHidden();
+  for (const name of [/^Model: /, /^Environment: /])
+    await expect(named(page, name).locator(".picker-name")).toBeVisible();
+  expect(
+    await heading.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toBe(false);
+  await capture(page, "thinking-title-arrives-1280");
+});
