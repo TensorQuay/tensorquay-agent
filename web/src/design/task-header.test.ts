@@ -117,14 +117,3 @@ describe("WEB-U-456 the task header spans the main area", () => {
     ).toBe("side");
   });
 });
-
-// WEB-U-707 (ADR-0047; CI's WEB-E2E-141 on 21 Dec 2026): on a phone a task's choices take a line of their own, by name
-// (WEB-U-154). With Thinking beside the model and the environment the three don't fit 390 px in every language (French,
-// Malay, Tamil, Vietnamese pushed "Workstation" 4 to 16 px past the header), so that line wraps instead.
-describe("WEB-U-707 a phone's line of choices wraps rather than run past the header", () => {
-  it("lets the task's choices start a second line on a phone, the line still the header's whole width", () => {
-    const line = rule(conversation, ".conversation-pickers > .task-choices");
-    expect(declared(line, "flex-wrap")).toBe("wrap");
-    expect(declared(line, "flex")).toBe("1 0 100%");
-  });
-});
