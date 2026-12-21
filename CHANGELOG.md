@@ -19,6 +19,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   once "Another tab of yours has control. Reconnecting to the desktop's screen…". A cause the page doesn't know yet
   reads "The Take over ended after …". A new database migration adds the cause to stored notices.
 
+- **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
+  brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
+  started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was
+  left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
+  the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
+  start, as before; a restart of the gateway while the copy is made ends the same way.
 - **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
   naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
   "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
