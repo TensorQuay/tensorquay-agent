@@ -3,8 +3,10 @@
   display: inline-block;
   width: 7ch;
 }
-/* The times on the page are the clock's (WEB-U-651, WEB-U-652; WEB-E2E-200 reads them): kept out, in a fixed room. */
-.transcript-scroll time {
+/* What a clock measured is kept out, in a fixed room: the times of messages and answers (WEB-U-651, WEB-U-652; WEB-E2E-200
+   reads them), and how long each step took. */
+.transcript-scroll time,
+.activity-duration {
   display: inline-block;
   width: 9ch;
   overflow: hidden;
