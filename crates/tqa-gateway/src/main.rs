@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 use tokio_util::sync::CancellationToken;
-use tqa_gateway::{Gateway, GatewayConfig, GatewayError, GatewaySecrets};
+use tqa_gateway::{Gateway, GatewayConfig, GatewayError, GatewaySecrets, InvalidReason};
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
@@ -16,9 +16,24 @@ async fn main() -> std::process::ExitCode {
 /// error exits 2, anything else 1. `check` reports the same way, so start-up and a check agree line for line.
 fn report(error: &GatewayError) -> std::process::ExitCode {
     use std::io::Write;
-    let _ = writeln!(std::io::stderr(), "tqa-gateway: {error}");
+    let _ = writeln!(std::io::stderr(), "tqa-gateway: {}", said(error));
     std::process::ExitCode::from(if error.is_configuration() { 2 } else { 1 })
 }
+
+/// The failure in words for whoever ran the command.
+fn said(error: &GatewayError) -> String {
+    match error {
+        GatewayError::Invalid {
+            field: "new_password",
+            reason: InvalidReason::PasswordWeak,
+        } => WEAK_PASSWORD.to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// `reset-password`'s refusal of a password that breaks the rules of a person's own change (`auth::policy`).
+const WEAK_PASSWORD: &str = "the new password is too weak, and nothing was changed: use at least 12 characters, \
+                             without the account's email in it, and not a common password";
 
 /// The commands run by hand or from a script, whose standard output is their answer (`reset-link`'s is the link alone).
 const COMMANDS: [&str; 5] = [
@@ -349,6 +364,30 @@ async fn bind(address: std::net::SocketAddr) -> Result<tokio::net::TcpListener, 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
+    use tqa_gateway::{GatewayError, InvalidReason};
+
+    // TEST: GW-U-304
+    #[test]
+    fn a_refused_password_is_said_in_words() {
+        let weak = GatewayError::Invalid {
+            field: "new_password",
+            reason: InvalidReason::PasswordWeak,
+        };
+        assert_eq!(
+            super::said(&weak),
+            "the new password is too weak, and nothing was changed: use at least 12 characters, without the \
+             account's email in it, and not a common password"
+        );
+        for other in [
+            GatewayError::UserNotFound,
+            GatewayError::Invalid {
+                field: "email",
+                reason: InvalidReason::ValueInvalid,
+            },
+        ] {
+            assert_eq!(super::said(&other), other.to_string());
+        }
+    }
 
     // TEST: GW-I-434
     #[test]
