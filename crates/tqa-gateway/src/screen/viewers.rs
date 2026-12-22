@@ -412,8 +412,9 @@ impl<T> Screens<T> {
         true
     }
 
-    /// The closing begun came to nothing: the sandbox stays, and may be taken over again.
-    pub(super) fn closing_dropped(&self, conversation: &ConversationId) {
+    /// No closing goes on any more: it came to nothing and the sandbox stays, or it is done and the next one is new. A
+    /// Take over may begin again.
+    pub(super) fn closing_over(&self, conversation: &ConversationId) {
         let _screens = self.open.lock();
         Self::set(&self.stopping, conversation, false);
     }
@@ -498,7 +499,7 @@ impl<T> Screens<T> {
         Self::set(&self.not_ready, conversation, false);
         // A new sandbox starts empty, but nothing has said so yet: known again at its first reset.
         self.set_released(conversation, false);
-        Self::set(&self.stopping, conversation, false);
+        self.closing_over(conversation);
     }
 
     /// `conversation`'s sandbox is gone: no reset will come from it. This also bounds the due marks, since a task whose
@@ -508,7 +509,7 @@ impl<T> Screens<T> {
         self.set_released(conversation, false);
         // Its browser goes with it; the next sandbox's first reset says how the new one is.
         Self::set(&self.not_ready, conversation, false);
-        Self::set(&self.stopping, conversation, false);
+        self.closing_over(conversation);
     }
 
     fn is_due(&self, conversation: &ConversationId) -> bool {

@@ -268,7 +268,7 @@ impl SandboxManager {
             Ok(row.is_some())
         }).await;
         if !matches!(closes, Ok(true)) {
-            crate::screen::closing_dropped(task);
+            crate::screen::closing_over(task);
         }
         closes
     }

@@ -1,7 +1,8 @@
 //! A channel's wake, handed over (ADR-0014's amendment of 20 Nov 2026, reviewed on 20 Nov 2026): the wake is the
 //! gateway's tracked task, stopped by its cancel (GW-I-360); never handed to a runtime below 16 (GW-I-361), whose
-//! sandbox from before the wake it replaces instead (GW-I-382); and the run it starts is charged to it, not to whichever
-//! turn was touched last (GW-I-371). A Desktop its person takes over just then isn't replaced under them (GW-I-503). An upgraded install wakes no one for posts made before it (GW-I-383).
+//! sandbox from before the wake it replaces instead (GW-I-382); and the run it starts is charged to it, not to
+//! whichever turn was touched last (GW-I-371). A Desktop its person takes over just then isn't replaced under them
+//! (GW-I-503). An upgraded install wakes no one for posts made before it (GW-I-383).
 #[path = "support/channel_agent.rs"]
 mod channel_agent;
 #[path = "support/closing.rs"]

@@ -37,8 +37,8 @@ pub(crate) fn begin_closing(conversation: &ConversationId, unless_held: bool) ->
 }
 
 /// That closing came to nothing: the sandbox stays.
-pub(crate) fn closing_dropped(conversation: &ConversationId) {
-    SCREENS.closing_dropped(conversation);
+pub(crate) fn closing_over(conversation: &ConversationId) {
+    SCREENS.closing_over(conversation);
 }
 
 /// Whether `conversation`'s idle desktop may give way to a waiting one: nobody holds its screen, and its browser's
