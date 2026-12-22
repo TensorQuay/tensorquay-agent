@@ -308,6 +308,10 @@ describe("WEB-U-656 the hand-back sentences in every language", () => {
     for (const key of untimed) {
       expect(messages[key], `${code} ${key}`).toBeTruthy();
       expect(messages[key], `${code} ${key}`).not.toContain("{time}");
+    }
+  });
+});
+
 // WEB-U-649 (design note waiting-messages, 18.6.0): the waiting block's words are in every language, their plurals
 // right, and the per-message lines it replaces are gone.
 describe("WEB-U-649 the waiting block's words in every language", () => {
