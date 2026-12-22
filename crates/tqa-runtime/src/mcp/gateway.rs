@@ -142,14 +142,11 @@ impl GatewayServer {
             call_timeout,
         };
         let listed = tokio::time::timeout(handshake, async {
-            server
-                .initialize()
-                .await
-                .map_err(|_| McpFailure::ProtocolError)?;
+            server.initialize().await.map_err(refused)?;
             server.list().await
         })
         .await
-        .map_err(|_| McpFailure::HandshakeTimeout)??;
+        .map_err(|_| McpFailure::Refused("connector_timeout".into()))??;
         if listed.len() > MAX_TOOLS_PER_SERVER {
             return Err(McpFailure::OverLimit);
         }
@@ -274,7 +271,7 @@ impl GatewayServer {
             let result = self
                 .request(&request, Some(id), &HeaderMap::new())
                 .await
-                .map_err(|_| McpFailure::ProtocolError)?
+                .map_err(refused)?
                 .unwrap_or_default();
             let page = result["tools"].as_array().map_or(&[][..], Vec::as_slice);
             if tools.len() + page.len() > MAX_TOOLS_PER_SERVER {
@@ -397,6 +394,16 @@ fn http_failure(response: &Response) -> ToolError {
         None => format!("the gateway's MCP proxy answered {}", status.as_u16()),
     };
     ToolError::mcp(code, &detail)
+}
+
+/// Why the first contact with a connector failed, by the code a call would carry (RT-I-091).
+fn refused(failure: Failure) -> McpFailure {
+    match failure {
+        Failure::Coded(ToolError::Mcp { code, .. }) | Failure::Upstream { code, .. } => {
+            McpFailure::Refused(code)
+        }
+        Failure::Coded(_) | Failure::SessionGone => McpFailure::ProtocolError,
+    }
 }
 
 /// A JSON-RPC response's result, or its error with a stable code (§5a).

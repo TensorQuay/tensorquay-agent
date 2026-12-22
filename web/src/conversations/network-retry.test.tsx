@@ -42,7 +42,13 @@ const task: Conversation = {
 };
 const users = {
   items: [
-    { ...admin, disabled: false, created_at: stamp, last_active_at: null },
+    {
+      ...admin,
+      disabled: false,
+      created_at: stamp,
+      last_active_at: null,
+      reset_pending_until: null,
+    },
     {
       id: owner,
       email: "colleague@example.invalid",
@@ -50,6 +56,7 @@ const users = {
       disabled: false,
       created_at: stamp,
       last_active_at: null,
+      reset_pending_until: null,
     },
   ],
 };

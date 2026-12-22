@@ -49,7 +49,7 @@ const STDERR_RING_BYTES: usize = 64 * 1024;
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// Why a server could not start or was stopped; each has a stable code of at most 64 bytes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum McpFailure {
     /// The configured command does not exist in the sandbox.
     #[error("MCP server command not found")]
@@ -66,17 +66,22 @@ pub enum McpFailure {
     /// The configured transport cannot be served here.
     #[error("MCP transport unavailable")]
     TransportUnavailable,
+    /// A connector that couldn't be used, by the gateway's own code for why (RT-I-091): its person's key missing or
+    /// refused, its remote out of reach.
+    #[error("connector refused: {0}")]
+    Refused(String),
 }
 impl McpFailure {
     /// The stable reason code carried by events.
     #[must_use]
-    pub const fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
             Self::CommandNotFound => "command_not_found",
             Self::HandshakeTimeout => "handshake_timeout",
             Self::ProtocolError => "protocol_error",
             Self::OverLimit => "over_limit",
             Self::TransportUnavailable => "transport_unavailable",
+            Self::Refused(code) => code,
         }
     }
 }
@@ -374,6 +379,8 @@ fn spawn(server: &McpServer, workspace: &Path) -> Result<Child, McpFailure> {
             std::env::var_os("LANG").unwrap_or_else(|| "C.UTF-8".into()),
         )
         .env("HOME", workspace.join(".tqa").join("home"))
+        // The person's time zone, as commands have it (TOOL-U-173).
+        .envs(std::env::var_os("TZ").map(|zone| ("TZ", zone)))
         .envs(env)
         .current_dir(workspace)
         .stdin(Stdio::piped())

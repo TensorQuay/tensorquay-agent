@@ -25,20 +25,12 @@ sys.path.insert(0, str(ROOT / "deploy" / "tools"))
 import install  # noqa: E402
 import install_files  # noqa: E402
 import shell  # noqa: E402
+from pull_output import EXPORTS  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 POSTGRES = re.compile(r"^(TQA_POSTGRES_PASSWORD|TQA_BOOTSTRAP_TOKEN)=[0-9a-f]{64}$", re.M)
 ADMIN_PASSWORD = "correct horse battery"
-# deploy/pull-images.sh's output, as it printed it for 18.0.0 on this kind of host.
-EXPORTS = (
-    "== 10:00:00 pulling ghcr.io/tensorquay/tensorquay-agent-runtime:18.1.0\n"
-    "== 10:00:01 pulling ghcr.io/tensorquay/tensorquay-agent-gateway:18.1.0\n"
-    "== 10:00:01 pulling ghcr.io/tensorquay/tensorquay-agent-web:18.1.0\n"
-    "== 10:00:01 done. For step 1:\n"
-    "export TQA_RUNTIME_IMAGE='sha256:" + "a" * 64 + "'\n"
-    "export TQA_GATEWAY_IMAGE='ghcr.io/tensorquay/tensorquay-agent-gateway@sha256:" + "b" * 64 + "'\n"
-    "export TQA_WEB_IMAGE='ghcr.io/tensorquay/tensorquay-agent-web@sha256:" + "c" * 64 + "'\n"
-)
+PASSWORD_AGAIN = "The same password again:"
 
 
 class Failed(Exception):
@@ -46,11 +38,12 @@ class Failed(Exception):
 
 
 class FakeIO:
-    """Scripted answers, in order; every printed line kept."""
+    """Scripted answers, in order; every printed line kept. A password is typed the same twice, unless `again` says."""
 
-    def __init__(self, answers=(), secrets=()):
+    def __init__(self, answers=(), secrets=(), again=()):
         self.answers = list(answers)
         self.secrets = list(secrets)
+        self.again, self.typed = list(again), None
         self.prompts = []
         self.lines = []
 
@@ -62,9 +55,12 @@ class FakeIO:
 
     def secret(self, prompt):
         self.prompts.append(prompt)
+        if prompt == PASSWORD_AGAIN:
+            return self.again.pop(0) if self.again else self.typed
         if not self.secrets:
             raise AssertionError("asked a secret with no scripted answer: " + prompt)
-        return self.secrets.pop(0)
+        self.typed = self.secrets.pop(0)
+        return self.typed
 
     def say(self, line):
         self.lines.append(line)
@@ -111,6 +107,12 @@ class FakeSystem:
 
     def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
         return self.run(args, env=env, capture=True, timeout=timeout)
+
+    def run_saying(self, args, *, env=None, timeout=None, said):
+        printed = self.run(args, env=env, capture=True, timeout=timeout)
+        for line in printed.splitlines():
+            said(line)
+        return printed
 
     def run(self, args, *, env=None, capture=False, timeout=None):
         self.commands.append(list(args))
@@ -400,7 +402,7 @@ class Yes(Case):
     """--yes takes every default; the administrator has none, so it must be given."""
 
     def test_yes_with_the_test_model_installs_and_starts_without_a_question(self):
-        code, out, system = self.run_installer(self.yes())
+        code, out, system = self.run_installer(self.yes(), system=FakeSystem(probe=probe()))
         # Nothing was asked: the scripted IO has no answers and would have failed.
         self.assertEqual((code, out.prompts), (0, []), out.text)
         names = [" ".join(command) for command in system.commands]
@@ -415,8 +417,8 @@ class Yes(Case):
         sent = json.loads(bootstrap[2])
         token = re.search(r"^TQA_BOOTSTRAP_TOKEN=(\w+)$", (self.install_dir / "compose.env").read_text(), re.M)[1]
         self.assertEqual(sent, {"email": "ana@example.org", "password": ADMIN_PASSWORD, "token": token})
-        self.assertFalse(any(url.endswith("/probe") for _, url, _, _ in system.requests), "the test model is probed")
-        self.assertIn("The test model needs no check.", out.lines)
+        self.assertTrue(any(url.endswith("/probe") for _, url, _, _ in system.requests), "the test model isn't checked")
+        self.assertIn("Checking the test model… it works for tasks.", out.lines)
         self.assertEqual(out.lines[-1], "Ready. Open http://localhost:8080 and sign in as ana@example.org.")
         # The stack's start is said as such, and "Ready" only once the administrator exists (it read "Ready in 0 s."
         # first, a person's test run of 20 Nov 2026).

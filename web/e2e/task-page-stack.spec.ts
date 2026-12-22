@@ -174,3 +174,61 @@ test("WEB-U-014/015 on the real stack: a long answer streams, its code copies, a
   ).toBeInViewport();
   results.long = { id };
 });
+
+// WEB-E2E-201 (design note message-times): the page's times are the journal's own, for a run that ended and one that was
+// stopped, and stay the same after a reload. demo_task_page.py then holds the journal's times against the gateway's own.
+test("WEB-E2E-201 on the real stack: the times beside a message and an answer are the journal's", async ({
+  page,
+}) => {
+  test.setTimeout(budget(1, 60_000));
+  await signIn(page);
+  for (const [which, word] of [
+    ["long", "Answered"],
+    ["held", "Stopped"],
+  ] as const) {
+    const { id } = results[which] as { id: string };
+    const answer = await page.request.get(
+      `/api/v1/conversations/${id}/events?limit=1000`,
+    );
+    expect(answer.status()).toBe(200);
+    const { items } = (await answer.json()) as {
+      items: { ts: string; event?: { type: string } }[];
+    };
+    const at = (type: RegExp) => {
+      const found = items.filter(({ event }) => event && type.test(event.type));
+      expect(found, `${which}: one ${type.source}`).toHaveLength(1);
+      return found[0]?.ts;
+    };
+    const journal = [
+      at(/^message\.user$/),
+      at(/^run\.(completed|cancelled|failed)$/),
+    ];
+    await page.goto(`/c/${id}`);
+    for (const reloaded of [false, true]) {
+      if (reloaded) await page.reload();
+      const times = page.locator(".transcript-items time");
+      await expect(times).toHaveCount(2);
+      expect(
+        await times.evaluateAll((all) =>
+          all.map((time) => time.getAttribute("datetime")),
+        ),
+      ).toEqual(journal);
+      await expect(page.locator(".turn-ended")).toHaveText(
+        new RegExp(`^${word} `),
+      );
+      // What is read is that moment, in the reader's own zone, to the minute.
+      const shown = await times
+        .locator('[aria-hidden="true"]')
+        .allTextContents();
+      const minutes = await page.evaluate(
+        (moments) =>
+          moments.map((moment) =>
+            String(new Date(moment ?? "").getMinutes()).padStart(2, "0"),
+          ),
+        journal,
+      );
+      for (const [index, minute] of minutes.entries())
+        expect(shown[index]).toMatch(new RegExp(`\\b\\d{1,2}:${minute}\\b`));
+    }
+  }
+});

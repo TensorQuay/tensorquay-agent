@@ -493,7 +493,7 @@ async fn turn_after_run(
         .await?;
     assert_eq!(user_turn(runtime).await?, text);
     // Recorded as sent before anything else happens, so a restart meets a delivered row, not a queued one.
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while queued(f, cookie, id).await? != pairs(&[(text, "sent")]) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET password_hash = $2, updated_at = CURRENT_TIMESTAMP, reset_notice_used_at = CURRENT_TIMESTAMP, reset_notice_read = false, reset_notice_maker_email = (SELECT email::text FROM users WHERE id = $3) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f04ed09f811ea677beb5532bd78be4be51cf884bc7d164bbede862a58e77c31"
+}

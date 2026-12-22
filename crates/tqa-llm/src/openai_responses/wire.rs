@@ -69,6 +69,7 @@ struct IncompleteDetails {
 #[derive(Deserialize)]
 struct StreamError {
     code: Option<Value>,
+    message: Option<Value>,
 }
 #[derive(Deserialize)]
 struct WireUsage {
@@ -280,15 +281,13 @@ impl Wire for ResponsesWire {
             "response.incomplete" => self.terminal(value, false),
             "response.failed" => {
                 let terminal: Terminal = parse(value)?;
+                let error = terminal.response.error.as_ref();
                 Err(stream_error(
-                    terminal
-                        .response
-                        .error
-                        .as_ref()
-                        .and_then(|error| error.code.as_ref()),
+                    error.and_then(|error| error.code.as_ref()),
+                    error.and_then(|error| error.message.as_ref()),
                 ))
             }
-            "error" => Err(stream_error(value.get("code"))),
+            "error" => Err(stream_error(value.get("code"), value.get("message"))),
             _ => Ok(Vec::new()),
         }
     }
@@ -324,9 +323,10 @@ fn usage(usage: WireUsage) -> Usage {
     }
 }
 
-/// Maps a stream error by its code alone; the message is never read, since it can echo prompt
-/// content. Account and billing codes are permanent, so they never trigger a route switch.
-fn stream_error(code: Option<&Value>) -> LlmError {
+/// Maps a stream error by its code alone. A refusal keeps its message too, sanitised and apart from the error's text,
+/// since it can echo prompt content: the person reads why, as for an HTTP refusal (LLM-U-059). Account and billing
+/// codes are permanent, so they never trigger a route switch.
+fn stream_error(code: Option<&Value>, message: Option<&Value>) -> LlmError {
     let code = code
         .and_then(Value::as_str)
         .filter(|code| {
@@ -342,7 +342,7 @@ fn stream_error(code: Option<&Value>) -> LlmError {
         "server_error" | "internal_error" | "overloaded" | "server_is_overloaded" => {
             LlmError::Unavailable { retry_after: None }
         }
-        _ => LlmError::Protocol(format!("model error: {code}")),
+        _ => LlmError::refused_in_stream(code, message),
     }
 }
 

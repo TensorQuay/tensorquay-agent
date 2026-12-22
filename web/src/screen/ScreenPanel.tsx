@@ -120,6 +120,8 @@ export function statusKey(
       return longAway ? "screen.unavailableLong" : "screen.unavailable";
     case "cantOpen":
       return CANT_OPEN[state.why];
+    case "notRunning":
+      return state.stopping ? "screen.stopping" : "screen.notRunning";
     default:
       return STATUS[state.kind];
   }

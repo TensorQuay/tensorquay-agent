@@ -88,6 +88,8 @@ export type Item =
       id: string;
       text: string;
       attachments: string[];
+      /** When the agent got it: its journal frame's time (WEB-U-651). */
+      at: string;
       runId?: string;
       /**
        * A helper's first turn carries its brief from the lead (ADR-0034, protocol revision 12): shown as the brief,

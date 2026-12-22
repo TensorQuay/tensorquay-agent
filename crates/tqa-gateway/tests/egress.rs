@@ -80,7 +80,7 @@ async fn through(proxy: SocketAddr, request: &str) -> Result<String, Box<dyn std
     let mut socket = tokio::net::TcpStream::connect(proxy).await?;
     socket.write_all(request.as_bytes()).await?;
     let mut answer = Vec::new();
-    tokio::time::timeout(support::DEADLINE, socket.read_to_end(&mut answer)).await??;
+    tokio::time::timeout(support::liveness(), socket.read_to_end(&mut answer)).await??;
     Ok(String::from_utf8(answer)?)
 }
 
@@ -276,7 +276,7 @@ async fn gw_i_315_a_tunnel_with_traffic_outlives_the_idle_bound_and_an_idle_one_
             .await?;
         let established = b"HTTP/1.1 200 Connection Established\r\n\r\n";
         let mut answer = vec![0_u8; established.len()];
-        tokio::time::timeout(support::DEADLINE, tunnel.read_exact(&mut answer)).await??;
+        tokio::time::timeout(support::liveness(), tunnel.read_exact(&mut answer)).await??;
         assert_eq!(answer, established);
         // Three seconds of a byte every quarter second, each echoed: three idle bounds, and the tunnel stays open.
         // Before the fix it was cut one second in, whatever moved (a review before 17.0).
@@ -284,13 +284,13 @@ async fn gw_i_315_a_tunnel_with_traffic_outlives_the_idle_bound_and_an_idle_one_
         for count in 0..12_u8 {
             tokio::time::sleep(Duration::from_millis(250)).await;
             tunnel.write_all(&[count]).await?;
-            tokio::time::timeout(support::DEADLINE, tunnel.read_exact(&mut byte)).await??;
+            tokio::time::timeout(support::liveness(), tunnel.read_exact(&mut byte)).await??;
             assert_eq!(byte, [count], "byte {count}");
         }
         // Quiet: the proxy closes the tunnel about one bound later, and not before.
         let quiet = tokio::time::Instant::now();
         let mut rest = Vec::new();
-        tokio::time::timeout(support::DEADLINE, tunnel.read_to_end(&mut rest)).await??;
+        tokio::time::timeout(support::liveness(), tunnel.read_to_end(&mut rest)).await??;
         let waited = quiet.elapsed();
         assert!(rest.is_empty(), "{rest:?}");
         assert!(

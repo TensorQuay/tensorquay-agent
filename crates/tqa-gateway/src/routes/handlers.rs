@@ -117,6 +117,7 @@ pub(crate) enum Handler {
     Logout,
     ChangePassword,
     Me,
+    DismissResetNotice,
     Models,
     Create,
     List,
@@ -146,6 +147,10 @@ pub(crate) enum Handler {
     RelayDecision,
     Users,
     UserChange,
+    PasswordResetCreate,
+    PasswordResetRevoke,
+    PasswordResetLookup,
+    PasswordResetAccept,
     AdminUsage,
     /// The Sandboxes page: the listing and an administrator's stop (the Sandboxes page design note).
     AdminSandboxes,

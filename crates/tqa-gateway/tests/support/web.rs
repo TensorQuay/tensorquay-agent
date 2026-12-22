@@ -85,7 +85,7 @@ fn page(request: &Request) -> std::future::Ready<Response> {
 async fn socket(upgrade: WebSocketUpgrade) -> Response {
     upgrade.on_upgrade(async |mut socket| {
         while let Ok(Some(Ok(message))) =
-            tokio::time::timeout(super::fixture::DEADLINE, socket.recv()).await
+            tokio::time::timeout(super::fixture::liveness(), socket.recv()).await
         {
             if matches!(message, Message::Close(_)) || socket.send(message).await.is_err() {
                 break;

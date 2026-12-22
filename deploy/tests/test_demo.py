@@ -83,6 +83,22 @@ class DemoTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     demo.verify_accounts(env)
 
+    def test_password_reset_result_needs_every_answer_and_never_holds_a_link(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = Path(temporary) / "browser.json"
+            env = {"TQA_STACK_RESULT": str(result)}
+            good = {"earlierSession": [200, 401], "oldPassword": 401, "newPassword": 200,
+                    "usedLink": [400, "reset_invalid"], "referrerPolicy": "same-origin"}
+            result.write_text(json.dumps(good))
+            with contextlib.redirect_stdout(io.StringIO()):
+                demo.verify_password_reset(env)
+            for change in ({"earlierSession": [200, 200]}, {"earlierSession": [401, 401]}, {"oldPassword": 200},
+                           {"newPassword": 401}, {"usedLink": [200, None]}, {"usedLink": [429, "rate_limited"]},
+                           {"referrerPolicy": None}, {"link": "http://stack.invalid/reset/synthetic"}):
+                result.write_text(json.dumps({**good, **change}))
+                with self.assertRaises(AssertionError):
+                    demo.verify_password_reset(env)
+
     def test_channel_members_result_needs_the_lead_and_the_agent_then_ended_then_gone(self):
         with tempfile.TemporaryDirectory() as temporary:
             result = Path(temporary) / "browser.json"

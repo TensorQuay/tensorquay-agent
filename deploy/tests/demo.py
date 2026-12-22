@@ -81,6 +81,20 @@ def verify_accounts(env):
     print("Accounts: invited, joined; Bearer token 200 before revoking and 401 after", flush=True)
 
 
+def verify_password_reset(env):
+    """WEB-E2E-163: the reset ended the person's earlier session, only the new password signed in, the used link was
+    refused, and the reset page kept its address from other sites."""
+    text = Path(env["TQA_STACK_RESULT"]).read_text()
+    if "/reset/" in text:
+        raise AssertionError("The result must never record a reset link")
+    result = json.loads(text)
+    if result != {"earlierSession": [200, 401], "oldPassword": 401, "newPassword": 200,
+                  "usedLink": [400, "reset_invalid"], "referrerPolicy": "same-origin"}:
+        raise AssertionError("Unexpected password-reset result: {}".format(result))
+    print("Password reset: the link set a new password once; the earlier session ended, the old password and the used "
+          "link were refused", flush=True)
+
+
 def verify_channel_members(env):
     """WEB-U-066: after the page's changes the channel held its lead and the task's agent, then ended, then was gone;
     WEB-U-552: the owner's place on a to-do, given back, left no claim and one place_given_back notice."""
@@ -177,7 +191,7 @@ def browser(env):
                                  600 if env.get("TQA_STACK_SUITE") in ("ux", "environment", "queue", "egress", "accounts", "files",
                                                                         "workspaces", "channel-members", "models-people", "settings",
                                                                         "task-page", "reply-cut", "key-use", "previews",
-                                                                        "titles", "basic") else 90)
+                                                                        "titles", "password-reset", "basic") else 90)
         print(compose.redact(result.stdout, env), end="", flush=True)
     except subprocess.SubprocessError as error:
         output = error.output or ""
@@ -233,7 +247,8 @@ def main():
     parser.add_argument("--keep", action="store_true", help="Keep the stack available until Ctrl-C instead of running the browser contract")
     parser.add_argument("--suite", choices=("basic", "agents", "ux", "environment", "queue", "egress", "accounts", "files",
                                                  "workspaces", "channel-members", "models-people", "settings", "task-page",
-                                                 "reply-cut", "key-use", "previews", "titles", "desktop", "catch-up", "pdf"),
+                                                 "reply-cut", "key-use", "previews", "titles", "desktop", "catch-up", "pdf",
+                                                 "password-reset"),
                         default="basic",
                         help="Select the full-stack contract")
     parser.add_argument("--backend", choices=("docker", "firecracker"), default="docker",
@@ -341,6 +356,8 @@ def main():
         keep(root, env) if args.keep else browser(env)
         if args.suite == "basic" and not args.keep:
             demo_run_ids.record(configuration, env)
+        if args.suite == "task-page" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_task_page.record(configuration, env)
     except KeyboardInterrupt as error:
         print("Stopping the owned demo stack", flush=True)
         if not args.keep:
@@ -369,6 +386,7 @@ def main():
                 checks = {"ux": demo_ux.verify_workspaces, "environment": demo_environments.verify_workspace,
                           "queue": demo_queue.verify_result,
                           "egress": demo_egress.verify_result, "accounts": verify_accounts,
+                          "password-reset": verify_password_reset,
                           "files": demo_files.verify_result,
                           "workspaces": demo_workspaces.verify_result, "channel-members": verify_channel_members,
                           "models-people": verify_models_people, "reply-cut": verify_reply_cut,

@@ -15,10 +15,30 @@ use tqa_testkit::{
 use tqa_types::{ClientFrame, Event, ServerFrame};
 type RuntimeTask = (CancellationToken, JoinHandle<Result<(), RuntimeError>>);
 pub type TestResult = Result<(), Box<dyn std::error::Error>>;
-pub struct FixedWall;
+/// A wall clock that stands still until a test sets it; its clones show the same time.
+#[derive(Clone)]
+pub struct FixedWall(Arc<std::sync::Mutex<String>>);
+impl Default for FixedWall {
+    fn default() -> Self {
+        Self(Arc::new(std::sync::Mutex::new(
+            "2000-01-01T00:00:00Z".into(),
+        )))
+    }
+}
+impl FixedWall {
+    /// Sets the time, in RFC 3339.
+    pub fn set(&self, timestamp: &str) {
+        if let Ok(mut held) = self.0.lock() {
+            timestamp.clone_into(&mut held);
+        }
+    }
+}
 impl WallClock for FixedWall {
     fn timestamp(&self) -> Result<String, RuntimeError> {
-        Ok("2000-01-01T00:00:00Z".into())
+        self.0
+            .lock()
+            .map(|held| held.clone())
+            .map_err(|_| RuntimeError::Worker)
     }
 }
 pub struct NoChildren;
@@ -45,6 +65,10 @@ pub struct Fixture {
     pub memory: std::sync::atomic::AtomicBool,
     /// The run's own person's digest folder (`TQA_MEMORY_PERSON`); none unless a test names one.
     pub memory_person: std::sync::Mutex<Option<String>>,
+    /// The sandbox's time zone (`TZ`); none unless a test names one.
+    pub time_zone: std::sync::Mutex<Option<String>>,
+    /// The wall clock: the start of 2000 in UTC, unless a test sets another.
+    pub wall: FixedWall,
 }
 /// Where a fixture keeps the runtime's state, journal included.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,6 +141,8 @@ impl Fixture {
             sleeper,
             memory: std::sync::atomic::AtomicBool::new(false),
             memory_person: std::sync::Mutex::new(None),
+            time_zone: std::sync::Mutex::new(None),
+            wall: FixedWall::default(),
         })
     }
     pub fn deps(&self) -> Result<RuntimeDeps, Box<dyn std::error::Error>> {
@@ -140,13 +166,14 @@ impl Fixture {
                 .lock()
                 .ok()
                 .and_then(|person| person.clone()),
+            time_zone: self.time_zone.lock().ok().and_then(|zone| zone.clone()),
         })?;
         Ok(RuntimeDeps {
             config,
             limits: RuntimeLimits::RECOMMENDED,
             clock: Arc::new(self.clock.clone()),
             sleeper: self.sleeper.clone(),
-            wall_clock: Arc::new(FixedWall),
+            wall_clock: Arc::new(self.wall.clone()),
             reconnect_jitter: Box::new(FixedJitter::new(0.5)?),
             model_jitter: Box::new(FixedJitter::new(0.5)?),
             cleanup: Arc::new(NoChildren),

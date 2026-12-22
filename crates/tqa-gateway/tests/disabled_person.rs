@@ -20,7 +20,7 @@ use std::{
     time::Duration,
 };
 use support::{
-    DEADLINE, Fixture, TestResult,
+    Fixture, TestResult, liveness,
     runtime::{Runtime, expected_turn},
 };
 use tqa_testkit::{FakeModelServer, Script, Scripted};
@@ -99,7 +99,7 @@ async fn next_turn(runtime: &mut Runtime) -> Option<String> {
 /// Whether the task's sandbox ends (bounded).
 async fn sandbox_ends(f: &Fixture, id: &ConversationId) -> Result<bool> {
     let started = std::time::Instant::now();
-    while started.elapsed() < DEADLINE {
+    while started.elapsed() < liveness() {
         if !f.backend.list_conversations().await?.contains(id) {
             return Ok(true);
         }
@@ -477,7 +477,7 @@ async fn gw_i_444_a_turn_queued_for_a_slot_never_starts(pool: PgPool) -> TestRes
             message(f, &admin, &next.id, "my next task").await?;
             let started = std::time::Instant::now();
             while f.backend.created(&task.id).is_none() && f.backend.created(&next.id).is_none() {
-                assert!(started.elapsed() < DEADLINE, "nobody got the free slot");
+                assert!(started.elapsed() < liveness(), "nobody got the free slot");
                 passes(f).await?;
             }
             let mut wrong = Vec::new();
@@ -640,7 +640,7 @@ async fn gw_i_444_switching_them_on_again_starts_nothing_until_they_write(
         let started = std::time::Instant::now();
         while !f.backend.list_conversations().await?.contains(&task.id) {
             assert!(
-                started.elapsed() < DEADLINE,
+                started.elapsed() < liveness(),
                 "no sandbox for what they wrote"
             );
             passes(f).await?;

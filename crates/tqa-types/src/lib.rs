@@ -44,6 +44,7 @@ mod strict_schema;
 mod task_message;
 mod team;
 mod time;
+mod time_zone;
 mod tool_failure;
 mod tool_name;
 mod validation;
@@ -141,6 +142,7 @@ pub use team::{
     ToKind, WorkspaceMode, last_bytes,
 };
 pub use time::{Clock, Sleeper};
+pub use time_zone::{MAX_TIME_ZONE_BYTES, current_time_zone, valid_time_zone};
 pub use tool_failure::ToolFailure;
 pub use tool_name::{split_mcp_tool_name, valid_builtin_tool_name, valid_tool_name};
 pub use validation::{InvalidAttachments, valid_provider_message, validate_attachments};

@@ -6,7 +6,7 @@ import type {
 } from "../protocol/generated/protocol";
 import type { ParsedFrame } from "../protocol/validate";
 
-import { actionFailure, quotaKey } from "./action-failure";
+import { quotaKey } from "./action-failure";
 import { blockedAccess, destination, EGRESS_REPEAT_MS } from "./egress";
 import { failureCopy, gatewayCode } from "./failure-copy";
 import { message, type Copy } from "./notice-copy";
@@ -121,7 +121,7 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       const quota = quotaKey(frame.code, frame.retryable);
       return {
         ...state,
-        banner: quota ? message(quota) : { failure: actionFailure(frame.code) },
+        banner: quota ? message(quota) : { failureOf: frame.code },
         bannerEndsOnReconnect: quota === null,
         actionFailure: [
           "sandbox_failed",
@@ -332,6 +332,7 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
             id: `user-${frame.seq}`,
             text: event.text,
             attachments: event.attachments,
+            at: frame.ts,
             // A helper's first turn: its brief from the lead (WEB-U-223).
             ...(event.lead_brief
               ? {
@@ -426,11 +427,14 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
     case "model.completed":
     // Only the size of opaque reasoning state reaches clients; nothing of it is kept or shown (GW-I-051).
     case "reasoning.state":
-    // An MCP server's state is for a future server panel (ADR-0011); the transcript shows nothing of it.
-    case "mcp.server":
     // A decision engine's record is for a future decisions view (ADR-0013); the transcript shows nothing of it.
     case "decision":
       return state;
+    // One that can't be used, by its code: the turns word a connector's (WEB-U-721) and leave out any other server's.
+    case "mcp.server":
+      return event.reason
+        ? notice(state, { connector: event.name, code: event.reason })
+        : state;
     // A desktop action's picture (revision 14, ADR-0039 §9): kept on its call, for its card and the replay.
     case "screen.capture":
       return updateTool(state, frame, event.call_id, (tool) => ({
@@ -524,7 +528,12 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
         status: event.status,
         exitCode: event.exit_code ?? null,
         failure: event.failure ?? undefined,
-        durationMs: duration(tool.startedAt, frame.ts),
+        // An interrupted call ended when its step was closed, which can be long after it stopped (a sandbox lost and
+        // recovered): no time, rather than a wrong one (WEB-U-678).
+        durationMs:
+          event.status === "interrupted"
+            ? null
+            : duration(tool.startedAt, frame.ts),
       }));
     case "tool.result":
       return updateTool(state, frame, event.call_id, (tool) => ({

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reset_notice_used_at, reset_notice_maker_email, reset_notice_read FROM users WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reset_notice_used_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "reset_notice_used_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reset_notice_maker_email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "reset_notice_maker_email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reset_notice_read",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "reset_notice_read"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "1fdd59c399aa729552a5a07b08612fb436163773225341145cf8e0d46043efe4"
+}

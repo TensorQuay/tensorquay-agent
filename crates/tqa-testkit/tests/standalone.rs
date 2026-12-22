@@ -1,4 +1,4 @@
-//! WEB-E2E-004, LLM-C-002/019 and TK-U-035/036/037/038/039/040/042/046/047/048: the demo's real standalone endpoint
+//! WEB-E2E-004, LLM-C-002/019 and TK-U-035/036/037/038/039/040/042/046/047/048/056: the demo's real standalone endpoint
 //! contract.
 #[path = "standalone/cut_and_fail.rs"]
 mod cut_and_fail;
@@ -8,12 +8,16 @@ mod engines;
 mod hold;
 #[path = "standalone/long_scenario.rs"]
 mod long_scenario;
+#[path = "standalone/names_tasks.rs"]
+mod names_tasks;
 #[path = "standalone/profiles.rs"]
 mod profiles;
 #[path = "standalone/prompt_select.rs"]
 mod prompt_select;
 #[path = "standalone/provider.rs"]
 mod provider;
+#[path = "standalone/request_field.rs"]
+mod request_field;
 #[path = "standalone/route_check.rs"]
 mod route_check;
 #[path = "standalone/selection.rs"]

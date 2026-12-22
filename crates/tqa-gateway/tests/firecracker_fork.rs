@@ -79,7 +79,7 @@ async fn fork(f: &Fixture, cookie: &str, source: &str) -> Result<(Value, Value)>
     let (status, started) = call(f, cookie, Method::POST, &path, json!({"name":"Fork"})).await?;
     assert_eq!(status, 202, "{started}");
     let id = started["id"].as_str().ok_or("fork id")?.to_owned();
-    let settled = tokio::time::timeout(support::DEADLINE, async {
+    let settled = tokio::time::timeout(support::liveness(), async {
         loop {
             let path = format!("/api/v1/workspaces/{id}");
             let (_, body) = call(f, cookie, Method::GET, &path, Value::Null).await?;

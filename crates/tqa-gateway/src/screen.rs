@@ -30,6 +30,17 @@ pub(crate) fn taken_over(conversation: &ConversationId) -> bool {
     SCREENS.taken_over(conversation)
 }
 
+/// `conversation`'s sandbox is about to be closed: `false` when a person holds its screen, unless it closes all the same
+/// (`unless_held` false); otherwise no Take over begins on it from now on (GW-I-503).
+pub(crate) fn begin_closing(conversation: &ConversationId, unless_held: bool) -> bool {
+    SCREENS.begin_closing(conversation, unless_held)
+}
+
+/// That closing came to nothing: the sandbox stays.
+pub(crate) fn closing_over(conversation: &ConversationId) {
+    SCREENS.closing_over(conversation);
+}
+
 /// Whether `conversation`'s idle desktop may give way to a waiting one: nobody holds its screen, and its browser's
 /// profile is known empty (ADR-0039 section 10, amended 17 Oct 2026).
 pub(crate) fn may_retire(conversation: &ConversationId) -> bool {

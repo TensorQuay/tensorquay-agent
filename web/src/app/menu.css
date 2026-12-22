@@ -253,6 +253,10 @@
 .menu-picker:has([aria-expanded="true"]) .picker-tooltip {
   display: none;
 }
+/* A picker whose name alone says too little (Thinking's "Medium", ADR-0047) shows its icon before it too. */
+.picker-button[data-icon-named] .picker-icon {
+  display: block;
+}
 /* The name its button has no room for: whole, however long (WEB-E2E-124), so a word with no spaces breaks. */
 .picker-title {
   margin: 0;

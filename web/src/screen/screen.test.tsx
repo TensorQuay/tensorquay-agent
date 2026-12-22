@@ -33,6 +33,10 @@ afterEach(() => {
 describe("WEB-U-242 the Screen panel's states", () => {
   it("reads each refusal from its close reason, and anything else as a drop", () => {
     expect(closedState("sandbox_not_running")).toEqual({ kind: "notRunning" });
+    expect(closedState("sandbox_stopping")).toEqual({
+      kind: "notRunning",
+      stopping: true,
+    });
     expect(closedState("screen_viewers")).toEqual({ kind: "tooMany" });
     expect(closedState("no_desktop")).toEqual({
       kind: "cantOpen",
@@ -52,6 +56,7 @@ describe("WEB-U-242 the Screen panel's states", () => {
     expect(retries(closedState("screen_unavailable"))).toBe(true);
     for (const reason of [
       "sandbox_not_running",
+      "sandbox_stopping",
       "screen_viewers",
       "no_desktop",
       "forbidden",
@@ -823,6 +828,35 @@ describe("WEB-U-242 the Screen panel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "The desktop isn't running. It starts when you send a message.",
     );
+  });
+
+  // WEB-U-713: a Take over asked while the gateway closes the desktop is refused (GW-I-503). The next message starts
+  // another, and that one can be taken over.
+  it("says that a desktop asked for is stopping, and offers the next one", async () => {
+    const { ScreenPanel } = await import("./ScreenPanel");
+    const panel = (working: boolean) => (
+      <ScreenPanel conversationId="task-1" working={working} />
+    );
+    const { rerender } = render(panel(false));
+    await act(async () => {
+      socket().open();
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    act(() => socket().shut(4409, "sandbox_stopping"));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This desktop is stopping, so you can't take it over now. It starts again when you send a message.",
+    );
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+    expect(FakeSocket.opened).toHaveLength(1);
+    rerender(panel(true));
+    expect(FakeSocket.opened).toHaveLength(2);
+    await act(async () => {
+      socket().open();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
   });
 
   it("says why it can't show the screen, with Try again where trying helps", async () => {

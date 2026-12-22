@@ -3,6 +3,8 @@
 # server to use (or none, for a first try) and who the first administrator is; then it pulls the release's images,
 # writes what the install guide's steps 1 and 2 make by hand, starts the stack and creates that administrator.
 # Usage: deploy/install.sh [--yes] [--fake-model] [--help for every option]
+#        deploy/install.sh --reset-password <email> [--install-dir DIR]: a reset link for an administrator who has
+#        forgotten their own password (ADR-0043), printed from the running installation.
 # This wrapper checks Python and the Docker versions (the guide's two commands), then hands over to
 # deploy/tools/install.py. The guide (deploy/README.md) keeps every step by hand.
 set -euo pipefail

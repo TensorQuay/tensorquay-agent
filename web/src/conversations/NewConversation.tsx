@@ -27,6 +27,7 @@ import { ConversationBar } from "./ConversationBar";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { defaultRoute, modelLabels } from "./model-labels";
 import { ModelPicker } from "./ModelPicker";
+import { ThinkingPicker } from "./ThinkingPicker";
 import { useNoTasksYet } from "./use-conversation-list";
 import { useFirstMessage } from "./use-first-message";
 import { useModels } from "./use-models";
@@ -79,7 +80,22 @@ export function NewConversation({
   const setBy = profile
     ? t("picker.setByProfile", { name: profile.display_name })
     : undefined;
-  const action = useFirstMessage(route, template, workspace, profile);
+  // How much the agent thinks (ADR-0047): a level other than the route's default, or the one the profile sets.
+  const [chosenLevel, setChosenLevel] = useState<string | null>(null);
+  const reasoningOf = (name: string) =>
+    models.data?.items.find((item) => item.name === name)?.reasoning;
+  const reasoning = reasoningOf(route);
+  const level = profile?.reasoning_level ?? chosenLevel;
+  const action = useFirstMessage(
+    route,
+    template,
+    workspace,
+    profile,
+    // Only a level the route offers: a profile can change the route under a choice made for another.
+    chosenLevel && reasoning?.allowed.includes(chosenLevel)
+      ? chosenLevel
+      : null,
+  );
   // The failed first message's Retry went with the focus (WEB-U-591): the box asks for it through its arrival, the
   // composer's one focus request, and not on a touch screen.
   const coarse = useCoarsePointer();
@@ -214,12 +230,32 @@ export function NewConversation({
                 placement="below-end"
                 models={models.data?.items}
                 route={route}
-                onChange={setSelected}
+                onChange={(next) => {
+                  setSelected(next);
+                  // A level the new model doesn't offer goes back to its default.
+                  if (
+                    chosenLevel &&
+                    !reasoningOf(next)?.allowed.includes(chosenLevel)
+                  )
+                    setChosenLevel(null);
+                }}
                 disabled={action.pending || Boolean(profile?.model_route)}
                 disabledReason={profile?.model_route ? setBy : undefined}
                 unavailable={models.isLoadingError}
               />
             </span>
+            {reasoning && (
+              <span className="choice-row">
+                <ThinkingPicker
+                  placement="below-end"
+                  reasoning={reasoning}
+                  level={level}
+                  onChange={setChosenLevel}
+                  disabled={action.pending || Boolean(profile?.reasoning_level)}
+                  disabledReason={profile?.reasoning_level ? setBy : undefined}
+                />
+              </span>
+            )}
             <span className="choice-row">
               <EnvironmentPicker
                 placement="below-end"

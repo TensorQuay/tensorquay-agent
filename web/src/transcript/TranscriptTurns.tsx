@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Fragment, lazy, Suspense } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
@@ -9,6 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 
 import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
+import { connectorRefused } from "./connector-call";
 import { DeferredMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
 import { shownText } from "./origin-text";
@@ -21,6 +23,7 @@ import {
   type TranscriptViewProps,
 } from "./TranscriptView";
 import { fileName } from "./turn-summary";
+import { MessageTime, RunEnded, saysEnd, useToday } from "./turn-time";
 import "./turns-catalogue";
 
 // A helper's brief from its lead (ADR-0034, WEB-U-223): only a helper's first turn has one, so its card and copy load
@@ -41,6 +44,16 @@ const SentAttachments = lazy(() =>
     }),
   ),
 );
+
+/** Whether a turn's outcome is a plain "Stopped.", which its end line says too, with the time (WEB-U-652). */
+const onlyStopped = (turn: TurnView, stopped: string) =>
+  turn.status === "cancelled" &&
+  saysEnd(turn.endedAt) &&
+  turn.outcome?.reason === stopped &&
+  !turn.outcome.next &&
+  !turn.outcome.provider &&
+  !turn.outcome.engine &&
+  !turn.outcome.code;
 
 /** One empty list for every transcript without lines, so the memo holds. */
 const NO_LINES: readonly Line[] = [];
@@ -63,6 +76,7 @@ export function TranscriptTurns({
 }: TranscriptViewProps) {
   const t = useT();
   const turns = present(transcript, t, changedFiles);
+  const now = useToday();
   const { before, rest } = placeLines(
     turns.map((turn) => turn.startedAt),
     lines,
@@ -152,6 +166,20 @@ export function TranscriptTurns({
                   )}
                 </article>
               )}
+            {turn.prompt && (
+              <MessageTime
+                at={turn.prompt.at}
+                now={now}
+                side={
+                  turn.prompt.brief ||
+                  turn.prompt.wake ||
+                  turn.prompt.channelWake ||
+                  turn.prompt.origin
+                    ? "agent"
+                    : "person"
+                }
+              />
+            )}
             {(turn.activities.length > 0 ||
               turn.work.length > 0 ||
               turn.retries.length > 0 ||
@@ -171,7 +199,7 @@ export function TranscriptTurns({
                 <DeferredMarkdown text={answer.text} caret={answer.streaming} />
               </div>
             ))}
-            {turn.outcome && (
+            {turn.outcome && !onlyStopped(turn, t("summary.cancelled")) && (
               <p className="turn-outcome">
                 {/* The provider's own words lead when it gave any; the classification is then the code line. */}
                 {turn.outcome.provider ? (
@@ -210,22 +238,25 @@ export function TranscriptTurns({
                 )}
               </p>
             )}
-            {turn.summary && (
+            {(turn.summary || turn.endedAt) && (
               <div className="turn-footer">
-                <p
-                  className="turn-summary type-label muted"
-                  title={turn.summaryDetails ?? undefined}
-                >
-                  {turn.wrote ? (
-                    // The one file it wrote, by name, with Open for its preview.
-                    t("summary.wrote", {
-                      kind: turn.wroteKind,
-                      name: fileName(turn.wrote),
-                    })
-                  ) : (
-                    <RecordedSummary text={turn.summary} />
-                  )}
-                </p>
+                <RunEnded status={turn.status} at={turn.endedAt} now={now} />
+                {turn.summary && (
+                  <p
+                    className="turn-summary type-label muted"
+                    title={turn.summaryDetails ?? undefined}
+                  >
+                    {turn.wrote ? (
+                      // The one file it wrote, by name, with Open for its preview.
+                      t("summary.wrote", {
+                        kind: turn.wroteKind,
+                        name: fileName(turn.wrote),
+                      })
+                    ) : (
+                      <RecordedSummary text={turn.summary} />
+                    )}
+                  </p>
+                )}
                 {turn.summaryDetails && (
                   // The tooltip's details, for screen readers: a title alone reaches few of them (WEB-U-461).
                   <p className="sr-only">{turn.summaryDetails}</p>
@@ -319,21 +350,55 @@ function Notices({
   templateNames: Readonly<Record<string, string>>;
 }) {
   const t = useT();
-  return notices.map((notice) => (
-    <p className="transcript-notice type-small muted" key={notice.id}>
-      {notice.template
-        ? t("notice.switched", {
-            template: templateNames[notice.template] ?? notice.template,
-          })
-        : noticeText(notice.copy, t)}
-      {notice.provider && (
-        <ProviderWords
-          text={notice.provider}
-          label={t("notice.providerSaid")}
-        />
-      )}
+  // A connector's later line replaces its earlier one in the same run (WEB-U-721).
+  const last = new Map(
+    notices.map((notice) => [connectorOut(notice)?.connector, notice]),
+  );
+  return notices.map((notice) => {
+    const out = connectorOut(notice);
+    if (out)
+      return last.get(out.connector) === notice ? (
+        <ConnectorOut key={notice.id} {...out} />
+      ) : null;
+    return (
+      <p className="transcript-notice type-small muted" key={notice.id}>
+        {notice.template
+          ? t("notice.switched", {
+              template: templateNames[notice.template] ?? notice.template,
+            })
+          : noticeText(notice.copy, t)}
+        {notice.provider && (
+          <ProviderWords
+            text={notice.provider}
+            label={t("notice.providerSaid")}
+          />
+        )}
+      </p>
+    );
+  });
+}
+
+/** The connector a notice says can't be used, and its code; null for any other notice. */
+const connectorOut = ({ copy }: TurnView["notices"][number]) =>
+  "connector" in copy ? copy : null;
+
+/** Why the agent can't use a connector in this run, as a failed call says it; nothing for a code that isn't one's. */
+function ConnectorOut({
+  connector,
+  code,
+}: {
+  connector: string;
+  code: string;
+}) {
+  const t = useT();
+  const refusal = connectorRefused(code);
+  if (!refusal) return null;
+  const text = t(refusal.key, { connector });
+  return (
+    <p className="transcript-notice type-small muted">
+      {refusal.link ? <Link href="/settings/keys">{text}</Link> : text}
     </p>
-  ));
+  );
 }
 
 /**

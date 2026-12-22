@@ -40,7 +40,7 @@ async fn reset_over(runtime: &mut support::runtime::Runtime) -> TestResult {
 /// Waits (bounded) for `condition`: a retirement runs in the background, and once the sandbox is gone no worker reads
 /// the clock any more.
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition(f) {
             tokio::task::yield_now().await;
         }

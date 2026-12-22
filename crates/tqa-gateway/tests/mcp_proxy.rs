@@ -608,7 +608,7 @@ async fn gw_i_070_a_fifth_call_in_flight_to_one_connector_is_busy(pool: PgPool) 
         let held =
             futures::future::join_all((0..4).map(|_| mcp(f, Some(&token), "tracker", &request)));
         let fifth = async {
-            tokio::time::timeout(support::DEADLINE, async {
+            tokio::time::timeout(support::liveness(), async {
                 while requests(&remote) < 4 {
                     tokio::task::yield_now().await;
                 }

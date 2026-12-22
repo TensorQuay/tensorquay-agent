@@ -26,7 +26,7 @@ fn lifecycle(seq: u64, event: Event) -> ServerFrame {
 }
 
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition(f) {
             tokio::task::yield_now().await;
         }
@@ -158,7 +158,7 @@ async fn gw_i_066_a_run_that_ends_within_the_grace_retires_the_sandbox_without_a
         until(f, |f| f.backend.destroys.load(Ordering::SeqCst) == 1).await?;
         // Retirement ends when the instance record is gone; no replacement follows without work.
         let uuid = uuid::Uuid::parse_str(conversation.id.as_str())?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let live: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1",

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { frame } from "../test/frames";
 
-import { failureReason } from "./failure-copy";
+import { failureNext, failureProvider, failureReason } from "./failure-copy";
+import { loaded } from "./failure-registry";
 import { apply, emptyTranscript } from "./reducer";
 import { TranscriptView } from "./TranscriptView";
 
@@ -31,6 +32,47 @@ function run(retry?: string, failure?: string) {
     }),
   ].reduce(apply, emptyTranscript());
 }
+
+// WEB-U-722: refused inside the answer, the same conversation is refused again: another model is the way on.
+it("advises another model when the provider refused the conversation itself", () => {
+  const refused = {
+    code: "provider_error",
+    reason: "protocol",
+    providerMessage: "This request was flagged",
+  };
+  expect(failureReason(refused)).toBe("The model provider refused the request");
+  expect(failureProvider(refused)).toBe("This request was flagged");
+  expect(failureNext(refused)).toBe(
+    "Choose another model for the task, or ask an administrator.",
+  );
+});
+
+// WEB-U-723: the words of a failure load after the page. Kept as they were at the failure's arrival, the placeholder
+// stayed on the page beside the right words: "Something went wrong inside the agent" (found on 22 Dec 2026).
+it.each([
+  ["the provider's words", "This conversation was refused"],
+  ["no words of the provider", undefined],
+])(
+  "reads the same when a failure arrives before its words, with %s",
+  (_, provider) => {
+    const { table } = loaded;
+    expect(table).not.toBeNull();
+    const page = (late: boolean) => {
+      if (late) loaded.table = null;
+      const transcript = run(undefined, provider);
+      loaded.table = table;
+      const { container, unmount } = render(
+        <TranscriptView transcript={transcript} />,
+      );
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    const shown = page(true);
+    expect(shown).toBe(page(false));
+    expect(shown).not.toContain("Something went wrong inside the agent");
+  },
+);
 
 // LLM-U-036, CORE-U-052, PROTO-U-019: a failed run and a retry say what the provider said, as
 // its own words next to the classification, escaped and isolated, never as Markdown or HTML (WEB-U-055).

@@ -12,6 +12,10 @@ fn render(commands: &[&str]) -> String {
         network: &NetworkSnapshot::default(),
         commands,
         host_keys: &[],
+        today: tqa_prompt::Today {
+            date: time::macros::date!(2026 - 12 - 22),
+            zone: "Asia/Singapore",
+        },
     })
 }
 
@@ -31,5 +35,5 @@ fn prompt_u_015_the_prompt_names_the_commands_the_environment_has() {
         "{}",
         render(&[])
     );
-    assert_eq!(PROMPT_VERSION, 17, "the prompt contract changed");
+    assert_eq!(PROMPT_VERSION, 18, "the prompt contract changed");
 }

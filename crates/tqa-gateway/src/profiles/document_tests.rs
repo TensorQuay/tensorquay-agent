@@ -249,3 +249,37 @@ fn gw_u_083_repositories_is_removed_and_git_push_is_not_a_tool_choice() -> Resul
     assert_eq!(serde_json::to_value(&stored)?.get("repositories"), None);
     Ok(())
 }
+
+// TEST: GW-U-302
+#[test]
+fn gw_u_302_a_profile_level_needs_a_route_and_is_a_short_name() -> Result<()> {
+    let with = |route: Option<&str>, level: &str| {
+        let mut body = full();
+        body["reasoning_level"] = json!(level);
+        match route {
+            Some(route) => body["model_route"] = json!(route),
+            None => {
+                body.as_object_mut()
+                    .map(|fields| fields.remove("model_route"));
+            }
+        }
+        checked(body)
+    };
+    let kept = with(Some("local"), "high").map_err(|refused| format!("{refused:?}"))?;
+    assert_eq!(kept.reasoning_level.as_deref(), Some("high"));
+    for refused in [
+        with(None, "high"),
+        with(Some("local"), ""),
+        with(Some("local"), &"x".repeat(65)),
+        with(Some("local"), "hi\u{7}gh"),
+    ] {
+        assert_eq!(
+            refused.err(),
+            Some(("reasoning_level", InvalidReason::LevelNotAllowed))
+        );
+    }
+    // A profile without a level reads none, so stored profiles from before ADR-0047 are unchanged.
+    let plain = checked(full()).map_err(|refused| format!("{refused:?}"))?;
+    assert_eq!(plain.reasoning_level, None);
+    Ok(())
+}

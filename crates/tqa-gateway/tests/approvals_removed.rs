@@ -311,7 +311,7 @@ async fn gw_i_135_an_upgrade_ends_runs_that_waited_for_an_approval(pool: PgPool)
     support::run(pool.clone(), async |f| {
         let parked: tqa_types::ConversationId = tasks.parked.to_string().parse()?;
         let mut runtime = f.runtime_for(&parked).await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let state: (String, Option<String>) = sqlx::query_as(
                     "SELECT execution_status, execution_error FROM idempotency WHERE key='held-1'",

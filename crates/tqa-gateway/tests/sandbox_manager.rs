@@ -5,7 +5,7 @@ use secrecy::ExposeSecret;
 use serde_json::json;
 use sqlx::PgPool;
 use std::sync::atomic::Ordering;
-use support::{DEADLINE, TestResult, run, run_configured};
+use support::{TestResult, liveness, run, run_configured};
 use tqa_sandbox::SandboxBackend;
 
 #[sqlx::test]
@@ -120,7 +120,7 @@ async fn gw_i_006_registration_timeout_persists_failure_and_replays_original_bod
         );
         assert_eq!(replay.bytes().await?, original);
         // The failure is reported before cleanup (so a failing cleanup never hides it): wait for the cleanup.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let tokens: i64 = sqlx::query_scalar("SELECT count(*) FROM runtime_tokens")
                     .fetch_one(&fixture.pool)
@@ -151,7 +151,7 @@ async fn gw_i_010_idle_destroy_revokes_token_and_new_action_gets_a_new_instance(
             .token(&conversation.id)
             .ok_or("missing token")?;
         // Retirement ends when its record is gone; admission answers busy while it is destroying.
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             loop {
                 let records: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
                     .fetch_one(&fixture.pool)
@@ -274,7 +274,7 @@ async fn gw_i_264_a_message_on_a_full_slot_table_is_queued_not_refused(pool: PgP
         assert!(fixture.backend.created(&task.id).is_none());
         // The slot frees: the admission pass starts the queued work.
         drop(hold);
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while fixture.backend.created(&task.id).is_none() {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
@@ -309,7 +309,7 @@ async fn gw_i_265_a_create_without_a_subnet_gives_back_its_slot_with_its_record(
             )
             .await?;
         assert_eq!(accepted.status(), 202);
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while fixture.backend.creates.load(Ordering::SeqCst) == 0
                 || fixture
                     .gateway
@@ -328,7 +328,7 @@ async fn gw_i_265_a_create_without_a_subnet_gives_back_its_slot_with_its_record(
             .store(false, Ordering::SeqCst);
         drop(hold);
         fixture.gateway.sandboxes().admission_pass_now().await?;
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while fixture.backend.created(&task.id).is_none() {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
@@ -565,7 +565,7 @@ async fn gw_i_387_an_unreadable_container_is_listed_with_its_engine_age(
 }
 
 async fn wait_status(fixture: &support::Fixture, key: &str, status: &str) -> TestResult {
-    tokio::time::timeout(DEADLINE, async {
+    tokio::time::timeout(liveness(), async {
         loop {
             let actual: String =
                 sqlx::query_scalar("SELECT execution_status FROM idempotency WHERE key=$1")

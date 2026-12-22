@@ -102,6 +102,11 @@ answering…", with its time too.
 The transcript follows new output while you are at the bottom. If you scroll up to read, it stays where you are, and
 **Jump to latest** takes you back.
 
+Each of your messages has the time under it when the agent got it. A message that waited shows when it went, not when
+you typed it. Each answer ends with when and how: "Answered 10:47", "Stopped 10:45" or "Failed 10:45". The times are in
+your own time zone; one from another day names the day. Point at a time, or move to it with the keyboard, for the whole
+moment.
+
 Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing); point at it for
 how long the task took, its steps, the commands it ran and the tokens it used. When it wrote one file, the line names
 it, and **Open** shows it in the files panel. When it made two files the panel can show, such as a chart and a
@@ -136,10 +141,17 @@ While the environment is starting, or while the task waits for a free slot, the 
 message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
 back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.
 
-## Change the model or the environment
+## Change the model, the environment or how much the agent thinks
 The task's **Model** and **Environment** are small pickers in the task header, right of the title and the run status.
 Each opens its choices below it. A new model applies at once. A new environment asks you to confirm the switch first,
 just under the header; it keeps the task's files and history, and running processes in the old environment stop.
+
+**Thinking**, beside them, sets how much the agent thinks before it answers: a lower level answers sooner and costs
+less, a higher one works more carefully. It lists the levels the task's model allows, such as low, medium and high,
+with the model's default marked; a model that takes no level shows no Thinking choice. You can also choose it on a new
+task, before you send. The task keeps your choice. If you change the model and the new model has the same level, it
+stays; otherwise the task goes back to the new model's default, and a line under the header says so. Your
+administrator decides which levels each model allows; the usage pages show the reasoning tokens a higher level uses.
 
 You can change them between runs, not during one. During a run a picker is muted and says what to do, for example
 "Stop the current run before changing the model." A choice the task's agent profile makes is muted too, and reads

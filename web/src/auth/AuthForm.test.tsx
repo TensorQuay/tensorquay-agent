@@ -407,3 +407,60 @@ describe("WEB-U-548 the sign-in and setup forms wait until the page is ready", (
     },
   );
 });
+
+// WEB-U-643 (18.6.0): the layout's inline script finds a page that never went live by this mark on its waiting control.
+describe("WEB-U-643 the sign-in and setup forms mark their waiting button", () => {
+  it.each(["login", "setup"] as const)(
+    "%s: the first HTML's submit carries data-awaits-live; the live page's doesn't",
+    async (mode) => {
+      const { renderToString } = await import("react-dom/server");
+      const html = renderToString(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthForm mode={mode} />
+        </QueryClientProvider>,
+      );
+      const submit = /<button[^>]*type="submit"[^>]*>/.exec(html)?.[0] ?? "";
+      expect(submit).toMatch(/\sdata-awaits-live=""/);
+      page(mode);
+      const button = screen.getByRole("button", {
+        name: mode === "login" ? "Sign in" : "Create administrator",
+      });
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(button).not.toHaveAttribute("data-awaits-live");
+    },
+  );
+});
+
+// TEST: WEB-U-575
+// ADR-0043: the sign-in page says how a forgotten password is reset, the same to everyone, and after a reset it says the
+// password changed; the first-setup page says neither.
+describe("WEB-U-575 the sign-in page's reset lines", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("says, to everyone, who resets a forgotten password", () => {
+    page("login");
+    expect(
+      screen.getByText(
+        "Forgot your password? Ask your administrator for a reset link.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("says the password is changed when a reset sent the person here", () => {
+    window.history.replaceState(null, "", "/login?reset=done");
+    page("login");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your password is changed. Sign in with the new one.",
+    );
+  });
+
+  it("says neither on the first-setup page", () => {
+    window.history.replaceState(null, "", "/setup?reset=done");
+    page("setup");
+    expect(screen.queryByText(/Forgot your password\?/)).toBeNull();
+    expect(screen.queryByText(/Your password is changed\./)).toBeNull();
+  });
+});

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StartProvider } from "../conversations/StartProvider";
 import { Navigation } from "../shell/Navigation";
 import { conversationId } from "../test/frames";
+import { sentBody } from "../test/sent-body";
 import { openChoices } from "../test/start-choices";
 import { templates } from "../test/templates";
 import { LIMITS } from "../test/user";
@@ -132,10 +133,6 @@ function requestPath(url: RequestInfo | URL): string {
       ? url.href
       : url.url;
 }
-function requestBody(value: BodyInit | null | undefined): unknown {
-  if (typeof value !== "string") throw new Error("Expected a JSON body");
-  return JSON.parse(value) as unknown;
-}
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -220,7 +217,7 @@ describe("WEB-U-017 composer-first start", () => {
       file,
       expect.anything(),
     );
-    expect(requestBody(posts()[1]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[1]?.[1]?.body)).toEqual({
       text: "Summarise the sales",
       attachments: ["uploads/sales.csv"],
     });
@@ -247,7 +244,7 @@ describe("WEB-U-017 composer-first start", () => {
     expect(posts()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
     await waitFor(() => expect(posts()).toHaveLength(2));
-    expect(requestBody(posts()[1]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[1]?.[1]?.body)).toEqual({
       text: "Read my notes",
       attachments: ["uploads/notes.txt"],
     });
@@ -260,12 +257,12 @@ describe("WEB-U-017 composer-first start", () => {
       release(Response.json({ items: models }));
     });
     await waitFor(() => expect(posts()).toHaveLength(2));
-    expect(requestBody(posts()[0]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[0]?.[1]?.body)).toEqual({
       title: "Create a greeting",
       model_route: "local",
       template: "workstation",
     });
-    expect(requestBody(posts()[1]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[1]?.[1]?.body)).toEqual({
       text: "Create a greeting",
     });
   });
@@ -345,7 +342,7 @@ describe("WEB-U-017 composer-first start", () => {
     expect(posts()).toHaveLength(0);
     await send();
     await waitFor(() => expect(posts()).toHaveLength(2));
-    expect(requestBody(posts()[0]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[0]?.[1]?.body)).toEqual({
       title: "Create a greeting",
       model_route: "second",
       template: "minimal",
@@ -449,12 +446,12 @@ describe("WEB-U-017 composer-first start", () => {
       }),
     );
     expect(posts()).toHaveLength(2);
-    expect(requestBody(posts()[0]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[0]?.[1]?.body)).toEqual({
       title: "Create a greeting",
       model_route: "second",
       template: "workstation",
     });
-    expect(requestBody(posts()[1]?.[1]?.body)).toEqual({
+    expect(sentBody(posts()[1]?.[1]?.body)).toEqual({
       text: "Create a greeting\nCheck it works",
     });
     const keys = posts().map(([, init]) =>
@@ -543,7 +540,7 @@ describe("WEB-U-017 composer-first start", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
     await waitFor(() => expect(push).toHaveBeenCalledOnce());
     const writes = posts();
-    expect(requestBody(writes[0]?.[1]?.body)).toMatchObject({
+    expect(sentBody(writes[0]?.[1]?.body)).toMatchObject({
       title: "Review this workspace and prepare a detailed implementation…",
     });
     expect(writes[1]?.[1]?.body).toBe(writes[0]?.[1]?.body);

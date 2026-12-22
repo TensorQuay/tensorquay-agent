@@ -1,8 +1,8 @@
 // The fake front answers as the gateway's contract says (openapi.json), so it can't drift from the gateway unnoticed:
 // a message's acceptance once lacked message_id and held, and no test saw it (GW-I-129). Every JSON response it sends is
-// checked against the documented schema for its method, path and status; server.mjs records a mismatch, and the e2e
+// checked against the documented schema for its method, path and status; a mismatch is recorded, and the e2e
 // run's teardown fails on it.
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -92,4 +92,37 @@ export function contractProblem(method, pathname, status, body) {
   const validate = ajv.getSchema(ref) ?? ajv.compile({ $ref: ref });
   if (validate(body)) return null;
   return `${method} ${route.path} ${status}: ${ajv.errorsText(validate.errors)}`;
+}
+
+/** Forgets an earlier run's drift. Only the front's own start calls it: the teardown reads the record from this module. */
+export const forgetDrift = () => writeFileSync(driftLog(3100), "");
+
+/** Every JSON response keeps the gateway's contract; a drift is recorded for the e2e teardown. */
+export function checkContract(request, response) {
+  const end = response.end.bind(response);
+  response.end = (chunk, ...rest) => {
+    // A JSON body (writeHead's headers aren't readable here, so the body says what it is); a stream or page isn't.
+    const text = chunk ? String(chunk).trimStart() : "";
+    let body;
+    if (text.startsWith("{") || text.startsWith("["))
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = undefined;
+      }
+    if (body !== undefined) {
+      const pathname = new URL(request.url ?? "/", "http://front").pathname;
+      const problem = contractProblem(
+        request.method,
+        pathname,
+        response.statusCode,
+        body,
+      );
+      if (problem) {
+        console.error(`Fake front drifted from openapi.json: ${problem}`);
+        appendFileSync(driftLog(3100), `${problem}\n`);
+      }
+    }
+    return end(chunk, ...rest);
+  };
 }

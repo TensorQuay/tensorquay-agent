@@ -51,6 +51,8 @@ for (const [width, height] of [
     expect((await first).postDataJSON()).toEqual({
       text: "See what I've attached.",
       attachments: ["uploads/photo.png"],
+      // The browser's own zone goes with it (WEB-U-720).
+      time_zone: expect.any(String),
     });
     await expect(yours.first()).toContainText("See what I've attached.");
     await expect(chips.getByRole("listitem")).toHaveCount(0);
@@ -80,6 +82,8 @@ for (const [width, height] of [
     expect((await second).postDataJSON()).toEqual({
       text: "See what I've attached.",
       attachments: ["uploads/a.csv", "uploads/b.csv"],
+      // The browser's own zone goes with it (WEB-U-720).
+      time_zone: expect.any(String),
     });
     await expect(yours).toHaveCount(2);
     await expect(status).toHaveText(/^Done/, { timeout: 30_000 });

@@ -85,7 +85,7 @@ async fn message(
 }
 
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition(f) {
             tokio::task::yield_now().await;
         }
@@ -498,7 +498,7 @@ async fn gw_i_263_a_restart_mid_hand_over_keeps_the_holders_turns_queued(
                     || f.backend.creates.load(Ordering::SeqCst) < 2,
                 "the holder took the workspace back before the waiter, which queued first"
             );
-            if started.elapsed() > support::DEADLINE {
+            if started.elapsed() > support::liveness() {
                 return Err(format!(
                     "the waiter never got the workspace (holder has a sandbox: {})",
                     f.backend.list_conversations().await?.contains(&holder)
@@ -631,7 +631,7 @@ async fn gw_i_309_a_holder_whose_turn_was_taken_keeps_its_sandbox_until_its_run_
         let started = std::time::Instant::now();
         while f.backend.created(&waiter).is_none() {
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "the waiter never got the workspace after the holder's run"
             );
             f.gateway.sandboxes().admission_pass_now().await?;

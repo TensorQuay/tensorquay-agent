@@ -38,13 +38,15 @@ async fn message(f: &Fixture, id: &ConversationId, cookie: &str, key: &str) -> T
 /// Waits for `condition`, polling every 10 ms, for up to 30 s. A loop of bare yields, bounded at 10 s, spent the
 /// runner's CPU on the wait itself: on a loaded CI runner the eviction and the next admission it waited for took
 /// longer, and GW-I-034 ended in `Elapsed` (#199's CI, 30 Nov 2026). A passing case still returns at once.
-async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(Duration::from_secs(30), async {
+/// Waits for `step`, named in the failure: a slow run once ended here with a bare "Elapsed".
+async fn until(f: &Fixture, step: &str, condition: impl Fn(&Fixture) -> bool) -> TestResult {
+    tokio::time::timeout(support::liveness_times(3), async {
         while !condition(f) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("never happened: {step}"))?;
     Ok(())
 }
 
@@ -97,7 +99,12 @@ async fn gw_i_034_idle_is_evicted_busy_and_pinned_never_and_the_queue_is_fair(
         f.clock.observed().await?;
         f.clock.advance(Duration::from_mins(10));
         f.clock.observed().await?;
-        until(f, |f| f.backend.created(&a_waiting.id).is_some()).await?;
+        until(
+            f,
+            "A's waiting task got its sandbox once the busy one was idle",
+            |f| f.backend.created(&a_waiting.id).is_some(),
+        )
+        .await?;
         // A now has no live sandbox and B has one: A is served first although B asked earlier.
         assert!(
             f.backend.created(&b_waiting.id).is_none(),
@@ -204,7 +211,10 @@ async fn evict_the_idle_sandbox(
     // B needs a slot: the idle warm sandbox is evicted, the busy one is not.
     let pinned = f.conversation(b).await?;
     message(f, &pinned.id, b_cookie, "b-first").await?;
-    until(f, |f| f.backend.created(&pinned.id).is_some()).await?;
+    until(f, "B's first task got the evicted sandbox's place", |f| {
+        f.backend.created(&pinned.id).is_some()
+    })
+    .await?;
     assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
     assert!(f.backend.created(&busy.id).is_some() && f.backend.mounts(&busy.id).is_some());
     let live: Vec<_> = f.backend.list_conversations().await?;
@@ -254,7 +264,10 @@ async fn gw_i_034_a_pinned_sandbox_outlives_the_idle_window_until_its_maximum_li
         f.clock.observed().await?;
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0);
         f.clock.advance(Duration::from_secs(1));
-        until(f, |f| f.backend.destroys.load(Ordering::SeqCst) == 1).await
+        until(f, "the sandbox ended at its maximum lifetime", |f| {
+            f.backend.destroys.load(Ordering::SeqCst) == 1
+        })
+        .await
     })
     .await
 }
@@ -288,7 +301,10 @@ async fn gw_i_034_one_slot_one_user_the_second_conversation_starts_once_the_firs
         // The owner is at its cap; its own finished sandbox is evicted without waiting for the idle window.
         let second = f.conversation(user.id).await?;
         message(f, &second.id, &cookie, "second").await?;
-        until(f, |f| f.backend.created(&second.id).is_some()).await?;
+        until(f, "the second task got its sandbox", |f| {
+            f.backend.created(&second.id).is_some()
+        })
+        .await?;
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
         assert!(!f.backend.list_conversations().await?.contains(&first.id));
         Ok(())
@@ -357,7 +373,10 @@ async fn gw_i_034_an_open_stream_sees_creating_when_its_queued_conversation_is_a
                 },
             ))
             .await?;
-        until(f, |f| f.backend.created(&waiting.id).is_some()).await?;
+        until(f, "the waiting task got its sandbox", |f| {
+            f.backend.created(&waiting.id).is_some()
+        })
+        .await?;
         let mut runtime = f.runtime(&waiting).await?;
         runtime
             .send(&lifecycle(

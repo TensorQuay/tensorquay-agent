@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT model_route,template,mcp_servers,connectors,profile,keep_sign_in,reasoning_level FROM conversations WHERE id=$1 AND state='active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "model_route",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "model_route"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "template"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "mcp_servers",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "mcp_servers"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "connectors",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "connectors"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "profile",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "profile"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "keep_sign_in",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "keep_sign_in"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reasoning_level",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "reasoning_level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "b3cae751af90a1c627898c87a9f1412851abe7ea13c683c2014b7d9f934d7510"
+}

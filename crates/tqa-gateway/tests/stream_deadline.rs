@@ -30,7 +30,7 @@ async fn gw_i_007_each_progress_read_gets_its_own_deadline() -> support::TestRes
         .send()
         .await?;
     for _ in 0..3 {
-        tokio::time::advance(support::DEADLINE / 2).await;
+        tokio::time::advance(support::liveness() / 2).await;
         sender.send(()).await?;
         assert_eq!(
             response.chunk().await?.ok_or("response closed")?.as_ref(),

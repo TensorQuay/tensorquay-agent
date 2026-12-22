@@ -338,3 +338,62 @@ async fn gw_i_321_built_apps_preview_as_they_are(pool: PgPool) -> TestResult {
     })
     .await
 }
+
+// TEST: GW-I-573
+/// A build that packs an app into one HTML file: 2.7 MB of script in the page itself (an installation's own app, on
+/// 22 Dec 2026, was refused at 2 MB). It is served whole, a root path after the script moved under the pass.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_573_an_app_in_one_file_previews(pool: PgPool) -> TestResult {
+    support::run(pool, async |f: &Fixture| {
+        f.admin().await?;
+        let (_, owner) = f.member("owner@example.invalid").await?;
+        let one_file = |megabytes: f64| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a small positive size"
+            )]
+            let code = "app();\n".repeat((megabytes * 1024.0 * 1024.0 / 7.0) as usize);
+            format!(
+                "<!doctype html><html><head><script type=\"module\">{code}</script></head>\
+                 <body><div id=\"root\"></div><img src=\"/logo.svg\"></body></html>"
+            )
+            .into_bytes()
+        };
+        let app = one_file(2.7);
+        let task = task_with(
+            f,
+            &owner,
+            &[("index.html", app.clone()), ("huge.html", one_file(20.5))],
+        )
+        .await?;
+        let (status, site) = mint(f, &owner, &task, "uploads").await?;
+        assert_eq!(status, 201, "{site}");
+        let root = site["url"].as_str().ok_or("site url")?.to_owned();
+        let page = fetch(f, &root).await?;
+        assert_eq!(page.status().as_u16(), 200);
+        let served = page.text().await?;
+        assert!(
+            served.len() > app.len(),
+            "whole: {} of {}",
+            served.len(),
+            app.len()
+        );
+        assert!(
+            served.ends_with(&format!("<img src=\"{root}logo.svg\"></body></html>")),
+            "{}",
+            &served[served.len() - 120..]
+        );
+        // The limit is there still, as a PDF's: a page over 20 MB is only downloaded.
+        assert_eq!(
+            fetch(f, &format!("{root}huge.html"))
+                .await?
+                .status()
+                .as_u16(),
+            413
+        );
+        Ok(())
+    })
+    .await
+}

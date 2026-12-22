@@ -57,7 +57,8 @@ impl Default for FilesConfig {
             uploads_bytes: GIB,
             preview_bytes: 512 * KIB,
             download_bytes: 100 * MIB,
-            preview_html_bytes: 2 * MIB,
+            // As a PDF's: a build that packs its app into the page passes 2 MiB easily (GW-I-573).
+            preview_html_bytes: 20 * MIB,
             preview_pdf_bytes: 20 * MIB,
             preview_sheet_bytes: 10 * MIB,
             upload_seconds: 120,

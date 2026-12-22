@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCheck, UserX } from "lucide-react";
+import { KeyRound, Link2Off, UserCheck, UserX } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
@@ -12,6 +12,7 @@ import type {
   Account,
   CreatedInvitation,
   Invitation,
+  PasswordResetLink,
   User,
 } from "../protocol/generated/api";
 import { ActionMenu } from "../ui/ActionMenu";
@@ -88,6 +89,17 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
   >(null);
   const [disabling, setDisabling] = useState<Account | null>(null);
   const [revoking, setRevoking] = useState<Invitation | null>(null);
+  // A reset link (ADR-0043): the person it is for, then the link, shown once.
+  const reset = useRequest();
+  const [resetting, setResetting] = useState<Account | null>(null);
+  const [madeReset, setMadeReset] = useState<
+    (PasswordResetLink & { email: string }) | null
+  >(null);
+  const resetDate = (value: string) =>
+    new Intl.DateTimeFormat(t.locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(value));
   const describe = (error: Error | null) =>
     error && (accountError(error, t) ?? error);
 
@@ -126,6 +138,19 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
     void cache.invalidateQueries({ queryKey: ["invitations"] });
     await cache.invalidateQueries({ queryKey: ["users"] });
     return result.ok;
+  }
+  async function makeReset(account: Account) {
+    const result = await reset.run(() =>
+      settingsApi.createPasswordReset(account.id),
+    );
+    if (!result.ok) return;
+    setResetting(null);
+    setMadeReset({ ...result.value, email: account.email });
+    await cache.invalidateQueries({ queryKey: ["users"] });
+  }
+  async function revokeReset(account: Account) {
+    await change.run(() => settingsApi.revokePasswordReset(account.id));
+    await cache.invalidateQueries({ queryKey: ["users"] });
   }
   async function confirmRevoke(invitation: Invitation) {
     const result = await revoke.run(() =>
@@ -233,6 +258,16 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
                             disabled: account.disabled ? "yes" : "no",
                           })}
                         </span>
+                        {account.reset_pending_until && (
+                          // It wraps in its column: on one line it turned everybody's row into a card (WEB-U-724).
+                          <div className="type-small muted">
+                            <span className="cell-whole">
+                              {t("users.resetWaiting", {
+                                date: resetDate(account.reset_pending_until),
+                              })}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td>
                         <DateLabel value={account.created_at} />
@@ -252,6 +287,33 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
                               email: account.email,
                             })}
                             actions={[
+                              ...(account.disabled
+                                ? []
+                                : [
+                                    {
+                                      id: "reset",
+                                      label: t("users.resetMenu"),
+                                      name: t("users.resetName", {
+                                        email: account.email,
+                                      }),
+                                      icon: KeyRound,
+                                      onSelect: () => setResetting(account),
+                                    },
+                                  ]),
+                              ...(account.reset_pending_until
+                                ? [
+                                    {
+                                      id: "reset-revoke",
+                                      label: t("users.resetRevokeMenu"),
+                                      name: t("users.resetRevokeName", {
+                                        email: account.email,
+                                      }),
+                                      icon: Link2Off,
+                                      unavailable: pendingReason,
+                                      onSelect: () => void revokeReset(account),
+                                    },
+                                  ]
+                                : []),
                               account.disabled
                                 ? {
                                     id: "enable",
@@ -426,6 +488,34 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
             date: new Intl.DateTimeFormat(t.locale, {
               dateStyle: "long",
             }).format(new Date(created.expires_at)),
+          })}
+        </SecretDialog>
+      )}
+      {resetting && (
+        <ConfirmDialog
+          title={t("users.resetTitle", { email: resetting.email })}
+          confirm={t("users.resetConfirm")}
+          pending={reset.pending}
+          error={reset.error}
+          errorCopy={(error) => accountError(error, t)}
+          onConfirm={() => {
+            void makeReset(resetting);
+          }}
+          onClose={() => setResetting(null)}
+        >
+          {t("users.resetBody")}
+        </ConfirmDialog>
+      )}
+      {madeReset && (
+        <SecretDialog
+          title={t("users.resetCreatedTitle")}
+          label={t("users.resetLink")}
+          value={madeReset.link}
+          onClose={() => setMadeReset(null)}
+        >
+          {t("users.resetCreatedHelp", {
+            email: madeReset.email,
+            date: resetDate(madeReset.expires_at),
           })}
         </SecretDialog>
       )}

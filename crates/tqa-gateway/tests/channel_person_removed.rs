@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use support::{DEADLINE, Fixture, TestResult, call};
+use support::{Fixture, TestResult, call, liveness};
 use tqa_types::{ClientFrame, ConversationId};
 use uuid::Uuid;
 
@@ -152,7 +152,7 @@ impl Feed {
         self.seen.lock().is_ok_and(|seen| seen.contains(words))
     }
     async fn until(&self, words: &str) -> TestResult {
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while !self.saw(words) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -278,7 +278,7 @@ async fn agent_can_do_nothing(pool: PgPool, way: Way) -> TestResult {
         {
             wrong.push("the agent is still a member".to_owned());
         }
-        let waited = tokio::time::timeout(DEADLINE, waiting).await???;
+        let waited = tokio::time::timeout(liveness(), waiting).await???;
         let status = waited.status().as_u16();
         let told = waited.text().await?;
         if status != 403 || told.contains(LATER) {
@@ -435,7 +435,7 @@ async fn a_queued_wake_goes(pool: PgPool, over: Over) -> TestResult {
         busy.end(f).await?;
         let started = std::time::Instant::now();
         while f.backend.created(&w.analyst.id).is_none() && f.backend.created(&next.id).is_none() {
-            assert!(started.elapsed() < DEADLINE, "nobody got the free slot");
+            assert!(started.elapsed() < liveness(), "nobody got the free slot");
             passes(f).await?;
         }
         let mut wrong = Vec::new();

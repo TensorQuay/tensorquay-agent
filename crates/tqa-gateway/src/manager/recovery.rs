@@ -1,5 +1,6 @@
 //! Missing instances are replaced without terminating the run's authoritative history.
 use super::losses::{Next, Retry};
+use super::settle::Ending;
 use super::{SandboxManager, Slot, failure};
 use crate::GatewayError;
 use std::sync::Arc;
@@ -232,12 +233,14 @@ impl SandboxManager {
             })
             .await?;
         super::teardown_begun(&handle.conversation_id, super::Teardown::Lost);
+        slot.ends(super::Teardown::Lost);
         self.services.tokens.revoke(&handle.id.parse()?).await?;
         self.backend
             .of(handle.kind)?
             .destroy(handle)
             .await
             .map_err(failure("destroy"))?;
+        slot.goes_on();
         *slot
             .handle
             .lock()
@@ -326,7 +329,7 @@ impl SandboxManager {
         tracing::warn!(conversation_id = %id, losses = recovery.losses,
             "sandbox stopped unexpectedly too often; not replacing it until the owner resumes");
         self.services.telemetry.sandbox_retired("repeated_loss");
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         self.retire(id, slot, super::Teardown::RepeatedLoss).await?;
         self.services.events.control(
             id,
@@ -573,7 +576,7 @@ impl SandboxManager {
         tracing::info!(conversation_id = %id, "a sandbox gone across the restart found no place; its task waits for one");
         self.stands_in_line(id, None);
         self.state_notice(id, SandboxState::Destroyed)?;
-        self.forget(id).await
+        self.forget(id, Ending::GoesOn).await
     }
 
     /// Completes a retirement a restart interrupted; its queued actions fail visibly, never silently. Unless it was a
@@ -595,7 +598,7 @@ impl SandboxManager {
         if handed_over {
             // Not this task's worker: its start would skip the turn order, which only the admission pass keeps
             // (GW-I-258).
-            self.forget(id).await?;
+            self.forget(id, Ending::GoesOn).await?;
             self.nudge_admission();
             return Ok(());
         }
@@ -607,7 +610,7 @@ impl SandboxManager {
         if !routes.is_empty() {
             self.report_failure(id, &routes, &cause).await?;
         }
-        self.forget(id).await
+        self.forget(id, Ending::Fails).await
     }
 
     async fn revoke_record(&self, sandbox: Option<&str>) -> Result<(), GatewayError> {

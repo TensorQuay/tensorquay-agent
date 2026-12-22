@@ -3,18 +3,13 @@
 import "./catalogue";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type FormEvent,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { api, ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
+import { usePageLive } from "../shell/live";
 import { unanswered } from "../transcript/unanswered";
 import { BrandLockup } from "../ui/BrandLockup";
 import { Button } from "../ui/Button";
@@ -30,11 +25,6 @@ import {
 import { PasswordField } from "./PasswordField";
 import { returnPath } from "./return-path";
 import { setupState } from "./setup-state";
-
-// The page's readiness for useSyncExternalStore: false in the server's HTML and while hydrating, true once live.
-const noChange = () => () => {};
-const isLive = () => true;
-const notLive = () => false;
 
 /** Keeps credentials in the form, then uses the session established by either successful auth action. */
 /**
@@ -64,7 +54,8 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
   const request = useRequest();
   // Until the page is live (hydrated), its submit stays disabled: a click or Enter sent before then went the browser's
   // plain way and signed no one in (the nightly real-stack run of 27 Nov 2026; WEB-U-548).
-  const ready = useSyncExternalStore(noChange, isLive, notLive);
+  // ...and carries the mark by which the layout's script says so when the page never goes live (WEB-U-643).
+  const { ready, mark } = usePageLive();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   // Each field's problem in the page's words, before anything is sent (WEB-U-355).
@@ -166,6 +157,12 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
   const t = useT();
   // A refusal is said under its field instead (above), so the form's own message is for everything else.
   const error = refusal(setup, request.error) ? null : request.error;
+  // A reset link's page sends the person here once the password is set (ADR-0043); read once the page is live, as the
+  // server's HTML has no address to read.
+  const changed =
+    ready &&
+    !setup &&
+    new URLSearchParams(window.location.search).get("reset") === "done";
   // The variable name stays code; the sentence around it is translated.
   const [helpBefore, helpAfter] = t("auth.setupTokenHelp", {
     variable: VARIABLE_MARK,
@@ -184,6 +181,11 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
           {t(setup ? "auth.setupIntro" : "auth.signInIntro")}
         </p>
       </header>
+      {changed && (
+        <p role="status" className="type-small">
+          {t("auth.passwordChanged")}
+        </p>
+      )}
       <form
         method="post"
         ref={formRef}
@@ -260,10 +262,17 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
             {t("auth.checkSetup")}
           </Button>
         )}
-        <Button type="submit" loading={request.pending} disabled={!ready}>
+        <Button
+          type="submit"
+          loading={request.pending}
+          disabled={!ready}
+          {...mark}
+        >
           {t(setup ? "auth.createAdministrator" : "auth.signIn")}
         </Button>
       </form>
+      {/* The same words for everyone, so they say nothing about which accounts exist (ADR-0043). */}
+      {!setup && <p className="type-small muted">{t("auth.forgot")}</p>}
     </section>
   );
 }

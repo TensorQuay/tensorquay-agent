@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_install import ADMIN_PASSWORD, Case, FakeIO, FakeSystem, private_file  # noqa: E402
+from test_install import ADMIN_PASSWORD, PASSWORD_AGAIN, Case, FakeIO, FakeSystem, private_file  # noqa: E402
 
 import install  # noqa: E402
 
@@ -86,7 +86,7 @@ class KeptAdministrator(Case):
         self.assertIsNone(mark.get("admin_password_file"))
         code, out, system = self.run_installer([], FakeIO([], [ADMIN_PASSWORD]))
         self.assertEqual(code, 0, out.text)
-        self.assertEqual(out.prompts, ["Password (12 characters or more, not shown):"])
+        self.assertEqual(out.prompts, ["Password (12 characters or more, not shown):", PASSWORD_AGAIN])
         self.assertIn("Kept from the first run: the administrator {}; the password isn't kept, so it is asked "
                       "again.".format(EMAIL), out.lines)
         self.assertEqual(self.bootstrap(system), (EMAIL, ADMIN_PASSWORD))
@@ -121,7 +121,7 @@ class KeptAdministrator(Case):
         self.assertIsNone(mark.get("admin_password_file"))
         code, out, system = self.run_installer([], FakeIO([], [ADMIN_PASSWORD]))
         self.assertEqual(code, 0, out.text)
-        self.assertEqual(out.prompts, ["Password (12 characters or more, not shown):"])
+        self.assertEqual(out.prompts, ["Password (12 characters or more, not shown):", PASSWORD_AGAIN])
         self.assertEqual(self.bootstrap(system), (EMAIL, ADMIN_PASSWORD))
 
     def test_flags_given_to_the_rerun_win(self):

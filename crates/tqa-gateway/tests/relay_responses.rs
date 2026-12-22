@@ -132,7 +132,7 @@ async fn gw_i_039_the_responses_path_pins_the_route_and_meters_terminal_usage(
 
 type Counters = (Option<i64>, Option<i64>, Option<i64>, Option<i64>);
 async fn wait_usage(pool: &PgPool) -> Result<Counters, Box<dyn std::error::Error>> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let row = sqlx::query!(
                 "SELECT prompt_tokens,completion_tokens,cached_tokens,reasoning_tokens FROM usage"

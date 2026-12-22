@@ -36,7 +36,7 @@ async fn notice(
 }
 
 async fn creates_reach(f: &support::Fixture, count: usize) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.creates.load(Ordering::SeqCst) < count {
             tokio::task::yield_now().await;
         }

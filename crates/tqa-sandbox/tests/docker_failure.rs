@@ -95,6 +95,54 @@ async fn sbx_c_010_start_failure_removes_partial_container_network_volume_and_pr
     .await
 }
 
+// TEST: SBX-C-027
+#[tokio::test]
+#[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
+async fn sbx_c_027_a_sandbox_off_its_network_counts_as_lost_and_its_neighbour_stays() -> TestResult
+{
+    run(async |fixture| {
+        let create = async |name: &str| {
+            let spec = fixture.spec(name, false)?;
+            Ok::<_, Box<dyn std::error::Error>>(
+                fixture
+                    .backend
+                    .create(spec, CancellationToken::new())
+                    .await?,
+            )
+        };
+        let (cut, neighbour) = (create("cut").await?, create("neighbour").await?);
+        let address = fixture.backend.address(&neighbour).await?;
+        let network = fixture.sandbox_network(&cut.id).await?;
+        support::bounded(fixture.docker.disconnect_network(
+            &network,
+            bollard::models::NetworkDisconnectRequest {
+                container: cut.id.clone(),
+                force: Some(true),
+            },
+        ))
+        .await?;
+        assert_eq!(
+            fixture.backend.address(&cut).await,
+            Err(SandboxError::NotFound)
+        );
+        assert_eq!(fixture.backend.address(&neighbour).await, Ok(address));
+        // The lost one is still listed, and can be removed with everything it had.
+        assert_eq!(fixture.backend.list().await?.len(), 2);
+        fixture.backend.destroy(&cut).await?;
+        let left = fixture.backend.list().await?;
+        assert_eq!(left, vec![neighbour.clone()]);
+        assert!(
+            support::bounded(fixture.docker.inspect_network(&network, None))
+                .await
+                .is_err()
+        );
+        assert_eq!(fixture.backend.address(&neighbour).await, Ok(address));
+        fixture.backend.destroy(&neighbour).await?;
+        Ok(())
+    })
+    .await
+}
+
 // TEST: SBX-C-014
 #[tokio::test]
 #[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]

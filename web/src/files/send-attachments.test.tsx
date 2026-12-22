@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { conversationId } from "../test/frames";
+import { sentBody } from "../test/sent-body";
 import { emptyTranscript } from "../transcript/reducer";
 import { useActions } from "../transcript/use-actions";
 
@@ -11,7 +12,7 @@ afterEach(() => {
 
 function sent(fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) {
   return fetch.mock.calls.map(([, init]) => ({
-    body: JSON.parse(init?.body as string) as unknown,
+    body: sentBody(init?.body),
     key: new Headers(init?.headers).get("idempotency-key"),
   }));
 }

@@ -370,7 +370,7 @@ async fn gw_i_357_two_people_in_one_workspace_each_get_their_own_folder(
         assert!(theirs.starts_with("# Review the pay rises\n"), "{theirs}");
         // The second person takes the idle workspace, and their sandbox comes up.
         message(f, &sharer_cookie, &second, "Fix it").await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&second).is_none() {
                 tokio::task::yield_now().await;
             }

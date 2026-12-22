@@ -150,6 +150,30 @@ async fn core_u_052_a_retry_then_success_completes_with_the_message_on_the_retry
 }
 
 #[tokio::test]
+async fn core_u_052_a_refusal_inside_the_stream_fails_with_the_providers_words() -> TestResult {
+    let refused = ProviderReply {
+        delay: Duration::ZERO,
+        result: Err(LlmError::Model {
+            code: "invalid_prompt".into(),
+            message: Some("This request was flagged".into()),
+        }),
+    };
+    let h = Harness::new(vec![refused], ToolRegistry::new())?;
+    let (_, frames) = Box::pin(run_once(h)).await?;
+    assert_eq!(
+        failure(&events_of(&frames)),
+        Some((
+            ErrorCode::ProviderError,
+            "protocol".into(),
+            Some("This request was flagged".into())
+        )),
+        "asked once: the same conversation would be refused again"
+    );
+    assert_closed(&frames)?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn core_u_052_non_http_failures_carry_no_message() -> TestResult {
     let timeout = || ProviderReply {
         delay: Duration::ZERO,

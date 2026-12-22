@@ -251,7 +251,7 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         why: Teardown,
     ) -> Result<(), GatewayError> {
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         let retired = self.retire(id, slot, why).await;
         self.admission.release_eviction(id);
         if let Err(error) = self.withdraw_waiting(crate::conversations::uuid(id)?).await {

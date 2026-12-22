@@ -24,7 +24,7 @@ use screen_page::{
 use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{DEADLINE, TestResult};
+use support::{TestResult, liveness};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tqa_types::{ClientFrame, Event, ServerFrame};
 use uuid::Uuid;
@@ -255,7 +255,7 @@ async fn gw_i_220_a_dial_pairs_with_a_viewer_and_is_refused_without_a_desktop(
         });
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         let mut page = viewer(f, task.id.as_str(), &cookie, origin).await?;
-        let mut sandbox = tokio::time::timeout(DEADLINE, held)
+        let mut sandbox = tokio::time::timeout(liveness(), held)
             .await??
             .map_err(|error| error.to_string())?;
         assert_eq!(holder(&mut page).await?, "none");
@@ -357,7 +357,7 @@ async fn gw_i_230_with_no_reset_control_comes_10_s_after_the_press_marked_not_re
         let pressed = std::time::Instant::now();
         let (mut runtime, id, mut page, _bridge) = pressed_during_a_run(f).await?;
         // The runtime never answers: control comes anyway at the bound, saying the reset wasn't confirmed. It is due
-        // 10 s after the press, as long as DEADLINE, so the wait has its own longer bound.
+        // 10 s after the press, as long as liveness, so the wait has its own longer bound.
         let frame = control_within(&mut page, std::time::Duration::from_secs(15)).await?;
         assert_eq!(
             frame,
@@ -477,7 +477,7 @@ async fn gw_u_156_a_new_sandbox_starts_without_the_unclean_warning(pool: PgPool)
             .ok_or("sandbox missing")?;
         f.backend.lose(&original).await?;
         drop(runtime);
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while f.backend.creates.load(std::sync::atomic::Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }

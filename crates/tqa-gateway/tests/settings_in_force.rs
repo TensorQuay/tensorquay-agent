@@ -32,12 +32,12 @@ async fn until(
 /// The proxy's status code for a sandbox's CONNECT to `target`.
 async fn connect(proxy: SocketAddr, target: &str) -> Result<u16, Box<dyn std::error::Error>> {
     let mut stream =
-        tokio::time::timeout(support::DEADLINE, tokio::net::TcpStream::connect(proxy)).await??;
+        tokio::time::timeout(support::liveness(), tokio::net::TcpStream::connect(proxy)).await??;
     stream
         .write_all(format!("CONNECT {target} HTTP/1.1\r\n\r\n").as_bytes())
         .await?;
     let mut reply = vec![0; 256];
-    let read = tokio::time::timeout(support::DEADLINE, stream.read(&mut reply)).await??;
+    let read = tokio::time::timeout(support::liveness(), stream.read(&mut reply)).await??;
     Ok(std::str::from_utf8(&reply[..read])?
         .split(' ')
         .nth(1)
@@ -114,7 +114,7 @@ async fn gw_i_469_a_removed_site_is_refused_though_its_sender_went_away(
             .header("origin", f.origin())
             .header("cookie", &site.cookie);
         let sender = tokio::spawn(request.send());
-        let saved = until(support::DEADLINE, async || {
+        let saved = until(support::liveness(), async || {
             Ok(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM egress_rules WHERE host=$1")
                     .bind(&site.host)

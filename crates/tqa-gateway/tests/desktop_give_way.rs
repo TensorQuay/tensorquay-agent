@@ -18,7 +18,7 @@ use held_desktop::{bridge, desktop, taken_over, until_holder, viewer};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{DEADLINE, Fixture, TestResult};
+use support::{Fixture, TestResult, liveness};
 use tokio_tungstenite::tungstenite::Message;
 use tqa_types::{ConversationId, Event, ServerFrame};
 use uuid::Uuid;
@@ -128,7 +128,7 @@ async fn pin(f: &Fixture, conversation: &ConversationId, pinned: bool) -> TestRe
 
 /// Admission passes until `second` has a sandbox: the idle desktop gave way.
 async fn gives_way(f: &Fixture, second: &ConversationId) -> TestResult {
-    tokio::time::timeout(DEADLINE * 4, async {
+    tokio::time::timeout(support::liveness_times(4), async {
         while f.backend.created(second).is_none() {
             f.gateway.sandboxes().admission_pass_now().await?;
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -568,7 +568,7 @@ async fn gw_i_498_a_desktop_taken_over_is_not_retired_at_its_lifetime_until_hand
             .await?;
         until_holder(&mut page, "none").await?;
         // Busy past the grace, the next check retires it busy and starts its replacement (GW-I-066).
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }
@@ -605,7 +605,7 @@ async fn gw_i_498_a_message_held_by_a_take_over_goes_on_when_handed_back_past_th
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;
         until_holder(&mut page, "none").await?;
-        tokio::time::timeout(DEADLINE * 4, async {
+        tokio::time::timeout(support::liveness_times(4), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -615,7 +615,7 @@ async fn gw_i_498_a_message_held_by_a_take_over_goes_on_when_handed_back_past_th
             |_| "handed back past its lifetime, the Desktop is never retired and the message waits",
         )?;
         // The gateway starts the replacement by itself: nothing here asks for one.
-        tokio::time::timeout(DEADLINE * 4, async {
+        tokio::time::timeout(support::liveness_times(4), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }

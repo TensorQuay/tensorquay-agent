@@ -94,15 +94,19 @@ describe("WEB-U-247 Live and Replay", () => {
     ).toBeVisible();
   });
 
-  it("shows only the replay, with no switch, once the desktop isn't running", async () => {
-    const { ScreenPanel } = await import("./ScreenPanel");
-    render(
-      <ScreenPanel conversationId="task-1" working={false} steps={kept} />,
-    );
-    act(() => socket().shut(4409, "sandbox_not_running"));
-    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
-    expect(screen.getByText("Step 1 of 1 · Clicked “Save”")).toBeVisible();
-  });
+  // WEB-U-713: also when it is stopping, so its last picture stays in view.
+  it.each(["sandbox_not_running", "sandbox_stopping"])(
+    "shows only the replay, with no switch, once the desktop isn't running (%s)",
+    async (reason) => {
+      const { ScreenPanel } = await import("./ScreenPanel");
+      render(
+        <ScreenPanel conversationId="task-1" working={false} steps={kept} />,
+      );
+      act(() => socket().shut(4409, reason));
+      expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+      expect(screen.getByText("Step 1 of 1 · Clicked “Save”")).toBeVisible();
+    },
+  );
 });
 
 // TEST: WEB-U-329

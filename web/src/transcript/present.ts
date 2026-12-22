@@ -67,6 +67,8 @@ export function eventTreatment(type: Event["type"]): Treatment {
     case "route.fallback":
     // WEB-U-093: said once per run as a notice.
     case "decision.fallback":
+    // A connector the agent can't use, said once per run (WEB-U-721); a server in the sandbox shows nothing (ADR-0011).
+    case "mcp.server":
       return "Status"; // copy-lint: not user copy
     case "step.started":
     case "step.completed":
@@ -75,8 +77,6 @@ export function eventTreatment(type: Event["type"]): Treatment {
     case "reasoning.state":
     // What the run loaded into the model context: hidden until the context panel (FR-11).
     case "context.loaded":
-    // An MCP server's state: hidden until there is a server panel (ADR-0011).
-    case "mcp.server":
     // A decision engine's record: hidden until there is a decisions view (ADR-0013).
     case "decision":
     // A desktop action's screenshot record: hidden until the action replay (ADR-0039 slice 5).
@@ -109,6 +109,8 @@ export type WorkItem =
 export type TurnView = {
   /** When its run started; null before it has one (the agent team's lines are placed by it, WEB-U-222). */
   startedAt: string | null;
+  /** When its run ended; null while it goes, and before it starts. */
+  endedAt: string | null;
   id: string;
   prompt: Extract<Item, { kind: "user" }> | null;
   status: RunStatus;
@@ -267,6 +269,7 @@ function presentTurn(
     prompt: turn.prompt,
     status,
     startedAt: run?.startedAt ?? null,
+    endedAt: terminal ? (run?.finishedAt ?? null) : null,
     activities,
     work,
     runKeys: run?.keys ?? [],

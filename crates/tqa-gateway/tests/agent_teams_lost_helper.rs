@@ -39,7 +39,7 @@ async fn notices(f: &support::Fixture, team: Uuid) -> Result<Vec<(String, String
 
 /// Waits until the backend has created more than `before` sandboxes, advancing the frozen clock by `delay` each time.
 async fn created_after(f: &support::Fixture, before: usize, delay: u64) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.creates.load(Ordering::SeqCst) <= before {
             if delay > 0 {
                 f.clock.advance(Duration::from_secs(delay));
@@ -54,7 +54,7 @@ async fn created_after(f: &support::Fixture, before: usize, delay: u64) -> TestR
 
 /// Waits until `id` has no sandbox record.
 async fn retired(f: &support::Fixture, conversation: Uuid) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let records: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM sandbox_instances WHERE conversation_id = $1",
@@ -123,7 +123,7 @@ async fn give_up(
         Then::Retired => retired(f, conversation).await?,
         Then::StartedAgain => created_after(f, created, 0).await?,
     }
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while failed_notices(f, team).await? <= told {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -222,7 +222,7 @@ async fn gw_i_254_a_helper_whose_sandbox_keeps_stopping_is_told_to_the_lead_as_f
         // too), which makes the helper working again; the wake's turn waits for that run's end and then goes out,
         // once.
         let created = f.backend.creates.load(Ordering::SeqCst);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) == created && sandbox_of(f, &id).await.is_err() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
@@ -337,7 +337,7 @@ async fn gw_i_254_a_helper_given_up_twice_counts_both_and_is_started_again(
         assert_eq!(status, 201, "{answer}");
         assert_eq!(wakes_settle(f, &id, 1).await?.len(), 1);
         // The wake's new sandbox: its runtime registers and stores nothing before this sandbox is given up too.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while sandbox_of(f, &id).await.is_err() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }

@@ -10,6 +10,7 @@ const COPY: Readonly<Record<string, MessageKey>> = {
   invitation_closed: "users.invitationClosed",
   invitation_invalid: "join.invalid",
   forbidden: "users.adminsOnly",
+  account_disabled: "users.resetDisabled",
 };
 
 export function accountError(error: Error, t: Translate): string | null {

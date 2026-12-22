@@ -118,6 +118,9 @@ async fn gw_i_535_a_task_made_while_its_workspace_is_deleted_is_refused(
         let delete = support::call(f, Method::DELETE, &path, &cookie, (None::<Value>, None));
         let release = async {
             // The task's request waits too (for the workspace's row, or its insert for the workspace's key).
+            // The delete first: on a busy machine some other statement can wait for a lock for a moment before it, and let
+            // go then, the delete never waits.
+            until_this_waits(&f.pool, SHARES).await?;
             until_another_waits(&f.pool, SHARES).await?;
             held.rollback().await?;
             Ok::<_, Error>(())
@@ -202,6 +205,9 @@ async fn gw_i_536_the_second_of_two_deletes_at_once_finds_the_workspace_gone(
             support::call(f, Method::DELETE, &path, &cookie, (None::<Value>, None)).await
         };
         let release = async {
+            // The delete first: on a busy machine some other statement can wait for a lock for a moment before it, and let
+            // go then, the delete never waits.
+            until_this_waits(&f.pool, SHARES).await?;
             until_another_waits(&f.pool, SHARES).await?;
             held.rollback().await?;
             Ok::<_, Error>(())

@@ -40,7 +40,7 @@ async fn gw_i_074_an_exhausted_network_pool_queues_work_until_a_subnet_is_free(
         // The create finds no subnet: its admission record and token reservation are released and admission tries
         // again (every pass re-admits and releases it, so the store is sampled only for the failure that must not
         // happen), and nothing fails.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }
@@ -73,7 +73,7 @@ async fn gw_i_074_an_exhausted_network_pool_queues_work_until_a_subnet_is_free(
         // happens after the backend's create returns: connecting when the fake backend has the token but the binding is
         // not stored yet answered 401 on a loaded runner (PR #168's CI, 23 Nov 2026). Wait for both.
         let id = uuid::Uuid::parse_str(&conversation.id.to_string())?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let bound: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM runtime_tokens WHERE conversation_id = $1 AND sandbox_id IS NOT NULL",

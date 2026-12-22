@@ -71,7 +71,11 @@ async fn dial(f: &Fixture, conversation: &ConversationId, revision: u16) -> Resu
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
     headers.insert(PROTOCOL_REVISION_HEADER, revision.to_string().parse()?);
-    match tokio::time::timeout(support::DEADLINE, tokio_tungstenite::connect_async(request)).await?
+    match tokio::time::timeout(
+        support::liveness(),
+        tokio_tungstenite::connect_async(request),
+    )
+    .await?
     {
         Ok((socket, response)) => {
             drop(socket);

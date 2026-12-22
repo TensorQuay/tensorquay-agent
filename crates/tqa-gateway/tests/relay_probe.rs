@@ -301,7 +301,7 @@ async fn gw_i_037_a_route_already_being_probed_refuses_a_second_probe(pool: PgPo
             .send();
         let first = tokio::spawn(first);
         // Bounded wait for the model to receive the first request (a real local HTTP hop, no sleep).
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while server.requests().is_empty() {
                 tokio::task::yield_now().await;
             }

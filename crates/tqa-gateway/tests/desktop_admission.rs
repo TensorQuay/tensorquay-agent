@@ -45,7 +45,7 @@ async fn message(f: &Fixture, id: &ConversationId, cookie: &str, key: &str) -> T
 }
 
 async fn until(condition: impl Fn() -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition() {
             tokio::task::yield_now().await;
         }
@@ -123,7 +123,7 @@ async fn gw_i_224_a_waiting_desktop_starts_once_another_desktop_ends(pool: PgPoo
             // The first Desktop idles out: its sandbox ends, and the waiter starts on the next pass.
             let held = Uuid::parse_str(first.id.as_str())?;
             f.clock.freeze();
-            tokio::time::timeout(support::DEADLINE, async {
+            tokio::time::timeout(support::liveness(), async {
                 loop {
                     let live: i64 = sqlx::query_scalar(
                         "SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1",

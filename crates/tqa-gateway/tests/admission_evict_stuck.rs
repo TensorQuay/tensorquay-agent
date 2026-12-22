@@ -110,7 +110,7 @@ async fn gw_i_310_a_failed_eviction_doesnt_stick_the_waiter_starts_and_nothing_i
         message(f, &waiter.id, &cookie).await?;
         // A few seconds of the idle clock at a time, never near the idle window: only evictions and their retries
         // can make room. Before the fix nothing more happened after the two failed destroys.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&waiter.id).is_none() {
                 f.clock.advance(Duration::from_secs(5));
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -123,7 +123,7 @@ async fn gw_i_310_a_failed_eviction_doesnt_stick_the_waiter_starts_and_nothing_i
             "the first victim is gone from the engine"
         );
         // Its row and slot are released once its removal is found complete: no phantom 'destroying' row.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while destroying(f).await.unwrap_or(1) > 0 {
                 f.clock.advance(Duration::from_secs(5));
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -181,7 +181,7 @@ async fn gw_i_310_a_desktop_waiter_reads_waiting_for_a_desktop_through_a_failed_
         desktop(f, &second.id).await?;
         message(f, &second.id, &cookie).await?;
         // The eviction is asked for, and its destroy fails.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) < 1 {
                 f.gateway.sandboxes().admission_pass_now().await?;
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -197,7 +197,7 @@ async fn gw_i_310_a_desktop_waiter_reads_waiting_for_a_desktop_through_a_failed_
             (SandboxState::Queued, Some(QueueReason::DesktopSessions))
         );
         // The failed destroy is retried; the removal is found complete, the desktop released, and the waiter starts.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&second.id).is_none() {
                 f.clock.advance(Duration::from_secs(5));
                 f.gateway.sandboxes().admission_pass_now().await?;

@@ -52,13 +52,35 @@ struct TurnState {
     backoff: Option<Duration>,
     /// Since when the link has been ready without a break; `None` while it isn't.
     ready_since: Option<Instant>,
+    /// Since when it hasn't been, as the passes found it.
+    away_since: Option<Instant>,
     /// When unconfirmed messages were last looked for.
     checked: Option<Instant>,
+    /// A hand-over's outcome whose write failed (a full disk, GW-I-550): its rows and their state, written first on the
+    /// next pass, so they never stay being sent.
+    unrecorded: Option<(Vec<(String, uuid::Uuid)>, &'static str)>,
 }
 
 impl Turns {
     fn lock(&self) -> std::sync::MutexGuard<'_, TurnState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The link has been down for `bound`: longer than any redial, so its runtime takes no turn any more.
+    pub(super) fn link_gone(&self, bound: Duration) -> bool {
+        self.lock()
+            .away_since
+            .is_some_and(|since| since.elapsed() >= bound)
+    }
+
+    /// The next try waits a backoff that doubles up to 4 s.
+    fn back_off(&self) {
+        let mut state = self.lock();
+        let wait = state
+            .backoff
+            .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
+        state.backoff = Some(wait);
+        state.not_before = Some(Instant::now() + wait);
     }
 
     /// No turn in flight: nothing sent that a busy refusal would put back.
@@ -151,14 +173,16 @@ impl SandboxManager {
         true
     }
 
-    /// Puts back what the runtime refused as busy, and what was sent but never taken, to wait again. Each pass does
-    /// this before [`Self::deliver_held`], and also past the sandbox's lifetime, when nothing is delivered: a message
-    /// left as being sent by a gateway that stopped would otherwise hold the retirement forever (GW-I-555).
+    /// Writes a hand-over's outcome that couldn't be written (GW-I-550), then puts back what the runtime refused as
+    /// busy, and what was sent but never taken, to wait again. Each pass does this before [`Self::deliver_held`], and
+    /// also past the sandbox's lifetime, when nothing is delivered: a message left as being sent by a gateway that
+    /// stopped would otherwise hold the retirement forever (GW-I-555).
     pub(super) async fn take_back_held(
         &self,
         id: &ConversationId,
         slot: &Slot,
     ) -> Result<(), GatewayError> {
+        self.record_outcome(slot).await?;
         self.put_back(id, slot).await?;
         self.reclaim(id, slot).await
     }
@@ -459,6 +483,7 @@ impl SandboxManager {
         slot: &Slot,
         lifecycle: i64,
     ) -> Result<(), GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
         let Some((rows, frame)) = self.claim_turn(id).await? else {
             return Ok(());
         };
@@ -472,16 +497,8 @@ impl SandboxManager {
             at: Instant::now(),
             delivery,
         });
-        // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
-        crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame).await;
-        crate::files::changes::before_delivery(&self.services, &self.config, id, &frame).await;
-        // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
-        if let Some(turn) = slot.turns.lock().turn.as_mut() {
-            turn.at = Instant::now();
-        }
         // A channel's wake in this turn is the one its run is charged to (ADR-0014's amendment of 20 Nov 2026, A5):
         // marked before the hand-over, since the run may start before anything after it, and unmarked if it fails.
-        let conversation = crate::conversations::uuid(id)?;
         let wakes = matches!(
             &frame,
             ClientFrame::UserMessage {
@@ -489,33 +506,113 @@ impl SandboxManager {
                 ..
             }
         );
-        if wakes {
-            self.mark_handed(conversation, &keys, true).await?;
-        }
-        let delivered = self.bounded(self.services.links.deliver(id, frame)).await;
-        let status = if delivered.is_ok() {
+        let handed = self
+            .while_sending(&keys, &users, async {
+                // Kept uploads go in before the snapshot, so the run's changes never count them (ADR-0030's amendment).
+                crate::files::kept::before_delivery(&self.services, &self.config, id, &mut frame)
+                    .await;
+                crate::files::changes::before_delivery(&self.services, &self.config, id, &frame)
+                    .await;
+                // Its bound counts from the hand-over: copying kept uploads in and the snapshot take what they take.
+                if let Some(turn) = slot.turns.lock().turn.as_mut() {
+                    turn.at = Instant::now();
+                }
+                if wakes {
+                    self.mark_handed(conversation, &keys, true).await?;
+                }
+                self.bounded(self.services.links.deliver(id, frame)).await
+            })
+            .await;
+        let status = if handed.is_ok() {
             "delivered"
         } else {
             "queued"
         };
-        if delivered.is_err() {
+        // Unmarked (harmless for a wake whose mark failed) before the outcome is written, which happens either way.
+        let mut unmarked = Ok(());
+        if handed.is_err() {
             slot.turns.lock().turn = None;
             self.drop_host_keys(delivery).await;
             if wakes {
-                self.mark_handed(conversation, &keys, false).await?;
+                unmarked = self.mark_handed(conversation, &keys, false).await;
             }
         }
-        self.bounded(async {
-            sqlx::query!("UPDATE idempotency SET execution_status=$3,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", &keys, &users, status)
-                .execute(&self.services.pool).await?;
-            Ok(())
-        }).await?;
-        delivered?;
+        if let Err(error) = self.write_outcome(&keys, &users, status).await {
+            // Kept, and written first on the next pass: never left being sent.
+            let rows = keys.into_iter().zip(users).collect();
+            slot.turns.lock().unrecorded = Some((rows, status));
+            return Err(error);
+        }
+        unmarked?;
+        handed?;
         // Only a turn that waited is news to the clients (an ordinary message to an idle task isn't).
         if rows.iter().any(|row| row.held) {
             let sent = rows.iter().map(|row| row.ordinal.to_string()).collect();
             self.notify_queue(id, Some(sent)).await;
         }
+        Ok(())
+    }
+
+    /// Runs a hand-over's `work`, marking its rows as still being sent every `io_timeout` meanwhile: being sent counts as
+    /// in flight for 3 x `io_timeout` from the last write (`lease::turn_in_flight`), and copying kept uploads in and the
+    /// snapshot have no bound of their own that short. A failed mark is logged; the hand-over goes on.
+    async fn while_sending<T>(
+        &self,
+        keys: &[String],
+        users: &[uuid::Uuid],
+        work: impl std::future::Future<Output = T>,
+    ) -> T {
+        let every = self.config.io_timeout();
+        let marks = async {
+            let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+            loop {
+                ticks.tick().await;
+                self.still_sending(keys, users).await;
+            }
+        };
+        tokio::select! {
+            done = work => done,
+            () = marks => unreachable!("the marks go on until the hand-over ends"),
+        }
+    }
+
+    /// Marks a hand-over's rows as still being sent now; a failure is logged.
+    async fn still_sending(&self, keys: &[String], users: &[uuid::Uuid]) {
+        let marked = self.bounded(async {
+            sqlx::query!("UPDATE idempotency SET updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users)
+                .execute(&self.services.pool).await?;
+            Ok(())
+        }).await;
+        if let Err(error) = marked {
+            tracing::warn!(
+                code = error.code(),
+                "a hand-over in progress wasn't marked as still being sent"
+            );
+        }
+    }
+
+    /// Records a hand-over's outcome on its rows still being sent.
+    async fn write_outcome(
+        &self,
+        keys: &[String],
+        users: &[uuid::Uuid],
+        status: &str,
+    ) -> Result<(), GatewayError> {
+        self.bounded(async {
+            sqlx::query!("UPDATE idempotency SET execution_status=$3,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) AND execution_status='sending'", keys, users, status)
+                .execute(&self.services.pool).await?;
+            Ok(())
+        }).await
+    }
+
+    /// Writes an outcome the last hand-over couldn't; kept until it is written.
+    async fn record_outcome(&self, slot: &Slot) -> Result<(), GatewayError> {
+        let Some((rows, status)) = slot.turns.lock().unrecorded.clone() else {
+            return Ok(());
+        };
+        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = rows.into_iter().unzip();
+        self.write_outcome(&keys, &users, status).await?;
+        slot.turns.lock().unrecorded = None;
         Ok(())
     }
 
@@ -702,9 +799,11 @@ impl SandboxManager {
         Ok(())
     }
 
-    /// Whether messages wait out a busy backoff. The turn in flight is forgotten once a later lifecycle event shows the
-    /// runtime took it, or past the bound; it's kept only so that a busy refusal finds it. A message right after a turn
-    /// isn't held for it: if it comes too early, the runtime refuses it as busy and it is put back.
+    /// Whether messages wait: out a busy backoff, or for the answer to the turn in flight. That turn is forgotten once a
+    /// later lifecycle event shows the runtime took it, or past the bound (3 x `io_timeout`, then `reclaim`'s). Until
+    /// then no other turn goes: a busy refusal names no turn, and the slot keeps one, so a second turn sent before the
+    /// first was answered replaced it, and the refusals put back only the last; the others stayed recorded as sent and
+    /// never reached the task (GW-I-550, found in a real try on 21 Dec 2026).
     fn backing_off(&self, slot: &Slot, latest: Option<&Latest>) -> bool {
         let mut state = slot.turns.lock();
         let now = Instant::now();
@@ -721,28 +820,28 @@ impl SandboxManager {
                 state.turn = None;
             }
         }
-        state.not_before.is_some_and(|until| now < until)
+        state.turn.is_some() || state.not_before.is_some_and(|until| now < until)
     }
 
     /// A busy refusal puts the turn in flight back, to wait for the run's end and a backoff that doubles up to 4 s.
+    /// The refusal and the turn stay in memory until the put-back commits: a write that fails (a full disk, GW-I-550)
+    /// is tried again on the next pass, and the rows are locked and read again each time, so they go back once.
     async fn put_back(&self, id: &ConversationId, slot: &Slot) -> Result<(), GatewayError> {
-        if !slot.busy.swap(false, Ordering::AcqRel) {
+        if !slot.busy.load(Ordering::Acquire) {
             return Ok(());
         }
-        let turn = {
-            let mut state = slot.turns.lock();
-            let wait = state
-                .backoff
-                .map_or(FIRST_BACKOFF, |last| (last * 2).min(MAX_BACKOFF));
-            state.backoff = Some(wait);
-            state.not_before = Some(Instant::now() + wait);
-            state.turn.take()
-        };
-        let Some(turn) = turn else {
+        let rows = slot
+            .turns
+            .lock()
+            .turn
+            .as_ref()
+            .map(|turn| turn.rows.clone());
+        let Some(rows) = rows else {
+            slot.busy.store(false, Ordering::Release);
+            slot.turns.back_off();
             return Ok(());
         };
-        self.drop_host_keys(turn.delivery).await;
-        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = turn.rows.into_iter().unzip();
+        let (keys, users): (Vec<String>, Vec<uuid::Uuid>) = rows.into_iter().unzip();
         let conversation = crate::conversations::uuid(id)?;
         self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
@@ -760,6 +859,13 @@ impl SandboxManager {
             transaction.commit().await?;
             Ok(())
         }).await?;
+        // Put back: only now is the refusal answered and the turn no longer in flight.
+        slot.busy.store(false, Ordering::Release);
+        slot.turns.back_off();
+        let turn = slot.turns.lock().turn.take();
+        if let Some(turn) = turn {
+            self.drop_host_keys(turn.delivery).await;
+        }
         tracing::info!(conversation_id = %id, "the runtime was busy; the messages wait for its run to end");
         self.notify_queue(id, None).await;
         Ok(())
@@ -778,8 +884,10 @@ impl SandboxManager {
             let mut state = slot.turns.lock();
             if !ready {
                 state.ready_since = None;
+                state.away_since.get_or_insert(now);
                 return Ok(());
             }
+            state.away_since = None;
             let since = *state.ready_since.get_or_insert(now);
             let recent = state
                 .checked

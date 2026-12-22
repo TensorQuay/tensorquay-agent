@@ -292,6 +292,46 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
     });
   });
 
+  // WEB-U-678: a command cut off by a lost sandbox ended only when its step was closed, 69 minutes later on a real
+  // task ("sleep 240, Interrupted, 4182.46 s", 19 Dec 2026): an interrupted call has no time, others keep theirs.
+  it("gives an interrupted call no time, and a finished or cancelled one its own", () => {
+    const at = (seconds: number, seq: number, event: Event) => ({
+      ...frame(seq, event),
+      ts: new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString(),
+    });
+    const call = (call_id: string): Event => ({
+      type: "tool.call",
+      name: "shell",
+      call_id,
+      arguments: { command: "sleep 240" },
+    });
+    const state = replay([
+      at(0, 1, { type: "step.started", step: 1 }),
+      at(0, 2, call("cut")),
+      at(0, 3, call("done")),
+      at(0, 4, call("stopped")),
+      at(1, 5, { type: "tool.start", call_id: "cut" }),
+      at(1, 6, { type: "tool.start", call_id: "done" }),
+      at(1, 7, { type: "tool.start", call_id: "stopped" }),
+      at(4, 8, {
+        type: "tool.end",
+        call_id: "done",
+        status: "ok",
+        exit_code: 0,
+      }),
+      at(6, 9, { type: "tool.end", call_id: "stopped", status: "cancelled" }),
+      at(4183, 10, { type: "tool.end", call_id: "cut", status: "interrupted" }),
+    ]);
+    expect(state.items[0]).toMatchObject({
+      kind: "step",
+      tools: {
+        cut: { status: "interrupted", ran: true, durationMs: null },
+        done: { status: "ok", durationMs: 3_000 },
+        stopped: { status: "cancelled", durationMs: 5_000 },
+      },
+    });
+  });
+
   it("keeps three interleaved calls independent, including a call that never ran", () => {
     const events: Event[] = [
       { type: "step.started", step: 1 },

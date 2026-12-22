@@ -30,6 +30,7 @@ import install_files  # noqa: E402
 import install_folder  # noqa: E402
 import install_mark  # noqa: E402
 import install_progress  # noqa: E402
+import install_pull  # noqa: E402
 import install_project  # noqa: E402
 import shell  # noqa: E402
 from install_model import (  # noqa: E402
@@ -185,7 +186,16 @@ def parse(argv):
     add("--keys-readable-by-uid-1000", action="store_true",
         help="go on when rootful Docker hands the installation's keys to this computer's uid 1000, another account")
     add("--upgrade", action="store_true", help=argparse.SUPPRESS)
+    add("--reset-password", metavar="EMAIL",
+        help="print a one-time reset link for that account from the installation (with --install-dir when it isn't "
+             "the default), for an administrator who has forgotten their password; changes nothing else")
     args = parser.parse_args(argv)
+    if args.reset_password is not None:
+        defaults = vars(parser.parse_args([]))
+        others = sorted("--" + name.replace("_", "-") for name, value in vars(args).items()
+                        if name not in ("reset_password", "install_dir") and value != defaults[name])
+        if others:
+            parser.error("--reset-password goes with --install-dir only, not " + ", ".join(others))
     if args.no_workstation and (args.workstation or args.desktop):
         parser.error("--no-workstation can't go with --workstation or --desktop (Desktop includes Workstation)")
     given = server_options(args)
@@ -244,6 +254,9 @@ class HostSystem:
 
     def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
         return install_progress.run_watching(self.repository, args, env=env, timeout=timeout, watch=watch, every=every)
+
+    def run_saying(self, args, *, env=None, timeout=None, said):
+        return install_pull.run_saying(self.repository, args, env=env, timeout=timeout, said=said)
 
     def http(self, method, url, *, body=None, headers=None, timeout=None):
         request = urllib.request.Request(url, data=None if body is None else body.encode(), method=method,
@@ -338,6 +351,14 @@ class Installer:
                 return check(self.io.secret(prompt))
             except Refused as refused:
                 self.io.say(str(refused))
+
+    def new_password(self, prompt):
+        """A password typed unseen, asked twice so a typo can't make an account nobody can sign in to (INST-U-054)."""
+        while True:
+            password = self.secret_answer(prompt, check_password)
+            if self.io.secret("The same password again:") == password:
+                return password
+            self.io.say("The two passwords differ: nothing is kept. Type the password again.")
 
     def starts_said(self):
         """The two starts, as a preview says them."""
@@ -464,10 +485,12 @@ class Installer:
             command.append("--fake-model")
         return command
 
-    def step(self, name, args, timeout, *, pull=False, watch=None):
+    def step(self, name, args, timeout, *, pull=False, watch=None, said=None):
         """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018);
-        `watch` is called every few seconds while it runs."""
+        `watch` is called every few seconds while it runs, `said` with each line it prints."""
         try:
+            if said is not None:
+                return self.system.run_saying(args, env=commands_environment(), timeout=timeout, said=said)
             if watch is not None:
                 return self.system.run_watching(args, env=commands_environment(), timeout=timeout, watch=watch)
             if pull:
@@ -526,6 +549,8 @@ class Installer:
 
     def run(self):
         args = self.args
+        if args.reset_password is not None:
+            return self.reset_link(args.reset_password)
         if args.upgrade:
             raise Refused(UPGRADE)
         said = install_folder.unusable(self.install_dir)
@@ -549,7 +574,8 @@ class Installer:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
         self.io.say("Pulling the release's images (a few minutes)…")
-        exports = self.step("Pulling the images", self.pull_command(), PULL_SECONDS)
+        pull = self.pull_command()
+        exports = self.step("Pulling the images", pull, PULL_SECONDS, said=install_pull.namer(pull, self.io.say))
         images = dict(re.findall(r"^export (TQA_(?:RUNTIME|GATEWAY|WEB)_IMAGE)='([^']+)'$", exports, re.M))
         if len(images) != 3:
             raise StepFailed("Pulling the images failed: deploy/pull-images.sh printed no image lines.")
@@ -557,6 +583,47 @@ class Installer:
         self.io.say("Created {}.".format(self.install_dir))
         self.name_other_workstation()
         return self.start(images)
+
+    def reset_link(self, email):
+        """--reset-password: the gateway's own `reset-link`, run in the installation's gateway container, prints a
+        one-time link for the account (ADR-0043). The link is a credential: it is printed once and goes nowhere else,
+        neither to a file nor to another line, and a failure's report never holds the command's output."""
+        email = email.strip()
+        # The gateway's own rule for an address (one @, both sides set, bounded ASCII), not the installer's stricter
+        # one for a new administrator: an account such as ops@intranet must be reachable here too.
+        if not (3 <= len(email) <= 254 and email.isascii() and re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
+            raise Refused("Give an email address, such as ana@example.org.")
+        if not (self.compose_env.is_file() and (self.install_dir / "gateway.toml").is_file()):
+            raise Refused("No installation in {}: name yours with --install-dir.".format(self.install_dir))
+        for line in self.compose_env.read_text().splitlines():
+            name, _, value = line.partition("=")
+            if name in shell.SECRET_NAMES:
+                self.secrets_env[name] = value
+        command = self.compose("exec", "-T", "gateway", "/tqa-gateway", "reset-link", email, "/etc/tqa/gateway.toml")
+        try:
+            answer = self.system.run(command, env=commands_environment(), capture=True, timeout=120)
+        except subprocess.CalledProcessError as error:
+            said = error.stderr or ""
+            if "no account uses that email" in said:
+                raise Refused("No active account uses {}. Check the address in Settings › People, or ask another "
+                              "administrator.".format(email)) from None
+            if "account_disabled" in said:
+                raise Refused("The account {} is disabled. Another administrator enables it in Settings › People; "
+                              "then run this again.".format(email)) from None
+            if re.search(r'service "?gateway"? is not running', said):
+                raise Refused("The gateway isn't running. Start it with: {}, then run this again.".format(
+                    self.printed("up", "-d", "--no-build", "--wait"))) from None
+            report = text_io.StringIO()
+            shell.command_failure(command, self.secrets_env, error, file=report)
+            raise StepFailed("Making the reset link failed.\n" + report.getvalue().rstrip()) from None
+        # The gateway's tracing writes its own JSON log lines to standard output too: the link is the one line that is
+        # a reset link, and nothing else of the answer is printed.
+        links = [line.strip() for line in answer.splitlines()
+                 if re.fullmatch(r"https?://[^\s{}\"]+/reset/[^\s{}\"]+", line.strip())]
+        if len(links) != 1:
+            raise StepFailed("Making the reset link failed: the gateway printed no reset link.")
+        self.io.say(links[0])
+        return 0
 
     def warn_shared_owner(self, detected):
         """Rootful Docker: the gateway's account inside its container is uid 1000, and the installation's keys are
@@ -633,7 +700,7 @@ class Installer:
                 raise Refused("Can't read {}.".format(args.admin_password_file)) from None
             password = check_password(text.splitlines()[0] if text.splitlines() else "")
         else:
-            password = self.secret_answer("Password (12 characters or more, not shown):", check_password)
+            password = self.new_password("Password (12 characters or more, not shown):")
         self.extra = (password,)
         return email, password
 
@@ -838,15 +905,31 @@ class Installer:
         if status == 200 and failing:
             self.io.say("The gateway reports a problem: {}. Settings › Status says more.".format(", ".join(failing)))
 
+    def probe(self, base, seconds):
+        return self.system.http(
+            "POST", base + "/api/v1/admin/routes/local/probe",
+            headers={"Origin": self.address.origin, "Idempotency-Key": str(uuid.uuid4())}, timeout=seconds)
+
+    def check_test_model(self, base):
+        """The test model's own check (INST-U-055): it has only just started, so a few short tries, and never a reason
+        for the install to wait long or to fail."""
+        for _ in range(3):
+            try:
+                status, answer = self.probe(base, 5)
+            except (OSError, TimeoutError):
+                status, answer = None, None
+            if status == 200 and ((answer or {}).get("probe") or {}).get("state") == "verified":
+                self.io.say("Checking the test model… it works for tasks.")
+                return
+            self.system.sleep(2)
+        self.io.say("Checking the test model… no verdict yet; Settings › Models › Check tries it again.")
+
     def check_route(self, base):
         if self.fake:
-            self.io.say("The test model needs no check.")
-            return
+            return self.check_test_model(base)
         lead = "Checking the model server… "
         try:
-            status, answer = self.system.http(
-                "POST", base + "/api/v1/admin/routes/local/probe",
-                headers={"Origin": self.address.origin, "Idempotency-Key": str(uuid.uuid4())}, timeout=PROBE_SECONDS)
+            status, answer = self.probe(base, PROBE_SECONDS)
         except (OSError, TimeoutError):
             self.io.say(lead + "no verdict within a minute; run Check in Settings › Models.")
             return

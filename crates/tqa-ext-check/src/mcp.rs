@@ -120,7 +120,7 @@ pub async fn check_stdio(
     let started = match StdioServer::start(server, workspace, limits.handshake).await {
         Ok(started) => started,
         Err(failure) => {
-            let (code, message) = start_failure(failure);
+            let (code, message) = start_failure(&failure);
             report.push(Check::new(code, Status::Fail, message));
             return;
         }
@@ -166,7 +166,7 @@ pub async fn check_stdio(
     });
 }
 
-fn start_failure(failure: McpFailure) -> (&'static str, &'static str) {
+fn start_failure(failure: &McpFailure) -> (&'static str, &'static str) {
     match failure {
         McpFailure::HandshakeTimeout => (
             "handshake_timeout",
@@ -178,7 +178,8 @@ fn start_failure(failure: McpFailure) -> (&'static str, &'static str) {
             "transport_unavailable",
             "the transport cannot be served here",
         ),
-        McpFailure::ProtocolError => (
+        // Refused is a connector's, which this checker never contacts.
+        McpFailure::ProtocolError | McpFailure::Refused(_) => (
             "protocol_error",
             "the server broke the protocol: a line over 1 MiB, output that is not JSON-RPC, or an early exit",
         ),

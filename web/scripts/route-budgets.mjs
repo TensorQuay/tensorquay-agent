@@ -36,6 +36,7 @@ export const ROUTES = {
   "/login": "signedOut",
   "/setup": "signedOut",
   "/join/[token]": "signedOut",
+  "/reset/[token]": "signedOut",
   "/_global-error": "signedOut",
   "/_not-found": "signedOut",
   "/": "list",

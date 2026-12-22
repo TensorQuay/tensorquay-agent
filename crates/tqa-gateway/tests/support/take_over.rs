@@ -4,7 +4,7 @@
     dead_code,
     reason = "each of the two test files uses its own share of these"
 )]
-use crate::support::{DEADLINE, Fixture, TestResult, runtime::Runtime};
+use crate::support::{Fixture, TestResult, liveness, runtime::Runtime};
 use futures::{SinkExt as _, StreamExt as _};
 use secrecy::ExposeSecret as _;
 use serde_json::Value;
@@ -54,11 +54,12 @@ pub async fn bridge(f: &Fixture, id: &ConversationId) -> Result<Socket> {
         "authorization",
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
-    Ok(
-        tokio::time::timeout(DEADLINE * 4, tokio_tungstenite::connect_async(request))
-            .await??
-            .0,
+    Ok(tokio::time::timeout(
+        crate::support::liveness_times(4),
+        tokio_tungstenite::connect_async(request),
     )
+    .await??
+    .0)
 }
 
 /// The next frame within `wait`, past pings.
@@ -84,7 +85,7 @@ pub async fn text_within(socket: &mut Socket, wait: Duration) -> Result<Value> {
 
 /// Who holds the screen, by the next control frame.
 pub async fn holder(socket: &mut Socket) -> Result<String> {
-    let value = text_within(socket, DEADLINE).await?;
+    let value = text_within(socket, liveness()).await?;
     assert_eq!(value["type"], "control", "{value}");
     Ok(value["holder"].as_str().ok_or("holder")?.to_owned())
 }

@@ -347,6 +347,41 @@ async fn turn(
     Ok(())
 }
 
+/// The target answers the turn it was handed, as a runtime does: its run starts and ends (events `seq`, `seq + 1`).
+/// The next turn goes only after an answer (GW-I-550).
+async fn ran(
+    f: &Fixture,
+    target: &mut support::runtime::Runtime,
+    (id, seq): (&ConversationId, u64),
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (seq, event) in [
+        (
+            seq,
+            Event::RunStarted {
+                run_id: format!("run-{seq}").parse()?,
+            },
+        ),
+        (
+            seq + 1,
+            Event::RunCompleted {
+                run_id: format!("run-{seq}").parse()?,
+            },
+        ),
+    ] {
+        target
+            .send(&ServerFrame::Event {
+                seq: seq.into(),
+                run_id: None,
+                step: None,
+                ts: "2026-12-13T00:00:00Z".into(),
+                event,
+            })
+            .await?;
+    }
+    f.until_sequence(id, seq + 1).await?;
+    Ok(())
+}
+
 /// The hop the target's next turn carries.
 async fn delivered_hop(
     target: &mut support::runtime::Runtime,
@@ -399,6 +434,7 @@ async fn gw_i_421_hops_and_the_hourly_bound_are_the_gateway_s(pool: PgPool) -> T
             .await?;
             assert_eq!(status, 200, "{answer}");
             assert_eq!(delivered_hop(&mut target).await?, 3);
+            ran(f, &mut target, (&sales.id, 1)).await?;
             // Answering hop 3: the fourth in a row is refused, and nothing is sent.
             turn(f, (&chat.id, 2), Some(from(3))).await?;
             let (status, refused) = as_task(
@@ -428,6 +464,7 @@ async fn gw_i_421_hops_and_the_hourly_bound_are_the_gateway_s(pool: PgPool) -> T
             .await?;
             assert_eq!(status, 200, "{answer}");
             assert_eq!(delivered_hop(&mut target).await?, 1);
+            ran(f, &mut target, (&sales.id, 3)).await?;
             // A retry of a taken call is answered, never counted again; the third new one in the hour is taken.
             let (status, _) = as_task(
                 f,
@@ -446,6 +483,7 @@ async fn gw_i_421_hops_and_the_hourly_bound_are_the_gateway_s(pool: PgPool) -> T
             .await?;
             assert_eq!(status, 200, "{answer}");
             assert_eq!(delivered_hop(&mut target).await?, 1);
+            ran(f, &mut target, (&sales.id, 5)).await?;
             // The fourth in the hour is refused, with when to try again, and isn't marked retryable.
             let response = f
                 .client
@@ -782,7 +820,7 @@ async fn replacement(
     destroys: usize,
     revision: u16,
 ) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == destroys {
         if tokio::time::Instant::now() > deadline {
             return Err("the old sandbox was not replaced".into());

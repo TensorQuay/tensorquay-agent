@@ -203,7 +203,7 @@ describe("WEB-U-087 a web page in the Files panel", () => {
     show("big.html");
     expect(
       await screen.findByText(
-        "This page is too large to preview (2 MB of 2 MB). Download it to open it.",
+        "This page is too large to preview (20 MB of 20 MB). Download it to open it.",
       ),
     ).toBeTruthy();
     expect(screen.queryByTitle("Preview of big.html")).toBeNull();

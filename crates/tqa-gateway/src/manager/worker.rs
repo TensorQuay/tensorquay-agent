@@ -164,8 +164,7 @@ impl SandboxManager {
         handle: &mut tqa_sandbox::SandboxHandle,
         idle: &mut super::idle::Idle,
     ) -> Result<bool, GatewayError> {
-        if slot.switch.swap(false, Ordering::AcqRel) && !self.gives_way_later(id, slot).await? {
-            self.retire_switched(id, slot).await?;
+        if slot.switch.swap(false, Ordering::AcqRel) && self.retire_switched(id, slot).await? {
             return Ok(true);
         }
         if let Some(refused) = super::Refused::take(&slot.refused) {
@@ -212,7 +211,7 @@ impl SandboxManager {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
-            Lifetime::Retire if self.turn_in_flight(id).await? => return Ok(false),
+            Lifetime::Retire if self.stays_for_a_turn(id, slot).await? => return Ok(false),
             // What waits, waits for its replacement (a message sent during a Take over, say), so it never keeps it.
             Lifetime::Retire => {
                 if self.mark_past_lifetime(id, idle).await? {
@@ -226,9 +225,10 @@ impl SandboxManager {
                 }
                 return Ok(false);
             }
+            // Taken over since the pass looked: its person comes first, and the next pass sees it held.
+            Lifetime::RetireBusy if !self.mark_unless_held(id).await? => return Ok(false),
             Lifetime::RetireBusy => {
                 self.lifetime_reached(id, "busy");
-                self.mark_closing(id, None).await?;
                 let end = crate::watchers::SandboxEnd::Lifetime;
                 let watched = self.watched(id, Some(&handle.id), end).await;
                 let retired = self.retire(id, slot, super::Teardown::LifetimeBusy).await;
@@ -254,7 +254,7 @@ impl SandboxManager {
         // idle check counts no idle time while it does. So is a Desktop whose screen a person holds (Take over): its idle
         // time counts from the hand-back (GW-I-498).
         let due = !activity.pinned && !activity.keep_sign_in && idle.expired(activity.timers.idle);
-        if due && self.mark_closing(id, Some(idle)).await? {
+        if due && self.mark_idle(id, idle).await? {
             self.retire(id, slot, super::Teardown::Idle).await?;
             self.after_retirement(id).await?;
             return Ok(true);
@@ -357,6 +357,16 @@ impl SandboxManager {
         .await
     }
 
+    /// Whether a sandbox at its lifetime stays for a turn in flight: not once its link is gone for good, as what it was
+    /// half given then goes to the next sandbox (GW-I-559).
+    async fn stays_for_a_turn(
+        &self,
+        id: &ConversationId,
+        slot: &Slot,
+    ) -> Result<bool, GatewayError> {
+        Ok(!slot.turns.link_gone(self.config.io_timeout() * 3) && self.turn_in_flight(id).await?)
+    }
+
     /// Whether `id` has a turn in flight that its sandbox must stay for (`lease::turn_in_flight`).
     async fn turn_in_flight(&self, id: &ConversationId) -> Result<bool, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
@@ -379,23 +389,47 @@ impl SandboxManager {
     }
 
     /// Retires a sandbox whose conversation switched template. An action accepted meanwhile starts a new
-    /// sandbox, built from the new template, instead of reaching the old one.
+    /// sandbox, built from the new template, instead of reaching the old one. Says whether it was: it may give way
+    /// later ([`Self::gives_way_later`]), and one picked to make room stays when its person pinned it, or kept its
+    /// sign-in, since it was picked (GW-I-556, GW-I-557), and one the gateway closes on its own account stays when a
+    /// person took its screen over since (GW-I-503).
     async fn retire_switched(
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
-    ) -> Result<(), GatewayError> {
-        self.mark_closing(id, None).await?;
-        let why = slot
-            .switch_reason
-            .lock()
-            .map_or(super::Teardown::EnvironmentSwitch, |why| *why);
+    ) -> Result<bool, GatewayError> {
+        if self.gives_way_later(id, slot).await? {
+            return Ok(false);
+        }
+        let reason = || {
+            slot.switch_reason
+                .lock()
+                .map_or(super::Teardown::EnvironmentSwitch, |why| *why)
+        };
+        let closes = match reason() {
+            super::Teardown::Eviction => self.mark_evicted(id).await?,
+            super::Teardown::HandOver => self.mark_handed_over(id).await?,
+            super::Teardown::RuntimeUpdate => self.mark_unless_held(id).await?,
+            _ => {
+                self.mark_closing(id).await?;
+                true
+            }
+        };
+        if !closes {
+            // Admission picks another; this one is no candidate any more, or not while its screen is held.
+            self.admission.release_eviction(id);
+            self.nudge_admission();
+            return Ok(false);
+        }
+        // Read again: its access may have ended meanwhile.
+        let why = reason();
         // Its access ended, even if it is back by now: the run ends for good, and none replaces it.
         if matches!(
             why,
             super::Teardown::WorkspaceAccess | super::Teardown::PersonOff
         ) {
-            return self.end_refused(id, slot, why).await;
+            self.end_refused(id, slot, why).await?;
+            return Ok(true);
         }
         if let Err(error) = self.retire(id, slot, why).await {
             // An evicted sandbox is idle, so its failed destroy is nobody's failure: retried in the background, and
@@ -408,11 +442,12 @@ impl SandboxManager {
                 self.admission.release_eviction(id);
                 self.retire_later(id.clone(), slot.clone(), super::teardown::Then::Idle);
                 self.nudge_admission();
-                return Ok(());
+                return Ok(true);
             }
             return Err(error);
         }
-        self.after_retirement(id).await
+        self.after_retirement(id).await?;
+        Ok(true)
     }
 
     /// Retires a sandbox refused at the link, without a replacement: one whose runtime is below the protocol floor
@@ -424,7 +459,7 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         refused: super::Refused,
     ) -> Result<(), GatewayError> {
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         // A gone engine fails the queued work here, under this notice. Left queued, it was failed again by the
         // admission pass once the sandbox's record had gone, in the error's own words, and on a busy host that second
         // notice could come first (GW-I-123).
@@ -564,7 +599,7 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         cause: &GatewayError,
     ) -> Result<(), GatewayError> {
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         let routes = self.fail_actions(id, cause).await?;
         // Report before cleanup, so a failing cleanup can never hide the failure from the user.
         self.report_failure(id, &routes, cause).await?;

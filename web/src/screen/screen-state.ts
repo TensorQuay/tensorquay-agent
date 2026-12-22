@@ -19,7 +19,8 @@ export type ScreenState =
   | { kind: "control"; ready: boolean; resetOk: boolean; screenAway: boolean }
   /** Another tab holds the screen; `screenAway` while the desktop's screen reconnects under it (GW-I-502). */
   | { kind: "other"; screenAway?: true }
-  | { kind: "notRunning" }
+  /** `stopping`: a Take over was refused, as the gateway is closing the desktop (GW-I-503). */
+  | { kind: "notRunning"; stopping?: true }
   | { kind: "tooMany" }
   | { kind: "unavailable" }
   | { kind: "reconnecting" }
@@ -92,6 +93,8 @@ export function closedState(reason: string): ScreenState {
   switch (reason) {
     case "sandbox_not_running":
       return { kind: "notRunning" };
+    case "sandbox_stopping":
+      return { kind: "notRunning", stopping: true };
     case "screen_viewers":
       return { kind: "tooMany" };
     case "no_desktop":

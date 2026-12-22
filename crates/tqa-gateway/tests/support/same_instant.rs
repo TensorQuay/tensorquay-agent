@@ -4,7 +4,7 @@
     dead_code,
     reason = "the test files that use it each use their own share"
 )]
-use super::support::{DEADLINE, TestResult};
+use super::support::{TestResult, liveness};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -94,7 +94,7 @@ pub async fn until_a_task_waits_for_its_place(pool: &PgPool) -> TestResult {
     .fetch_one(pool)
     .await?
     {
-        if started.elapsed() > DEADLINE {
+        if started.elapsed() > liveness() {
             return Err("no task came to wait for its place".into());
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -140,7 +140,7 @@ async fn waiting(pool: &PgPool) -> Result<i64, sqlx::Error> {
 pub async fn until_waiting(pool: &PgPool, count: i64) -> TestResult {
     let started = Instant::now();
     while waiting(pool).await? < count {
-        if started.elapsed() > DEADLINE {
+        if started.elapsed() > liveness() {
             return Err(format!("{count} statements never came to wait for a lock").into());
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -169,7 +169,7 @@ async fn until_lock_waits(pool: &PgPool, pattern: &str, like: bool) -> TestResul
     .fetch_one(pool)
     .await?
     {
-        if started.elapsed() > DEADLINE {
+        if started.elapsed() > liveness() {
             let which = if like { "like" } else { "other than" };
             return Err(format!("no statement {which} {pattern:?} came to wait for a lock").into());
         }
@@ -211,7 +211,7 @@ pub async fn until_one_waits(pool: &PgPool, patterns: &[&str]) -> TestResult {
     .fetch_one(pool)
     .await?
     {
-        if started.elapsed() > DEADLINE {
+        if started.elapsed() > liveness() {
             return Err(
                 format!("no statement like one of {patterns:?} came to wait for a lock").into(),
             );

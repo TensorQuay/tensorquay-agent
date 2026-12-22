@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { I18nProvider } from "../i18n/I18nProvider";
+import { usePageLive } from "../shell/live";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { wakeUnsent } from "../unsent/boxes";
@@ -14,10 +15,14 @@ export default function Providers({
   const [queryClient] = useState(() => new QueryClient());
   // A text kept for a message box goes after 12 hours, also in a tab left on sign-in.
   useEffect(() => wakeUnsent(), []);
+  // Until the root is live, a hidden mark: a page whose own script never arrived then gets the layout's note, whatever
+  // its controls (WEB-U-643).
+  const { ready, mark } = usePageLive();
 
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>{children}</I18nProvider>
+      {ready ? null : <span hidden {...mark} />}
     </QueryClientProvider>
   );
 }

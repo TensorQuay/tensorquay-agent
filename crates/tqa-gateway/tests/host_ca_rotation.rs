@@ -17,7 +17,7 @@ fn place(f: &Fixture) -> PathBuf {
 
 async fn rotate(f: &Fixture) -> TestResult {
     let now = time::OffsetDateTime::now_utc();
-    tqa_gateway::rotate_host_ca(&place(f), now, false, support::DEADLINE).await?;
+    tqa_gateway::rotate_host_ca(&place(f), now, false, support::liveness()).await?;
     Ok(())
 }
 

@@ -199,12 +199,29 @@ markers, and a run that was parked at the upgrade is ended with `approvals_remov
    supervisor heartbeats do not extend it. A sandbox whose run is active is never idle;
 3. busy but no heartbeat for 3 intervals → mark `dead`, destroy, mark the run `interrupted` (resumable).
 
+**What a sandbox left unfinished** is settled once, in the transaction that removes its record: its removal is confirmed
+by then, so nothing is left that could still take a message. By why the sandbox ended (GW-I-558, GW-I-559):
+- **The work goes on** (idle, lifetime, eviction, hand-over, a changed environment, a runtime update, an administrator's
+  Stop, a failed start): a message it never took waits again and goes to the next sandbox; one it took is in the journal,
+  is not sent again, and the next runtime starts its run from there. A person's Stop goes on too, as long as there is
+  something to stop, and ends a message before it that nobody took.
+  A message is put back once: when the next sandbox goes too without having taken it, it fails and its person is told, so
+  a runtime that takes messages and journals none costs no third sandbox. Known in memory: a restart gives one more try.
+- **Nothing replaces it** (lost too often, refused, over its quota): the message fails, and its person is told; one the
+  runtime took is in the journal and never told as not sent: the sandbox their next message starts answers it.
+- **The work ended** (the task or workspace deleted, access lost, a person switched off, a team stopped): nothing goes on.
+
+A message in the journal waits for a place in the admission's line, in memory: a restart of the gateway in between leaves it
+until its person writes again. No start looks for such messages, which every task ever left unanswered would match.
+
 **Admission: slots from a resource budget.** The gateway takes a configured share of the host (defaults: half the
 memory, cores minus one), divides it by the per-sandbox limits, and gets a number of **slots**. A per-user cap
 applies on top. When a run needs a sandbox and no slot is free, in order:
 1. evict the longest-idle warm sandbox (free, it holds nothing durable);
 2. otherwise queue the run with per-user fairness; the UI shows "waiting for a slot" and the position;
-3. never evict a busy sandbox before its max lifetime, and never evict a pinned one.
+3. never evict a busy sandbox before its max lifetime, and never evict a pinned one. A pin, or a kept desktop
+   sign-in, is read again under the task's lock as an idle or evicted sandbox closes, so one set meanwhile keeps it; so
+   is a pin as a workspace is handed over while its lease runs, and a Take over for every closing of the gateway's own.
 The UI shows slots in use. Diagnostics warn when the budget is smaller than one sandbox.
 
 **The administrator's view (Settings › Operations › Sandboxes; the Sandboxes page design note).** One listing of every
@@ -1115,4 +1132,5 @@ are in release 17.0 (PRD §6).
 | ADR-0040 | The PDF reader (accepted, the Product Owner's decision of 9 Nov 2026; part of 18.0): one crate, `tqa-pdf`, below `tqa-tools`, wrapping the two engines the benchmark chose (oxidize-pdf for the text, hayro for the pictures; pinned exactly), with the caps before parsing (pages, nesting depth, picture size); `read_file` answers a PDF by page with a cursor, and the runner shows a model that sees the pages a result holds, drawn once per run |
 | ADR-0041 | Long-term memory (accepted for phase 1 on 20 Nov 2026; part of 18.2, the Product Owner's decision of 19 Nov): notes as one-fact files (workspace notes in `.memory/`, personal notes stored by the gateway), an index the runtime generates into the pinned instructions slot at every run, task digests without a model call, and history searched with `grep` (phase 2; its scope open for the Product Owner); no new tool or crate |
 | ADR-0042 | A task wakes itself, and tasks message each other (accepted 12 Dec 2026; for 18.5.0, protocol revision 17): `tqa-watch` starts a watcher the runtime keeps running; each line it prints wakes its own task as a turn marked as the watcher's, framed as data, bounded per hour by the gateway; a running watcher keeps its sandbox; the person sees "Watching: N" and stops them; prompt version 17 says so. Task messages by id with attachments follow |
+| ADR-0043 | A forgotten password is reset with a one-time link (proposed 14 Dec 2026, the Product Owner's direction the same day; for 18.6.0): an administrator makes the link in Settings › People, as an invitation is made; an administrator who forgot their own runs `deploy/install.sh --reset-password <email>` on the host; 32 random bytes, only the hash stored, single use, 24 hours, revoked by a newer link; no email |
 | [ADR-0046](adr/ADR-0046-one-command-upgrade.md) | Accepted. Upgrade a single installation from a release checkout, verify its backup and keep the current database when going back. |

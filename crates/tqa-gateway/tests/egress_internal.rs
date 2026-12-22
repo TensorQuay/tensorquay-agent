@@ -86,7 +86,7 @@ async fn connect(proxy: SocketAddr, authority: &str) -> Result<(String, String),
         .write_all(format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n").as_bytes())
         .await?;
     let mut answer = vec![0_u8; 4096];
-    let read = tokio::time::timeout(support::DEADLINE, socket.read(&mut answer)).await??;
+    let read = tokio::time::timeout(support::liveness(), socket.read(&mut answer)).await??;
     let text = String::from_utf8_lossy(&answer[..read]).into_owned();
     let (status, rest) = text.split_once("\r\n").unwrap_or((&text, ""));
     Ok((status.to_owned(), rest.to_owned()))
@@ -172,7 +172,7 @@ async fn sec_051_each_connection_is_judged_on_its_own_whole_answer(pool: PgPool)
             connect(proxy, &target).await?.0,
             "HTTP/1.1 200 Connection Established"
         );
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while accepted.load(Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }

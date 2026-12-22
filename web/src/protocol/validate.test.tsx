@@ -382,6 +382,7 @@ describe("forward-compatible server input", () => {
       disabled: false,
       created_at: conversation.created_at,
       last_active_at: conversation.created_at,
+      reset_pending_until: null,
       avatar_url: "https://example.invalid/a.png",
     };
     expect(parseApi({ items: [account] }, "Accounts").items[0]).toMatchObject({

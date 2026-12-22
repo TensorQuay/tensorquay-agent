@@ -49,6 +49,8 @@ pub(super) enum Full {
     Bridges,
     /// Another viewer holds the screen: that tab is told so (`control` `other`), and keeps its socket.
     Taken,
+    /// The sandbox is being closed: no Take over begins on it (`sandbox_stopping`, GW-I-503).
+    Stopping,
 }
 
 /// One task's screen. `T` is a bridge's socket (generic so the pairing is tested without sockets).
@@ -307,6 +309,9 @@ pub(super) struct Screens<T> {
     /// over is granted not ready, saying a sign-in now may not last, until a reset says the browser is ready. In memory
     /// only; a new sandbox starts its browser afresh.
     not_ready: Mutex<std::collections::HashSet<ConversationId>>,
+    /// Tasks whose sandbox is being closed. Read and set only with `open` locked, so a closing and a Take over never
+    /// both begin (GW-I-503). A task's mark goes with that sandbox, or with a closing that came to nothing.
+    stopping: Mutex<std::collections::HashSet<ConversationId>>,
 }
 
 impl<T> Default for Screens<T> {
@@ -317,6 +322,7 @@ impl<T> Default for Screens<T> {
             due: Mutex::new(std::collections::HashSet::new()),
             released: Mutex::new(std::collections::HashSet::new()),
             not_ready: Mutex::new(std::collections::HashSet::new()),
+            stopping: Mutex::new(std::collections::HashSet::new()),
         }
     }
 }
@@ -370,6 +376,47 @@ impl<T> Screens<T> {
                 tasks.remove(conversation);
             }
         }
+    }
+
+    /// `viewer` takes `conversation`'s screen over, unless its sandbox is being closed (GW-I-503).
+    pub(super) fn take_over(
+        &self,
+        conversation: &ConversationId,
+        viewer: ViewerId,
+        now: Instant,
+    ) -> Option<Result<bool, Full>> {
+        self.with(conversation, |screen| {
+            // One who holds it already, or another tab beside them, is answered as ever.
+            if !screen.taken_over()
+                && self
+                    .stopping
+                    .lock()
+                    .is_ok_and(|tasks| tasks.contains(conversation))
+            {
+                return Err(Full::Stopping);
+            }
+            screen.take_over(viewer, now)
+        })
+    }
+
+    /// `conversation`'s sandbox is about to be closed: from now on no Take over begins on it. `false`, with nothing
+    /// marked, when a person holds its screen and the closing is one they come before (`unless_held`).
+    pub(super) fn begin_closing(&self, conversation: &ConversationId, unless_held: bool) -> bool {
+        let Ok(screens) = self.open.lock() else {
+            return !unless_held;
+        };
+        if unless_held && screens.get(conversation).is_some_and(Screen::taken_over) {
+            return false;
+        }
+        Self::set(&self.stopping, conversation, true);
+        true
+    }
+
+    /// No closing goes on any more: it came to nothing and the sandbox stays, or it is done and the next one is new. A
+    /// Take over may begin again.
+    pub(super) fn closing_over(&self, conversation: &ConversationId) {
+        let _screens = self.open.lock();
+        Self::set(&self.stopping, conversation, false);
     }
 
     /// Whether anyone holds `conversation`'s screen.
@@ -452,6 +499,7 @@ impl<T> Screens<T> {
         Self::set(&self.not_ready, conversation, false);
         // A new sandbox starts empty, but nothing has said so yet: known again at its first reset.
         self.set_released(conversation, false);
+        self.closing_over(conversation);
     }
 
     /// `conversation`'s sandbox is gone: no reset will come from it. This also bounds the due marks, since a task whose
@@ -461,6 +509,7 @@ impl<T> Screens<T> {
         self.set_released(conversation, false);
         // Its browser goes with it; the next sandbox's first reset says how the new one is.
         Self::set(&self.not_ready, conversation, false);
+        self.closing_over(conversation);
     }
 
     fn is_due(&self, conversation: &ConversationId) -> bool {

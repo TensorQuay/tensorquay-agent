@@ -206,3 +206,47 @@ fn gw_u_096_a_title_in_another_writing_system_is_refused() {
         assert_eq!(fits(task, title), fits_task, "{task:?} → {title:?}");
     }
 }
+
+// TEST: TK-U-059
+/// The gateway's own naming call to the installed test model (`tqa-fake-model` with its demo scenario): each task gets
+/// its own words, on every protocol, where every task was named after the script's first line.
+#[tokio::test]
+async fn tk_u_059_the_test_model_names_each_task_by_its_own_words()
+-> Result<(), Box<dyn std::error::Error>> {
+    let demo =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tqa-testkit/scenarios/demo.json");
+    let scenario = tqa_testkit::standalone::Scenario::load(&demo)?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}/v1", listener.local_addr()?);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    tokio::spawn(tqa_testkit::standalone::serve(
+        listener,
+        scenario,
+        cancel.clone(),
+    ));
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let secret = secrecy::SecretString::from("synthetic-fake-model-key");
+    for protocol in ["openai_chat", "openai_responses", "anthropic_messages"] {
+        let registry = tqa_llm::Registry::from_toml(&format!(
+            "[[routes]]\nname='fake'\nprotocol='{protocol}'\nbase_url='{base}'\nmodel='fixture'\n\
+             auth={{kind='bearer'}}\nkey_ref='secrets/local'\nmax_output=4096\nstream_usage=true\n"
+        ))?;
+        let route = registry.get("fake").ok_or("route")?;
+        for (asked, name) in [
+            (
+                "Draft a one-page plan for launching a newsletter",
+                "Draft a one-page plan for launching",
+            ),
+            ("Chart the totals.", "Chart the totals"),
+            // Another writing system, which the instruction names (GW-U-096).
+            ("Нарисуй план кухни", "Нарисуй план кухни"),
+        ] {
+            let asked = request(asked, route);
+            let idle = std::time::Duration::from_secs(10);
+            let answer = super::complete(&client, idle, route, Some(&secret), &asked).await?;
+            assert_eq!(clean(&answer.text).as_deref(), Some(name), "{protocol}");
+        }
+    }
+    cancel.cancel();
+    Ok(())
+}

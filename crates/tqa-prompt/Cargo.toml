@@ -14,10 +14,12 @@ tqa-context = { version = "0.1.0", path = "../tqa-context" }
 thiserror = "~2.0"
 serde_json = "~1.0"
 async-trait = "~0.1"
+time = { version = "~0.3", default-features = false, features = ["std"] }
 tokio = { version = "~1.53", features = ["rt", "macros"] }
 
 [dev-dependencies]
 tempfile = "~3.27"
+time = { version = "~0.3", default-features = false, features = ["std", "macros"] }
 proptest = "~1.11"
 tokio = { version = "~1.53", features = ["rt", "macros", "time"] }
 tokio-util = "~0.7"

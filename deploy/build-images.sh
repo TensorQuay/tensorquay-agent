@@ -48,6 +48,7 @@ echo "export TQA_GATEWAY_IMAGE='tqa-gateway:local'"
 echo "export TQA_WEB_IMAGE='tqa-web:local'"
 if [ "$workstation" = 1 ]; then
   echo "# Workstation is registered as an environment by itself at the gateway's next start (tqa-runtime:workstation)."
+  echo "# An installation that runs already: deploy/README.md, Adding Desktop or Workstation to an installation."
 fi
 if [ "$desktop" = 1 ]; then
   echo "# Desktop is registered the same way (tqa-runtime:desktop)."

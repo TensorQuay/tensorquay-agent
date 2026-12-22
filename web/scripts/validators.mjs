@@ -27,8 +27,8 @@ export const ADMIN = "urn:tqa:admin";
 export const AREAS = [
   { name: "channels", folders: ["src/channels/"] },
   { name: "settings", folders: ["src/settings/", "src/app/(app)/settings/"] },
-  // Sign-in, setup and joining: the conversation page never asks for them.
-  { name: "access", folders: ["src/auth/", "src/join/"] },
+  // Sign-in, setup, joining and a password reset: the conversation page never asks for them.
+  { name: "access", folders: ["src/auth/", "src/join/", "src/reset/"] },
   // An agent team's requests (ADR-0034 S6): its parts load only while teams are on and the task is in a team.
   { name: "teams", folders: ["src/teams/"] },
   // Requests the task page's first load never makes, each in its own module so their validators stay off it

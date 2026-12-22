@@ -117,7 +117,7 @@ async fn gw_i_089_a_run_past_its_quota_and_margin_is_cancelled_and_its_workspace
             })
             .await?;
             let Some(ClientFrame::RunCancel { run_id }) =
-                cancel(&mut runtime, support::DEADLINE).await?
+                cancel(&mut runtime, support::liveness()).await?
             else {
                 return Err("no run.cancel".into());
             };
@@ -199,7 +199,7 @@ async fn gw_i_090_a_runtime_that_does_not_stop_loses_its_sandbox_without_a_repla
             })
             .await?;
             // The runtime receives the cancel and ignores it.
-            assert!(cancel(&mut runtime, support::DEADLINE).await?.is_some());
+            assert!(cancel(&mut runtime, support::liveness()).await?.is_some());
             f.until_released(&id).await?;
             assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 1);
             // No replacement starts, and the workspace is kept.
@@ -222,7 +222,7 @@ async fn gw_i_091_runtime_state_past_its_bound_stops_the_run(pool: PgPool) -> Te
     support::run_configured(pool, None, "[sandbox]\nstate_bytes=16777216\n", async |f| {
         let (_, _, mut runtime, mut stream, _) =
             running(f, |_, state| sparse(&state.join("filler"), 20 * MIB)).await?;
-        assert!(cancel(&mut runtime, support::DEADLINE).await?.is_some());
+        assert!(cancel(&mut runtime, support::liveness()).await?.is_some());
         assert!(!notice(&mut stream, ErrorCode::StateQuota).await?);
         Ok(())
     })
@@ -250,7 +250,7 @@ async fn gw_i_200_a_workspace_is_measured_when_its_run_ends(pool: PgPool) -> Tes
         // The first measurement, due at once when the run starts, finds the workspace empty: "0 B" before the run
         // has written anything (a UI review before 17.0).
         let (id, _, mut runtime, _, workspace) = running(f, |_, _| Ok(())).await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while recorded(f, &id).await?.is_none() {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
@@ -274,7 +274,7 @@ async fn gw_i_200_a_workspace_is_measured_when_its_run_ends(pool: PgPool) -> Tes
             .await?;
         f.until_sequence(&id, 2).await?;
         // Measured when the run ends: the kept, idle environment's workspace shows what it holds.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while recorded(f, &id).await?.unwrap_or_default() < i64::try_from(5 * MIB)? {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }

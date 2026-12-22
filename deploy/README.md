@@ -518,6 +518,25 @@ After commit, verify that `prior` holds the original database. End this installa
 Follow steps 4 and 5 with the reserved `attempt.state` directory for the logs. Check readiness and send a
 message in an existing task. Keep the backup and the earlier database until you have checked your work.
 
+### Adding Desktop or Workstation to an installation
+
+An installation that runs already takes a further environment without being installed again: pull its image, then
+restart the gateway, which registers the environment at its start. Run this from the checkout of the release that is
+installed. The first line names the installation's folder: change it if yours isn't the default one, which
+`deploy/install.sh` printed as "Created …".
+
+```sh
+export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
+deploy/pull-images.sh --desktop
+docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml restart gateway
+```
+
+`--desktop` brings Workstation too; for Workstation alone, give `--workstation`. To build the image instead of pulling
+it, run `deploy/build-images.sh` with the same option. The restart takes some seconds: open pages reconnect by
+themselves, and a task that is working goes on. Then **Desktop** stands in the environment picker of a new task and in
+**Settings › Environments**. The images' tags are the host's: with more than one installation here, read
+[Two or more installations on one host](#two-or-more-installations-on-one-host) first.
+
 ### Two or more installations on one host
 
 Each installation needs its own directory, Compose project, gateway container name, sandbox network, port and
@@ -642,7 +661,9 @@ key. If your hosts run other stacks, give each one its own `[sandbox.network_poo
 
 ### Log level
 
-The gateway logs JSON at `info` (its chattier dependencies only warn). To diagnose, set `TQA_LOG` in `compose.env` to
+The gateway logs JSON at `info` (its chattier dependencies only warn), on standard output; its commands run by hand
+(`check`, `reset-link`, `reset-password`, `rotate-host-ca`) write theirs to standard error, so their output is only
+their answer. To diagnose, set `TQA_LOG` in `compose.env` to
 a `RUST_LOG`-style filter and recreate the gateway, for example `TQA_LOG=info,tqa_gateway::relay=debug` for the model
 relay. Unset or empty keeps the default. An invalid filter, or one over 1024 bytes, stops the gateway at start rather
 than logging at another level. Raise only the part you need, as above: a global `debug` also enables dependency
@@ -799,7 +820,7 @@ database first, with step 1 of [Upgrading to a new release](#upgrading-to-a-new-
 needed again. The dump alone can't bring the installation back: the keys saved in its database are encrypted with
 `install.key`, which step 4 deletes. To be able to come back, also copy install.key, secrets.toml and models.toml from
 the folder, privately; and the dump doesn't hold the workspaces' files: copy storage/ if they matter. What stays: the
-images, which other installations on this host may use (`docker image prune` is your own call), and your backups:
+images, which other installations on this host may use ([Removing the images](#removing-the-images)), and your backups:
 keep them safe, or delete them yourself.
 
 The commands below find everything by Docker's labels, never by its name: an installation made by hand can have
@@ -883,6 +904,29 @@ label, so step 3 finds those sandboxes through it. One exception: beside Docker 
 gateway_address` set, the microVM network is one of your own and carries no label. Remove its sandboxes before step
 3, with `docker ps -aq --filter label=tqa.instance=NETWORK | xargs -r docker rm -f` (`NETWORK` as `[firecracker]
 network` names it); the network stays yours.
+
+### Removing the images
+
+After the last installation on this host is removed, its images still take several GB, and `docker image prune` leaves
+them, because they have names. This removes the images this product pulled or built, by their names, and no other. It
+stops while an installation is still here: Docker itself only keeps an image that a container uses, and an
+environment's image has none between tasks, so removing it would break the next task.
+
+```sh
+(
+  here=$(docker network ls --filter label=tqa.instance --format '{{.Name}}')
+  if [ -n "$here" ]; then
+    echo "An installation is still here ($(echo $here)): its images stay." >&2
+  else
+    docker images --format '{{.Repository}}:{{.Tag}}' \
+      | grep -E '^(ghcr\.io/tensorquay/tensorquay-agent-[a-z-]+|tqa-(runtime|gateway|web|fake-model|vmm)):[^<]' \
+      | xargs -r docker image rm
+  fi
+)
+```
+
+Not removed: environments you built yourself (`tqa-env:…`), and two general images the installation also used, the
+database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
 

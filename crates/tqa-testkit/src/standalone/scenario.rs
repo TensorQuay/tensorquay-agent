@@ -41,6 +41,8 @@ pub(super) struct ServerTraits {
     usage_refusal: ByModel,
     /// Named `decision/v1` engines served at `/engines/<name>` (TK-U-048).
     pub(super) engines: BTreeMap<String, Engine>,
+    /// Whether the gateway's naming call gets the task's own first words instead of the script (TK-U-059).
+    pub(super) names_tasks: bool,
 }
 
 /// How a scenario's decision engine answers (TK-U-048).
@@ -172,6 +174,8 @@ struct Document {
     refuses_stream_options: Vec<String>,
     #[serde(default)]
     decision_engines: BTreeMap<String, EngineInput>,
+    #[serde(default)]
+    names_tasks: bool,
 }
 
 /// A model name's failure as the scenario writes it: exactly one of `status`, `text` and `tool_call`.
@@ -267,7 +271,7 @@ pub(super) enum Answer {
     /// One call of `name` with `{"value": value}`.
     Call { name: &'static str, value: String },
     /// A text answer.
-    Text(&'static str),
+    Text(String),
 }
 
 impl Answer {
@@ -280,7 +284,7 @@ impl Answer {
                 split_into: 1,
                 cut: false,
             },
-            Self::Text(text) => Output::Text { text: text.into() },
+            Self::Text(text) => Output::Text { text },
         };
         Reply {
             events: vec![event],
@@ -406,6 +410,7 @@ impl Document {
             std::mem::take(&mut self.ollama),
             std::mem::take(&mut self.refuses_stream_options),
             std::mem::take(&mut self.decision_engines),
+            self.names_tasks,
         )
     }
 }
@@ -417,6 +422,7 @@ impl ServerTraits {
         ollama: BTreeMap<String, u32>,
         refuses: Vec<String>,
         engines: BTreeMap<String, EngineInput>,
+        names_tasks: bool,
     ) -> io::Result<Self> {
         if ollama.len() > 32
             || unusable_names(ollama.keys())
@@ -436,6 +442,7 @@ impl ServerTraits {
             refuses_stream_options: refuses.into_iter().collect(),
             usage_refusal: usage_refusal(),
             engines: engines_of(engines)?,
+            names_tasks,
         })
     }
 }
@@ -513,8 +520,12 @@ impl Reply {
     fn compile(self, turn: usize) -> io::Result<Response> {
         let mut templated = false;
         for event in &self.events {
-            if let Output::ToolCall { arguments, .. } = event {
-                templated |= has_placeholder(arguments).map_err(invalid)?;
+            match event {
+                Output::ToolCall { arguments, .. } => {
+                    templated |= has_placeholder(arguments).map_err(invalid)?;
+                }
+                Output::Text { text } => templated |= quotes_request(text).map_err(invalid)?,
+                Output::Reasoning { .. } => {}
             }
         }
         let template = templated.then(|| {
@@ -605,7 +616,8 @@ fn compile(
     })
 }
 
-/// A reply with `seq_of` or `task_of` placeholders, compiled per request (TK-U-042, TK-U-055).
+/// A reply with `seq_of` or `task_of` placeholders, or text quoting its request, compiled per request (TK-U-042,
+/// TK-U-055, TK-U-056).
 pub(super) struct Template {
     reply: Reply,
     turn: usize,
@@ -614,7 +626,8 @@ pub(super) struct Template {
 impl Template {
     /// The reply for a request whose body is `body`: each `{"seq_of": {"type": T, "from": F}}` argument becomes the
     /// latest seq the request's history names as `seq="N" type="T" from="F"` (a team read's block, ADR-0034), and each
-    /// `{"task_of": "<title>"}` the id of the latest `list_tasks` line titled exactly that (ADR-0042).
+    /// `{"task_of": "<title>"}` the id of the latest `list_tasks` line titled exactly that (ADR-0042); each
+    /// `{request:<JSON pointer>}` in a text the value at that pointer in `body` (ADR-0047's end-to-end test).
     ///
     /// # Errors
     /// A placeholder the history doesn't answer, named, never a fallback seq; or a reply that won't compile.
@@ -623,12 +636,57 @@ impl Template {
         strings(body, &mut texts);
         let mut reply = self.reply.clone();
         for event in &mut reply.events {
-            if let Output::ToolCall { arguments, .. } = event {
-                fill(arguments, &texts)?;
+            match event {
+                Output::ToolCall { arguments, .. } => fill(arguments, &texts)?,
+                Output::Text { text } => *text = quote_request(text, body),
+                Output::Reasoning { .. } => {}
             }
         }
-        reply.compile(self.turn).map_err(|error| error.to_string())
+        reply
+            .compile_fixed(self.turn)
+            .map_err(|error| error.to_string())
     }
+}
+
+/// The opening of a text's placeholder for a field of its request (TK-U-056).
+const REQUEST_FIELD: &str = "{request:";
+
+/// Whether `text` quotes its request, each placeholder `{request:/<JSON pointer>}`, closed; `Err` naming the rule when
+/// one isn't.
+fn quotes_request(text: &str) -> Result<bool, &'static str> {
+    let shape = "{request:...} takes a JSON pointer that starts with / and is closed by }";
+    let mut rest = text;
+    let mut found = false;
+    while let Some(start) = rest.find(REQUEST_FIELD) {
+        let after = &rest[start + REQUEST_FIELD.len()..];
+        let end = after.find('}').ok_or(shape)?;
+        if !after[..end].starts_with('/') {
+            return Err(shape);
+        }
+        found = true;
+        rest = &after[end + 1..];
+    }
+    Ok(found)
+}
+
+/// `text` with each `{request:<pointer>}` replaced by the value at that pointer in `body`: a string as it is, another
+/// value as JSON, `none` when `body` has none. The placeholders were checked when the scenario loaded.
+fn quote_request(text: &str, body: &Value) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(REQUEST_FIELD) {
+        let after = &rest[start + REQUEST_FIELD.len()..];
+        let Some(end) = after.find('}') else { break };
+        out.push_str(&rest[..start]);
+        match body.pointer(&after[..end]) {
+            Some(Value::String(value)) => out.push_str(value),
+            Some(value) => out.push_str(&value.to_string()),
+            None => out.push_str("none"),
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Every string value in `value`, at any depth.

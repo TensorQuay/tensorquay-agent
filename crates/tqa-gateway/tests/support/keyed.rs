@@ -632,18 +632,15 @@ pub async fn page_until(
     cookie: &str,
     ready: impl Fn(&serde_json::Value) -> bool,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-    tokio::time::timeout(
-        tqa_testkit::deadline::scaled(crate::support::DEADLINE),
-        async {
-            loop {
-                let (status, page) = call(f, Method::GET, path, cookie, (None, None)).await?;
-                assert_eq!(status, 200, "{page}");
-                if ready(&page) {
-                    return Ok(page);
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    tokio::time::timeout(crate::support::liveness(), async {
+        loop {
+            let (status, page) = call(f, Method::GET, path, cookie, (None, None)).await?;
+            assert_eq!(status, 200, "{page}");
+            if ready(&page) {
+                return Ok(page);
             }
-        },
-    )
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
     .await?
 }

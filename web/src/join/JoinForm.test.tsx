@@ -30,13 +30,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-function show(token = "synthetic-invitation-token") {
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+function show(
+  token = "synthetic-invitation-token",
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return render(
+    <QueryClientProvider client={cache}>
       <JoinForm token={token} />
     </QueryClientProvider>,
   );
@@ -104,6 +103,75 @@ describe("WEB-U-023 join", () => {
         password: "synthetic-joining-password",
       }),
     );
+  });
+
+  // WEB-U-679: one look at the link is one lookup, and each counts against the sign-in limit (ten a minute for each
+  // address). A real installation saw two per join (19 Dec 2026): after Join, emptying the cache read the link again.
+  it("looks the link up once, also after joining", async () => {
+    const asked: string[] = [];
+    fetch.mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      asked.push(url);
+      if (url.endsWith("/api/v1/invitations/lookup"))
+        return Promise.resolve(
+          asked.length === 1
+            ? Response.json(invitee)
+            : Response.json(
+                {
+                  error: {
+                    code: "invitation_invalid",
+                    message: "diagnostic",
+                    retryable: false,
+                  },
+                },
+                { status: 400 },
+              ),
+        );
+      return Promise.resolve(
+        Response.json(
+          {
+            id: "0195d8c0-0000-7000-8000-000000000003",
+            email: invitee.email,
+            role: invitee.role,
+            internet: "none",
+            limits: LIMITS,
+            features: { agent_teams: false },
+          },
+          { status: 201 },
+        ),
+      );
+    });
+    // Another person's link, looked up earlier in this tab: theirs never stays into the new session.
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    cache.setQueryData(["invitation", "another-persons-token"], {
+      ...invitee,
+      email: "someone.else@example.invalid",
+    });
+    const page = show(undefined, cache);
+    fireEvent.change(await screen.findByLabelText("Password"), {
+      target: { value: "synthetic-joining-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(
+      asked.filter((url) => url.endsWith("/api/v1/invitations/lookup")),
+    ).toHaveLength(1);
+    expect(
+      cache.getQueryData(["invitation", "another-persons-token"]),
+    ).toBeUndefined();
+    // Once the page has gone, the used link is read anew if opened again.
+    page.unmount();
+    expect(
+      cache.getQueryData(["invitation", "synthetic-invitation-token"]),
+    ).toBeUndefined();
   });
 
   it("shows one plain state for any unusable link", async () => {

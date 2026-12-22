@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { useT } from "../i18n/I18nProvider";
 import { NavigationButton } from "../shell/NavigationButton";
@@ -261,40 +262,91 @@ function useFieldPlace(
 const TITLE_LEAST = 128;
 const STATUS_LEAST = 64;
 
+/** An icon alone, as wide as the Files button (--composer-button-size). */
+const ICON_BUTTON = 36;
+
+/** How much more than its least room the state's whole words need: its mark and the like, then all of its words. */
+function stateBeyondLeast(bar: HTMLElement): number {
+  const status = bar.querySelector<HTMLElement>(".conversation-status");
+  if (!status) return 0;
+  const parts = [...status.children] as HTMLElement[];
+  const gap = parseFloat(getComputedStyle(status).columnGap) || 0;
+  const whole =
+    parts.reduce(
+      (sum, part) =>
+        sum +
+        (part.getAttribute("role") === "group"
+          ? part.scrollWidth
+          : part.offsetWidth),
+      0,
+    ) +
+    gap * Math.max(0, parts.length - 1);
+  return Math.max(0, whole - STATUS_LEAST);
+}
+
 /**
  * Whether the task's pickers must show as their icons (WEB-U-106): only when their names don't fit beside the title's
- * and the status's least room (WEB-U-125). The room the names need is measured while they show, again whenever a
+ * and the status's least room (WEB-U-125). The choice marked data-yield (Thinking) gives way first, alone (WEB-U-705);
+ * all are icons only when that isn't enough. The room the names need is measured while they show, again whenever a
  * name changes, and compared with the bar's width as it changes.
  */
 function useCompactChoices(
   main: RefObject<HTMLDivElement | null>,
   pickers: RefObject<HTMLDivElement | null>,
-): boolean {
-  const [compact, setCompact] = useState(false);
-  // The bar width the names need, on the one row and on a phone's second; absent until measured with the names showing.
-  const needed = useRef<{ one?: number; two?: number }>({});
+): false | "thinking" | "all" {
+  const [compact, setCompact] = useState<false | "thinking" | "all">(false);
+  // Per row (the one row, or a phone's second): the bar width every name needs, and all but the yielding one's; absent
+  // until measured with the names showing.
+  const needed = useRef<{
+    one?: { all: number; first: number };
+    two?: { all: number; first: number };
+  }>({});
   useLayoutEffect(() => {
     const bar = main.current;
     const rest = pickers.current;
     const choices = rest?.querySelector(".header-choices");
     if (!bar || !rest || !choices) return;
+    // From an observer the change is made at once, before the browser paints the new width: rendered later, a phone's
+    // second row showed every name past the screen's edge for a frame (WEB-E2E-192, 22 Dec 2026).
+    let observed = false;
+    const set = (value: false | "thinking" | "all") => {
+      if (observed) flushSync(() => setCompact(value));
+      else setCompact(value);
+    };
+    const fromObserver = () => {
+      observed = true;
+      try {
+        measure();
+      } finally {
+        observed = false;
+      }
+    };
     function measure() {
       if (!bar || !rest) return;
       // A phone's header: the pickers' wrapper steps aside, and the names share the second row with Screen alone.
       const row = getComputedStyle(rest).display === "contents" ? "two" : "one";
       if (needed.current[row] === undefined) {
         // The names must show to be measured; this runs again once they do.
-        if (compact) return setCompact(false);
+        if (compact) return set(false);
         const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
+        const yielding = rest.querySelector<HTMLElement>(
+          "[data-yield] .picker-button",
+        );
         if (row === "two") {
+          // A phone's second row holds the names and Screen alone: Thinking gives way before the model's name, so
+          // the row never wraps into a third at the normal text size (WEB-E2E-192).
           const second = [
             ...rest.querySelectorAll<HTMLElement>(
               ".header-choices, .screen-toggle",
             ),
           ];
-          needed.current.two =
+          const all =
             second.reduce((sum, child) => sum + child.offsetWidth, 0) +
             gap * (second.length - 1);
+          needed.current.two = {
+            all,
+            first: yielding ? all - yielding.offsetWidth + ICON_BUTTON : all,
+          };
         } else {
           const others = [...bar.children].filter(
             (child) =>
@@ -303,36 +355,64 @@ function useCompactChoices(
               !child.classList.contains("conversation-status") &&
               getComputedStyle(child).position !== "absolute",
           ) as HTMLElement[];
-          needed.current.one =
+          const all =
             others.reduce((sum, child) => sum + child.offsetWidth, 0) +
             TITLE_LEAST +
             STATUS_LEAST +
             gap * (others.length + 1);
+          // The yielding choice keeps its name only beside the whole title: it gives way before the title is cut.
+          const title = bar.querySelector("h1")?.scrollWidth ?? 0;
+          needed.current.one = {
+            all: yielding ? all + Math.max(0, title - TITLE_LEAST) : all,
+            first: yielding ? all - yielding.offsetWidth + ICON_BUTTON : all,
+          };
         }
       }
-      setCompact(bar.clientWidth < (needed.current[row] ?? 0));
+      const room = needed.current[row];
+      if (!room) return;
+      // On one row, beside Thinking, the names give way before the state is cut (WEB-E2E-192 at 768 px: a running
+      // or waiting state in Tamil was cut). Read at each measure: the state's words change during a run.
+      const state =
+        row === "one" && room.all !== room.first ? stateBeyondLeast(bar) : 0;
+      const width = bar.clientWidth;
+      set(
+        width >= room.all + state
+          ? false
+          : width >= room.first + state
+            ? "thinking"
+            : "all",
+      );
     }
     measure();
     const sizes =
-      typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(fromObserver)
+        : null;
     sizes?.observe(bar);
-    // A name changed (another model chosen): measure again with the names showing.
+    // A name changed (another model chosen), or the title (its automatic one arrives after the first run, WEB-E2E-224):
+    // measure again with the names showing.
     const names =
       typeof MutationObserver === "function"
         ? new MutationObserver(() => {
             needed.current = {};
-            if (compact) setCompact(false);
-            else measure();
+            fromObserver();
           })
         : null;
-    names?.observe(choices, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
+    const watched = { subtree: true, childList: true, characterData: true };
+    names?.observe(choices, watched);
+    const title = bar.querySelector(".conversation-title");
+    if (title) names?.observe(title, watched);
+    // The state's words: measured again, the names' room kept.
+    const state =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(fromObserver)
+        : null;
+    const status = bar.querySelector(".conversation-status");
+    if (status) state?.observe(status, watched);
     return () => {
       sizes?.disconnect();
       names?.disconnect();
+      state?.disconnect();
     };
   }, [main, pickers, compact]);
   return compact;

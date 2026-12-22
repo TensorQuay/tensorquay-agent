@@ -12,7 +12,7 @@ use futures::SinkExt;
 use held_desktop::{desktop, taken_over, until_holder};
 use sqlx::PgPool;
 use std::{sync::atomic::Ordering, time::Duration};
-use support::{DEADLINE, Fixture, TestResult};
+use support::{Fixture, TestResult, liveness};
 use tokio_tungstenite::tungstenite::Message;
 use tqa_sandbox::SandboxBackend;
 use tqa_types::{ConversationId, Event, ServerFrame};
@@ -66,7 +66,7 @@ fn destroyed(f: &Fixture) -> usize {
 
 /// Waits for the retirement itself: a retired sandbox's worker stops reading the clock.
 async fn retired(f: &Fixture, when: &str) -> TestResult {
-    retired_within(f, Duration::from_secs(10), when).await
+    retired_within(f, liveness(), when).await
 }
 
 async fn retired_within(f: &Fixture, bound: Duration, when: &str) -> TestResult {
@@ -162,7 +162,7 @@ async fn gw_i_520_an_idle_sandbox_past_its_lifetime_goes_at_the_start(pool: PgPo
             )
             .await?;
         assert_eq!(sent.status(), 202, "{}", sent.text().await?);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -219,7 +219,7 @@ async fn gw_i_522_a_busy_sandbox_past_its_lifetime_gets_the_whole_grace_from_the
         assert_eq!(destroyed(f), 0, "a busy sandbox gets the whole grace");
         f.clock.advance(Duration::from_secs(1));
         retired(f, "past the grace").await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -252,7 +252,7 @@ async fn gw_i_526_a_replacement_s_lifetime_counts_from_the_replacement(pool: PgP
         drop(runtime);
         f.forget_runtime(&task.id)?;
         f.clock.advance(Duration::from_secs(1));
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -370,6 +370,7 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
         let runtime = f.runtime(&task).await?;
         passes(f).await?;
         drop(runtime);
+        f.until_unlinked(&task.id).await?;
         post(f, &cookie, &task.id, "Are you there?").await?;
         started_ago(f, &task.id, 120).await?;
         f.restart_keeping_clock().await?;
@@ -379,7 +380,7 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
             assert_eq!(handed, None, "the old sandbox was given new work");
         }
         retired(f, "after a start that found it two hours old").await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -414,6 +415,7 @@ async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
         let runtime = f.runtime(&task).await?;
         passes(f).await?;
         drop(runtime);
+        f.until_unlinked(&task.id).await?;
         post(f, &cookie, &task.id, "Are you there?").await?;
         // As the stopped gateway left it: it had begun to hand the message over.
         let sending = sqlx::query(
@@ -433,11 +435,11 @@ async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
         }
         retired_within(
             f,
-            SHORT_IO * 3 + DEADLINE,
+            SHORT_IO * 3 + liveness(),
             "with a message being sent at the start that found it two hours old",
         )
         .await?;
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -584,7 +586,7 @@ async fn gw_i_528_one_lost_while_it_waits_gives_up_its_turn(pool: PgPool) -> Tes
         f.backend.lose(&lost).await?;
         links.remove(1);
         f.forget_runtime(&tasks[1].id)?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) == creates {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -640,7 +642,7 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
             .await?;
         until_holder(&mut page, "none").await?;
         // Both notices are stored before the stop, which would end a write still going.
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM screen_notices")
                 .fetch_one(&f.pool)
                 .await?
@@ -660,7 +662,7 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
         let before = f.backend.destroys.load(Ordering::SeqCst);
         f.restart_keeping_clock().await?;
         let _links = (f.runtime(&held).await?, f.runtime(&back).await);
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == before {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -685,7 +687,7 @@ async fn gw_i_524_a_desktop_held_past_its_lifetime_outlives_a_restart(pool: PgPo
         page.send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;
         until_holder(&mut page, "none").await?;
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while f
                 .backend
                 .list_conversations()
@@ -727,7 +729,7 @@ async fn gw_i_543_a_desktop_held_at_a_stop_keeps_its_new_start_across_a_second_r
             desktop(f, &task.id).await?;
             let link = f.runtime(&task).await?;
             let held = taken_over(f, &task.id, &cookie).await?;
-            tokio::time::timeout(DEADLINE, async {
+            tokio::time::timeout(liveness(), async {
                 while sqlx::query_scalar::<_, i64>(
                     "SELECT count(*) FROM screen_notices WHERE kind = 'screen.taken_over'",
                 )
@@ -774,7 +776,7 @@ async fn gw_i_543_a_desktop_held_at_a_stop_keeps_its_new_start_across_a_second_r
                 "gone before a lifetime from the first restart"
             );
             f.clock.advance(minutes(6));
-            tokio::time::timeout(DEADLINE * 2, async {
+            tokio::time::timeout(support::liveness_times(2), async {
                 while runs(f, &task.id).await.unwrap_or(true) {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }

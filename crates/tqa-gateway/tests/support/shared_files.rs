@@ -4,7 +4,7 @@
     dead_code,
     reason = "each of the two test files uses its own share of these"
 )]
-use crate::support::{self, DEADLINE, Fixture, TestResult, runtime::Runtime};
+use crate::support::{self, Fixture, TestResult, liveness, runtime::Runtime};
 use reqwest::Method;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::{Value, json};
@@ -276,7 +276,7 @@ pub async fn passes(f: &Fixture) -> TestResult {
 pub async fn gets_sandbox(f: &Fixture, id: &ConversationId) -> Result<bool> {
     let started = Instant::now();
     while !has_sandbox(f, id).await? {
-        if started.elapsed() >= DEADLINE {
+        if started.elapsed() >= liveness() {
             return Ok(false);
         }
         f.gateway.sandboxes().admission_pass_now().await?;

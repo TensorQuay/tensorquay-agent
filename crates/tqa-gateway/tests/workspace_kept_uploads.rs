@@ -117,7 +117,7 @@ async fn busy_place(f: &Fixture) -> Result<Runtime> {
 
 /// Waits (bounded) for the gateway to start the sandbox of `id`, and connects its runtime.
 async fn started_runtime(f: &Fixture, id: &ConversationId) -> Result<Runtime> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.token(id).is_none() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
@@ -318,6 +318,7 @@ async fn gw_i_410_kept_uploads_go_in_before_the_message_under_the_name_stored(
             ]
         );
         assert_eq!(attachments(&first.message), ["uploads/data-2.csv"]);
+        runtime.answer(f, &id, first.message.clone()).await?;
         assert!(kept(f, workspace)?.is_empty(), "nothing stays kept once stored");
         // That message carried the person's upload. A later one naming `data.csv` means the file under that name now
         // (picked from the files, which show both): checked, and delivered, as named.
@@ -414,6 +415,7 @@ async fn gw_i_410_a_files_read_copies_kept_uploads_in_first(pool: PgPool) -> Tes
             assert_eq!(sent?, 202);
             let sent = delivery(&mut runtime, &[], &BTreeMap::new(), &files).await?;
             assert_eq!(attachments(&sent.message), [delivered]);
+            runtime.answer(f, &id, sent.message.clone()).await?;
         }
         Ok(())
     })

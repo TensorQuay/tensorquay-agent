@@ -34,7 +34,7 @@ COMMAND_LIMIT = 100 * 1024
 # reaches for the witness, so the site policy's refusal is witnessed as the report's is.
 SITES, SITE_FILES = "site", Path(__file__).resolve().parent / "sites"
 # Files over each preview limit, written in the sandbox (not embedded): HTML 2 MiB, PDF 20 MiB, sheets 10 MiB.
-LARGE = {"big.html": 3 * 1024 * 1024, "big.pdf": 21 * 1024 * 1024, "big.xlsx": 11 * 1024 * 1024}
+LARGE = {"big.html": 21 * 1024 * 1024, "big.pdf": 21 * 1024 * 1024, "big.xlsx": 11 * 1024 * 1024}
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

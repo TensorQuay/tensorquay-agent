@@ -76,6 +76,14 @@
     "picker.modelUnavailable": "Model unavailable",
     "picker.loadingModels": "Loading models…",
     "picker.environment": "Environment",
+    "picker.thinking": "Thinking",
+    "picker.thinkingDefault": "{level} (default)",
+    "thinking.level": "{level, select, minimal {Minimal} low {Low} medium {Medium} high {High} xhigh {Extra high} max {Maximum} other {{level}}}",
+    "controls.thinkingBlocked": "{reason, select, queued {Wait for a free slot} creating {Wait for the environment to start} other {Stop the current run}} before changing how much the agent thinks.",
+    "controls.thinkingRunActive": "Stop the current run before changing how much the agent thinks.",
+    "controls.thinkingNotAllowed": "This model doesn't offer that level any more. Choose another.",
+    "controls.profileSetsThinking": "This task's agent profile sets how much it thinks.",
+    "controls.thinkingReset": "Thinking is back to {level}, the default for {model}.",
     "title.label": "Task title",
     "panel.failed": "This panel could not be displayed.",
     "skeleton.loading": "Loading",
@@ -344,6 +352,9 @@
     "picker.cpus": "{cpus, plural, one {# CPU} other {# CPUs}}",
     "tool.aHelper": "a helper",
     "workspaces.helperCopyName": "{name} (helper copy)",
-    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again when you send a message."
+    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again when you send a message.",
+    "page.notLive": "This page didn't finish loading.",
+    "page.notLiveReload": "Reload the page.",
+    "page.notLiveNewTab": "If it still doesn't load, close this tab and open the address again."
   }
 }

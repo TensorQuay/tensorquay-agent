@@ -27,6 +27,8 @@ pub const HANDSHAKE: Duration = Duration::from_secs(10);
 #[derive(Clone, Debug)]
 pub struct Seen {
     pub method: String,
+    /// The connector's address at the proxy, `/mcp/<name>`.
+    pub path: String,
     pub headers: BTreeMap<String, String>,
     pub body: Value,
 }
@@ -125,7 +127,9 @@ pub async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Seen> {
     };
     let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
     let mut lines = head.lines();
-    let method = lines.next()?.split_whitespace().next()?.to_owned();
+    let mut first = lines.next()?.split_whitespace();
+    let method = first.next()?.to_owned();
+    let path = first.next()?.to_owned();
     let headers: BTreeMap<String, String> = lines
         .filter_map(|line| line.split_once(": "))
         .map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned()))
@@ -144,6 +148,7 @@ pub async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Seen> {
     let body = serde_json::from_slice(&buffer[header_end..]).unwrap_or(Value::Null);
     Some(Seen {
         method,
+        path,
         headers,
         body,
     })

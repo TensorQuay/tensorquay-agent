@@ -726,7 +726,8 @@ task's own sandbox (T13), which the sandbox and the allow-list bound as they bou
     session or with a wrong `Origin` is refused before the upgrade with plain HTTP `401` or `403`, which the page
     never words. Any other refusal accepts the upgrade and closes at once, before any screen data, with an
     application close code and the error code as the close reason: `4403 forbidden`, `4404 not_found`, and `4409`
-    with `no_desktop`, `screen_viewers` or `sandbox_not_running`. `sandbox_not_running` means the runtime's link is
+    with `no_desktop`, `screen_viewers`, `sandbox_not_running` or `sandbox_stopping` (a Take over asked while the
+    sandbox closes; amended 22 Dec 2026, ADR-0016, GW-I-503). `sandbox_not_running` means the runtime's link is
     down, also when an open viewer's sandbox stops (the page waits for the next run). A bridge that drops, or doesn't
     come within 35 s, while the link is up closes `4409 screen_unavailable`, which the page retries with backoff. A
     close with any other code, 1006 included, is a dropped connection, which the page retries. (Amended in slice 5.)

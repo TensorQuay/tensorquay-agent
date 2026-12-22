@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Locator, Page } from "@playwright/test";
 
 import { capture } from "./evidence";
@@ -126,4 +128,58 @@ for (const [width, height] of [
     // The task stays usable: the strip opens.
     await strip.getByRole("button").last().click();
     await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+// The line a model switch earns stays until it is closed, so it stands in that row too: over the strip it hid the same
+// buttons.
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`WEB-E2E-208 a level that went back is said in that row, and the row goes with it ${width}`, async ({
+    page,
+    request,
+  }) => {
+    await resetFront(request, ["agent-teams", "thinking-levels"]);
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    const task = await lead(page);
+    // The seeded lead's own model isn't among this scenario's; one that offers levels is, with one chosen.
+    const set = await page.request.patch(
+      `/api/v1/conversations${task.slice(2)}`,
+      {
+        headers: { "Idempotency-Key": randomUUID() },
+        data: { route: "gpt", reasoning_level: "high" },
+      },
+    );
+    expect(set.status()).toBe(200);
+    await page.goto(task);
+    const header = page.getByRole("region", { name: "Task header" });
+    const pick = async (picker: RegExp, option: RegExp) => {
+      await header.getByRole("button", { name: picker }).click();
+      await page.getByRole("menuitemradio", { name: option }).click();
+    };
+    const strip = page.getByRole("region", { name: "Helpers" });
+    await expect(strip).toBeVisible();
+    await expect(
+      header.getByRole("button", { name: "Thinking: High" }),
+    ).toBeVisible();
+    const before = await strip.boundingBox();
+    await pick(/^Model: /, /^Small/);
+    const line = page.getByText(
+      "Thinking is back to Low, the default for Small.",
+    );
+    await expect(line).toBeVisible();
+    await capture(page, `level-back-${width}`);
+    const close = page.getByRole("button", { name: "Close", exact: true });
+    for (const target of [
+      line,
+      close,
+      ...(await strip.getByRole("button").all()),
+    ])
+      expect.soft(await reachable(target), await target.innerText()).toBe(true);
+    await close.click();
+    await expect(line).toHaveCount(0);
+    await expect(page.locator(".choices-row")).toBeHidden();
+    expect((await strip.boundingBox())?.y).toBe(before?.y);
   });

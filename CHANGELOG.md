@@ -5,6 +5,46 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **You choose how much the agent thinks, per task (ADR-0047; GW-U-300 to GW-U-302, GW-I-560 to GW-I-566, WEB-U-700 to
+  WEB-U-706, WEB-U-708, WEB-E2E-220 to WEB-E2E-224, TK-U-056).** A model route could take a reasoning level, but every task on it
+  got the administrator's default, and nobody could ask for a quicker or a more careful answer. Now a task has a
+  **Thinking** choice beside **Model** and **Environment**, listing the levels its model allows, with the default
+  marked; a model without levels shows none. The choice is kept with the task and changes between runs, like the model.
+  Changing the model keeps the level when the new model has it, and otherwise goes back to its default and says so. An
+  agent profile can set the level. Administrators still decide which levels each model allows, and the usage pages show
+  the reasoning tokens a higher level costs. Existing tasks keep their model's default until someone chooses.
+
+- **An administrator can give someone who forgot their password a one-time reset link (ADR-0043; GW-I-431 to GW-I-434,
+  GW-I-440 to GW-I-442, WEB-U-574, WEB-U-575, WEB-U-593, WEB-E2E-166, INST-U-006).** Until now a forgotten password
+  could only be reset on the host, and whoever helped chose the new password. Now an administrator makes a link for
+  the person's account, which works once, for 24 hours by default (`[limits] reset_hours`), and is cancelled by a
+  newer one, by Revoke, by disabling the account or when the password is changed another way. The links an
+  administrator made also end when they are disabled or made a member (GW-I-464). The person opens it and chooses
+  their own password; their sessions end everywhere, their API tokens keep working, and the change is in the audit
+  with the administrator's name, never the link or a password. An administrator who has forgotten their own password
+  runs `deploy/install.sh --reset-password <email>` on the host to get one (it runs the gateway's new `tqa-gateway
+  reset-link <email>` in the installation). In the web, Settings › People has **Reset password…** in each other
+  enabled person's row menu; the link is shown once and the row says when it expires, with Revoke. The link opens a
+  page where the person sets the password twice and then signs in. The sign-in page says to ask an administrator for a
+  link, and since nothing is emailed, the person's account page says who made the link and when, until they dismiss
+  it. Its Password section keeps saying who last reset the password and when, which can't be dismissed, so whoever
+  used a link can't hide it.
+
+- **You can change your own password on your account page (GW-I-124, WEB-U-583 to WEB-U-585, WEB-E2E-168).** The
+  gateway has accepted a change of a person's own password since GW-I-124, but the web had no form for it, so a person
+  who knew their password still needed someone else to change it. Settings › Account now has a Password section: the
+  current password, then the new one twice, with the same rules and checklist as choosing a password. A wrong current
+  password, a weak new one or the same one again is said under its field, too many attempts says when to try again,
+  and a change says that every other session ended; this one stays signed in, and API tokens keep working.
+
+- **A task's page shows when (WEB-U-651 to WEB-U-654, WEB-E2E-200, WEB-E2E-201).** Nothing on the page said when you
+  asked or when the agent answered. Now each message has the time the agent got it under it, and each answer ends with
+  when and how: "Answered 10:47", "Stopped 10:45" or "Failed 10:45". Today shows the time alone, another day adds the
+  day, another year the year, in your own time zone, order and clock. The whole moment, with the weekday and the time
+  zone, shows on hover and on the keyboard's focus, and is what a screen reader reads.
+
 ### Changed
 
 - **Messages waiting for the agent are one block, with one Stop and send now (WEB-U-645 to WEB-U-650, WEB-U-563,
@@ -21,6 +61,47 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A message sent while the database's disk fills goes out once it can write again (GW-I-550).** When a write
+  about a message's turn failed, for example on a full disk, the message could stay "being sent" for good: listed as
+  sent, it never reached the task, and the task's sandbox counted as busy, past its lifetime and across a restart, so
+  the workspace's other tasks waited too. The message now goes out once the database can write again, as long as the
+  gateway isn't restarted before then; and a turn whose outcome was lost keeps its sandbox for three `io_timeout`s at
+  most. Messages sent one after another before the agent answered the first are no longer lost: each waits for that
+  answer, then they go together.
+
+- **Opening an invitation link looks it up once (WEB-U-679).** After Join, the page read the used link a second
+  time, and each lookup counts against the sign-in limit of ten a minute for each address.
+
+- **An interrupted command no longer shows a wrong time (WEB-U-678).** A command cut off when its sandbox was
+  lost showed the time until its step was closed, such as "sleep 240, Interrupted, 4182.46 s" after a 69-minute gap. An
+  interrupted command now shows no time; finished and cancelled ones keep theirs.
+
+- **When the model provider refuses a task, the page says why (LLM-U-059, CORE-U-052, WEB-U-722).** A refusal that came
+  inside the provider's answer read "The model provider refused the request. Try again in a moment", with the code
+  "protocol" and none of the provider's words. Each new message sends the same conversation, so it was refused again.
+  The page now shows what the provider said, and advises another model.
+
+- **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
+  built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
+  set `preview_html_bytes` itself keeps its number.
+
+- **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, SBX-C-027, SBX-F-047).** When a
+  running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
+  error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
+  now counts as lost: it is removed, its task gets a new one with its files, and an open run goes on. A running
+  gateway replaces it too. An engine that doesn't answer still ends the start, as before.
+
+- **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
+  WEB-U-721).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
+  simply lacked its tools and nobody said why. It could look for another way in, or keep its own file instead. It is now
+  told which connector is out and why, and says so; the task's page says it too, with a link to Keys when your key is
+  what is missing. Add the key and write again: it counts in the same task.
+
+- **A tool without arguments no longer stops a local model (LLM-U-058, TOOL-U-172).** With some model servers an agent that
+  called such a tool, for example a connector's "who am I", sat at "Thinking…" for minutes, or was refused again and
+  again for an argument it had made up, and its run failed. Such a tool is now sent in the way these servers can take, and
+  a made-up argument is ignored.
+
 - **A list that a short network cut left unread comes by itself (WEB-U-711, WEB-U-712, WEB-E2E-207, WEB-E2E-208).**
   When one request was cut, as when a laptop changes its Wi-Fi, its list went on saying "The server could not be
   reached. Please try again." until you pressed Try again, though the server answered everything else. Such a list is
@@ -28,10 +109,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   also lay on top of the helpers' strip, so **All helpers** couldn't be pressed; it now has a row of its own under the
   header.
 
+- **A page whose files didn't all arrive says so, with a reload (WEB-U-643, WEB-E2E-195).** When one of a page's
+  files didn't arrive while it loaded, for example when the connection dropped for a moment, its button could stay
+  greyed out without saying why: Sign in on the sign-in page, Create administrator on the setup page. Now, after 10
+  seconds, the page says "This page didn't finish loading." in your language, with a link that reloads it, and that
+  if it still doesn't load you should close the tab and open the address again, as Safari can keep a lost file for
+  the tab. The note goes away if the page finishes loading after all.
+
 - **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
   2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
   2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's
   tools, and nothing on the page said why. Now the server's answer decides the version for the rest of the session.
+
 - **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
   With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
   person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting
@@ -54,6 +143,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   message was refused, its text replaced yours. Now the box keeps your text and files whatever happens to that message:
   it leaves the bar once it is sent or held for a running run, and if it is refused it stays in the bar and the page
   says why.
+
 - **The keyboard's focus no longer falls to the page when a waiting message, a file or a chip goes (WEB-U-586 to
   WEB-U-592, WEB-U-594, WEB-U-596 to WEB-U-601).** A waiting message's **Cancel**, or a dropped one's **Send again** or
   **Dismiss**, pressed from the keyboard, took its row away and the focus with it, as did the **Send again** or
@@ -72,22 +162,44 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   first button, so it removes one thing and never sends a draft. A focus you moved elsewhere stays there, and on a touch
   screen the box isn't focused, so its keyboard doesn't open. New task's workspace and profile keep their focus while
   the first message is sent, as before; a test now holds them to it.
+
 - **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
   brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
   started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was
   left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
   the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
   start, as before; a restart of the gateway while the copy is made ends the same way.
+
+- **A desktop you take over is never closed under you (GW-I-503, WEB-U-713).** When you pressed **Take over** just as the
+  gateway was closing the desktop, because it had been idle, had reached its longest running time, or was to make room
+  for another task, it closed all the same. It now stays, and the other task waits until you hand it back. A desktop that
+  was already stopping could also be taken over for its last moments; the page now says that it is stopping.
+
+- **Keep environment on holds when it is set at the last moment (GW-I-556, GW-I-557).** When you switched it on just as
+  the task's idle sandbox was being closed, or was about to give its place or its workspace to a waiting task, the
+  sandbox still ended while the switch showed as on. It is now checked once more at the moment the sandbox closes, and
+  so is **Keep the sign-in for this task** on a desktop.
+
+- **A message caught half sent when a sandbox ends is no longer lost (GW-I-558, GW-I-559).** When a task's sandbox ended
+  for good while the gateway was handing it a message, after a restart, a lost connection or its longest running time,
+  the message showed as sent and nobody ever answered it. The task's next sandbox now gets it, and never twice when the
+  first had already taken it. If the sandbox stopped too often to be replaced, or was refused, or its next sandbox ended
+  without taking the message either, the message says that it wasn't sent. A **Stop** caught the same way reaches the
+  next sandbox, so a run you stopped doesn't go on there, and a message you stopped before anyone took it is not
+  answered later.
+
 - **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
   (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
   its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now
   the message goes back to waiting, after three times `[limits] io_timeout` (30 s by default), and the sandbox's
   replacement gets it.
+
 - **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
   naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
   "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
   while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
   first, so the message goes at once, and one the page sends again is still taken only once.
+
 - **A task's header on a phone keeps two lines in every language (WEB-U-638, WEB-E2E-192).** On a narrow phone the
   Files and "…" buttons fell to a line of their own in Tamil, French, Malay and Vietnamese while the task worked, and
   in every language in a task with a desktop; a wait for a free slot took up to four lines, its place in the queue was
@@ -97,19 +209,24 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   when it restarts, and what a team's lead has yet to do now stand whole above the message box, on every screen; the
   header says "Waiting…", "Starting…" or, for a lead that stopped without finishing, "Stopped", and still reads the
   whole to a screen reader. French and Japanese have shorter words for a task that works, waits in line or starts.
+
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The
   check now asks the model to reply with what the tool returned, as a task's instructions ask for an answer, and the
   model passes. A model that still answers with nothing fails the check, as its tasks would.
+
 - **"The server had a problem" goes by itself once the server is back (WEB-U-677).** When the server was away a
   moment, a page without a running task, such as New task, Channels or a settings form, kept saying so until somebody
   pressed Try again. The page now asks again every 5 seconds while the fault lasts; after a sign-out it does not.
+
 - **The step and time warnings read right after the task's end (WEB-U-013).** "Step budget: 80 of 100 steps
   used" stood just above "The task reached its step limit", as if only 80 steps had been used. The warning now says
   when it came, "At step 80 of 100: the step limit is near", in every language.
+
 - **The arrows in a team's messages keep one size (WEB-E2E-024).** On a narrow screen a long message squeezed
   its arrow to about two thirds of its width, so the arrows in the list had different sizes.
+
 - **A database that stops starts again by itself, and the pages say why (DEP-U-008, INST-U-052, INST-U-053, GW-U-279 to
   GW-U-283, GW-I-545 to GW-I-547, WEB-U-672 to WEB-U-676, WEB-E2E-205, WEB-E2E-206).** When the database's disk filled,
   PostgreSQL stopped and stayed down after space was freed, until someone ran the guide's `up` again; every page said
@@ -121,21 +238,26 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Plain `/readyz` answers within 1 second when the database can't be reached, and the background sweeps log one warning
   when it begins, at most one every 10 minutes, and one line when it works again. The guide's new part "When the
   database stops" says what to do.
+
 - **A task's automatic title no longer shows Markdown marks (GW-U-085, GW-I-138).** When the model answered the
   title call with a heading, bold or code marks, the task list showed them as typed, such as "## Long report 1". The
   title now keeps the words only; a `#` or `__` that is part of a word, as in "C# build", stays.
+
 - **A Markdown file in the Files panel reads as a document (WEB-U-022).** Its headings looked like plain text, its
   paragraphs had no space between them and its lists no bullets, in the panel and expanded; they now look as in the
   task's answers.
+
 - **A new sandbox no longer takes over the watchers of the one before it (GW-I-537).** When a sandbox was lost, or was gone
   after a restart of the host, its watcher still counted as running in the replacement, which then never went idle and
   stayed until its lifetime limit. When a sandbox ended without recording its watchers' end, one that had started less
   than 30 seconds before the next sandbox counted as that one's: the task's page still said "Watching", and the task was
   told about that end a second time.
+
 - **A watcher that starts in the instant its sandbox is lost is told of too (GW-I-541).** The gateway could note which
   watchers had ended while the lost sandbox's last event was still being stored. That watcher then counted as the new
   sandbox's: the task's page listed it, it kept the new sandbox from going idle, and the task never heard that it had
   ended. The gateway now waits for that event, and looks once more before it makes the new sandbox.
+
 - **A sandbox's lifetime limit holds across restarts of the gateway (GW-I-520 to GW-I-528, GW-I-543, GW-U-270,
   GW-U-271).** After every restart the gateway counted each running sandbox's age from zero, so a sandbox outlived
   `[sandbox] max_lifetime_seconds` by any number of restarts. Its age now counts from its own start, and Settings ›
@@ -143,41 +265,100 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   first gets the usual two minutes, and after a long time away those at work are replaced one at a time, oldest first. A
   Desktop you had taken over when the gateway stopped stays: its time counts from that restart, also over later ones.
   Sandboxes that run during the upgrade count from the upgrade, so it ends none early.
+
 - **You get control of a Desktop only once your Take over is recorded, and a hand-back is recorded after it (GW-I-542,
   GW-I-544).** Control could come before the Take over was written down. If the gateway stopped in between, the next
   start didn't know you held the screen. And a hand-back right after a Take over, or a page closed just after it,
   could be recorded before it: the page showed the two the wrong way round, and the next start took the Desktop for
   one still held. A hand-back now waits for its Take over to be recorded, for at most ten seconds.
+
 - **A running task keeps its keyed addresses after `rotate-host-ca` (ADR-0037 amendment 5; GW-I-529 to GW-I-531, GW-U-272
   to GW-U-275).** Tasks whose sandbox was made before the gateway took the new certificate authority up could lose every
   connection to a keyed address: after the restart when the sandbox was made between the command and that restart, and
   after a later one when the sandbox was older than `[sandbox] max_lifetime_seconds`. The gateway now keeps the previous
   authority for exactly the sandboxes made under it, and forgets it at the first start after the last has ended. Until
   then the command refuses to rotate again, unless you give `--now`.
+
 - **A rotation cut part-way no longer stops the gateway (GW-U-276 to GW-U-278).** If `rotate-host-ca` was cut between its
   steps, for example by a restart of the container, the next start failed on the authority's files. The start and the
   command now finish or undo such a rotation and log what they did, and wait for each other. A key and certificate that
   don't belong together, with which every keyed connection failed, are replaced at the next start.
+
 - **Deleting a workspace and a message to a task on it in the same instant both get their answer (GW-I-534).** The two
   could wait for each other, and after about a second one of them was refused with `store_unavailable` (503). The
   delete now takes the tasks before their workspace, as a message does, and says that the workspace is in use. A task
   that comes onto the workspace while it is being deleted is never deleted with it: the delete is refused with
   `workspace_in_use`.
+
 - **A helper's start and a message to its lead in the same instant both go through (GW-I-533).** With agent teams on, a
   message sent to a task just as its agent started a helper could wait for the start while the start waited for the
   message. After about a second, one of the two was refused with `store_unavailable` (503). Every start of a helper, also
   of one brought back, now takes the task before its workspace, as a message does.
+
 - **A task made on a workspace while it is being deleted is refused (GW-I-535).** A new task on a workspace that its
   person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
   workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
-- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
-  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
+
+- **Two deletes of one workspace at once leave one delete in the audit (GW-I-536).** The second waited for the first,
+  then answered 204 too and wrote a second delete to the audit. It is now refused: the API answers 404.
+
 - **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
   that reached an unused workspace while a new task was being made on it could delete the workspace and its files
   anyway, the task still active on it. The sweep now waits for that task and leaves the workspace.
+
 - **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
   helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
   their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
+
+- **`tqa-gateway`'s commands no longer mix their log lines into their answer (GW-I-434).** The gateway wrote its JSON
+  log lines to standard output in every mode, so a script reading `reset-link` got a log line before the link. Now the
+  commands run by hand (`check`, `healthcheck`, `reset-link`, `reset-password` and `rotate-host-ca`) write their log
+  lines to standard error; the running gateway still writes them to standard output, where log collection reads them.
+
+- **The installer asks for the first administrator's password twice (INST-U-054).** It is typed unseen and was asked
+  once, so a typing slip made an account nobody could sign in to. Two that differ are now said, and both are asked
+  again.
+
+- **`tqa-gateway reset-password` says a refused password in words, and counts as the account's last reset (GW-U-304,
+  GW-I-443).** A weak password was answered with `new_password (password_weak)`; the command now names the rules and says
+  that nothing was changed. The guides' commands for resetting a password and replacing the host-key authority name the
+  installation's folder themselves: after `deploy/install.sh` they failed with "couldn't find env file: /compose.env".
+
+- **A restart of the server reads the same in every task (WEB-U-709).** A finished step's summary said "the connection
+  dropped, retried once" when the restart cut the model call, and "a model request failed" when the server refused it on
+  its way down. Both now say that the connection dropped.
+
+- **The installer checks the test model too (INST-U-055).** It said that the test model needs no check, while Settings ›
+  Overview counted it as "not checked". The installer now runs the same check as for a model server, for a few seconds
+  at most; a slow test model never holds an installation up.
+
+- **The installer names each image while it pulls (INST-U-056).** It said "Pulling the release's images (a few
+  minutes)…" and then nothing until the last one was there. Now it says each as it starts, such as "Pulling the web app
+  (3 of 5)…".
+
+- **The install guide says how to add Desktop later, and how to remove the images (INST-U-057, INST-U-058).** "Adding
+  Desktop or Workstation to an installation" is one place with the pull and the gateway's restart; the desktop guide
+  links to it. "Removing the images" gives a command for this product's images only, since `docker image prune` left
+  them all; it stops while an installation on the host still needs them.
+
+- **With the test model, tasks are named after what you asked (TK-U-059).** Every task of a first try was called "I'll
+  create the project", so they couldn't be told apart in the sidebar. The scripted test model now names each by its own
+  first words.
+
+- **Add a site takes a web address (WEB-U-710).** In Settings › Internet access, a pasted `https://www.example.com/docs`
+  was refused with "Enter a host name or address". The field now shows its host, `www.example.com`, before you save, and
+  says when a path or a port is left out: a rule covers the whole site.
+
+- **The agent knows today's date, where you are (PROMPT-U-033, RT-I-090, TOOL-U-173, GW-I-570, GW-I-571, SBX-C-026,
+  SBX-F-046, WEB-U-720, WEB-E2E-226).** An agent asked to note a sale made that day could date it months earlier, since
+  nothing told it the date. Your browser now sends your time zone with each message, and every run says the day it is
+  there; the `date` a command prints is in the same zone. A task that runs over midnight keeps its date until its next
+  run. The zone is kept with your account and changes when you travel, for a task's sandbox from its next start. A
+  person whose zone isn't known yet, such as one who only uses the API, gets the date in UTC, and the agent says so.
+
+- **On a Desktop the agent is told which browser it has (PROMPT-U-035, WEB-E2E-227).** When a site refused a sign-in and
+  the person asked for Google Chrome, or insisted on it, the agent downloaded Chrome into the workspace. It is now told
+  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed.
 
 ### Upgrade notes
 

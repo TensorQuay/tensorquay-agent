@@ -186,7 +186,7 @@ impl tracing::Subscriber for Recorder {
 }
 
 #[test]
-fn llm_e_019_in_stream_errors_map_by_code_and_never_keep_the_message() -> TestResult {
+fn llm_e_019_in_stream_errors_map_by_code_and_never_log_the_message() -> TestResult {
     let output = Arc::new(Mutex::new(String::new()));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -377,5 +377,37 @@ async fn llm_e_019_buffered_arguments_count_toward_the_stream_limits() -> TestRe
             ..
         })
     ));
+    Ok(())
+}
+
+// TEST: LLM-U-059
+/// A refusal inside the stream says why, as an HTTP refusal does: a person whose task is refused again and again (22 Dec
+/// 2026) read only "protocol". The words are sanitised, and stay out of the error's own text.
+#[tokio::test]
+async fn llm_u_059_a_refusal_in_the_stream_keeps_the_providers_words() -> TestResult {
+    let words = "This request was\nflagged. Bearer abc123";
+    let refusals = [
+        json!({"type":"error","code":"invalid_prompt","message":words,"param":null}),
+        json!({"type":"response.failed","response":{"status":"failed",
+            "error":{"code":"invalid_prompt","message":words}}}),
+    ];
+    for refusal in refusals {
+        let (_, error) = run(event(&refusal), StreamLimits::RECOMMENDED).await?;
+        let error = error.ok_or("a refusal was ignored")?;
+        assert_eq!(
+            error.provider_message().as_deref(),
+            Some("This request was flagged. Bearer [redacted]"),
+            "{refusal}"
+        );
+        assert_eq!((error.code(), error.retryable()), ("protocol", false));
+        assert_eq!(
+            error.to_string(),
+            "protocol error: model error: invalid_prompt"
+        );
+    }
+    // Without words there are none: never an empty line on the page.
+    let silent = json!({"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_prompt"}}});
+    let (_, error) = run(event(&silent), StreamLimits::RECOMMENDED).await?;
+    assert_eq!(error.ok_or("ignored")?.provider_message(), None);
     Ok(())
 }

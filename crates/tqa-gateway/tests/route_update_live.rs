@@ -63,7 +63,7 @@ async fn gw_i_157_a_changed_route_reaches_every_open_task_using_it(pool: PgPool)
         let Some(ClientFrame::SessionUpdate {
             route,
             fallback_routes,
-        }) = other.try_action(support::DEADLINE).await?
+        }) = other.try_action(support::liveness()).await?
         else {
             return Err(
                 "the task falling back to the changed route must receive session.update".into(),
@@ -88,7 +88,7 @@ async fn gw_i_157_a_changed_route_reaches_every_open_task_using_it(pool: PgPool)
         // Its own route changes: that task hears, from its next message.
         change_model(f, &cookie, "local", "fixture-v2").await?;
         let Some(ClientFrame::SessionUpdate { route, .. }) =
-            local.try_action(support::DEADLINE).await?
+            local.try_action(support::liveness()).await?
         else {
             return Err("the task on the changed route must receive session.update".into());
         };

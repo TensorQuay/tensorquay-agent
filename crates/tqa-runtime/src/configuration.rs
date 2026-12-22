@@ -28,6 +28,8 @@ pub struct RuntimeInputs {
     /// The run's own person, as the gateway names their folder of task digests (`TQA_MEMORY_PERSON`): the index
     /// lists that folder's digests and nobody else's.
     pub memory_person: Option<String>,
+    /// The time zone the sandbox was started in (`TZ`), its person's: each run's prompt says the day it is there.
+    pub time_zone: Option<String>,
 }
 
 /// Parses `TQA_MEMORY_PERSON`: absent is none; a person's id as text (hex digits and dashes, 1 to 64 bytes) is that
@@ -110,6 +112,8 @@ impl RuntimeInputs {
                 }
                 .as_deref(),
             )?,
+            // Never refused: a zone nobody can read is a day in UTC (`today`), not a sandbox that can't start.
+            time_zone: std::env::var("TZ").ok(),
         })
     }
 }
@@ -128,6 +132,7 @@ pub struct RuntimeConfig {
     pub(crate) memory: bool,
     /// The run's own person's digest folder name, when the gateway gave one.
     pub(crate) memory_person: Option<String>,
+    pub(crate) time_zone: Option<String>,
 }
 impl RuntimeConfig {
     /// Validates paths and origin, then reads the credential once. Call from a blocking worker.
@@ -166,6 +171,7 @@ impl RuntimeConfig {
             sync_before_result: inputs.sync_before_result,
             memory: inputs.memory,
             memory_person: inputs.memory_person,
+            time_zone: inputs.time_zone,
         })
     }
     /// Returns the derived WebSocket registration endpoint on the configured origin.

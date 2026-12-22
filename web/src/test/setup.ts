@@ -7,6 +7,8 @@ import context from "../i18n/generated/en.context.json";
 import failures from "../i18n/generated/en.failures.json";
 import settings from "../i18n/generated/en.settings.json";
 import { addReference } from "../i18n/translate";
+// The failures' table, which the product downloads with the failure copy (failure-keys.ts).
+import "../transcript/failure-table";
 // The validators a task page loads only on a first read (WEB-U-472): warmed here so a test's first read never waits
 // on the worker's cold import of a generated module (the product loads them lazily all the same).
 import "../protocol/generated/validators.accounts";

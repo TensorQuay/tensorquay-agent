@@ -81,7 +81,7 @@ async fn gw_i_039_relay_shapes_authorized_requests_preserves_bytes_and_records_u
 
 type Counters = (Option<i64>, Option<i64>, Option<i64>, Option<i64>);
 async fn wait_usage(pool: &PgPool) -> Result<Counters, Box<dyn std::error::Error>> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let row = sqlx::query!(
                 "SELECT prompt_tokens,completion_tokens,cached_tokens,reasoning_tokens FROM usage"
@@ -176,7 +176,7 @@ async fn gw_i_039_models_errors_cuts_and_unapproved_paths_remain_transparent(
         // Two metered requests: the error's row stays unreported (nothing streamed); the cut stream's holds the
         // relay's estimate of what streamed ("partial", 2 tokens), marked (GW-I-275). The meter writes after the
         // stream ends, so the estimate is awaited.
-        let rows = tokio::time::timeout(support::DEADLINE, async {
+        let rows = tokio::time::timeout(support::liveness(), async {
             loop {
                 let rows = sqlx::query!(
                     "SELECT completion_tokens,estimated,conversation_id FROM usage ORDER BY completion_tokens NULLS FIRST"
@@ -533,7 +533,7 @@ async fn gw_i_039_runtime_disconnect_drops_upstream_within_200_ms(pool: PgPool) 
         let mut response = completion(fixture, &token).send().await?;
         assert_eq!(response.status(), 200);
         assert!(response.chunk().await?.is_some());
-        tokio::time::timeout(support::DEADLINE, sleeper.entered.notified()).await?;
+        tokio::time::timeout(support::liveness(), sleeper.entered.notified()).await?;
         drop(response);
         tokio::time::timeout(
             std::time::Duration::from_millis(200),
@@ -542,7 +542,7 @@ async fn gw_i_039_runtime_disconnect_drops_upstream_within_200_ms(pool: PgPool) 
         .await?;
         // Its usage row: the server's usage never came, so the relay's estimate from what streamed ("first"), marked
         // (GW-I-275), written once the upstream is gone.
-        let row = tokio::time::timeout(support::DEADLINE, async {
+        let row = tokio::time::timeout(support::liveness(), async {
             loop {
                 let row: Option<(Option<i64>, bool)> = sqlx::query_as(
                     "SELECT completion_tokens, estimated FROM usage WHERE completion_tokens IS NOT NULL",

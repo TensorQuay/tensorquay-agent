@@ -676,7 +676,9 @@ impl SandboxBackend for FirecrackerBackend {
             return Err(SandboxError::NotFound);
         }
         container.address.ok_or_else(|| {
-            SandboxError::Backend("the VM host has no address on its network".into())
+            // As in Docker mode: off its network it can never reach the gateway again (SBX-F-047, GW-I-572).
+            tracing::warn!(conversation_id = %handle.conversation_id, "a running sandbox has no address on its network: it counts as lost");
+            SandboxError::NotFound
         })
     }
 

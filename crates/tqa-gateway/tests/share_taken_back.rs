@@ -21,7 +21,7 @@ use shared_files::{
 };
 use sqlx::PgPool;
 use std::time::Instant;
-use support::{DEADLINE, Fixture, TestResult, runtime::expected_turn, stream::Stream};
+use support::{Fixture, TestResult, liveness, runtime::expected_turn, stream::Stream};
 use tqa_sandbox::SandboxBackend as _;
 use tqa_types::{ConversationId, Event, ServerFrame};
 
@@ -387,7 +387,10 @@ async fn own_copy(f: &Fixture, w: &World) -> Result<ConversationId> {
         if now["state"] == "ready" {
             break;
         }
-        assert!(started.elapsed() < DEADLINE, "the copy isn't ready: {now}");
+        assert!(
+            started.elapsed() < liveness(),
+            "the copy isn't ready: {now}"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     task(f, &w.lee, &copy).await

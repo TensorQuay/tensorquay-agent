@@ -57,6 +57,7 @@ beforeEach(() => {
               disabled: false,
               created_at: stamp,
               last_active_at: null,
+              reset_pending_until: null,
             },
             {
               id: owner,
@@ -65,6 +66,7 @@ beforeEach(() => {
               disabled: false,
               created_at: stamp,
               last_active_at: null,
+              reset_pending_until: null,
             },
           ],
         }),

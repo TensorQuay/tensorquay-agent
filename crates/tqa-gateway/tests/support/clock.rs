@@ -42,10 +42,18 @@ impl Clock {
         self.changed.notify_one();
     }
 
+    /// Moves a frozen clock on by ten minutes, for a test that waits for what the time brings: a step taken before a worker
+    /// had seen the task as it is starts that worker's wait anew, and only the next step ends it. A running clock is left.
+    pub fn moves_on(&self) {
+        if self.frozen.load(Ordering::SeqCst) {
+            self.advance(Duration::from_mins(10));
+        }
+    }
+
     pub async fn observed(&self) -> super::TestResult {
         let before = self.reads.load(Ordering::SeqCst);
         self.changed.notify_one();
-        tokio::time::timeout(super::DEADLINE, async {
+        tokio::time::timeout(super::liveness(), async {
             while self.reads.load(Ordering::SeqCst) == before {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }

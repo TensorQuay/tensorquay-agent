@@ -33,7 +33,7 @@ async fn gw_i_325_a_task_deleted_while_destroys_fail_keeps_no_sandbox(pool: PgPo
         );
         drop(runtime);
         // The engine is back; the background retry removes the sandbox within its first waits.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while !f.backend.list().await?.is_empty() {
                 f.clock.advance(Duration::from_secs(15));
                 tokio::time::sleep(Duration::from_millis(20)).await;

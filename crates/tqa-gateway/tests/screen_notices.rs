@@ -195,7 +195,7 @@ async fn gw_i_225_a_take_over_cut_short_by_a_restart_is_handed_back_at_start(
 async fn told(
     stream: &mut support::stream::Stream,
 ) -> std::result::Result<(String, Option<String>), Box<dyn std::error::Error>> {
-    // The stream's own read gives up after 10 s (support's DEADLINE); a notice may take longer (a loss the manager
+    // The stream's own read gives up after 10 s (support's liveness); a notice may take longer (a loss the manager
     // notices first, or the 60 s bridge wait), so its timeouts are read past until 70 s have gone.
     let until = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {

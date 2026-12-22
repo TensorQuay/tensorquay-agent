@@ -25,6 +25,7 @@ import {
   desktopGapsFrames,
 } from "./screen.mjs";
 import { SLOW_RUN, SLOW_TICK_MS, slowRunEvents } from "./slow-run.mjs";
+import { TIMED_TURNS, timedFrames } from "./timed-turns.mjs";
 
 /** Marks a frame a test sends outside the schema on purpose (a newer gateway's code); never serialized. */
 export const FORWARD = Symbol("forward-compatible frame");
@@ -164,6 +165,12 @@ export function emit(conversation, value) {
     conversation.last_activity_at = new Date().toISOString();
   }
   for (const response of conversation.streams) write(response, value);
+  if (ended && conversation.titleAfterRun) {
+    conversation.title = conversation.titleAfterRun;
+    conversation.title_source = "model";
+    conversation.titleAfterRun = undefined;
+    notify(conversation, { type: "task.titled", title: conversation.title });
+  }
   if (ended) releaseHeld(conversation, value.event.type);
 }
 
@@ -268,6 +275,9 @@ export function begin(conversation, text, attachments = [], message = null) {
     publishSession(conversation);
     return;
   }
+  // WEB-E2E-224: as the gateway names a task once its first run ends (WEB-U-081), with the words after "Title the task ".
+  const titled = /^Title the task (.+)$/.exec(text);
+  if (titled) conversation.titleAfterRun = titled[1];
   beginRun(conversation, text, message);
 }
 
@@ -362,6 +372,14 @@ function beginRun(conversation, text, message = null) {
       emit(conversation, { ...value, seq: offset + value.seq });
     // Its runs are run-1 to run-100: the next one is a new run.
     conversation.runs = 100;
+    return;
+  }
+  // Three turns at fixed moments, for the times beside them (WEB-E2E-200).
+  if (text === TIMED_TURNS) {
+    const offset = conversation.history.length;
+    for (const value of timedFrames(frame))
+      emit(conversation, { ...value, seq: offset + value.seq });
+    conversation.runs = 3;
     return;
   }
   // ADR-0042: the agent starts a watcher and answers; the watcher's start is journaled once that run is over, outside

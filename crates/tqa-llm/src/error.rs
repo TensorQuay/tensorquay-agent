@@ -146,6 +146,15 @@ pub enum LlmError {
     /// Request data the adapter refuses to send, or a response the protocol doesn't support.
     #[error("protocol error: {}", redact(.0))]
     Protocol(String),
+    /// The model server ended its answer with an error of its own, inside the stream, that asking again won't change:
+    /// the conversation was refused, or the account was (LLM-U-059).
+    #[error("protocol error: model error: {code}")]
+    Model {
+        /// The server's code: letters, digits, `_`, `.` and `-` only.
+        code: String,
+        /// Its own words, sanitised; never part of this error's text, which is logged.
+        message: Option<String>,
+    },
     /// An answer that couldn't be read, raised while reading the response: an unparsable chunk or an inconsistent tool
     /// call. The model loop asks again once, as for a cut stream; a second fails the run (CORE-E-040, LLM-U-050).
     #[error("malformed answer: {}", redact(.0))]
@@ -228,7 +237,7 @@ impl LlmError {
             Self::Unavailable { .. } => "unavailable",
             Self::Timeout(_) => "timeout",
             Self::StreamCut { .. } => "stream_cut",
-            Self::Protocol(_) => "protocol",
+            Self::Protocol(_) | Self::Model { .. } => "protocol",
             Self::Malformed(_) => "malformed",
             Self::ToolArgsInvalid { .. } => "tool_args_invalid",
             Self::ToolArgsCut { .. } => "tool_args_cut",
@@ -256,12 +265,22 @@ impl fmt::Debug for LlmError {
 }
 
 impl LlmError {
-    /// The provider's own words about an HTTP failure, sanitised and bounded for `run.failed` and `provider.retry`
-    /// (LLM-U-036); `None` for every other error and for an empty body.
+    /// A refusal inside the stream: the server's code, already bounded, and its message when it is text.
+    pub(crate) fn refused_in_stream(code: &str, message: Option<&serde_json::Value>) -> Self {
+        Self::Model {
+            code: code.into(),
+            message: message
+                .and_then(serde_json::Value::as_str)
+                .and_then(crate::provider_message::sanitise),
+        }
+    }
+    /// The provider's own words about an HTTP failure or a refusal inside the stream, sanitised and bounded for
+    /// `run.failed` and `provider.retry` (LLM-U-036, LLM-U-059); `None` for every other error and for an empty body.
     #[must_use]
     pub fn provider_message(&self) -> Option<String> {
         match self {
             Self::Http { body_excerpt, .. } => crate::provider_message::sanitise(body_excerpt),
+            Self::Model { message, .. } => message.clone(),
             _ => None,
         }
     }

@@ -5,6 +5,12 @@ use tqa_prompt::{
 };
 use tqa_tools::WorkspaceRoot;
 
+/// The day these prompts were made on (PROMPT-U-033).
+const TODAY: tqa_prompt::Today<'static> = tqa_prompt::Today {
+    date: time::macros::date!(2026 - 12 - 22),
+    zone: "Asia/Singapore",
+};
+
 #[test]
 fn prompt_u_001_root_first_nearest_last_and_stable_rendering() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;
@@ -106,6 +112,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
         network: &tqa_types::NetworkSnapshot::default(),
         commands: &[],
         host_keys: &[],
+        today: TODAY,
     };
     let prompt = system_prompt(&facts);
     // Version 10 reads the open-web rule '*' as any website (PROMPT-U-009); what version 9 rendered without it is
@@ -113,10 +120,11 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     // Python-libraries line of version 8 (PROMPT-U-017) and the documents line of version 12 (PROMPT-U-020); version
     // 10's golden has the open web. Version 13's search line needs a browser and the open web, which none of these has
     // together, so they hold too; its own golden is in PROMPT-U-021. Version 17 changed two sentences of the base for
-    // every environment (PROMPT-U-031), so each golden was carried over with those two sentences alone changed.
-    assert_eq!(PROMPT_VERSION, 17);
+    // every environment (PROMPT-U-031), so each golden was carried over with those two sentences alone changed. Version 18
+    // shortened three sentences of the base by five words and ends every prompt with the day (PROMPT-U-033).
+    assert_eq!(PROMPT_VERSION, 18);
     assert!(prompt.split_whitespace().count() < 400);
-    assert_eq!(prompt, include_str!("fixtures/system-v17.txt"));
+    assert_eq!(prompt, include_str!("fixtures/system-v18.txt"));
     let open_web = tqa_types::NetworkSnapshot {
         allowed: vec![tqa_types::NetworkEntry {
             host: "*".into(),
@@ -129,7 +137,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
             network: &open_web,
             ..facts
         }),
-        include_str!("fixtures/system-v17-open-web.txt")
+        include_str!("fixtures/system-v18-open-web.txt")
     );
     let data = tqa_types::Environment::new(
         "workstation".into(),
@@ -151,7 +159,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     assert!(workstation.split_whitespace().count() < 400);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v17-workstation.txt")
+        include_str!("fixtures/system-v18-workstation.txt")
     );
     for required in [
         "/workspace",
@@ -209,6 +217,7 @@ fn rt_i_013_prompt_environment_block_changes_only_with_template_or_capabilities(
             network: &tqa_types::NetworkSnapshot::default(),
             commands: &[],
             host_keys: &[],
+            today: TODAY,
         })
     };
     let initial = render(&environment);
@@ -253,6 +262,7 @@ fn prompt_u_017_the_data_capability_says_the_python_data_libraries_are_installed
             network: &tqa_types::NetworkSnapshot::default(),
             commands: &["python3", "python"],
             host_keys: &[],
+            today: TODAY,
         }))
     };
     let data = render(vec![
@@ -292,6 +302,7 @@ fn prompt_u_020_the_browser_capability_says_how_to_make_a_pdf()
             network: &tqa_types::NetworkSnapshot::default(),
             commands: &["python3"],
             host_keys: &[],
+            today: TODAY,
         }))
     };
     let line = "Documents: PDF from HTML with chromium --headless --no-sandbox --print-to-pdf=out.pdf in.html.\n";
@@ -346,6 +357,7 @@ fn render_with_sites(
         network: &network,
         commands: &["python3"],
         host_keys: &[],
+        today: TODAY,
     }))
 }
 
@@ -470,11 +482,12 @@ fn prompt_u_021_the_workstation_on_the_open_web() -> Result<(), Box<dyn std::err
         network: &open_web,
         commands: &["python3", "python", "node", "npm", "go", "git"],
         host_keys: &[],
+        today: TODAY,
     });
     assert!(workstation.split_whitespace().count() < 485);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v17-workstation-open-web.txt")
+        include_str!("fixtures/system-v18-workstation-open-web.txt")
     );
     Ok(())
 }
@@ -499,6 +512,7 @@ fn prompt_u_007_the_system_prompt_explains_untrusted_content() {
         network: &tqa_types::NetworkSnapshot::default(),
         commands: &[],
         host_keys: &[],
+        today: TODAY,
     };
     let prompt = system_prompt(&facts);
     for required in [

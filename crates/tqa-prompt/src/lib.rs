@@ -1,5 +1,6 @@
 //! Versioned system prompt assembly and bounded repository instruction discovery.
 mod compaction;
+mod connectors;
 mod error;
 mod fallback;
 mod instructions;
@@ -10,6 +11,7 @@ mod skills;
 mod system;
 
 pub use compaction::{COMPACTION_PROMPT, COMPACTION_PROMPT_VERSION};
+pub use connectors::connectors_out;
 pub use error::PromptError;
 pub use fallback::{
     FALLBACK_INSTRUCTIONS, FALLBACK_PROMPT_VERSION, FallbackCall, FallbackFailure, FallbackReply,
@@ -31,7 +33,7 @@ pub use skills::{
     SkillSet, SkillTier, SkipReason, SkippedSkill, discover_skills, parse_manifest,
     render_skill_index,
 };
-pub use system::{PROMPT_VERSION, WEB_APPS_LINE, WorkspaceFacts, system_prompt};
+pub use system::{PROMPT_VERSION, Today, WEB_APPS_LINE, WorkspaceFacts, system_prompt};
 
 /// Returns this crate's package name.
 #[must_use]

@@ -85,8 +85,10 @@ describe("GW-U-022 browser API contract", () => {
     // added a channel post's file download there, and the composer's upload and its remove (ADR-0014's amendment of 20
     // Nov 2026, A9). Send now (WEB-U-563) added a run's send-now here.
     // A task's running watchers and Stop watchers (WEB-U-570) added two.
-    expect(Object.keys(operations)).toHaveLength(53);
-    expect(Object.keys(settingsOperations)).toHaveLength(90);
+    // Reset links (ADR-0043) added the reset page's lookup and accept here, and People's make and revoke and the
+    // account page's Dismiss to the settings table; the account page's Change password (GW-I-124) one more there.
+    expect(Object.keys(operations)).toHaveLength(55);
+    expect(Object.keys(settingsOperations)).toHaveLength(94);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),
     ).toEqual([]);
@@ -242,7 +244,8 @@ describe("typed JSON requests", () => {
           );
         }),
     );
-    const result = client.me();
+    // A plain read (the account answer waits longer, WEB-U-595).
+    const result = client.models();
     const assertion = expect(result).rejects.toMatchObject({ code: "timeout" });
     await vi.advanceTimersByTimeAsync(10_000);
     await assertion;
@@ -289,6 +292,62 @@ describe("typed JSON requests", () => {
   });
 });
 
+describe("WEB-U-720 a message says the time zone the person is in", () => {
+  const zoned = (timeZone: string | undefined) => {
+    const options = {
+      ...Intl.DateTimeFormat().resolvedOptions(),
+      timeZone,
+    } as Intl.ResolvedDateTimeFormatOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue(
+      options,
+    );
+  };
+  const sent = async (body: { text: string; attachments?: string[] }) => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        {
+          accepted: true,
+          conversation_id: conversationId,
+          message_id: "41",
+          held: false,
+        },
+        { status: 202 },
+      ),
+    );
+    await client.message(conversationId, body).execute();
+    return JSON.parse(fetch.mock.calls[0]?.[1]?.body as string) as unknown;
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(["Asia/Singapore", "America/Argentina/Buenos_Aires", "Etc/GMT+8"])(
+    "%s, with files or without",
+    async (zone) => {
+      zoned(zone);
+      expect(await sent({ text: "hi" })).toEqual({
+        text: "hi",
+        time_zone: zone,
+      });
+      expect(await sent({ text: "hi", attachments: ["uploads/a"] })).toEqual({
+        text: "hi",
+        attachments: ["uploads/a"],
+        time_zone: zone,
+      });
+    },
+  );
+
+  // A name the gateway refuses must never stop the message; an unknown one must not replace the zone it keeps.
+  it.each([undefined, "", "Etc/Unknown", "+08:00", "A/b/c/d", "A".repeat(65)])(
+    "nothing for %s",
+    async (zone) => {
+      zoned(zone);
+      expect(await sent({ text: "hi" })).toEqual({ text: "hi" });
+    },
+  );
+});
+
 describe("durable user actions", () => {
   it.each(["native", "fallback"])(
     "retries teardown 429 with the original body and %s idempotency key",
@@ -319,7 +378,9 @@ describe("durable user actions", () => {
       expect(sleep).toHaveBeenCalledWith(2000, undefined);
       const first = fetch.mock.calls[0]?.[1];
       const second = fetch.mock.calls[1]?.[1];
-      expect(first?.body).toBe('{"text":"original"}');
+      expect(JSON.parse(first?.body as string)).toMatchObject({
+        text: "original",
+      });
       expect(second?.body).toBe(first?.body);
       const key = new Headers(first?.headers).get("idempotency-key");
       expect(key).toMatch(
@@ -429,6 +490,7 @@ describe("WEB-U-023 team account requests", () => {
       disabled: true,
       created_at: stamp,
       last_active_at: null,
+      reset_pending_until: null,
     };
     fetch.mockResolvedValueOnce(Response.json(account));
     await expect(

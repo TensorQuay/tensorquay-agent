@@ -417,7 +417,7 @@ async fn gw_i_030_delete_refuses_bound_tasks_and_live_sandboxes_and_removes_the_
         // contract: on CI's loaded runner the first one did (after 1,457 contracts), so each
         // delete here is sent again until it answers anything else.
         let delete = async |path: &str| -> Result<(u16, String)> {
-            tokio::time::timeout(tqa_testkit::deadline::scaled(support::DEADLINE), async {
+            tokio::time::timeout(support::liveness(), async {
                 loop {
                     let answer = code(call(f, &cookie, Method::DELETE, path).send().await?).await?;
                     if answer != (503, "store_unavailable".to_owned()) {
@@ -434,7 +434,7 @@ async fn gw_i_030_delete_refuses_bound_tasks_and_live_sandboxes_and_removes_the_
         let with_tasks = format!("{base}?with_conversations=true");
         // The idle sandbox retires after the idle window; the task stays. The clock moves on until it has: the worker
         // may take its idle start after any single advance, so one advance alone would race it.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
                     .fetch_one(&f.pool)
@@ -604,7 +604,7 @@ async fn gw_i_199_a_kept_idle_environment_is_retired_for_a_delete_and_an_active_
                 .status(),
             204
         );
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let live: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1",
@@ -633,7 +633,7 @@ async fn gw_i_199_a_kept_idle_environment_is_retired_for_a_delete_and_an_active_
         );
         // Its files go with the purge once the environment has let go (within its minute's sweep; run now here), never
         // from under it.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while directory.exists() {
                 f.gateway.purge_now().await?;
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;

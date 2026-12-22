@@ -62,7 +62,7 @@ async fn gw_i_547_a_sweep_without_its_database_says_so_once_and_once_when_back(
             "{gone:?}"
         );
         // The next sweep works again and says so once.
-        let until = tokio::time::Instant::now() + tqa_testkit::deadline::scaled(support::DEADLINE);
+        let until = tokio::time::Instant::now() + support::liveness();
         while sweep_lines(&capture)?.len() < 2 && tokio::time::Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }

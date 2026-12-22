@@ -23,9 +23,13 @@ import { Skeleton } from "../ui/Skeleton";
 import { keepAnswered } from "./answered";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { ModelPicker } from "./ModelPicker";
+import { ThinkingPicker } from "./ThinkingPicker";
 import { useModels } from "./use-models";
 import { useTemplates } from "./use-templates";
 
+const LevelBack = part(() =>
+  import("./LevelBack").then(({ LevelBack }) => LevelBack),
+);
 const EnvironmentChange = part(() =>
   import("./EnvironmentChange").then(
     ({ EnvironmentChange }) => EnvironmentChange,
@@ -52,7 +56,7 @@ function Choices({
   sending?: boolean;
   /** Whether an environment switch is under way (the composer holds the message meanwhile). */
   onSwitching?: ((pending: boolean) => void) | undefined;
-  /** Where a failure is said: a row of its own under the header, over nothing (WEB-U-712). */
+  /** Where a failure, or a level that went back, is said: a row of its own under the header, over nothing (WEB-U-712). */
   row: HTMLElement | null;
 }) {
   const cache = useQueryClient();
@@ -83,6 +87,13 @@ function Choices({
     transcript.run.status === "queued" ||
     transcript.sandbox === "queued" ||
     transcript.sandbox === "creating";
+  // The line a model switch earns, for the task it was made on: it goes with its Close, the next header change, the
+  // next run (the person's next message) and another task (found in review on 21 Dec 2026).
+  const [reset, setReset] = useState<{ task: string; route: string } | null>(
+    null,
+  );
+  // A run (the person's next message) or another task takes the reset line away for good.
+  if (reset && (busy || reset.task !== conversation.id)) setReset(null);
   // What must happen first; each language words the whole sentence around it.
   // Waiting only for the person's own idle sandbox to make room reads as starting.
   const blockedBy =
@@ -98,14 +109,16 @@ function Choices({
     (typeof templates.choices)[number] | undefined
   >();
   const [switching, setSwitching] = useState(false);
+  // A model switch that took the level back to the new model's default (ADR-0047): said once, under the header.
   // What the task's profile fixes (ADR-0012): shown disabled with the reason, never changed here.
   const profile = current.data.profile;
-  const fixes = (field: "model_route" | "template") =>
+  const fixes = (field: "model_route" | "template" | "reasoning_level") =>
     Boolean(profile?.sets.includes(field));
   const setBy = profile
     ? t("picker.setByProfile", { name: profile.display_name })
     : undefined;
   async function update(body: PatchConversation) {
+    setReset(null);
     const result = await request.run(async () => {
       const fingerprint = JSON.stringify(body);
       if (action.current?.fingerprint !== fingerprint)
@@ -117,20 +130,59 @@ function Choices({
       try {
         return await action.current.request.execute();
       } catch (error) {
+        // A level alone is about thinking, a route about the model.
+        const thinking = body.route === undefined;
         if (error instanceof ApiError && error.code === "run_active")
-          throw new Error(t("controls.modelRunActive"));
+          throw new Error(
+            t(
+              thinking
+                ? "controls.thinkingRunActive"
+                : "controls.modelRunActive",
+            ),
+          );
         // A stale page changed what the task's profile fixes (ADR-0012).
         if (error instanceof ApiError && error.code === "set_by_profile")
-          throw new Error(t("controls.profileSetsModel"));
+          throw new Error(
+            t(
+              thinking
+                ? "controls.profileSetsThinking"
+                : "controls.profileSetsModel",
+            ),
+          );
+        // A level the route no longer offers (ADR-0047): its list is read again.
+        if (
+          error instanceof ApiError &&
+          error.details.some(
+            (detail) =>
+              detail.field === "reasoning_level" &&
+              detail.reason === "level_not_allowed",
+          )
+        ) {
+          void cache.invalidateQueries({ queryKey: ["models"] });
+          throw new Error(t("controls.thinkingNotAllowed"));
+        }
         throw error;
       }
     });
     if (!result.ok) return false;
+    const { model_route: route, reasoning_level: level } = result.value;
+    setReset(
+      body.route !== undefined &&
+        current.data.reasoning_level &&
+        !level &&
+        reasoningOf(route)
+        ? { task: conversation.id, route }
+        : null,
+    );
     keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
     return true;
   }
+  // The models' levels, for the route the task is on.
+  const reasoningOf = (route: string) =>
+    models.data?.items.find((item) => item.name === route)?.reasoning;
+  const reasoning = reasoningOf(current.data.model_route);
   // A list read again without an answer is still here: only one that never came is worth words.
   const failed =
     templates.isLoadingError || request.error !== null || models.isLoadingError;
@@ -163,14 +215,37 @@ function Choices({
             }}
           />
         </span>
+        {reasoning && (
+          <span className="choice-row" data-yield="">
+            <ThinkingPicker
+              placement="below-end"
+              reasoning={reasoning}
+              level={current.data.reasoning_level}
+              disabled={
+                busy || request.pending || switching || fixes("reasoning_level")
+              }
+              disabledReason={
+                busy
+                  ? t("controls.thinkingBlocked", { reason: blockedBy })
+                  : fixes("reasoning_level")
+                    ? setBy
+                    : undefined
+              }
+              onChange={(level) => {
+                void update({ reasoning_level: level });
+              }}
+            />
+          </span>
+        )}
         <span className="choice-row">
           <EnvironmentPicker
             placement="below-end"
             choices={templates.choices}
             value={current.data.template}
-            onChange={(id) =>
-              select(templates.choices.find((choice) => choice.id === id))
-            }
+            onChange={(id) => {
+              setReset(null);
+              select(templates.choices.find((choice) => choice.id === id));
+            }}
             disabled={busy || request.pending || switching || fixes("template")}
             disabledReason={
               busy
@@ -209,6 +284,23 @@ function Choices({
           </OpenedBoundary>
         </div>
       )}
+      {reset &&
+        row &&
+        createPortal(
+          <OpenedBoundary
+            onClose={() => setReset(null)}
+            onRetry={() => setReset(reset)}
+          >
+            <Suspense fallback={null}>
+              <LevelBack
+                models={models.data?.items ?? []}
+                route={reset.route}
+                onClose={() => setReset(null)}
+              />
+            </Suspense>
+          </OpenedBoundary>,
+          row,
+        )}
       {failed &&
         row &&
         createPortal(

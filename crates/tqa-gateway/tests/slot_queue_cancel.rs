@@ -180,7 +180,7 @@ async fn gw_i_173_a_first_message_waiting_for_a_slot_is_listed_and_its_cancel_wi
             },
         ))
         .await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&later.id).is_none() {
                 f.gateway.sandboxes().admission_pass_now().await?;
                 tokio::task::yield_now().await;
@@ -209,7 +209,7 @@ async fn gw_i_173_a_cancel_after_the_slot_is_granted_finds_the_message_sent(
         // sandbox, so the cancel is too late: the sandbox starts and the agent gets the message.
         let task = f.conversation(owner.id).await?;
         let sent = send(f, &cookie, &task.id, "granted").await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while reservations(f, &task.id).await? == 0 {
                 tokio::task::yield_now().await;
             }
@@ -312,7 +312,7 @@ async fn gw_i_173_a_pass_that_read_the_queue_before_the_cancel_grants_no_slot(
         // A pass reads the queue, then waits for the task's row this test holds, before it takes the admission lock. The
         // row is held only with no grant standing: a granted task's worker needs the row too (its runtime token), so
         // its slot would never be given back. Held so, no grant can complete and nothing is left to create.
-        let lock = tokio::time::timeout(support::DEADLINE, async {
+        let lock = tokio::time::timeout(support::liveness(), async {
             loop {
                 while reservations(f, &task.id).await? > 0 {
                     tokio::task::yield_now().await;
@@ -333,7 +333,7 @@ async fn gw_i_173_a_pass_that_read_the_queue_before_the_cancel_grants_no_slot(
             let manager = f.gateway.sandboxes().clone();
             async move { manager.admission_pass_now().await }
         });
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while !pass_waits(f).await? {
                 tokio::task::yield_now().await;
             }
@@ -343,7 +343,7 @@ async fn gw_i_173_a_pass_that_read_the_queue_before_the_cancel_grants_no_slot(
         let creates = f.backend.creates.load(std::sync::atomic::Ordering::SeqCst);
         // The cancel takes the admission lock and commits while that pass waits; its notice waits for the pass to end.
         let cancelled = tokio::join!(cancel(f, &cookie, &task.id, &sent), async {
-            tokio::time::timeout(support::DEADLINE, async {
+            tokio::time::timeout(support::liveness(), async {
                 while status(f, "stale").await? != "cancelled" {
                     tokio::task::yield_now().await;
                 }
@@ -472,7 +472,7 @@ async fn gw_i_299_a_waiting_team_wake_cannot_be_cancelled(pool: PgPool) -> TestR
             },
         ))
         .await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&lead.id).is_none() {
                 f.gateway.sandboxes().admission_pass_now().await?;
                 tokio::task::yield_now().await;
@@ -612,7 +612,7 @@ async fn gw_i_312_a_stop_withdraws_the_teams_waiting_turns_and_retires_a_startin
         as_team_turn(f, "wake", &wake).await?;
         // The pass starts the helper's sandbox; on a loaded runner the start lands a moment later (CI, 15 Nov: asserted
         // at once, it wasn't there yet), so wait for it, as the lead's wait above does.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&helper.id).is_none() {
                 f.gateway.sandboxes().admission_pass_now().await?;
                 tokio::task::yield_now().await;
@@ -642,7 +642,7 @@ async fn gw_i_312_a_stop_withdraws_the_teams_waiting_turns_and_retires_a_startin
             .into());
         }
         assert_eq!(stream.initial_queue, None);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.list_conversations().await?.contains(&helper.id) {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
@@ -712,7 +712,7 @@ async fn gw_i_396_a_brought_back_helpers_waiting_turn_goes_with_the_stop(
 
 /// Holds the waiting statement `like` names until it waits (a test's own lock is what it waits on).
 async fn until_waiting(f: &Fixture, like: &str) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
              AND wait_event_type = 'Lock' AND query LIKE $1)",
@@ -775,7 +775,7 @@ async fn gw_i_395_a_stop_waits_for_a_wake_being_stored_and_its_drop_then_finds_i
             "the stop went ahead of the wake being stored"
         );
         held.rollback().await?;
-        tokio::time::timeout(support::DEADLINE, stopping).await???;
+        tokio::time::timeout(support::liveness(), stopping).await???;
         f.gateway.reconcile_agent_teams_now().await?;
         let ended: String = sqlx::query_scalar("SELECT state FROM agent_teams WHERE id = $1")
             .bind(team)
@@ -882,7 +882,7 @@ async fn gw_i_395_a_wake_never_waits_for_its_teams_row_and_the_next_pass_sends_i
         // The person's message to the helper, copied to the lead: the lead's wake goes, and is taken back, as if the
         // wake had never been sent.
         send(f, &cookie, &helper.id, "start").await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while stored().await?.is_none() {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }

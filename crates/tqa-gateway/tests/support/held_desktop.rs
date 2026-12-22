@@ -1,6 +1,6 @@
 //! A Desktop task and a person who takes its screen over (ADR-0039 section 6): the viewer, the runtime's bridge to it, and
 //! who holds the screen.
-use crate::support::{DEADLINE, Fixture, TestResult};
+use crate::support::{Fixture, TestResult};
 use futures::SinkExt;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tqa_types::ConversationId;
@@ -52,17 +52,18 @@ pub(crate) async fn bridge(
         "authorization",
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
-    Ok(
-        tokio::time::timeout(DEADLINE * 4, tokio_tungstenite::connect_async(request))
-            .await??
-            .0,
+    Ok(tokio::time::timeout(
+        crate::support::liveness_times(4),
+        tokio_tungstenite::connect_async(request),
     )
+    .await??
+    .0)
 }
 
 /// Reads control frames until one names `holder`.
 pub(crate) async fn until_holder(page: &mut Socket, holder: &str) -> TestResult {
     use futures::StreamExt;
-    tokio::time::timeout(DEADLINE * 4, async {
+    tokio::time::timeout(crate::support::liveness_times(4), async {
         while let Some(message) = page.next().await {
             if names_holder(&message?, holder)? {
                 return Ok(());
