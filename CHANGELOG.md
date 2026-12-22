@@ -72,6 +72,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **Opening an invitation link looks it up once (WEB-U-679).** After Join, the page read the used link a second
   time, and each lookup counts against the sign-in limit of ten a minute for each address.
 
+- **An interrupted command no longer shows a wrong time (WEB-U-678).** A command cut off when its sandbox was
+  lost showed the time until its step was closed, such as "sleep 240, Interrupted, 4182.46 s" after a 69-minute gap. An
+  interrupted command now shows no time; finished and cancelled ones keep theirs.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.
