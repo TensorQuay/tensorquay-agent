@@ -370,6 +370,7 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
         let runtime = f.runtime(&task).await?;
         passes(f).await?;
         drop(runtime);
+        f.until_unlinked(&task.id).await?;
         post(f, &cookie, &task.id, "Are you there?").await?;
         started_ago(f, &task.id, 120).await?;
         f.restart_keeping_clock().await?;
@@ -414,6 +415,7 @@ async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
         let runtime = f.runtime(&task).await?;
         passes(f).await?;
         drop(runtime);
+        f.until_unlinked(&task.id).await?;
         post(f, &cookie, &task.id, "Are you there?").await?;
         // As the stopped gateway left it: it had begun to hand the message over.
         let sending = sqlx::query(
