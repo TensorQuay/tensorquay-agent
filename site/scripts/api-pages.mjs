@@ -24,8 +24,9 @@ export const GROUPS = [
   {
     file: "accounts.md",
     title: "Sign-in and accounts",
-    intro: "The first administrator, sign-in and sign-out, your own account, people and invitations.",
-    test: (path) => /^\/api\/v1\/(auth|setup|users|invitations)(\/|$)/.test(path),
+    intro:
+      "The first administrator, sign-in and sign-out, your own account, people, invitations and password reset links.",
+    test: (path) => /^\/api\/v1\/(auth|setup|users|invitations|password-resets)(\/|$)/.test(path),
   },
   {
     file: "tokens.md",
