@@ -111,7 +111,7 @@ async fn gw_i_011_restart_recovers_the_original_queued_action_without_reminting(
         assert_eq!(replay.status(),202);
         assert_eq!(replay.bytes().await?,original);
         let mut runtime=fixture.runtime(&conversation).await?;
-        assert_eq!(serde_json::to_value(runtime.action().await?)?,frame);
+        assert_eq!(serde_json::to_value(runtime.answered(fixture,&conversation.id).await?)?,frame);
         assert_eq!(fixture.backend.creates.load(Ordering::SeqCst),1);
         let after:Vec<u8>=sqlx::query_scalar("SELECT token_hash FROM runtime_tokens").fetch_one(&fixture.pool).await?;
         assert_eq!(before,after);

@@ -71,7 +71,7 @@ async fn gw_i_005_expired_keys_accept_a_new_body_after_24_hours(pool: PgPool) ->
                 .status(),
             202
         );
-        runtime.action().await?;
+        runtime.answered(fixture, &conversation.id).await?;
         // The worker marks the action delivered just after the runtime receives it, and a queued action's key is never
         // forgotten; so age the record only once it has left the queue. Bounded: this observes the real worker.
         tokio::time::timeout(support::liveness(), async {
@@ -119,7 +119,7 @@ async fn gw_i_005_periodic_purge_removes_expired_records_only(pool: PgPool) -> T
         let path=format!("/api/v1/conversations/{}/messages",conversation.id);
         for key in ["expired","retained"] {
             assert_eq!(fixture.action(&path,&cookie,Some(key),&json!({"text":"message"})).await?.status(),202);
-            runtime.action().await?;
+            runtime.answered(fixture, &conversation.id).await?;
         }
         sqlx::query!("UPDATE idempotency SET created_at=CURRENT_TIMESTAMP-INTERVAL '2 hours' WHERE key='expired'").execute(&fixture.pool).await?;
         tokio::time::timeout(support::liveness(),async {

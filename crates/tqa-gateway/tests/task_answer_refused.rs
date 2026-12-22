@@ -112,6 +112,27 @@ impl Talker {
             },
         };
         f.gateway.events().append(&self.id, frame).await?;
+        // And the run's start and end, as a real runtime journals a short turn: the gateway sends the next turn only
+        // once a lifecycle event shows this one taken, and holds turns while a run goes (#313).
+        let run: tqa_types::RunId = format!("r-{}", self.seq).parse()?;
+        for event in [
+            Event::RunStarted {
+                run_id: run.clone(),
+            },
+            Event::RunCompleted {
+                run_id: run.clone(),
+            },
+        ] {
+            self.seq += 1;
+            let frame = ServerFrame::Event {
+                seq: self.seq.into(),
+                run_id: Some(run.clone()),
+                step: None,
+                ts: "2026-12-16T00:00:00Z".into(),
+                event,
+            };
+            f.gateway.events().append(&self.id, frame).await?;
+        }
         Ok(())
     }
 
