@@ -920,7 +920,7 @@
     "accountPassword.done": "Đã đổi mật khẩu. Bạn đã được đăng xuất ở mọi nơi khác.",
     "accountPage.email": "Email",
     "accountPage.resetNotice": "Mật khẩu của bạn đã được đổi bằng liên kết đặt lại do {maker} tạo vào {date}.",
-    "accountPage.resetNoticeHost": "Mật khẩu của bạn đã được đổi bằng liên kết đặt lại được tạo trên máy chủ vào {date}.",
+    "accountPage.resetNoticeHost": "Mật khẩu của bạn đã được đặt lại trên máy chủ vào {date}.",
     "accountPage.dismiss": "Đóng",
     "keys.intro": "Dành cho bộ kết nối do quản trị viên của bạn cấu hình hoạt động với tư cách là bạn, chẳng hạn như trình theo dõi vấn đề của nhóm: nó cần khóa của riêng bạn. Cổng chỉ gửi mỗi khóa đến bộ kết nối tương ứng; không ai có thể đọc lại nó.",
     "keys.add": "Thêm khóa cho bộ kết nối",

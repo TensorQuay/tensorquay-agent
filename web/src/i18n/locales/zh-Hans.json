@@ -922,7 +922,7 @@
     "accountPassword.done": "你的密码已更改。你已在其他所有地方退出登录。",
     "accountPage.email": "电子邮件",
     "accountPage.resetNotice": "你的密码已通过 {maker} 于 {date} 创建的重置链接更改。",
-    "accountPage.resetNoticeHost": "你的密码已通过在服务器上于 {date} 创建的重置链接更改。",
+    "accountPage.resetNoticeHost": "你的密码已于 {date} 在服务器上重置。",
     "accountPage.dismiss": "关闭",
     "keys.intro": "用于管理员设置的、以你的身份工作的连接器，例如团队的问题跟踪系统：它需要你自己的密钥。网关只把每个密钥发送给对应的连接器；任何人都无法读回。",
     "keys.add": "为连接器添加密钥",

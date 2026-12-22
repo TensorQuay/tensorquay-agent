@@ -919,7 +919,7 @@
     "accountPassword.done": "Tu contraseña se ha cambiado. Se ha cerrado tu sesión en todos los demás sitios.",
     "accountPage.email": "Correo electrónico",
     "accountPage.resetNotice": "Tu contraseña se cambió con un enlace de restablecimiento creado por {maker} el {date}.",
-    "accountPage.resetNoticeHost": "Tu contraseña se cambió con un enlace de restablecimiento creado en el servidor el {date}.",
+    "accountPage.resetNoticeHost": "Tu contraseña se restableció en el servidor el {date}.",
     "accountPage.dismiss": "Descartar",
     "keys.intro": "Para un conector que tu administrador configuró y que funciona como tú, como el rastreador de problemas de un equipo: necesita tu propia clave. La pasarela envía cada clave solo a su conector; nadie puede leerla de vuelta.",
     "keys.add": "Añadir una clave para un conector",

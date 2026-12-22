@@ -919,7 +919,7 @@
     "accountPassword.done": "Votre mot de passe a été changé. Vous êtes déconnecté partout ailleurs.",
     "accountPage.email": "E-mail",
     "accountPage.resetNotice": "Votre mot de passe a été changé avec un lien de réinitialisation créé par {maker} le {date}.",
-    "accountPage.resetNoticeHost": "Votre mot de passe a été changé avec un lien de réinitialisation créé sur le serveur le {date}.",
+    "accountPage.resetNoticeHost": "Votre mot de passe a été réinitialisé sur le serveur le {date}.",
     "accountPage.dismiss": "Masquer",
     "keys.intro": "Pour un connecteur configuré par votre administrateur qui agit en votre nom, comme le suivi des problèmes de votre équipe\u00a0: il a besoin de votre propre clé. La passerelle n’envoie chaque clé qu’à son connecteur\u202f; personne ne peut la relire.",
     "keys.add": "Ajouter une clé pour un connecteur",

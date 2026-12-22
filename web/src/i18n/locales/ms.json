@@ -920,7 +920,7 @@
     "accountPassword.done": "Kata laluan anda telah ditukar. Anda telah dilog keluar di tempat lain.",
     "accountPage.email": "E-mel",
     "accountPage.resetNotice": "Kata laluan anda ditukar dengan pautan tetapan semula yang dibuat oleh {maker} pada {date}.",
-    "accountPage.resetNoticeHost": "Kata laluan anda ditukar dengan pautan tetapan semula yang dibuat pada pelayan pada {date}.",
+    "accountPage.resetNoticeHost": "Kata laluan anda ditetapkan semula pada pelayan pada {date}.",
     "accountPage.dismiss": "Tutup",
     "keys.intro": "Untuk penyambung yang ditetapkan oleh pentadbir anda yang berfungsi sebagai anda, seperti penjejak isu pasukan: ia memerlukan kunci anda sendiri. Gerbang menghantar setiap kunci hanya kepada penyambungnya; tiada siapa boleh membacanya semula.",
     "keys.add": "Tambah kunci untuk penyambung",

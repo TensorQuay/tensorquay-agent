@@ -102,10 +102,10 @@ describe("WEB-U-575 the account page's reset notice", () => {
     expect(cache.getQueryData<User>(["session"])?.reset_notice).toBeUndefined();
   });
 
-  it("says a link made on the server without naming anyone", () => {
+  it("says a reset on the server, by a link or without one, naming nobody", () => {
     told({ maker_email: null, used_at: "2026-12-15T12:00:00Z" });
     expect(said()).toHaveTextContent(
-      "Your password was changed with a reset link made on the server on December 15, 2026.",
+      "Your password was reset on the server on December 15, 2026.",
     );
   });
 

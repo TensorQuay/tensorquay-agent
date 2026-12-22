@@ -79,7 +79,7 @@
     "accountPassword.done": "Your password was changed. You’re signed out everywhere else.",
     "accountPage.email": "Email",
     "accountPage.resetNotice": "Your password was changed with a reset link made by {maker} on {date}.",
-    "accountPage.resetNoticeHost": "Your password was changed with a reset link made on the server on {date}.",
+    "accountPage.resetNoticeHost": "Your password was reset on the server on {date}.",
     "accountPage.dismiss": "Dismiss",
     "keys.intro": "For a connector your administrator set up that works as you, such as a team's issue tracker: it needs your own key. The gateway sends each key only to its connector; nobody can read it back.",
     "keys.add": "Add a key for a connector",

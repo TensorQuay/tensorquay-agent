@@ -920,7 +920,7 @@
     "accountPassword.done": "パスワードを変更しました。ほかのすべての場所からサインアウトされました。",
     "accountPage.email": "メールアドレス",
     "accountPage.resetNotice": "パスワードは {date} に {maker} が作成した再設定リンクで変更されました。",
-    "accountPage.resetNoticeHost": "パスワードは {date} にサーバー上で作成された再設定リンクで変更されました。",
+    "accountPage.resetNoticeHost": "パスワードは {date} にサーバー上で再設定されました。",
     "accountPage.dismiss": "閉じる",
     "keys.intro": "管理者が設定した、あなたとして動作するコネクタ（チームのイシュートラッカーなど）用です。独自のキーが必要です。ゲートウェイは各キーをそのコネクタにのみ送信し、読み戻すことはできません。",
     "keys.add": "コネクタ用のキーを追加",
