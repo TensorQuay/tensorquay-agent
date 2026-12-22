@@ -134,3 +134,13 @@ Three bounds are fixed: at most 3 watchers run at once in a task; a watcher wake
 seconds; and no task message follows a third agent-to-agent message in a row (a person's message or a watcher's wake
 starts the count again). A running watcher keeps its sandbox from being retired as idle, but never past the sandbox's
 lifetime limit.
+
+### Password reset links (18.6)
+<!-- Tests: GW-I-001, GW-I-431, GW-I-434. -->
+From 18.6 an administrator can give someone who has forgotten their password a one-time reset link, and an
+administrator who has forgotten their own runs `tqa-gateway reset-link <email>` on the host to get one. A newer link,
+disabling the account or another change of its password cancels a link that is still live.
+
+| Setting | What it bounds | Default |
+|---|---|---|
+| `reset_hours` under `[limits]` in `gateway.toml` | How long a reset link stays valid, in hours, from 1 to 168; the gateway refuses to start with a value outside that range. It is set in `gateway.toml` only (no page row) and needs a restart. A link made before the change keeps the expiry it was made with | 24 |

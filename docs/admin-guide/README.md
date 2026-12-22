@@ -173,11 +173,12 @@ root now include it: keep them as private as the install key.
 mounts (the storage root's `workspaces`, `runtime-state` and `skills`, or the installation's skills), and an existing
 directory that others can read, saying which.
 
-To replace it, for example if the key file may have been copied, run this from the release's checkout with
-`TQA_INSTALL_DIR` set as when you installed (the gateway's program is `/tqa-gateway` inside its container); the gateway
-can keep running:
+To replace it, for example if the key file may have been copied, run this from the release's checkout (the gateway's
+program is `/tqa-gateway` inside its container); the gateway can keep running. The first line names the installation's
+folder: change it if yours isn't the default one, which `deploy/install.sh` printed as "Created …":
 
 ```sh
+export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
 docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml \
   exec gateway /tqa-gateway rotate-host-ca /etc/tqa/gateway.toml
 ```

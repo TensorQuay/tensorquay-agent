@@ -5,6 +5,31 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **An administrator can give someone who forgot their password a one-time reset link (ADR-0043; GW-I-431 to GW-I-434,
+  GW-I-440 to GW-I-442, WEB-U-574, WEB-U-575, WEB-U-593, WEB-E2E-166, INST-U-006).** Until now a forgotten password
+  could only be reset on the host, and whoever helped chose the new password. Now an administrator makes a link for
+  the person's account, which works once, for 24 hours by default (`[limits] reset_hours`), and is cancelled by a
+  newer one, by Revoke, by disabling the account or when the password is changed another way. The links an
+  administrator made also end when they are disabled or made a member (GW-I-464). The person opens it and chooses
+  their own password; their sessions end everywhere, their API tokens keep working, and the change is in the audit
+  with the administrator's name, never the link or a password. An administrator who has forgotten their own password
+  runs `deploy/install.sh --reset-password <email>` on the host to get one (it runs the gateway's new `tqa-gateway
+  reset-link <email>` in the installation). In the web, Settings › People has **Reset password…** in each other
+  enabled person's row menu; the link is shown once and the row says when it expires, with Revoke. The link opens a
+  page where the person sets the password twice and then signs in. The sign-in page says to ask an administrator for a
+  link, and since nothing is emailed, the person's account page says who made the link and when, until they dismiss
+  it. Its Password section keeps saying who last reset the password and when, which can't be dismissed, so whoever
+  used a link can't hide it.
+
+- **You can change your own password on your account page (GW-I-124, WEB-U-583 to WEB-U-585, WEB-E2E-168).** The
+  gateway has accepted a change of a person's own password since GW-I-124, but the web had no form for it, so a person
+  who knew their password still needed someone else to change it. Settings › Account now has a Password section: the
+  current password, then the new one twice, with the same rules and checklist as choosing a password. A wrong current
+  password, a weak new one or the same one again is said under its field, too many attempts says when to try again,
+  and a change says that every other session ended; this one stays signed in, and API tokens keep working.
+
 ### Fixed
 
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
@@ -135,6 +160,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."
   once, when a Take over on it ends.** The older page doesn't know the new ways a Take over can end. Reloading the page
   is enough, and nothing is lost.
+- **`tqa-gateway`'s commands no longer mix their log lines into their answer (GW-I-434).** The gateway wrote its JSON
+  log lines to standard output in every mode, so a script reading `reset-link` got a log line before the link. Now the
+  commands run by hand (`check`, `healthcheck`, `reset-link`, `reset-password` and `rotate-host-ca`) write their log
+  lines to standard error; the running gateway still writes them to standard output, where log collection reads them.
+- **The installer asks for the first administrator's password twice (INST-U-054).** It is typed unseen and was asked
+  once, so a typing slip made an account nobody could sign in to. Two that differ are now said, and both are asked
+  again.
+- **`tqa-gateway reset-password` says a refused password in words, and counts as the account's last reset (GW-U-304,
+  GW-I-443).** A weak password was answered with `new_password (password_weak)`; the command now names the rules and says
+  that nothing was changed. The guides' commands for resetting a password and replacing the host-key authority name the
+  installation's folder themselves: after `deploy/install.sh` they failed with "couldn't find env file: /compose.env".
 
 ## 18.5.2 (21 December 2026)
 
