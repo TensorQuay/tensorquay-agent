@@ -205,6 +205,19 @@ describe("WEB-U-725 the panel on a screen that came back", () => {
     expect(message).toHaveFocus();
   });
 
+  it("leaves it on Hand back once the person has moved there", async () => {
+    await away();
+    canvas("AAAA").focus();
+    FakeScreenClient.autoConnect = false;
+    await back();
+    const button = screen.getByRole("button", { name: "Hand back" });
+    button.focus();
+    act(() => clients[1]?.emit("connect"));
+    expect(clients[1]?.viewOnly).toBe(false);
+    expect(clients[1]?.focus).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+  });
+
   it("doesn't take it back once the person left the desktop, until they take over again", async () => {
     await away();
     // Escape twice left the keyboard on the page.

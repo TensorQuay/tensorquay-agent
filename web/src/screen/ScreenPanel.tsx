@@ -329,8 +329,12 @@ export function ScreenPanel({
       (section.current?.contains(active) ?? false);
     if (typing) {
       // A screen that came back gives the keyboard only where it was, and only while nothing else took it: the person may
-      // have left the desktop, or be writing a message by now.
-      if (hadKeys.current === null || (hadKeys.current && inPanel))
+      // have left the desktop, be writing a message by now, or stand on Hand back.
+      const free =
+        active === null ||
+        active === document.body ||
+        picture().contains(active);
+      if (hadKeys.current === null || (hadKeys.current && free))
         client.current?.focus();
       hadKeys.current = null;
       return;
