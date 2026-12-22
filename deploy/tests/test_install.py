@@ -405,7 +405,7 @@ class Yes(Case):
     """--yes takes every default; the administrator has none, so it must be given."""
 
     def test_yes_with_the_test_model_installs_and_starts_without_a_question(self):
-        code, out, system = self.run_installer(self.yes())
+        code, out, system = self.run_installer(self.yes(), system=FakeSystem(probe=probe()))
         # Nothing was asked: the scripted IO has no answers and would have failed.
         self.assertEqual((code, out.prompts), (0, []), out.text)
         names = [" ".join(command) for command in system.commands]
@@ -420,8 +420,8 @@ class Yes(Case):
         sent = json.loads(bootstrap[2])
         token = re.search(r"^TQA_BOOTSTRAP_TOKEN=(\w+)$", (self.install_dir / "compose.env").read_text(), re.M)[1]
         self.assertEqual(sent, {"email": "ana@example.org", "password": ADMIN_PASSWORD, "token": token})
-        self.assertFalse(any(url.endswith("/probe") for _, url, _, _ in system.requests), "the test model is probed")
-        self.assertIn("The test model needs no check.", out.lines)
+        self.assertTrue(any(url.endswith("/probe") for _, url, _, _ in system.requests), "the test model isn't checked")
+        self.assertIn("Checking the test model… it works for tasks.", out.lines)
         self.assertEqual(out.lines[-1], "Ready. Open http://localhost:8080 and sign in as ana@example.org.")
         # The stack's start is said as such, and "Ready" only once the administrator exists (it read "Ready in 0 s."
         # first, a person's test run of 20 Nov 2026).

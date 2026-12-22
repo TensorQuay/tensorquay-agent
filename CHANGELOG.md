@@ -174,6 +174,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A restart of the server reads the same in every task (WEB-U-709).** A finished step's summary said "the connection
   dropped, retried once" when the restart cut the model call, and "a model request failed" when the server refused it on
   its way down. Both now say that the connection dropped.
+- **The installer checks the test model too (INST-U-055).** It said that the test model needs no check, while Settings ›
+  Overview counted it as "not checked". The installer now runs the same check as for a model server, for a few seconds
+  at most; a slow test model never holds an installation up.
 
 ## 18.5.2 (21 December 2026)
 

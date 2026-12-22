@@ -898,15 +898,31 @@ class Installer:
         if status == 200 and failing:
             self.io.say("The gateway reports a problem: {}. Settings › Status says more.".format(", ".join(failing)))
 
+    def probe(self, base, seconds):
+        return self.system.http(
+            "POST", base + "/api/v1/admin/routes/local/probe",
+            headers={"Origin": self.address.origin, "Idempotency-Key": str(uuid.uuid4())}, timeout=seconds)
+
+    def check_test_model(self, base):
+        """The test model's own check (INST-U-055): it has only just started, so a few short tries, and never a reason
+        for the install to wait long or to fail."""
+        for _ in range(3):
+            try:
+                status, answer = self.probe(base, 5)
+            except (OSError, TimeoutError):
+                status, answer = None, None
+            if status == 200 and ((answer or {}).get("probe") or {}).get("state") == "verified":
+                self.io.say("Checking the test model… it works for tasks.")
+                return
+            self.system.sleep(2)
+        self.io.say("Checking the test model… no verdict yet; Settings › Models › Check tries it again.")
+
     def check_route(self, base):
         if self.fake:
-            self.io.say("The test model needs no check.")
-            return
+            return self.check_test_model(base)
         lead = "Checking the model server… "
         try:
-            status, answer = self.system.http(
-                "POST", base + "/api/v1/admin/routes/local/probe",
-                headers={"Origin": self.address.origin, "Idempotency-Key": str(uuid.uuid4())}, timeout=PROBE_SECONDS)
+            status, answer = self.probe(base, PROBE_SECONDS)
         except (OSError, TimeoutError):
             self.io.say(lead + "no verdict within a minute; run Check in Settings › Models.")
             return
