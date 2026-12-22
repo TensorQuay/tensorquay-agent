@@ -87,6 +87,23 @@ describe("WEB-U-016 a model retry is part of its step, not a transcript notice",
     expect(screen.getByText(words)).toBeInTheDocument();
   });
 
+  // WEB-U-709 (found on 22 Dec 2026 as a new customer): one restart of the server read "the connection dropped" or "a
+  // model request failed", by whether the call was cut or refused by the server on its way down.
+  it.each(["gateway_link", "gateway.restarting 503"])(
+    "counts a restart as a dropped connection on the finished step: %s",
+    (reason) => {
+      show([
+        ...start,
+        retry(4, reason),
+        frame(5, { type: "text.delta", text: "Done." }),
+        frame(6, { type: "run.completed", run_id: runId }),
+      ]);
+      expect(
+        screen.getByRole("button", { name: /Worked for/ }),
+      ).toHaveTextContent(/the connection dropped, retried once$/);
+    },
+  );
+
   it.each([
     ["http 503", "The model server answered with an error"],
     ["rate_limited", "The model server asked to slow down"],
@@ -100,6 +117,10 @@ describe("WEB-U-016 a model retry is part of its step, not a transcript notice",
     ["native_tools withheld=26", "The model server hid a tool call"],
     ["native_tools refused", "The model server hid a tool call"],
     ["something_new", "The model request failed"],
+    // WEB-U-709: only a restarting gateway's refusal is the server's connection; its other refusals, and a provider's
+    // own 503 (above), keep their words.
+    ["gateway.restarting 503", "The connection to the server dropped"],
+    ["gateway.key_use_unrecorded 503", "The model request failed"],
     // The text route refused a reply that only copied its correction back (the runtime's exact reason); any other
     // fallback_parse, an echo-like one included, reads as unreadable.
     [

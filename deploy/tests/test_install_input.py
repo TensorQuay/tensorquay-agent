@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_install import ADMIN_PASSWORD, ROOT, Case, FakeIO, FakeSystem, probe  # noqa: E402
+from test_install import ADMIN_PASSWORD, PASSWORD_AGAIN, ROOT, Case, FakeIO, FakeSystem, probe  # noqa: E402
 
 import install  # noqa: E402
 
@@ -87,6 +87,9 @@ class InputEnded(Case):
                                 (["", "ana@example.org"], "Password (12 characters or more, not shown):")):
             with self.subTest(question):
                 self.assert_stops(["--fake-model"], EndingInput(given), question)
+
+    def test_the_password_s_second_question_when_the_input_ends_there(self):
+        self.assert_stops(["--fake-model"], EndingInput(["", "ana@example.org"], [ADMIN_PASSWORD]), PASSWORD_AGAIN)
 
     def test_a_refused_answer_then_the_end(self):
         # The answer before the end is refused and asked again; the end then stops it as any other.

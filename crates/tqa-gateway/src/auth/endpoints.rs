@@ -42,6 +42,23 @@ pub(crate) struct SignedIn {
     internet: Internet,
     /// The install's switches the page reads at start (ADR-0034 S6).
     features: Features,
+    /// After a password reset with a link, who made it and when, until the person dismisses it (ADR-0043, Web); only
+    /// sign-in and `me` read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reset_notice: Option<ResetNotice>,
+    /// The latest reset with a link, the same maker and time, with no dismiss and no expiry until a newer reset: a
+    /// dismissal by whoever used the link can't hide it (ADR-0043, Consequences; GW-I-441). Only sign-in and `me`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_reset: Option<ResetNotice>,
+}
+
+/// Who made the link a password was reset with, and when it was used.
+#[derive(Clone, Serialize)]
+pub(crate) struct ResetNotice {
+    /// The maker's email as it was at the reset; null for a link made on the host.
+    maker_email: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    used_at: time::OffsetDateTime,
 }
 
 /// The install's switches, for the page.
@@ -97,7 +114,51 @@ pub(crate) fn signed_in(state: &State, user: User) -> Json<SignedIn> {
         } else {
             Internet::Some
         },
+        reset_notice: None,
+        last_reset: None,
     })
+}
+
+/// As [`signed_in`], with the person's reset notice when there is one: what sign-in and `me` answer.
+async fn signed_in_told(state: &State, user: User) -> Result<Json<SignedIn>, GatewayError> {
+    let notice = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        Ok(sqlx::query!(
+            "SELECT reset_notice_used_at, reset_notice_maker_email, reset_notice_read FROM users WHERE id = $1",
+            user.id
+        )
+        .fetch_one(&state.pool)
+        .await?)
+    })
+    .await?;
+    let mut answer = signed_in(state, user);
+    let last_reset = notice.reset_notice_used_at.map(|used_at| ResetNotice {
+        maker_email: notice.reset_notice_maker_email,
+        used_at,
+    });
+    if !notice.reset_notice_read {
+        answer.reset_notice.clone_from(&last_reset);
+    }
+    answer.last_reset = last_reset;
+    Ok(answer)
+}
+
+/// `DELETE /api/v1/auth/me/reset-notice` (session only): the person has read their reset notice. Idempotent. It only
+/// marks the notice read: `last_reset` stays (GW-I-441).
+pub(crate) async fn dismiss_reset_notice(
+    AppState(state): AppState<Arc<State>>,
+    SessionAuthz(user): SessionAuthz,
+) -> Result<StatusCode, GatewayError> {
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query!(
+            "UPDATE users SET reset_notice_read = true WHERE id = $1",
+            user.id
+        )
+        .execute(&state.pool)
+        .await?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Creating the first administrator signs them in with the same session cookie as login.
@@ -134,7 +195,7 @@ pub(crate) async fn login(
         .check(peer.ip(), tokio::time::Instant::now())?;
     let user = accounts::authenticate(&state, &body.email, body.password).await?;
     let cookie = sessions::create(&state, &user).await?;
-    Ok((jar.add(cookie), signed_in(&state, user)))
+    Ok((jar.add(cookie), signed_in_told(&state, user).await?))
 }
 
 /// `POST /api/v1/auth/password` (session only, GW-I-124): the caller changes their own password. Attempts count
@@ -178,6 +239,6 @@ pub(crate) async fn logout(
 pub(crate) async fn me(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
-) -> Json<SignedIn> {
-    signed_in(&state, user)
+) -> Result<Json<SignedIn>, GatewayError> {
+    signed_in_told(&state, user).await
 }

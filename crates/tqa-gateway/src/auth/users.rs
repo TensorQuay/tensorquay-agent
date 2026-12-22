@@ -23,6 +23,9 @@ pub(crate) struct Account {
     /// The last authenticated request, to the minute; null if the account never made one.
     #[serde(with = "time::serde::rfc3339::option")]
     last_active_at: Option<time::OffsetDateTime>,
+    /// Until when the account's live password reset link works (ADR-0043); never the link.
+    #[serde(with = "time::serde::rfc3339::option")]
+    reset_pending_until: Option<time::OffsetDateTime>,
 }
 
 #[derive(Serialize)]
@@ -55,7 +58,7 @@ pub(crate) async fn list(
 ) -> Result<Json<Accounts>, GatewayError> {
     admin(user.role)?;
     let items = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        Ok(sqlx::query_as!(Account, "SELECT id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at FROM users ORDER BY created_at, id LIMIT $1", MAX_LISTED)
+        Ok(sqlx::query_as!(Account, "SELECT id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at, (SELECT r.expires_at FROM password_resets r WHERE r.user_id = users.id AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > CURRENT_TIMESTAMP) AS reset_pending_until FROM users ORDER BY created_at, id LIMIT $1", MAX_LISTED)
             .fetch_all(&state.pool).await?)
     }).await?;
     Ok(Json(Accounts { items }))
@@ -96,8 +99,12 @@ pub(crate) async fn change(
         if enabled_admin && loses_admin && admins.len() <= 1 {
             return Err(GatewayError::Conflict("last_admin"));
         }
+        if body.disabled == Some(true) {
+            // Every credential stops at once, a reset link too: enabling the account again doesn't bring it back.
+            crate::auth::resets::revoke_live(&mut transaction, id).await?;
+        }
         let account = sqlx::query_as!(Account,
-            "UPDATE users SET role=COALESCE($2,role), disabled_at=CASE WHEN $3::boolean IS NULL THEN disabled_at WHEN $3 THEN COALESCE(disabled_at,CURRENT_TIMESTAMP) ELSE NULL END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at",
+            "UPDATE users SET role=COALESCE($2,role), disabled_at=CASE WHEN $3::boolean IS NULL THEN disabled_at WHEN $3 THEN COALESCE(disabled_at,CURRENT_TIMESTAMP) ELSE NULL END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at, (SELECT r.expires_at FROM password_resets r WHERE r.user_id = users.id AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > CURRENT_TIMESTAMP) AS reset_pending_until",
             id, role, body.disabled).fetch_one(&mut *transaction).await?;
         if !(enabled_admin && account.role == "admin" && !account.disabled) {
             // An invitation is worth no more than the administrator who made it (GW-I-462): the open ones end for good
@@ -105,6 +112,9 @@ pub(crate) async fn change(
             // one waits for this person's row, held here, and then finds the invitation revoked.
             sqlx::query!("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE created_by=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP", id)
                 .execute(&mut *transaction).await?;
+            // A reset link is worth no more than the administrator who made it (GW-I-464): the live ones end for good with
+            // that role. Using one, or making it anew, waits for this and then finds it revoked.
+            crate::auth::resets::revoke_made_by(&mut transaction, id).await?;
         }
         let (mut stopping, mut ended) = (Vec::new(), Vec::new());
         if body.disabled == Some(true) {

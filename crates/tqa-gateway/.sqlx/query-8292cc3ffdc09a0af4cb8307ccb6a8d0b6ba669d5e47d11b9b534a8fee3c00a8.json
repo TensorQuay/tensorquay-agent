@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE password_resets SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8292cc3ffdc09a0af4cb8307ccb6a8d0b6ba669d5e47d11b9b534a8fee3c00a8"
+}

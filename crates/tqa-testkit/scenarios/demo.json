@@ -1,5 +1,6 @@
 {
   "model": "fixture",
+  "names_tasks": true,
   "responses": [
     {
       "events": [

@@ -36,7 +36,7 @@ pub(super) fn recognise(body: &Value) -> Option<Answer> {
         return None;
     }
     if tools.is_empty() || has_tool_result(body) {
-        Some(Answer::Text(PASSED))
+        Some(Answer::Text(PASSED.to_owned()))
     } else {
         Some(Answer::Call {
             name: ECHO,

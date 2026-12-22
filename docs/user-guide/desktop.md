@@ -14,8 +14,9 @@ sets how many desktops can run at once; when they are all in use, a task says "W
 others waiting before it, how many ("· 2 ahead").
 
 The switch is always yours to make: the agent doesn't suggest it. The task keeps its files and history when it
-switches, and your next message carries on. If no desktop environment is offered, ask an administrator: an
-administrator adds one when the install's images are built (`deploy/build-images.sh --desktop`).
+switches, and your next message carries on. If no desktop environment is offered, ask an administrator, who can add it
+to an installation that runs already
+([Adding Desktop or Workstation to an installation](../../deploy/README.md#adding-desktop-or-workstation-to-an-installation)).
 
 ## Watch the screen
 In a task with a desktop, the **Screen** button in the task header shows the screen in the panel beside the

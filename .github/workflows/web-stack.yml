@@ -99,6 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 deploy/tests/demo.py --suite accounts
+          python3 deploy/tests/demo.py --suite password-reset
           python3 deploy/tests/demo.py --suite models-people
           python3 deploy/tests/demo.py --suite key-use
       - name: Workspaces and channel members

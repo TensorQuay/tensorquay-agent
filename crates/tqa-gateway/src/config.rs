@@ -261,6 +261,8 @@ pub(crate) struct Limits {
     pub idempotency_hours: u32,
     /// How long an invitation link stays valid.
     pub invitation_hours: u32,
+    /// How long a password reset link stays valid (ADR-0043).
+    pub reset_hours: u32,
     pub idempotency_purge_seconds: u64,
     pub token_reservation_secs: u32,
 }
@@ -281,6 +283,7 @@ impl Default for Limits {
             page_size: 1000,
             idempotency_hours: 24,
             invitation_hours: 168,
+            reset_hours: 24,
             idempotency_purge_seconds: 60,
             token_reservation_secs: 120,
         }
@@ -541,6 +544,7 @@ impl Limits {
             && (1..=1000).contains(&self.page_size)
             && (1..=8760).contains(&self.idempotency_hours)
             && (1..=720).contains(&self.invitation_hours)
+            && (1..=168).contains(&self.reset_hours)
             && (1..=3600).contains(&self.idempotency_purge_seconds)
             && (1..=600).contains(&self.token_reservation_secs);
         if !valid {

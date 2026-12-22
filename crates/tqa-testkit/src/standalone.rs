@@ -1,4 +1,5 @@
 //! Stateless, bounded HTTP serving for the test-only standalone model binary.
+mod name_task;
 mod route_check;
 mod scenario;
 use axum::{
@@ -213,8 +214,8 @@ async fn dispatch(
     if let Some(behaviour) = shared.scenario.failing(&body) {
         return failure(shared, behaviour, &body, (turns, wire), permit);
     }
-    // The gateway's route check is answered before any selection, so it never uses up or misses a scripted reply.
-    if let Some(answer) = route_check::recognise(&body) {
+    // The gateway's own calls are answered before any selection, so they never use up or miss a scripted reply.
+    if let Some(answer) = gateway_call(&shared.scenario, &body) {
         let reply = answer
             .compile(turns)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -223,6 +224,18 @@ async fn dispatch(
     let (served, reply) = choose(shared, turns, toolless, &bytes)?;
     *turn = served;
     Ok(stream_reply(shared, reply, &body, wire, permit))
+}
+
+/// The answer to one of the gateway's own calls: its route check (TK-U-037), and, when the scenario asks for it, a task's
+/// short name (TK-U-059).
+fn gateway_call(scenario: &Scenario, body: &serde_json::Value) -> Option<scenario::Answer> {
+    route_check::recognise(body).or_else(|| {
+        scenario
+            .server
+            .names_tasks
+            .then(|| name_task::recognise(body))
+            .flatten()
+    })
 }
 
 /// Streams `reply`. One with a `seq_of` placeholder takes its seq from this request's history, or is refused loudly,

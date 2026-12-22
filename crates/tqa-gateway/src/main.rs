@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 use tokio_util::sync::CancellationToken;
-use tqa_gateway::{Gateway, GatewayConfig, GatewayError, GatewaySecrets};
+use tqa_gateway::{Gateway, GatewayConfig, GatewayError, GatewaySecrets, InvalidReason};
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
@@ -16,22 +16,65 @@ async fn main() -> std::process::ExitCode {
 /// error exits 2, anything else 1. `check` reports the same way, so start-up and a check agree line for line.
 fn report(error: &GatewayError) -> std::process::ExitCode {
     use std::io::Write;
-    let _ = writeln!(std::io::stderr(), "tqa-gateway: {error}");
+    let _ = writeln!(std::io::stderr(), "tqa-gateway: {}", said(error));
     std::process::ExitCode::from(if error.is_configuration() { 2 } else { 1 })
 }
 
-async fn run() -> Result<(), GatewayError> {
+/// The failure in words for whoever ran the command.
+fn said(error: &GatewayError) -> String {
+    match error {
+        GatewayError::Invalid {
+            field: "new_password",
+            reason: InvalidReason::PasswordWeak,
+        } => WEAK_PASSWORD.to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// `reset-password`'s refusal of a password that breaks the rules of a person's own change (`auth::policy`).
+const WEAK_PASSWORD: &str = "the new password is too weak, and nothing was changed: use at least 12 characters, \
+                             without the account's email in it, and not a common password";
+
+/// The commands run by hand or from a script, whose standard output is their answer (`reset-link`'s is the link alone).
+const COMMANDS: [&str; 5] = [
+    "healthcheck",
+    "check",
+    "reset-password",
+    "reset-link",
+    "rotate-host-ca",
+];
+
+/// Whether the log lines go to standard error: for a command, so they never mix with its answer. The server keeps them
+/// on standard output, where the installation's log collection reads them.
+fn logs_to_stderr(first: Option<&std::ffi::OsStr>) -> bool {
+    first
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|first| COMMANDS.contains(&first))
+}
+
+fn start_logging(to_stderr: bool) -> Result<(), GatewayError> {
+    use tracing_subscriber::fmt::writer::BoxMakeWriter;
+    let writer = if to_stderr {
+        BoxMakeWriter::new(std::io::stderr)
+    } else {
+        BoxMakeWriter::new(std::io::stdout)
+    };
     tracing_subscriber::fmt()
         .json()
+        .with_writer(writer)
         .with_env_filter(tqa_gateway::logging::filter(
             std::env::var(tqa_gateway::logging::VARIABLE)
                 .ok()
                 .as_deref(),
         )?)
         .try_init()
-        .map_err(|_| GatewayError::Configuration("logging initialization failed"))?;
+        .map_err(|_| GatewayError::Configuration("logging initialization failed"))
+}
+
+async fn run() -> Result<(), GatewayError> {
     let mut arguments = std::env::args_os().skip(1);
     let first = arguments.next();
+    start_logging(logs_to_stderr(first.as_deref()))?;
     if first.as_deref() == Some(std::ffi::OsStr::new("healthcheck")) {
         let address = arguments
             .next()
@@ -51,21 +94,20 @@ async fn run() -> Result<(), GatewayError> {
         return check(arguments).await;
     }
     if first.as_deref() == Some(std::ffi::OsStr::new("reset-password")) {
-        let email = arguments
-            .next()
-            .and_then(|value| value.into_string().ok())
-            .ok_or(GatewayError::Configuration(
-                "reset-password requires the account's email",
-            ))?;
-        let path = arguments
-            .next()
-            .map_or_else(|| PathBuf::from("gateway.toml"), PathBuf::from);
-        if arguments.next().is_some() {
-            return Err(GatewayError::Configuration(
-                "unexpected reset-password argument",
-            ));
-        }
+        let (email, path) = email_and_path(
+            arguments,
+            "reset-password requires the account's email",
+            "unexpected reset-password argument",
+        )?;
         return reset_password(&path, &email).await;
+    }
+    if first.as_deref() == Some(std::ffi::OsStr::new("reset-link")) {
+        let (email, path) = email_and_path(
+            arguments,
+            "reset-link requires the account's email",
+            "unexpected reset-link argument",
+        )?;
+        return reset_link(&path, &email).await;
     }
     if first.as_deref() == Some(std::ffi::OsStr::new("rotate-host-ca")) {
         let (now, paths): (Vec<_>, Vec<_>) =
@@ -88,6 +130,25 @@ async fn run() -> Result<(), GatewayError> {
         ));
     }
     serve(path).await
+}
+
+/// The `<email> [gateway.toml]` arguments of `reset-password` and `reset-link`, each command with its own refusals.
+fn email_and_path(
+    mut arguments: impl Iterator<Item = std::ffi::OsString>,
+    missing: &'static str,
+    unexpected: &'static str,
+) -> Result<(String, PathBuf), GatewayError> {
+    let email = arguments
+        .next()
+        .and_then(|value| value.into_string().ok())
+        .ok_or(GatewayError::Configuration(missing))?;
+    let path = arguments
+        .next()
+        .map_or_else(|| PathBuf::from("gateway.toml"), PathBuf::from);
+    if arguments.next().is_some() {
+        return Err(GatewayError::Configuration(unexpected));
+    }
+    Ok((email, path))
 }
 
 /// `tqa-gateway reset-password <email> [gateway.toml]`: the new password is the first line of standard input (never an
@@ -118,6 +179,19 @@ async fn reset_password(path: &std::path::Path, email: &str) -> Result<(), Gatew
         std::io::stdout(),
         "password reset for {email}; their sessions have ended"
     );
+    Ok(())
+}
+
+/// `tqa-gateway reset-link <email> [gateway.toml]` (ADR-0043): prints a one-time reset link for the account, on the
+/// public origin, and nothing else on standard output; the person opens it and chooses a new password.
+async fn reset_link(path: &std::path::Path, email: &str) -> Result<(), GatewayError> {
+    use secrecy::ExposeSecret as _;
+    use std::io::Write as _;
+    let cancel = CancellationToken::new();
+    let config = GatewayConfig::read(path, &cancel).await?;
+    let made =
+        tqa_gateway::reset_link(&config, &GatewaySecrets::from_env()?, email, &cancel).await?;
+    let _ = writeln!(std::io::stdout(), "{}", made.link.expose_secret());
     Ok(())
 }
 
@@ -285,4 +359,52 @@ async fn bind(address: std::net::SocketAddr) -> Result<tokio::net::TcpListener, 
     .await
     .map_err(|_| GatewayError::Timeout)?
     .map_err(GatewayError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use tqa_gateway::{GatewayError, InvalidReason};
+
+    // TEST: GW-U-304
+    #[test]
+    fn a_refused_password_is_said_in_words() {
+        let weak = GatewayError::Invalid {
+            field: "new_password",
+            reason: InvalidReason::PasswordWeak,
+        };
+        assert_eq!(
+            super::said(&weak),
+            "the new password is too weak, and nothing was changed: use at least 12 characters, without the \
+             account's email in it, and not a common password"
+        );
+        for other in [
+            GatewayError::UserNotFound,
+            GatewayError::Invalid {
+                field: "email",
+                reason: InvalidReason::ValueInvalid,
+            },
+        ] {
+            assert_eq!(super::said(&other), other.to_string());
+        }
+    }
+
+    // TEST: GW-I-434
+    #[test]
+    fn the_commands_log_to_stderr_and_the_server_to_stdout() {
+        for command in super::COMMANDS {
+            assert!(
+                super::logs_to_stderr(Some(OsStr::new(command))),
+                "{command}"
+            );
+        }
+        for server in [
+            None,
+            Some("gateway.toml"),
+            Some("/etc/tqa/gateway.toml"),
+            Some("reset-links"),
+        ] {
+            assert!(!super::logs_to_stderr(server.map(OsStr::new)), "{server:?}");
+        }
+    }
 }

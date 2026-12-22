@@ -221,12 +221,6 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::RunChanges => get(crate::files::changes::run_changes),
         Handler::RunChangesDiff => get(crate::files::changes::diff),
         Handler::Ready => get(endpoints::ready),
-        Handler::Bootstrap => post(auth::bootstrap),
-        Handler::Login => post(auth::login),
-        Handler::Logout => post(auth::logout),
-        Handler::ChangePassword => post(auth::change_password),
-        Handler::Me => get(auth::me),
-        Handler::Setup => get(auth::setup),
         Handler::Models => get(crate::models::list),
         Handler::Create => post(conversations::create),
         Handler::List => get(conversations::list),
@@ -278,11 +272,29 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::WorkspaceShareByEmail => put(crate::workspaces::share_by_email),
         Handler::WorkspaceShare => put(crate::workspaces::share),
         Handler::WorkspaceUnshare => delete(crate::workspaces::unshare),
+        other => account_method_router(other),
+    }
+}
+
+/// The handler for each sign-in and account operation; every other one goes on to `admin_method_router`.
+fn account_method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
+    match handler {
+        Handler::Bootstrap => post(auth::bootstrap),
+        Handler::Login => post(auth::login),
+        Handler::Logout => post(auth::logout),
+        Handler::ChangePassword => post(auth::change_password),
+        Handler::Me => get(auth::me),
+        Handler::DismissResetNotice => delete(auth::dismiss_reset_notice),
+        Handler::Setup => get(auth::setup),
+        Handler::PasswordResetCreate => post(auth::resets::create),
+        Handler::PasswordResetRevoke => delete(auth::resets::revoke),
+        Handler::PasswordResetLookup => post(auth::resets::lookup),
+        Handler::PasswordResetAccept => post(auth::resets::accept),
         admin => admin_method_router(admin),
     }
 }
 
-/// The handler for each administration operation; `method_router` sends every other operation elsewhere, so the
+/// The handler for each administration operation; the routers before it send every other operation elsewhere, so the
 /// last arm is never reached.
 fn admin_method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
     match handler {

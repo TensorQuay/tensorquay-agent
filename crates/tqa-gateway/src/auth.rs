@@ -4,9 +4,12 @@ mod accounts;
 pub(crate) mod api_tokens;
 mod endpoints;
 pub(crate) mod invitations;
+pub(crate) mod resets;
 mod sessions;
 pub(crate) mod users;
-pub(crate) use endpoints::{bootstrap, change_password, login, logout, me, setup};
+pub(crate) use endpoints::{
+    bootstrap, change_password, dismiss_reset_notice, login, logout, me, setup,
+};
 pub(crate) use sessions::{Authz, SessionAuthz, TOKEN_PREFIX};
 
 mod password;
@@ -17,7 +20,7 @@ mod policy_tests;
 mod primitive_tests;
 mod rate;
 mod reset;
-pub use reset::{reset_password, reset_password_in};
+pub use reset::{ResetLink, reset_link, reset_link_in, reset_password, reset_password_in};
 pub(crate) mod token;
 
 pub(crate) use password::Passwords;

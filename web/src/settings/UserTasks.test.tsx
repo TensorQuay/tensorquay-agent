@@ -49,7 +49,13 @@ function serve(tasks: Conversation[]) {
       return Promise.resolve(
         Response.json({
           items: [
-            { ...me, disabled: false, created_at: stamp, last_active_at: null },
+            {
+              ...me,
+              disabled: false,
+              created_at: stamp,
+              last_active_at: null,
+              reset_pending_until: null,
+            },
             {
               id: colleague,
               email: "colleague@example.invalid",
@@ -57,6 +63,7 @@ function serve(tasks: Conversation[]) {
               disabled: false,
               created_at: stamp,
               last_active_at: null,
+              reset_pending_until: null,
             },
           ],
         }),

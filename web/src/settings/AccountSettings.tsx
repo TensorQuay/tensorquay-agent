@@ -5,8 +5,12 @@ import type { User } from "../protocol/generated/api";
 import { ThemeSelect } from "../shell/ThemeSelect";
 import { Select } from "../ui/Select";
 
+import { ChangePassword } from "./ChangePassword";
+import { ResetNotice } from "./ResetNotice";
+
 /**
- * Your account › Account (WEB-U-078): who you are, and the theme and language, which the account menu also sets. Each
+ * Your account › Account (WEB-U-078): who you are, the theme and language, which the account menu also sets, and your
+ * password (WEB-U-583). Each
  * language is named in its own script, with a note in the reader's language when it is only partly translated.
  */
 export function AccountSettings({ me }: { me: User }) {
@@ -15,6 +19,7 @@ export function AccountSettings({ me }: { me: User }) {
   return (
     <div className="stack account-settings">
       <p className="type-small muted">{t("accountPage.intro")}</p>
+      {me.reset_notice && <ResetNotice notice={me.reset_notice} />}
       <dl className="account-facts">
         <dt className="type-label muted">{t("accountPage.email")}</dt>
         <dd>{me.email}</dd>
@@ -35,6 +40,7 @@ export function AccountSettings({ me }: { me: User }) {
           </option>
         ))}
       </Select>
+      <ChangePassword email={me.email} lastReset={me.last_reset} />
     </div>
   );
 }

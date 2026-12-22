@@ -8,6 +8,8 @@ mod engines;
 mod hold;
 #[path = "standalone/long_scenario.rs"]
 mod long_scenario;
+#[path = "standalone/names_tasks.rs"]
+mod names_tasks;
 #[path = "standalone/profiles.rs"]
 mod profiles;
 #[path = "standalone/prompt_select.rs"]

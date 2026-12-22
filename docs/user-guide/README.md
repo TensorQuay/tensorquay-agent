@@ -24,3 +24,18 @@ The app follows your browser's language; **Language** in the Account menu change
 Account, chooses **System**, **Light** or **Dark**. The agent's own answers are
 not translated. For settings that only an administrator can change, see the
 [administrator's guide](../admin-guide/README.md).
+
+## Signing in
+<!-- Tests: WEB-U-575, WEB-E2E-166, WEB-U-583, WEB-U-584, WEB-U-585, WEB-E2E-168. -->
+Sign in with your email and password. If you have forgotten your password, the sign-in page says what to do: "Forgot
+your password? Ask your administrator for a reset link." Open the link they send you: it shows your email and asks for
+a new password twice (at least 12 characters, not your email or a common password). **Set password** then takes you
+back to sign in, which says "Your password is changed. Sign in with the new one." You are signed out everywhere else.
+A link works once and for a limited time; if it says it can't be used, ask for a new one. Nothing is emailed, so
+afterwards your account page (Settings › Account) says that your password was changed with a reset link, who made it
+and when, until you choose **Dismiss**.
+
+To change your password while you know it, open Settings › Account and go to **Password**: enter your current password
+and the new one twice, then choose **Change password**. The page says "Your password was changed. You’re signed out
+everywhere else." You stay signed in where you are; every other browser and device where you were signed in has to
+sign in again with the new password.

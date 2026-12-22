@@ -2,17 +2,24 @@
 //! bound plus a margin, so a slow listing or engine read ends as its named answer, never a 504, as the route check
 //! already does (GW-I-153). The web waits for them likewise (WEB-U-138). Password routes wait `password_seconds` per
 //! password operation the same way, so a loaded host's sign-in ends as its own answer, not a 504 at `io_timeout`. The
-//! runtime's screen dial, a 30 s long poll, waits its hold the same way (GW-U-185).
+//! runtime's screen dial, a 30 s long poll, waits its hold the same way (GW-U-185). Sign-in and the account answer
+//! count each store call they make (GW-I-442).
 use std::time::Duration;
 
 /// The router's limit for the admin read or password route at `path` (its matched route), or `None` for every other
 /// request.
 pub(crate) fn limit(path: &str, config: &crate::GatewayConfig) -> Option<Duration> {
     let own = match path {
-        // One password operation: a sign-in's check, the first administrator's hash, an invitation's.
-        "/api/v1/auth/login" | "/api/v1/auth/bootstrap" | "/api/v1/invitations/accept" => {
-            config.password_bound()
-        }
+        // The account answer: its session, its activity mark and its reset notice (ADR-0043), each a store call of its
+        // own within `io_timeout`, so two more than the one every request is allowed (GW-I-442).
+        "/api/v1/auth/me" => config.io_timeout() * 2,
+        // One password operation: the first administrator's hash, an invitation's.
+        "/api/v1/auth/bootstrap" | "/api/v1/invitations/accept" => config.password_bound(),
+        // A sign-in reads the account, checks the password, then makes its session and reads its reset notice
+        // (ADR-0043): three store calls, two more than every request is allowed (GW-I-442).
+        "/api/v1/auth/login" => config.password_bound() + config.io_timeout() * 2,
+        // A reset link's acceptance reads its link in a store call of its own, then hashes (ADR-0043).
+        "/api/v1/password-resets/accept" => config.password_bound() + config.io_timeout(),
         // A password change checks the current password, then hashes the new one.
         "/api/v1/auth/password" => config.password_bound() * 2,
         // A route check waits for the model, up to its own deadline, past every route's (GW-I-153).
@@ -70,10 +77,15 @@ mod tests {
         }
         // Password routes wait password_seconds per password operation, plus the store's bound (GW-U-141).
         for (path, seconds) in [
-            ("/api/v1/auth/login", 40),
+            // The account answer's three store calls (GW-I-442).
+            ("/api/v1/auth/me", 30),
+            // A sign-in's account read, session and reset notice are three store calls (GW-I-442).
+            ("/api/v1/auth/login", 60),
             ("/api/v1/auth/bootstrap", 40),
             ("/api/v1/invitations/accept", 40),
             ("/api/v1/auth/password", 70),
+            // A reset link's acceptance reads its link in a store call of its own before the hash (ADR-0043).
+            ("/api/v1/password-resets/accept", 50),
         ] {
             assert_eq!(
                 limit(path, &config),
