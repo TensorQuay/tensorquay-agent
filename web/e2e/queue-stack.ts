@@ -187,10 +187,8 @@ export async function answered(page: Page, turn: number) {
   await expect(
     page.getByText("The queued task ran once the slot was free."),
   ).toHaveCount(turn);
-  // A sleeping environment isn't news in the bar.
-  await expect(
-    page.locator(".conversation-bar .environment-status"),
-  ).toHaveCount(0);
+  // A sleeping environment isn't news on the page.
+  await expect(page.locator(".environment-status")).toHaveCount(0);
 }
 
 export async function queueCapture(page: Page, name: string) {

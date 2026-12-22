@@ -11,6 +11,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
   2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's
   tools, and nothing on the page said why. Now the server's answer decides the version for the rest of the session.
+- **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
+  With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
+  person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting
+  line and the free places. An idle sandbox is also no longer asked to go when a place has just come free.
 
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
   it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
@@ -48,11 +52,25 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
   the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
   start, as before; a restart of the gateway while the copy is made ends the same way.
+- **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
+  (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
+  its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now
+  the message goes back to waiting, after three times `[limits] io_timeout` (30 s by default), and the sandbox's
+  replacement gets it.
 - **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
   naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
   "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
   while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
   first, so the message goes at once, and one the page sends again is still taken only once.
+- **A task's header on a phone keeps two lines in every language (WEB-U-638, WEB-E2E-192).** On a narrow phone the
+  Files and "…" buttons fell to a line of their own in Tamil, French, Malay and Vietnamese while the task worked, and
+  in every language in a task with a desktop; a wait for a free slot took up to four lines, its place in the queue was
+  cut, and nothing else told it. Now the title gives way first, then the state's word, and the buttons stay where they
+  are. "Not sent", "Failed" and "Stopped" are never cut. A desktop task's Screen button stands after the model and the
+  environment, whose names become icons where they don't fit. The place in the queue, an environment that was lost and
+  when it restarts, and what a team's lead has yet to do now stand whole above the message box, on every screen; the
+  header says "Waiting…", "Starting…" or, for a lead that stopped without finishing, "Stopped", and still reads the
+  whole to a screen reader. French and Japanese have shorter words for a task that works, waits in line or starts.
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The

@@ -45,6 +45,7 @@ export function ConversationControls({
   more,
   waitingForYou = false,
   leadWaiting = null,
+  leadGaveUp = false,
   leadCarriesOn = null,
   teamKnown = true,
   teamSeen = false,
@@ -65,6 +66,8 @@ export function ConversationControls({
   waitingForYou?: boolean;
   /** A lead whose run is over while its team runs: the header's words in Done's place (WEB-U-398). */
   leadWaiting?: string | null;
+  /** That lead won't go on by itself: the header's word is Stopped (WEB-U-638). */
+  leadGaveUp?: boolean;
   /** A lead whose run failed while a helper works: the header's words in Failed's place (WEB-U-401). */
   leadCarriesOn?: { short: string; whole: string } | null;
   /** The team layer has the team's data (WEB-U-404); false while its code or the team is still loading. */
@@ -197,6 +200,7 @@ export function ConversationControls({
             failure={failure}
             waitingForYou={waitingForYou}
             leadWaiting={leadWaiting}
+            leadGaveUp={leadGaveUp}
             leadCarriesOn={leadCarriesOn}
             // Any sign of a team, before the layer has spoken: never Done or Failed. The record's running team, a lead's or
             // a helper's, or the stream's team frame before the record has its place (WEB-U-404, WEB-U-406;

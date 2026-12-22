@@ -2,6 +2,7 @@
 //! A conversation waits when it has accepted work but no sandbox record: derived from the store, never stored.
 use super::SandboxManager;
 use crate::GatewayError;
+use sqlx::PgConnection;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -34,6 +35,9 @@ pub(super) struct Queue {
     evicting: Mutex<Option<(ConversationId, Uuid, Instant)>>,
     /// The runs that found no place, and since when ([`super::line`]).
     pub(super) line: super::line::Line,
+    /// Where a test holds a pass ([`super::PassHold`]).
+    #[cfg(feature = "testing")]
+    hold: super::pass_hold::PassGate,
 }
 
 impl Queue {
@@ -67,6 +71,33 @@ struct Waiting {
     /// Another task waits on the same workspace with an older turn, and its owner's cap would admit it: this one goes
     /// after it, as the workspace's hand-over orders turns (GW-I-258).
     behind: bool,
+}
+
+/// What one pass decides from, as the store stood at one moment.
+struct View {
+    /// What waits, in service order.
+    waiting: Vec<Waiting>,
+    /// The host's sandbox records, starting and live: what the slots are counted against.
+    live: i64,
+    /// Those whose environment declares `desktop`.
+    desktops: i64,
+}
+
+/// The sandbox records there are, starting and live: all of them, or `owner`'s, or only Desktops.
+async fn count_live(
+    connection: &mut PgConnection,
+    owner: Option<Uuid>,
+    desktops: bool,
+) -> Result<i64, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT count(*) AS \"live!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id \
+         WHERE ($1::uuid IS NULL OR c.owner_id=$1) AND (NOT $2::bool OR EXISTS (SELECT 1 FROM templates t \
+         WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities)))",
+        owner,
+        desktops
+    )
+    .fetch_one(connection)
+    .await?)
 }
 
 impl SandboxManager {
@@ -136,42 +167,63 @@ impl SandboxManager {
         self.admission_pass().await
     }
 
-    /// The host's sandbox records, starting and live: what the slots are counted against.
-    async fn sandbox_count(&self) -> Result<i64, GatewayError> {
-        self.bounded(async {
-            Ok(
-                sqlx::query_scalar!("SELECT count(*) FROM sandbox_instances")
-                    .fetch_one(&self.services.pool)
-                    .await?
-                    .unwrap_or(0),
-            )
-        })
-        .await
+    /// Holds the next admission pass between its read of the line and its read of the free places, until the returned
+    /// hold is released (GW-I-491, GW-I-492). There is no endpoint.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn hold_next_pass(&self) -> super::PassHold {
+        self.admission.hold.hold()
     }
 
-    /// What waits, in service order, once what must come first is done: stored work whose request is gone gets its
+    /// What the pass decides from, once what must come first is done: stored work whose request is gone gets its
     /// worker (GW-I-467), the work of an engine that is gone fails (ADR-0013), and a turn that never goes is withdrawn
     /// before the order is read, so it keeps no later one behind it (GW-I-461). Called under the pass's lock.
-    async fn tidied_waiting(self: &Arc<Self>) -> Result<Vec<Waiting>, GatewayError> {
+    async fn tidied_view(self: &Arc<Self>, per_user: u32) -> Result<View, GatewayError> {
         self.begin_unbegun().await?;
         let engines = self.enabled_engines();
         self.fail_missing_engines(&engines).await?;
         self.withdraw_refused().await?;
-        self.waiting(&engines).await
+        self.view(&engines, per_user).await
+    }
+
+    /// The line and what is live, from one snapshot of the store. Read one by one, a sandbox that ended in between
+    /// still counted in the line's order but no longer in the places, and a later message took its place ahead of a run
+    /// that had waited longer (GW-I-491).
+    async fn view(&self, engines: &[String], per_user: u32) -> Result<View, GatewayError> {
+        self.bounded(async {
+            let mut transaction = self.services.pool.begin().await?;
+            sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                .execute(&mut *transaction)
+                .await?;
+            let waiting = self.waiting(&mut transaction, engines, per_user).await?;
+            #[cfg(feature = "testing")]
+            self.admission.hold.pass().await;
+            let live = count_live(&mut transaction, None, false).await?;
+            let desktops = count_live(&mut transaction, None, true).await?;
+            transaction.commit().await?;
+            Ok(View {
+                waiting,
+                live,
+                desktops,
+            })
+        })
+        .await
     }
 
     /// Admits waiting work while slots are free, publishes positions, and evicts one idle sandbox when none is.
     async fn admission_pass(self: &Arc<Self>) -> Result<(), GatewayError> {
         let _pass = self.admission.pass.lock().await;
-        let waiting = self.tidied_waiting().await?;
+        // One set of limits for the whole pass: an override applies from the next pass (ADR-0028).
+        let admission = self.services.settings.current().limits;
+        let View {
+            waiting,
+            live,
+            mut desktops,
+        } = self.tidied_view(admission.per_user).await?;
         let backends: HashMap<Uuid, tqa_types::SandboxBackend> = waiting
             .iter()
             .map(|entry| (entry.conversation, entry.backend))
             .collect();
-        let live = self.sandbox_count().await?;
-        let mut desktops = self.live_desktops().await?;
-        // One snapshot for the whole pass: an override applies from the next pass (ADR-0028).
-        let admission = self.services.settings.current().limits;
         let mut free = i64::from(admission.slots) - live;
         let mut desktop_waiting: Vec<Uuid> = Vec::new();
         let mut owned: HashMap<Uuid, i64> = HashMap::new();
@@ -220,11 +272,12 @@ impl SandboxManager {
                 Grant::Withdrawn => {}
             }
         }
-        let starting = self.make_room(free, &queue, &capped).await?;
+        let starting = self.make_room(admission, free, &queue, &capped).await?;
         // A desktop task waits: an idle Desktop whose browser holds no sign-in gives way (ADR-0039 section 10, amended
         // 17 Oct 2026; in real-world use before 17.0, two desktop tasks waited minutes behind finished tasks).
         if !desktop_waiting.is_empty() {
-            self.evict_one(None, true).await?;
+            self.evict_for(None, true, admission.desktop_max_sessions)
+                .await?;
         }
         // Owners at their cap are not counted ahead of anyone; everyone eligible is served before them.
         let ahead_of_capped = u32::try_from(queue.len()).unwrap_or(u32::MAX);
@@ -270,37 +323,34 @@ impl SandboxManager {
         .await
     }
 
-    /// Live sandboxes whose environment declares `desktop`.
-    async fn live_desktops(&self) -> Result<i64, GatewayError> {
-        self.bounded(async {
-            Ok(sqlx::query_scalar!(
-                "SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN templates t ON t.name=c.template WHERE 'desktop'=ANY(t.capabilities)"
-            )
-            .fetch_one(&self.services.pool)
-            .await?
-            .unwrap_or(0))
-        })
-        .await
-    }
-
     /// Waiting conversations in service order: owners with the fewest live sandboxes first, then earliest accepted
     /// action. Derived from the store on every pass, so work accepted while the gateway was down is handled by the
     /// first pass after start-up.
     /// A run that is open without a sandbox waits here too, with the moment it found no place (`line`, GW-I-478).
     /// A conversation whose profile names a decision engine not in `engines` doesn't wait: a sandbox would only be
     /// refused at the link (ADR-0013). It waits again once the engine is back.
-    async fn waiting(&self, engines: &[String]) -> Result<Vec<Waiting>, GatewayError> {
+    async fn waiting(
+        &self,
+        connection: &mut PgConnection,
+        engines: &[String],
+        per_user: u32,
+    ) -> Result<Vec<Waiting>, GatewayError> {
         let (runs, since) = self.line();
-        self.bounded(async {
-            let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT w.conversation_id, MIN(w.since) AS first FROM (SELECT i.conversation_id, i.created_at AS since FROM idempotency i WHERE i.execution_status='queued' UNION ALL SELECT r.id, r.since FROM UNNEST($4::uuid[], $5::timestamptz[]) AS r(id, since) WHERE (SELECT e.lifecycle FROM events e WHERE e.conversation_id=r.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed')) w GROUP BY w.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(self.services.settings.current().limits.per_user), &runs[..], &since[..])
-                .fetch_all(&self.services.pool)
+        let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT w.conversation_id, MIN(w.since) AS first FROM (SELECT i.conversation_id, i.created_at AS since FROM idempotency i WHERE i.execution_status='queued' UNION ALL SELECT r.id, r.since FROM UNNEST($4::uuid[], $5::timestamptz[]) AS r(id, since) WHERE (SELECT e.lifecycle FROM events e WHERE e.conversation_id=r.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed')) w GROUP BY w.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(per_user), &runs[..], &since[..])
+                .fetch_all(connection)
                 .await?;
-            Ok(rows
-                .into_iter()
-                .map(|row| Waiting { conversation: row.conversation_id, owner: row.owner_id, live: row.live, behind: row.behind, desktop: row.desktop, backend: crate::workspaces::backend::parse(&row.backend).unwrap_or(self.config.backend) })
-                .collect())
-        })
-        .await
+        Ok(rows
+            .into_iter()
+            .map(|row| Waiting {
+                conversation: row.conversation_id,
+                owner: row.owner_id,
+                live: row.live,
+                behind: row.behind,
+                desktop: row.desktop,
+                backend: crate::workspaces::backend::parse(&row.backend)
+                    .unwrap_or(self.config.backend),
+            })
+            .collect())
     }
 
     /// The installation's enabled decision engines, from the live settings.
@@ -428,7 +478,14 @@ impl SandboxManager {
         {
             return Ok(Some(*position));
         }
-        let waiting = self.waiting(&self.enabled_engines()).await?;
+        let engines = self.enabled_engines();
+        let per_user = self.services.settings.current().limits.per_user;
+        let waiting = self
+            .bounded(async {
+                let mut connection = self.services.pool.acquire().await?;
+                self.waiting(&mut connection, &engines, per_user).await
+            })
+            .await?;
         let Some((ahead, entry)) = waiting
             .iter()
             .zip(0_u32..)
@@ -542,20 +599,21 @@ impl SandboxManager {
     /// it is starting (GW-I-158).
     async fn make_room(
         self: &Arc<Self>,
+        limits: crate::settings::limits::Limits,
         free: i64,
         queue: &[(Uuid, Uuid)],
         capped: &[(Uuid, Uuid)],
     ) -> Result<Option<Uuid>, GatewayError> {
         if free <= 0
             && let Some(&(first, owner)) = queue.first()
-            && let Some(retiring) = self.evict_one(None, false).await?
+            && let Some(retiring) = self.evict_for(None, false, limits.slots).await?
         {
             return Ok((retiring == owner).then_some(first));
         }
         let mut owners: Vec<Uuid> = capped.iter().map(|(_, owner)| *owner).collect();
         owners.dedup();
         for owner in owners {
-            let Some(retiring) = self.evict_one(Some(owner), false).await? else {
+            let Some(retiring) = self.evict_for(Some(owner), false, limits.per_user).await? else {
                 continue;
             };
             let first = capped
@@ -565,6 +623,27 @@ impl SandboxManager {
             return Ok(first.filter(|_| retiring == owner));
         }
         Ok(None)
+    }
+
+    /// An eviction for the pass ([`Self::evict_one`]), unless a place it would free came free since the pass looked:
+    /// with fewer than `cap` of them live now, nobody goes, and the next pass, which that sandbox's end asked for, gives
+    /// the place (GW-I-492).
+    async fn evict_for(
+        self: &Arc<Self>,
+        owner: Option<Uuid>,
+        desktops: bool,
+        cap: u32,
+    ) -> Result<Option<Uuid>, GatewayError> {
+        let now = self
+            .bounded(async {
+                let mut connection = self.services.pool.acquire().await?;
+                count_live(&mut connection, owner, desktops).await
+            })
+            .await?;
+        if now < i64::from(cap) {
+            return Ok(None);
+        }
+        self.evict_one(owner, desktops).await
     }
 
     /// Retires the least recently active idle sandbox: live, not pinned, no queued work, no active run and no running

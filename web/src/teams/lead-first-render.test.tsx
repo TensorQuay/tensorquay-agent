@@ -184,6 +184,12 @@ describe("WEB-U-405 a running team's lead never reads Done on its page's first r
       ),
     );
     expect(status()).not.toHaveTextContent("Done");
+    // Nothing is coming: the person has to act, so the header's word is Stopped, never cut, not Waiting… (WEB-U-638).
+    expect(status()).toHaveAttribute("data-short", "Stopped");
+    expect(status().parentElement).toHaveAttribute("data-whole");
+    expect(document.querySelector(".run-sentence")).toHaveTextContent(
+      "The lead stopped without finishing the team. Stop the team, or send a message.",
+    );
   });
 
   it("says the team waits for the lead before any reminder, never Done", async () => {
@@ -205,6 +211,10 @@ describe("WEB-U-405 a running team's lead never reads Done on its page's first r
       ),
     );
     expect(screen.getByLabelText("Run status")).not.toHaveTextContent("Done");
+    expect(screen.getByLabelText("Run status")).toHaveAttribute(
+      "data-short",
+      "Waiting…",
+    );
   });
 });
 

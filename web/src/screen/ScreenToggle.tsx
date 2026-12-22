@@ -27,7 +27,7 @@ export function ScreenToggle({
       glyph={Monitor}
       name={t(acting ? "screen.titleActing" : "screen.title")}
       tip={t(acting ? "screen.titleActing" : "screen.title")}
-      className={acting ? "files-toggle screen-acting" : "files-toggle"}
+      className={`files-toggle screen-toggle${acting ? " screen-acting" : ""}`}
       expanded={open}
       popup={false}
       controls={FILES_PANEL_ID}

@@ -253,9 +253,11 @@
 .menu-picker:has([aria-expanded="true"]) .picker-tooltip {
   display: none;
 }
+/* The name its button has no room for: whole, however long (WEB-E2E-124), so a word with no spaces breaks. */
 .picker-title {
   margin: 0;
   padding: var(--space-2) var(--space-3) var(--space-1);
+  overflow-wrap: anywhere;
 }
 /* Submenu entries (the language list) sit one step in from their parent item. */
 .menu-subitem {

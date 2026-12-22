@@ -60,6 +60,10 @@ type Presentation = {
   took?: string | null;
   /** The state alone, where the whole status has no room (the header under 768 px, WEB-U-112). */
   short?: string | null;
+  /** A state's sentence, which the page says, since the header has room for a word only (WEB-U-638). */
+  sentence?: string | null;
+  /** The word says that something went wrong or was stopped: the header never cuts it (WEB-U-638). */
+  whole?: boolean;
   /** A run that completed: the header's "Done", which it reads but doesn't show (WEB-U-495). Said outright, never
    * inferred from a tone another status might share. */
   finished?: boolean;
@@ -188,9 +192,9 @@ function beforeReplay(stored: StoredRunStatus, t: Translate): Presentation {
     case "completed":
       return { ...status(t("run.done"), "ok"), took: null, finished: true };
     case "cancelled":
-      return status(t("run.stopped"), "muted");
+      return { ...status(t("run.stopped"), "muted"), whole: true };
     case "failed":
-      return status(t("run.failedShort"), "danger");
+      return { ...status(t("run.failedShort"), "danger"), whole: true };
     default:
       return status(t("run.ready"), "muted");
   }
@@ -233,13 +237,17 @@ export function runPresentation(
   // has no frames until it's admitted, so its stored status ("idle") would read "Ready" while it waits.
   if (sandbox === "queued") {
     const waiting = status(queued(queue, t, team), "warn");
-    // The wait for a free desktop is a sentence: the header shows its first clause, the whole in its tooltip and read
-    // (WEB-U-155; at 390 the sentence was cut mid-word, a pass over the pages before 17.0).
-    if (queue?.reason === "desktop_sessions" && !(queue.ahead > 0))
-      return { ...waiting, short: t("run.desktopSessionsShort") };
-    // So is the workspace's: at 1280 beside the files panel it read "Waiting for th…" (WEB-U-393, real-world use
-    // before 17.0).
-    return queue?.reason === "workspace"
+    const reason: string = queue?.reason ?? "slot";
+    // The waits are sentences, and the header shows one word for each (WEB-U-155, WEB-U-393), the whole in its tooltip
+    // and read. The message box says the workspace's and the desktop's; a slot's, with its place in the queue, stands
+    // on the page (WEB-U-638: a phone's header cut it, and nothing else told it).
+    if (reason === "slot")
+      return {
+        ...waiting,
+        short: t("run.waitingShort"),
+        sentence: waiting.word,
+      };
+    return reason === "workspace" || reason === "desktop_sessions"
       ? { ...waiting, short: t("run.waitingShort") }
       : waiting;
   }
@@ -301,7 +309,10 @@ export function runPresentation(
       };
     }
     case "cancelled":
-      return status(t("run.stopped"), "muted", environment);
+      return {
+        ...status(t("run.stopped"), "muted", environment),
+        whole: true,
+      };
     case "failed":
       return {
         ...status(
@@ -312,12 +323,13 @@ export function runPresentation(
           environment,
         ),
         short: t("run.failedShort"),
+        whole: true,
       };
     case "queued":
       return status(t("run.queued"), "warn", environment);
     default:
       return sandbox === "failed"
-        ? status(t("run.notSent"), "danger", environment)
+        ? { ...status(t("run.notSent"), "danger", environment), whole: true }
         : status(t("run.ready"), "muted", environment);
   }
 }

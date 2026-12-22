@@ -151,6 +151,18 @@ impl SandboxManager {
         true
     }
 
+    /// Puts back what the runtime refused as busy, and what was sent but never taken, to wait again. Each pass does
+    /// this before [`Self::deliver_held`], and also past the sandbox's lifetime, when nothing is delivered: a message
+    /// left as being sent by a gateway that stopped would otherwise hold the retirement forever (GW-I-555).
+    pub(super) async fn take_back_held(
+        &self,
+        id: &ConversationId,
+        slot: &Slot,
+    ) -> Result<(), GatewayError> {
+        self.put_back(id, slot).await?;
+        self.reclaim(id, slot).await
+    }
+
     /// Delivers what waits: every queued action in order, except that messages wait while the run is in progress (or
     /// a turn just sent hasn't started one yet, or a busy backoff runs), and then go out together as one turn.
     /// Returns whether anything was delivered.
@@ -161,8 +173,6 @@ impl SandboxManager {
     ) -> Result<bool, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
-        self.put_back(id, slot).await?;
-        self.reclaim(id, slot).await?;
         // The common pass has nothing queued: one indexed lookup, as before holding existed.
         let waiting = self.bounded(async {
             Ok(sqlx::query_scalar!("SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')", conversation)

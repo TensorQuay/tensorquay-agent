@@ -1,8 +1,8 @@
-//! GW-I-520 to GW-I-522, GW-I-524 to GW-I-528, GW-I-543 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's lifetime counts
-//! from its own start, also across restarts of the gateway. It counted from the new gateway's start, so a sandbox
-//! outlived its limit by any number of restarts. Every restart keeps the fixture's frozen clock; a sandbox's start is
-//! moved into the past in its record, as the database's clock isn't the test's. The lifetime is an hour and the margins
-//! are minutes, so a slow computer's seconds change nothing.
+//! GW-I-520 to GW-I-522, GW-I-524 to GW-I-528, GW-I-543, GW-I-555 (ARCHITECTURE §4.4, reaper rule 1): a sandbox's
+//! lifetime counts from its own start, also across restarts of the gateway. It counted from the new gateway's start,
+//! so a sandbox outlived its limit by any number of restarts. Every restart keeps the fixture's frozen clock; a
+//! sandbox's start is moved into the past in its record, as the database's clock isn't the test's. The lifetime is an
+//! hour and the margins are minutes, so a slow computer's seconds change nothing.
 
 #[path = "support/held_desktop.rs"]
 mod held_desktop;
@@ -20,8 +20,15 @@ use uuid::Uuid;
 
 /// A one-hour lifetime and a one-day idle window, so only the lifetime acts.
 const CONFIG: &str = "[sandbox]\nmax_lifetime_seconds=3600\nidle_seconds=86400";
+/// `[limits] io_timeout`, short: a message sent but never taken goes back to waiting after three of them.
+const SHORT_IO: Duration = Duration::from_secs(2);
 /// The gateway's grace for a busy sandbox at its lifetime (`manager::idle::LIFETIME_GRACE`).
 const GRACE: Duration = Duration::from_mins(2);
+
+/// [`CONFIG`] with [`SHORT_IO`].
+fn short_io() -> String {
+    format!("{CONFIG}\n[limits]\nio_timeout={}", SHORT_IO.as_secs())
+}
 
 const fn minutes(count: u64) -> Duration {
     Duration::from_mins(count)
@@ -59,13 +66,46 @@ fn destroyed(f: &Fixture) -> usize {
 
 /// Waits for the retirement itself: a retired sandbox's worker stops reading the clock.
 async fn retired(f: &Fixture, when: &str) -> TestResult {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    retired_within(f, Duration::from_secs(10), when).await
+}
+
+async fn retired_within(f: &Fixture, bound: Duration, when: &str) -> TestResult {
+    tokio::time::timeout(bound, async {
         while destroyed(f) == 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
     .await
     .map_err(|_| format!("the sandbox still runs {when}").into())
+}
+
+/// Dials the runtime of a sandbox the start found past its lifetime. The worker may retire that sandbox between the
+/// link's registration and its `session.config` (seen on CI): the runtime is then told the gateway is restarting and to
+/// dial again, so that refusal, and only that one, means there is no link. Any other first frame fails the test.
+async fn old_runtime(
+    f: &Fixture,
+    task: &tqa_gateway::Conversation,
+) -> Result<Option<support::runtime::Runtime>, Box<dyn std::error::Error>> {
+    const REFUSED: &str = "configuration must precede every action, got ";
+    match f.runtime(task).await {
+        Ok(runtime) => Ok(Some(runtime)),
+        Err(error) => {
+            let frame = error
+                .to_string()
+                .strip_prefix(REFUSED)
+                .and_then(|frame| serde_json::from_str::<serde_json::Value>(frame).ok());
+            match frame {
+                Some(frame)
+                    if frame["type"] == "error"
+                        && frame["code"] == "restarting"
+                        && frame["retryable"] == true =>
+                {
+                    Ok(None)
+                }
+                _ => Err(error),
+            }
+        }
+    }
 }
 
 // TEST: GW-I-525
@@ -109,7 +149,7 @@ async fn gw_i_520_an_idle_sandbox_past_its_lifetime_goes_at_the_start(pool: PgPo
         assert_eq!(destroyed(f), 0, "retired before the restart");
         drop(runtime);
         f.restart_keeping_clock().await?;
-        let _runtime = f.runtime(&task).await?;
+        let _runtime = old_runtime(f, &task).await?;
         retired(f, "after a start that found it two hours old").await?;
         f.until_released(&task.id).await?;
         // The task goes on: its next message gets a new sandbox.
@@ -319,10 +359,11 @@ async fn post(f: &Fixture, cookie: &str, id: &ConversationId, text: &str) -> Tes
 // TEST: GW-I-520
 /// A message that waited while the gateway was away isn't handed to a sandbox past its lifetime, whose run would keep it
 /// going: it goes to the replacement.
+/// The stopped gateway may already have begun to hand it over (GW-I-555), so `io_timeout` is short here too.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool) -> TestResult {
-    support::run_restarting_with(pool, None, CONFIG, async |f| {
+    support::run_restarting_with(pool, None, &short_io(), async |f| {
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         f.clock.freeze();
@@ -332,9 +373,11 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
         post(f, &cookie, &task.id, "Are you there?").await?;
         started_ago(f, &task.id, 120).await?;
         f.restart_keeping_clock().await?;
-        let mut old = f.runtime(&task).await?;
-        let handed = support::runtime::expected_turn(&mut old).await;
-        assert_eq!(handed, None, "the old sandbox was given new work");
+        // Refused, the old sandbox has no link to be given work on.
+        if let Some(mut old) = old_runtime(f, &task).await? {
+            let handed = support::runtime::expected_turn(&mut old).await;
+            assert_eq!(handed, None, "the old sandbox was given new work");
+        }
         retired(f, "after a start that found it two hours old").await?;
         tokio::time::timeout(support::DEADLINE, async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
@@ -349,6 +392,65 @@ async fn gw_i_520_what_waited_at_the_start_goes_to_the_replacement(pool: PgPool)
                 .await
                 .as_deref(),
             Some("Are you there?")
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-555
+/// A gateway that stops while it hands a message to a sandbox leaves the message as being sent. When the next start
+/// finds that sandbox past its lifetime, the message must neither hold the sandbox forever nor be lost: it goes back
+/// to waiting, the sandbox is retired, and the replacement gets it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, &short_io(), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let runtime = f.runtime(&task).await?;
+        passes(f).await?;
+        drop(runtime);
+        post(f, &cookie, &task.id, "Are you there?").await?;
+        // As the stopped gateway left it: it had begun to hand the message over.
+        let sending = sqlx::query(
+            "UPDATE idempotency SET execution_status = 'sending', updated_at = CURRENT_TIMESTAMP \
+             WHERE conversation_id = $1 AND route LIKE '%/messages' AND execution_status = 'queued'",
+        )
+        .bind(Uuid::parse_str(task.id.as_str())?)
+        .execute(&f.pool)
+        .await?
+        .rows_affected();
+        assert_eq!(sending, 1, "the message's record");
+        started_ago(f, &task.id, 120).await?;
+        f.restart_keeping_clock().await?;
+        if let Some(mut old) = old_runtime(f, &task).await? {
+            let handed = support::runtime::expected_turn(&mut old).await;
+            assert_eq!(handed, None, "the old sandbox was given the message");
+        }
+        retired_within(
+            f,
+            SHORT_IO * 3 + DEADLINE,
+            "with a message being sent at the start that found it two hours old",
+        )
+        .await?;
+        tokio::time::timeout(DEADLINE, async {
+            while f.backend.creates.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        f.forget_runtime(&task.id)?;
+        let mut replacement = f.runtime_of_sandbox(&task.id).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut replacement)
+                .await
+                .as_deref(),
+            Some("Are you there?"),
+            "the replacement gets the message"
         );
         Ok(())
     })
