@@ -30,6 +30,7 @@ import install_files  # noqa: E402
 import install_folder  # noqa: E402
 import install_mark  # noqa: E402
 import install_progress  # noqa: E402
+import install_pull  # noqa: E402
 import install_project  # noqa: E402
 import shell  # noqa: E402
 from install_model import (  # noqa: E402
@@ -253,6 +254,9 @@ class HostSystem:
 
     def run_watching(self, args, *, env=None, timeout=None, watch, every=5):
         return install_progress.run_watching(self.repository, args, env=env, timeout=timeout, watch=watch, every=every)
+
+    def run_saying(self, args, *, env=None, timeout=None, said):
+        return install_pull.run_saying(self.repository, args, env=env, timeout=timeout, said=said)
 
     def http(self, method, url, *, body=None, headers=None, timeout=None):
         request = urllib.request.Request(url, data=None if body is None else body.encode(), method=method,
@@ -481,10 +485,12 @@ class Installer:
             command.append("--fake-model")
         return command
 
-    def step(self, name, args, timeout, *, pull=False, watch=None):
+    def step(self, name, args, timeout, *, pull=False, watch=None, said=None):
         """Runs one step's command; a pull (`pull`) is tried once more when the registry timed out (REL-U-018);
-        `watch` is called every few seconds while it runs."""
+        `watch` is called every few seconds while it runs, `said` with each line it prints."""
         try:
+            if said is not None:
+                return self.system.run_saying(args, env=commands_environment(), timeout=timeout, said=said)
             if watch is not None:
                 return self.system.run_watching(args, env=commands_environment(), timeout=timeout, watch=watch)
             if pull:
@@ -568,7 +574,8 @@ class Installer:
                 self.io.say("Would then add microVMs beside Docker, as deploy/microvms.sh does.")
             return 0
         self.io.say("Pulling the release's images (a few minutes)…")
-        exports = self.step("Pulling the images", self.pull_command(), PULL_SECONDS)
+        pull = self.pull_command()
+        exports = self.step("Pulling the images", pull, PULL_SECONDS, said=install_pull.namer(pull, self.io.say))
         images = dict(re.findall(r"^export (TQA_(?:RUNTIME|GATEWAY|WEB)_IMAGE)='([^']+)'$", exports, re.M))
         if len(images) != 3:
             raise StepFailed("Pulling the images failed: deploy/pull-images.sh printed no image lines.")

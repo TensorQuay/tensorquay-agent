@@ -177,6 +177,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **The installer checks the test model too (INST-U-055).** It said that the test model needs no check, while Settings ›
   Overview counted it as "not checked". The installer now runs the same check as for a model server, for a few seconds
   at most; a slow test model never holds an installation up.
+- **The installer names each image while it pulls (INST-U-056).** It said "Pulling the release's images (a few
+  minutes)…" and then nothing until the last one was there. Now it says each as it starts, such as "Pulling the web app
+  (3 of 5)…".
 
 ## 18.5.2 (21 December 2026)
 
