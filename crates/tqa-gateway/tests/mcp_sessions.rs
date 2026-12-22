@@ -310,7 +310,7 @@ async fn gw_i_070_the_server_stream_is_relayed_once_and_delete_ends_the_session(
         let opaque = open(f, &token).await?;
         let mut stream = send(f, Method::GET, &token, Some(&opaque), None).await?;
         assert_eq!(stream.status(), 200);
-        let first = tokio::time::timeout(support::DEADLINE, stream.chunk())
+        let first = tokio::time::timeout(support::liveness(), stream.chunk())
             .await??
             .ok_or("an event")?;
         assert!(String::from_utf8_lossy(&first).contains("list_changed"));
@@ -364,7 +364,7 @@ async fn gw_i_070_a_call_the_runtime_abandons_is_cancelled_at_the_remote(
         // The runtime gives up after a moment (a cancelled run): its request is dropped.
         let abandoned = tokio::time::timeout(Duration::from_millis(500), send(f, Method::POST, &token, Some(&opaque), Some(&slow))).await;
         assert!(abandoned.is_err(), "the call was still waiting");
-        let cancelled = tokio::time::timeout(support::DEADLINE, async {
+        let cancelled = tokio::time::timeout(support::liveness(), async {
             loop {
                 if let Some(request) = seen(&remote).into_iter().find(|request| request.0 == "POST notifications/cancelled") {
                     return request;

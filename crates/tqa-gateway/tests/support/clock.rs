@@ -45,7 +45,7 @@ impl Clock {
     pub async fn observed(&self) -> super::TestResult {
         let before = self.reads.load(Ordering::SeqCst);
         self.changed.notify_one();
-        tokio::time::timeout(super::DEADLINE, async {
+        tokio::time::timeout(super::liveness(), async {
             while self.reads.load(Ordering::SeqCst) == before {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }

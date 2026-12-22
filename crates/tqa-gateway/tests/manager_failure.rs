@@ -32,7 +32,7 @@ async fn gw_i_006_create_and_address_failures_release_reservations_and_fail_acce
                 .bind(&key).fetch_one(&fixture.pool).await?;
             assert_eq!(status, "failed");
             // The failure is reported before cleanup (so a failing cleanup never hides it): wait for the cleanup.
-            tokio::time::timeout(support::DEADLINE, async {
+            tokio::time::timeout(support::liveness(), async {
                 loop {
                     let residual: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM runtime_tokens)+(SELECT count(*) FROM runtime_token_reservations)+(SELECT count(*) FROM sandbox_instances)")
                         .fetch_one(&fixture.pool).await?;

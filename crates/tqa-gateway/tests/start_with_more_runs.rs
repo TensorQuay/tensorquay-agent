@@ -474,7 +474,7 @@ async fn gw_i_478_a_run_whose_place_was_taken_at_its_lifetime_goes_on_later(
             f.clock.observed().await?;
             f.clock.advance(Duration::from_secs(step));
         }
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -632,7 +632,7 @@ async fn stopped(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
     let key = format!("stop-{id}");
     let asked = f.action(&path, cookie, Some(&key), &json!({})).await?;
     assert_eq!(asked.status(), 202);
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while recorded(f, id).await? || f.backend.list_conversations().await?.contains(id) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -645,7 +645,7 @@ async fn stopped(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
 /// The next admission pass, waiting after it read the line.
 async fn pass_held(f: &Fixture) -> Result<tqa_gateway::PassHold, Box<dyn std::error::Error>> {
     let hold = f.gateway.sandboxes().hold_next_pass();
-    tokio::time::timeout(support::DEADLINE, hold.reached())
+    tokio::time::timeout(support::liveness(), hold.reached())
         .await
         .map_err(|_| "no admission pass came")?;
     Ok(hold)

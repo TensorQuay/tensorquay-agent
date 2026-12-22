@@ -117,7 +117,7 @@ async fn busy_place(f: &Fixture) -> Result<Runtime> {
 
 /// Waits (bounded) for the gateway to start the sandbox of `id`, and connects its runtime.
 async fn started_runtime(f: &Fixture, id: &ConversationId) -> Result<Runtime> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.token(id).is_none() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }

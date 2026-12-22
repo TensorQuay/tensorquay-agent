@@ -65,7 +65,7 @@ async fn fork(f: &Fixture, cookie: &str, source: &str, name: &str) -> Result<(u1
 
 /// Reads the workspace until it leaves `forking` (bounded).
 async fn settled(f: &Fixture, cookie: &str, id: &str) -> Result<Value> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let (status, body) = json(
                 call(f, cookie, Method::GET, &format!("/api/v1/workspaces/{id}"))
@@ -101,7 +101,7 @@ async fn running(
 /// Retires every sandbox through the idle window on the injected clock, so no lease is held.
 async fn retire_all(f: &Fixture) -> TestResult {
     f.clock.freeze();
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
                 .fetch_one(&f.pool)

@@ -21,7 +21,7 @@ async fn gw_i_005_pending_actions_survive_retention_and_key_reuse(pool: PgPool) 
         // An expired terminal row is a deterministic witness that the periodic sweep ran.
         sqlx::query("INSERT INTO idempotency (key,user_id,route,response_status,response_body,created_at) VALUES ('sweep-witness',$1,'witness',202,'{}',CURRENT_TIMESTAMP-INTERVAL '25 hours')")
             .bind(owner.id).execute(&fixture.pool).await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let witness: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency WHERE key='sweep-witness'")
                     .fetch_one(&fixture.pool).await?;

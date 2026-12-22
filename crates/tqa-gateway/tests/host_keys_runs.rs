@@ -190,7 +190,7 @@ async fn gw_i_165_an_older_runtime_gets_no_keys_and_the_task_says_so(pool: PgPoo
         };
         assert!(host_keys.is_empty());
         assert_eq!(bound(&f.pool).await?, Vec::<Option<String>>::new());
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 if let (None, ServerFrame::Error { code, message, retryable, target, .. }) = stream.next().await?
                     && code == tqa_types::ErrorCode::HostKeysUnsupported

@@ -92,7 +92,11 @@ async fn dial(
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
     headers.insert(PROTOCOL_REVISION_HEADER, revision.to_string().parse()?);
-    match tokio::time::timeout(support::DEADLINE, tokio_tungstenite::connect_async(request)).await?
+    match tokio::time::timeout(
+        support::liveness(),
+        tokio_tungstenite::connect_async(request),
+    )
+    .await?
     {
         Ok((socket, response)) => {
             drop(socket);
@@ -241,7 +245,7 @@ async fn sandbox(
     id: &tqa_types::ConversationId,
     count: usize,
 ) -> Result<secrecy::SecretString, Box<dyn std::error::Error>> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             if f.backend.creates.load(std::sync::atomic::Ordering::SeqCst) >= count
                 && let Some(token) = f.backend.token(id)

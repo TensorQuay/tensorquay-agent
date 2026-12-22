@@ -44,7 +44,7 @@ async fn task(f: &Fixture, cookie: &str, key: &str, workspace: &str) -> Result<C
 
 async fn retire_all(f: &Fixture) -> TestResult {
     f.clock.freeze();
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
                 .fetch_one(&f.pool)
@@ -76,7 +76,7 @@ async fn gw_i_030_a_workspace_over_its_quota_refuses_new_runs(pool: PgPool) -> T
             // The size is measured when the sandbox lets go of the workspace.
             retire_all(f).await?;
             // Measured in the background after the release: wait (bounded) for it.
-            let view = tokio::time::timeout(support::DEADLINE, async {
+            let view = tokio::time::timeout(support::liveness(), async {
                 loop {
                     let view: Value =
                         call(f, &cookie, Method::GET, &format!("/api/v1/workspaces/{id}"))

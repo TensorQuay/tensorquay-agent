@@ -26,7 +26,11 @@ async fn upgrade(
     if let Some(revision) = revision {
         headers.insert(PROTOCOL_REVISION_HEADER, revision.parse()?);
     }
-    match tokio::time::timeout(support::DEADLINE, tokio_tungstenite::connect_async(request)).await?
+    match tokio::time::timeout(
+        support::liveness(),
+        tokio_tungstenite::connect_async(request),
+    )
+    .await?
     {
         Ok((socket, response)) => {
             drop(socket);
@@ -106,7 +110,7 @@ async fn gw_i_050_a_refused_runtime_retires_its_sandbox_without_a_replacement(
         let older = (MIN_RUNTIME_REVISION - 1).to_string();
         let (status, _) = upgrade(fixture, &token, Some(&older)).await?;
         assert_eq!(status, 426);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while fixture.backend.destroys.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }

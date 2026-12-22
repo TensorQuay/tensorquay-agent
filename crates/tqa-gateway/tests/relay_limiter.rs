@@ -88,7 +88,7 @@ async fn gw_i_039_a_route_limiter_holds_the_next_request_and_refuses_beyond_its_
             // The first stream ends; its permit frees the route and the queued request proceeds.
             clock.advance(Duration::from_mins(1))?;
             assert!(String::from_utf8_lossy(&first.bytes().await?).contains("done"));
-            let waiting = tokio::time::timeout(support::DEADLINE, waiting).await???;
+            let waiting = tokio::time::timeout(support::liveness(), waiting).await???;
             assert_eq!(waiting.status(), 200);
             let waiting = waiting.bytes().await?;
             assert!(String::from_utf8_lossy(&waiting).contains("second"));

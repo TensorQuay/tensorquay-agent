@@ -15,12 +15,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// Sends a CONNECT for `authority` through the proxy and returns the proxy's status line.
 async fn connect(proxy: SocketAddr, authority: &str) -> Result<String, Box<dyn std::error::Error>> {
     let mut stream =
-        tokio::time::timeout(support::DEADLINE, tokio::net::TcpStream::connect(proxy)).await??;
+        tokio::time::timeout(support::liveness(), tokio::net::TcpStream::connect(proxy)).await??;
     stream
         .write_all(format!("CONNECT {authority} HTTP/1.1\r\n\r\n").as_bytes())
         .await?;
     let mut reply = vec![0; 256];
-    let read = tokio::time::timeout(support::DEADLINE, stream.read(&mut reply)).await??;
+    let read = tokio::time::timeout(support::liveness(), stream.read(&mut reply)).await??;
     Ok(String::from_utf8_lossy(&reply[..read])
         .lines()
         .next()

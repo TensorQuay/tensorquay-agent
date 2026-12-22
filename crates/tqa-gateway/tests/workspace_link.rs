@@ -191,7 +191,7 @@ async fn sec_026_replies_for_other_requests_never_affect_a_pending_one(pool: PgP
         link::reply(&mut stranger, asked, &[listing(&["forged"])]).await?;
         // The other link is read by its own task, so nothing orders its drop against this request's answer: wait until
         // it is counted. This link's replies are then routed in the order they are sent (the strays before the real one).
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.gateway.workspace_replies_dropped() < before + 1 {
                 tokio::task::yield_now().await;
             }

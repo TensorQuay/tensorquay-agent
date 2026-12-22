@@ -10,7 +10,7 @@ use reqwest::Method;
 use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{DEADLINE, Fixture, TestResult, call};
+use support::{Fixture, TestResult, call};
 use tqa_types::ConversationId;
 use uuid::Uuid;
 
@@ -65,7 +65,7 @@ async fn fork(f: &Fixture, cookie: &str, source: &str) -> Result<String> {
     )
     .await?;
     let id = started["id"].as_str().ok_or("id")?.to_owned();
-    tokio::time::timeout(DEADLINE * 2, async {
+    tokio::time::timeout(support::liveness_times(2), async {
         loop {
             let (_, body) = call(
                 f,
@@ -161,7 +161,7 @@ async fn sec_059_a_share_holder_s_and_a_fork_s_desktop_are_sandboxes_of_their_ow
         )
         .await?;
         assert_eq!(status, 202, "the share holder's message");
-        tokio::time::timeout(DEADLINE * 2, async {
+        tokio::time::timeout(support::liveness_times(2), async {
             while f.backend.desktop(&shared).is_none() {
                 f.gateway.sandboxes().admission_pass_now().await?;
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;

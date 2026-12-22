@@ -14,7 +14,7 @@ mod support;
 use shared_files::{QUIET, World, end_run, has_sandbox, message, none_went_on, start_run, world};
 use sqlx::PgPool;
 use std::time::Instant;
-use support::{DEADLINE, Fixture, TestResult};
+use support::{Fixture, TestResult, liveness};
 use tqa_sandbox::SandboxBackend as _;
 use tqa_types::{ClientFrame, ConversationId, ServerFrame};
 
@@ -43,14 +43,14 @@ fn open(last: Option<&str>) -> bool {
     matches!(last, Some("run.started" | "run.resumed"))
 }
 
-/// Runs passes of the queue until `done` holds, at most [`DEADLINE`]; whether it did.
+/// Runs passes of the queue until `done` holds, at most [`liveness`]; whether it did.
 async fn within<F>(f: &Fixture, mut done: F) -> Result<bool, Box<dyn std::error::Error>>
 where
     F: AsyncFnMut() -> Result<bool, Box<dyn std::error::Error>>,
 {
     let started = Instant::now();
     while !done().await? {
-        if started.elapsed() >= DEADLINE {
+        if started.elapsed() >= liveness() {
             return Ok(false);
         }
         f.gateway.sandboxes().admission_pass_now().await?;
@@ -190,11 +190,11 @@ async fn gw_i_487_a_switched_off_person_s_run_waiting_for_a_place_ends(pool: PgP
     ends_in_the_line(pool, false, Lost::Person).await
 }
 
-/// The next turn the runtime is given, within [`DEADLINE`].
+/// The next turn the runtime is given, within [`liveness`].
 async fn turn(
     runtime: &mut support::runtime::Runtime,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
-    let until = Instant::now() + DEADLINE;
+    let until = Instant::now() + liveness();
     while let Some(wait) = until.checked_duration_since(Instant::now()) {
         match runtime.try_action(wait).await? {
             Some(ClientFrame::UserMessage { text, .. }) => return Ok(Some(text)),

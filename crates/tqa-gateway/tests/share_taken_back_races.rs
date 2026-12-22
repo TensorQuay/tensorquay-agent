@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 use support::{
-    DEADLINE, Fixture, TestResult,
+    Fixture, TestResult, liveness,
     runtime::{Runtime, expected_turn},
 };
 use tqa_types::{ConversationId, ErrorCode, Event, FinishReason, ServerFrame};
@@ -66,7 +66,7 @@ async fn handed_over(f: &Fixture, w: &World, runtime: &mut Runtime) -> TestResul
     assert_eq!(expected_turn(runtime).await.as_deref(), Some(HANDED));
     let started = Instant::now();
     while states(f, &w.lees).await? != ["delivered", "delivered"] {
-        assert!(started.elapsed() < DEADLINE, "the turn isn't recorded");
+        assert!(started.elapsed() < liveness(), "the turn isn't recorded");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     Ok(())
@@ -190,7 +190,7 @@ async fn gw_i_461_a_turn_being_sent_is_withdrawn_too(pool: PgPool) -> TestResult
         message(f, &w.lee, &w.lees, HANDED).await?;
         let started = Instant::now();
         while stalled.waiting() == 0 {
-            assert!(started.elapsed() < DEADLINE, "it was never being sent");
+            assert!(started.elapsed() < liveness(), "it was never being sent");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(states(f, &w.lees).await?, ["sending"]);
@@ -206,7 +206,7 @@ async fn gw_i_461_a_turn_being_sent_is_withdrawn_too(pool: PgPool) -> TestResult
         // Whichever comes first: the failed hand-over is recorded, or the turn is withdrawn for good.
         let started = Instant::now();
         while states(f, &w.lees).await? == ["sending"] {
-            if started.elapsed() > DEADLINE {
+            if started.elapsed() > liveness() {
                 wrong.push("the turn is still being sent".into());
                 break;
             }
@@ -584,7 +584,7 @@ async fn a_run_left_without_a_sandbox(f: &Fixture, w: &World) -> TestResult {
 
 /// Lee's open run got its end, and once shared again nothing goes on with it.
 async fn ended_without_a_sandbox(f: &Fixture, w: &World) -> TestResult {
-    let until = Instant::now() + DEADLINE;
+    let until = Instant::now() + liveness();
     while f
         .gateway
         .events()
@@ -685,7 +685,7 @@ async fn gw_i_461_a_hanging_teardown_keeps_no_other_run_open(pool: PgPool) -> Te
 
         f.backend.hold_destroy.store(true, Ordering::SeqCst);
         w.take_back(f, Change::Removed).await?;
-        let until = Instant::now() + DEADLINE;
+        let until = Instant::now() + liveness();
         // The second's end and the first's teardown start beside each other: either may come first.
         while (latest_run(f, &second).await? != "run.cancelled"
             || f.backend.destroys.load(Ordering::SeqCst) == 0)

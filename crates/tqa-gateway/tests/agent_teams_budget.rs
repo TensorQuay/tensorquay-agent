@@ -137,7 +137,7 @@ async fn relay_as(f: &Fixture, token: &secrecy::SecretString) -> Result<(u16, Va
 
 /// The team's spend once it reaches `tokens` (the meter writes after the answer ends).
 async fn spent(f: &Fixture, team: Uuid, tokens: i64) -> Result<i64> {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let spent: i64 =
                 sqlx::query_scalar("SELECT spent_tokens FROM agent_teams WHERE id = $1")
@@ -476,7 +476,7 @@ async fn gw_i_275_a_call_cut_off_before_its_usage_still_charges_the_person_and_t
         }
         drop(response);
         // The usage row: the relay's estimate, marked; 3500 bytes are 1000 tokens by the runtime's byte rule.
-        let row = tokio::time::timeout(support::DEADLINE, async {
+        let row = tokio::time::timeout(support::liveness(), async {
             loop {
                 let row: Option<UsageCounts> = sqlx::query_as(
                     "SELECT prompt_tokens, completion_tokens, reasoning_tokens, estimated FROM usage \
@@ -791,7 +791,7 @@ async fn gw_i_397_at_its_share_a_helper_is_marked_stopped_before_its_turns_are_d
             .await?;
         assert_eq!(relay_as(f, &token).await?.0, 200, "80 %: past the helpers' 50 %");
         // The share's stop waits for the held row at its mark.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while !sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
                  AND wait_event_type = 'Lock' AND query LIKE 'UPDATE agent_team_members SET state = ''stopped''%')",
@@ -807,7 +807,7 @@ async fn gw_i_397_at_its_share_a_helper_is_marked_stopped_before_its_turns_are_d
         .map_err(|_| "the share's stop never waited to mark the helper")??;
         assert_eq!(status().await?, "queued", "the helper's turns are dropped only once it is marked stopped");
         held.rollback().await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while status().await? != "cancelled" {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }

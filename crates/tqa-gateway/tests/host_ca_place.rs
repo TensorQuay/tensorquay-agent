@@ -60,7 +60,7 @@ async fn gw_i_179_the_ca_is_made_under_storage_when_the_secrets_are_read_only(
             &place,
             time::OffsetDateTime::now_utc(),
             false,
-            support::DEADLINE,
+            support::liveness(),
         )
         .await?;
         assert!(

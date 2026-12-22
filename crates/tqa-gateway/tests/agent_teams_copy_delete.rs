@@ -397,7 +397,7 @@ async fn until_settled<F: AsyncFn() -> Result<bool>>(
     old: Uuid,
     done: F,
 ) -> TestResult {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     loop {
         assert!(
             !purgeable(f, old).await?,
@@ -540,7 +540,7 @@ async fn gw_i_553_c_a_ready_fresh_copy_deletes_the_old_one_then(pool: PgPool) ->
             .bind(COPY_LOCK)
             .execute(&mut *holder)
             .await?;
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        let deadline = tokio::time::Instant::now() + support::liveness();
         while !purgeable(f, old).await? {
             if tokio::time::Instant::now() > deadline {
                 return Err(format!(

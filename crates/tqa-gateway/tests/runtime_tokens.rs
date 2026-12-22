@@ -133,11 +133,13 @@ async fn gw_i_040_link_uses_the_transport_address_instead_of_forwarded_headers(
         request
             .headers_mut()
             .insert("x-forwarded-for", "::1".parse()?);
-        let error =
-            tokio::time::timeout(support::DEADLINE, tokio_tungstenite::connect_async(request))
-                .await?
-                .err()
-                .ok_or("wrong peer accepted")?;
+        let error = tokio::time::timeout(
+            support::liveness(),
+            tokio_tungstenite::connect_async(request),
+        )
+        .await?
+        .err()
+        .ok_or("wrong peer accepted")?;
         let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
             return Err("expected an HTTP authentication refusal".into());
         };

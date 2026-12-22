@@ -71,6 +71,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
   the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
   start, as before; a restart of the gateway while the copy is made ends the same way.
+- **Keep environment on holds when it is set at the last moment (GW-I-556, GW-I-557).** When you switched it on just as
+  the task's idle sandbox was being closed, or was about to give its place to a waiting task, the sandbox still ended
+  while the switch showed as on. It is now checked once more at the moment the sandbox closes, and so is **Keep the
+  sign-in for this task** on a desktop.
 - **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
   (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
   its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now

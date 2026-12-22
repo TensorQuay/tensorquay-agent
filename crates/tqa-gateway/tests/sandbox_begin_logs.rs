@@ -83,7 +83,7 @@ fn frame(seq: u64, event: Event) -> ServerFrame {
 
 /// Until `id`'s sandbox is created.
 async fn until(f: &Fixture, id: &ConversationId) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.created(id).is_none() {
             tokio::task::yield_now().await;
         }
@@ -184,7 +184,7 @@ async fn gw_i_259_a_lost_sandbox_logs_its_teardown_and_its_replacement(pool: PgP
         let original = f.backend.list().await?.pop().ok_or("sandbox missing")?;
         f.backend.lose(&original).await?;
         drop(runtime);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(std::sync::atomic::Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }

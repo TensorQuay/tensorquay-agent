@@ -111,7 +111,7 @@ async fn gw_i_160_a_failed_removal_of_a_lost_sandbox_is_retried_while_the_task_s
         f.clock.observed().await?;
         assert_eq!(f.backend.creates.load(Ordering::SeqCst), created);
         f.clock.advance(Duration::from_secs(1));
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) == created {
                 tokio::task::yield_now().await;
             }
@@ -159,7 +159,7 @@ async fn gw_i_160_an_engine_outage_longer_than_a_minute_recovers_while_the_task_
         // The engine is back before the retry at 155 s: the removal succeeds and the replacement starts.
         f.backend.fail_address.store(false, Ordering::SeqCst);
         advance(f, 10).await;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) == created {
                 tokio::task::yield_now().await;
             }
@@ -228,7 +228,7 @@ async fn gw_i_160_a_slow_attempt_never_moves_the_later_ones(pool: PgPool) -> Tes
         let before = f.backend.destroys.load(Ordering::SeqCst);
         f.backend.hold_destroy.store(true, Ordering::SeqCst);
         f.clock.advance(Duration::from_secs(5));
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == before {
                 tokio::task::yield_now().await;
             }
@@ -240,7 +240,7 @@ async fn gw_i_160_a_slow_attempt_never_moves_the_later_ones(pool: PgPool) -> Tes
         f.backend.release_destroy.notify_waiters();
         // The attempts due at 20 and 65 s are overdue: they collapse into one attempt now, with the clock still at
         // 105 s (one, not a burst against a stalled engine).
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) < before + 2 {
                 tokio::task::yield_now().await;
             }
@@ -262,7 +262,7 @@ async fn gw_i_160_a_slow_attempt_never_moves_the_later_ones(pool: PgPool) -> Tes
             "nothing before 155 s"
         );
         f.clock.advance(Duration::from_secs(5));
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) < before + 3 {
                 tokio::task::yield_now().await;
             }

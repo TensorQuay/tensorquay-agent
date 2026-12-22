@@ -98,7 +98,7 @@ async fn first_stream_frame(f: &Fixture, auth: &Auth, id: &str) -> Result<Value>
     assert_eq!(response.status(), 200);
     let mut response = response;
     let mut buffer = Vec::new();
-    while let Some(chunk) = tokio::time::timeout(support::DEADLINE, response.chunk()).await?? {
+    while let Some(chunk) = tokio::time::timeout(support::liveness(), response.chunk()).await?? {
         buffer.extend_from_slice(&chunk);
         let text = String::from_utf8_lossy(&buffer).to_string();
         if let Some(line) = text.lines().find_map(|line| line.strip_prefix("data:")) {

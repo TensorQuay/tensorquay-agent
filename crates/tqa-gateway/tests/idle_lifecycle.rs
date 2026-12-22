@@ -105,7 +105,7 @@ fn lifecycle(seq: u64, event: Event) -> ServerFrame {
 }
 
 async fn until_retired(f: &support::Fixture) -> TestResult {
-    let deadline = std::time::Instant::now() + support::DEADLINE;
+    let deadline = std::time::Instant::now() + support::liveness();
     while f.backend.destroys.load(Ordering::SeqCst) == 0 {
         if std::time::Instant::now() >= deadline {
             return Err("idle runtime was not retired".into());

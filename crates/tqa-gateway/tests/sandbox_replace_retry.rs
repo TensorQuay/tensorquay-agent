@@ -104,7 +104,7 @@ async fn gw_i_208_a_replacement_that_cant_be_created_is_retried_and_the_run_resu
         drop(runtime);
         let created = f.backend.creates.load(Ordering::SeqCst);
         // While it's full the replacement keeps being tried, and the task is never left with nothing to come.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) <= created {
                 f.clock.advance(Duration::from_secs(5));
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -127,7 +127,7 @@ async fn gw_i_208_a_replacement_that_cant_be_created_is_retried_and_the_run_resu
         );
         // Retried again while it is still full. Moved on until it is, within the deadline: a loaded runner's retry worker
         // can miss a fixed 30 s of clock in 120 ms of real time (CI, 15 Nov: 1 try).
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) <= created + 1 {
                 advance(f, 5).await;
             }
@@ -136,7 +136,7 @@ async fn gw_i_208_a_replacement_that_cant_be_created_is_retried_and_the_run_resu
         .map_err(|_| "retried while the disk is full: the second try never came")?;
         // Space is back (100 s into the outage, as in the soak): the next try starts a sandbox and the run resumes.
         f.backend.fail_create.store(false, Ordering::SeqCst);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&conversation.id).is_none() {
                 f.clock.advance(Duration::from_secs(5));
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -177,7 +177,7 @@ async fn gw_i_208_a_replacement_whose_runtime_dies_at_start_ends_failed_not_retr
         f.backend.lose(&lost).await?;
         drop(runtime);
         let created = f.backend.creates.load(Ordering::SeqCst);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) <= created {
                 f.clock.advance(Duration::from_secs(5));
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -185,7 +185,7 @@ async fn gw_i_208_a_replacement_whose_runtime_dies_at_start_ends_failed_not_retr
         })
         .await?;
         // The run ends with the runtime's own code ("the agent stopped while starting"), never a countdown.
-        let code = tokio::time::timeout(support::DEADLINE, run_error(&mut stream))
+        let code = tokio::time::timeout(support::liveness(), run_error(&mut stream))
             .await
             .map_err(|_| "the run never ended with an error")??;
         assert_eq!(code, ErrorCode::RuntimeStartFailed);

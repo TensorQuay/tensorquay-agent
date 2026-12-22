@@ -31,7 +31,7 @@ fn lifecycle(seq: u64, event: Event) -> ServerFrame {
 }
 
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition(f) {
             tokio::task::yield_now().await;
         }
@@ -77,7 +77,7 @@ async fn busy_past_its_lifetime(
 
 /// Advances the idle clock a minute at a time until the backend has seen `destroys` destroys.
 async fn until_destroys(f: &Fixture, destroys: usize) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.destroys.load(Ordering::SeqCst) < destroys {
             f.clock.advance(Duration::from_mins(1));
             tokio::time::sleep(Duration::from_millis(20)).await;
