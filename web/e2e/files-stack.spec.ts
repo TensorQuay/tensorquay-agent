@@ -142,9 +142,9 @@ async function madeFiles(page: Page, baseURL: string) {
   await panel.getByRole("button", { name: /^chart\.png/ }).click();
   const chart = panel.getByRole("img", { name: "chart.png" });
   await expect(chart).toBeVisible();
-  expect(
-    await chart.evaluate((image: HTMLImageElement) => image.naturalWidth),
-  ).toBe(1);
+  await expect
+    .poll(() => chart.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBe(1);
   const download = page.waitForEvent("download");
   await panel.getByRole("link", { name: "Download" }).click();
   expect((await download).suggestedFilename()).toBe("chart.png");

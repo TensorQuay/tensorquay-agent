@@ -21,6 +21,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A list that a short network cut left unread comes by itself (WEB-U-711, WEB-U-712, WEB-E2E-207, WEB-E2E-208).**
+  When one request was cut, as when a laptop changes its Wi-Fi, its list went on saying "The server could not be
+  reached. Please try again." until you pressed Try again, though the server answered everything else. Such a list is
+  now read again as soon as the server answers. On a task's page the message about the models or the environments
+  also lay on top of the helpers' strip, so **All helpers** couldn't be pressed; it now has a row of its own under the
+  header.
+
 - **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
   2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
   2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's

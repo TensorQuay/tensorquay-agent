@@ -214,9 +214,11 @@ for (const width of [390, 1280] as const)
     const before = page.getByRole("img", { name: "Before" });
     await expect(before).toBeVisible();
     // The picture loaded from the gateway's route, in the room its size reserves.
-    expect(
-      await before.evaluate((image: HTMLImageElement) => image.naturalWidth),
-    ).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        before.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
     await expect(page.getByRole("img", { name: "After" })).toBeVisible();
 
     if (width === 390)

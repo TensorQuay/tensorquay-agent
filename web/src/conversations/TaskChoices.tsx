@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, Suspense, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { Action } from "../api/action";
 import { api, ApiError } from "../api/client";
@@ -44,12 +45,15 @@ function Choices({
   transcript,
   sending = false,
   onSwitching,
+  row,
 }: {
   conversation: Conversation;
   transcript: Transcript;
   sending?: boolean;
   /** Whether an environment switch is under way (the composer holds the message meanwhile). */
   onSwitching?: ((pending: boolean) => void) | undefined;
+  /** Where a failure is said: a row of its own under the header, over nothing (WEB-U-712). */
+  row: HTMLElement | null;
 }) {
   const cache = useQueryClient();
   const current = useQuery({
@@ -127,12 +131,9 @@ function Choices({
     action.current = null;
     return true;
   }
-  // A list read again without an answer is still here: only one that never came is worth words over the transcript.
-  const troubled =
-    candidate ||
-    templates.isLoadingError ||
-    request.error !== null ||
-    models.isLoadingError;
+  // A list read again without an answer is still here: only one that never came is worth words.
+  const failed =
+    templates.isLoadingError || request.error !== null || models.isLoadingError;
   return (
     <>
       <span
@@ -181,65 +182,72 @@ function Choices({
           />
         </span>
       </span>
-      {troubled && (
+      {candidate && (
         // Floating under the header, so the transcript on screen does not move (§5b, WEB-U-031).
         <div className="choices-notice stack">
-          {candidate && (
-            <OpenedBoundary
-              onClose={() => select(undefined)}
-              onRetry={() => select(candidate)}
+          <OpenedBoundary
+            onClose={() => select(undefined)}
+            onRetry={() => select(candidate)}
+          >
+            <Suspense
+              fallback={
+                <Skeleton label={t("controls.openingEnvironmentChange")} />
+              }
             >
-              <Suspense
-                fallback={
-                  <Skeleton label={t("controls.openingEnvironmentChange")} />
-                }
-              >
-                <EnvironmentChange
-                  key={candidate.id}
-                  conversation={current.data}
-                  choice={candidate}
-                  busy={busy || request.pending}
-                  onClose={() => select(undefined)}
-                  onPending={(pending) => {
-                    setSwitching(pending);
-                    onSwitching?.(pending);
-                  }}
-                />
-              </Suspense>
-            </OpenedBoundary>
-          )}
-          <ErrorMessage
-            error={
-              templates.isLoadingError ? t("controls.environmentsFailed") : null
-            }
-          />
-          {templates.isLoadingError && (
-            <Button
-              variant="secondary"
-              onClick={() => void templates.refetch()}
-            >
-              {t("controls.reloadEnvironments")}
-            </Button>
-          )}
-          <ErrorMessage
-            error={
-              request.error ?? (models.isLoadingError ? models.error : null)
-            }
-          />
-          {(request.error || models.isLoadingError) && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (request.error && action.current)
-                  void update(action.current.body);
-                else void models.refetch();
-              }}
-            >
-              {t("common.tryAgain")}
-            </Button>
-          )}
+              <EnvironmentChange
+                key={candidate.id}
+                conversation={current.data}
+                choice={candidate}
+                busy={busy || request.pending}
+                onClose={() => select(undefined)}
+                onPending={(pending) => {
+                  setSwitching(pending);
+                  onSwitching?.(pending);
+                }}
+              />
+            </Suspense>
+          </OpenedBoundary>
         </div>
       )}
+      {failed &&
+        row &&
+        createPortal(
+          <div className="choices-failed">
+            <ErrorMessage
+              error={
+                templates.isLoadingError
+                  ? t("controls.environmentsFailed")
+                  : null
+              }
+            />
+            {templates.isLoadingError && (
+              <Button
+                variant="secondary"
+                onClick={() => void templates.refetch()}
+              >
+                {t("controls.reloadEnvironments")}
+              </Button>
+            )}
+            <ErrorMessage
+              error={
+                request.error ?? (models.isLoadingError ? models.error : null)
+              }
+            />
+            {(request.error || models.isLoadingError) && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (request.error && action.current)
+                    void update(action.current.body);
+                  else void models.refetch();
+                }}
+              >
+                {t("common.tryAgain")}
+              </Button>
+            )}
+          </div>,
+          row,
+        )}
     </>
   );
 }

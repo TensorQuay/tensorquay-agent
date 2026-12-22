@@ -254,6 +254,7 @@ describe("WEB-U-048 switching to an environment that is no longer offered", () =
           />
           <TaskChoices
             conversation={conversation}
+            row={document.body}
             transcript={{
               ...emptyTranscript(),
               sandbox: "ready",
