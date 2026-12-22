@@ -256,6 +256,10 @@ describe("WEB-U-702 changing the model", () => {
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Thinking: Low" })).toBeVisible();
+    // In the row under the header, where nothing lies under it (WEB-U-712).
+    const said = screen.getByText(/Thinking is back to/);
+    expect(said.closest(".choices-reset")).not.toBeNull();
+    expect(said.closest(".choices-notice, .conversation-bar")).toBeNull();
     // The next choice of a level takes the line away.
     fetch.mockResolvedValue(
       Response.json({

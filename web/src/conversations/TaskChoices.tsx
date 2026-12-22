@@ -56,7 +56,7 @@ function Choices({
   sending?: boolean;
   /** Whether an environment switch is under way (the composer holds the message meanwhile). */
   onSwitching?: ((pending: boolean) => void) | undefined;
-  /** Where a failure is said: a row of its own under the header, over nothing (WEB-U-712). */
+  /** Where a failure, or a level that went back, is said: a row of its own under the header, over nothing (WEB-U-712). */
   row: HTMLElement | null;
 }) {
   const cache = useQueryClient();
@@ -263,46 +263,47 @@ function Choices({
           />
         </span>
       </span>
-      {(reset || candidate) && (
+      {candidate && (
         // Floating under the header, so the transcript on screen does not move (§5b, WEB-U-031).
         <div className="choices-notice stack">
-          {reset && (
-            <div className="choices-reset">
-              <p className="type-small">{reset.text}</p>
-              <IconAction
-                glyph={X}
-                name={t("common.close")}
-                tip={t("common.close")}
-                onClick={() => setReset(null)}
-              />
-            </div>
-          )}
-          {candidate && (
-            <OpenedBoundary
-              onClose={() => select(undefined)}
-              onRetry={() => select(candidate)}
+          <OpenedBoundary
+            onClose={() => select(undefined)}
+            onRetry={() => select(candidate)}
+          >
+            <Suspense
+              fallback={
+                <Skeleton label={t("controls.openingEnvironmentChange")} />
+              }
             >
-              <Suspense
-                fallback={
-                  <Skeleton label={t("controls.openingEnvironmentChange")} />
-                }
-              >
-                <EnvironmentChange
-                  key={candidate.id}
-                  conversation={current.data}
-                  choice={candidate}
-                  busy={busy || request.pending}
-                  onClose={() => select(undefined)}
-                  onPending={(pending) => {
-                    setSwitching(pending);
-                    onSwitching?.(pending);
-                  }}
-                />
-              </Suspense>
-            </OpenedBoundary>
-          )}
+              <EnvironmentChange
+                key={candidate.id}
+                conversation={current.data}
+                choice={candidate}
+                busy={busy || request.pending}
+                onClose={() => select(undefined)}
+                onPending={(pending) => {
+                  setSwitching(pending);
+                  onSwitching?.(pending);
+                }}
+              />
+            </Suspense>
+          </OpenedBoundary>
         </div>
       )}
+      {reset &&
+        row &&
+        createPortal(
+          <div className="choices-reset">
+            <p className="type-small">{reset.text}</p>
+            <IconAction
+              glyph={X}
+              name={t("common.close")}
+              tip={t("common.close")}
+              onClick={() => setReset(null)}
+            />
+          </div>,
+          row,
+        )}
       {failed &&
         row &&
         createPortal(
