@@ -93,7 +93,13 @@ function page(
       <ConversationControls
         conversation={shown}
         transcript={transcript}
-        choices={<TaskChoices conversation={shown} transcript={transcript} />}
+        choices={
+          <TaskChoices
+            conversation={shown}
+            transcript={transcript}
+            row={document.body}
+          />
+        }
       />
     </QueryClientProvider>,
   );

@@ -7,6 +7,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A list that a short network cut left unread comes by itself (WEB-U-711, WEB-U-712, WEB-E2E-207, WEB-E2E-208).**
+  When one request was cut, as when a laptop changes its Wi-Fi, its list went on saying "The server could not be
+  reached. Please try again." until you pressed Try again, though the server answered everything else. Such a list is
+  now read again as soon as the server answers. On a task's page the message about the models or the environments
+  also lay on top of the helpers' strip, so **All helpers** couldn't be pressed; it now has a row of its own under the
+  header.
+
 - **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
   With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
   person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting

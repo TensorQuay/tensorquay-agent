@@ -287,6 +287,7 @@ export function LiveConversation({
   // ADR-0034 S6: a lead's strip and log, or a helper's place, from a lazily loaded layer; nothing of it, not even its
   // code, while teams are off or the task is in no team (WEB-U-228, WEB-U-014).
   const [teamBar, setTeamBar] = useState<HTMLElement | null>(null);
+  const [choicesRow, setChoicesRow] = useState<HTMLElement | null>(null);
   const inTeam =
     (session?.features.agent_teams ?? false) && conversation.team !== null;
   // How the last run ended, from the stored status until the stream replays: a lead's page opened after its turns
@@ -536,9 +537,11 @@ export function LiveConversation({
               transcript={now}
               sending={actions.sending}
               onSwitching={setSwitching}
+              row={choicesRow}
             />
           }
         />
+        <div ref={setChoicesRow} />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
         {watchers.length > 0 && (

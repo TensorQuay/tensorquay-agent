@@ -71,6 +71,7 @@ function page(working = false) {
         />
         <TaskChoices
           conversation={conversation}
+          row={document.body}
           transcript={{
             ...emptyTranscript(),
             sandbox: "ready",

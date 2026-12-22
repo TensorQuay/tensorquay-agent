@@ -120,7 +120,8 @@ describe("WEB-U-622 the model's and the environment's lists, read again without 
     expect(box).toHaveValue("Not sent yet");
   });
 
-  // The box over the conversation is open for the list that never came; the other list isn't a failure in it.
+  // The list that never came has its row under the header; the other list isn't a failure in it. The row is outside the
+  // header and nothing floats (WEB-U-712): there, it lay on the helpers' strip.
   it.each([
     ["models", "templates", "Environments could not be loaded. Try again."],
     ["templates", "models", "The server had a problem. Please try again."],
@@ -140,6 +141,10 @@ describe("WEB-U-622 the model's and the environment's lists, read again without 
       expect(
         screen.getAllByRole("button", { name: /Reload|Try again/ }),
       ).toHaveLength(1);
+      const row = screen.getByRole("button", { name: /Reload|Try again/ });
+      expect(row.closest(".choices-failed")).toHaveTextContent(words);
+      expect(row.closest(".conversation-bar")).toBeNull();
+      expect(document.querySelector(".choices-notice")).toBeNull();
     },
   );
 
