@@ -69,6 +69,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   most. Messages sent one after another before the agent answered the first are no longer lost: each waits for that
   answer, then they go together.
 
+- **Opening an invitation link looks it up once (WEB-U-679).** After Join, the page read the used link a second
+  time, and each lookup counts against the sign-in limit of ten a minute for each address.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.
