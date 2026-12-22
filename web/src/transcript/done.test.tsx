@@ -230,17 +230,19 @@ describe("WEB-U-016 a finished task: what it wrote, and what could follow", () =
   });
 });
 
-// A review before 17.0 (WEB-U-016): a stopped turn says "Stopped." and nothing more; "run" is jargon, and the composer
+// A review before 17.0 (WEB-U-016): a stopped turn says that it stopped, and when, and nothing more; "run" is jargon, and the composer
 // already offers the next message.
 describe("WEB-U-016 a stopped turn", () => {
-  it("says only Stopped.", () => {
+  it("says only that it stopped, and when", () => {
     show([
       frame(1, { type: "message.user", text: "Do it", attachments: [] }),
       frame(2, { type: "run.started", run_id: runId }),
       frame(3, { type: "run.cancelled", run_id: runId }),
     ]);
-    expect(document.querySelector(".turn-outcome")).toHaveTextContent(
-      /^Stopped\.$/,
+    // Once, with when it was (WEB-U-652).
+    expect(document.querySelector(".turn-outcome")).toBeNull();
+    expect(document.querySelector(".turn-footer")).toHaveTextContent(
+      /^Stopped .*2026/,
     );
   });
 });

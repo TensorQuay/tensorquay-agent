@@ -1642,7 +1642,7 @@ button.waiting-edit:hover {
 /* When a message came and when its answer ended (design note message-times): quiet, on the message's own side, close
    under its bubble. */
 .message-time {
-  margin: calc(-1 * var(--space-2)) 0 0;
+  margin: calc(-1 * var(--space-4)) 0 0;
 }
 .message-time[data-side="person"] {
   align-self: flex-end;
@@ -1651,6 +1651,12 @@ button.waiting-edit:hover {
 .turn-ended time {
   border-radius: var(--control-radius);
   white-space: nowrap;
+}
+/* Above its time, never below: the last turn's would open under the message box. */
+.message-time .hint,
+.turn-ended .hint {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
 }
 .message-time[data-side="agent"] .hint,
 .turn-ended .hint {
@@ -1668,7 +1674,8 @@ button.waiting-edit:hover {
   margin: 0;
 }
 .turn-footer .turn-ended + .turn-summary::before {
-  content: "· " / "";
+  content: "·" / "";
+  margin-inline-end: var(--space-2);
 }
 .turn-footer:has(.turn-ended) > button {
   flex: none;
@@ -1683,6 +1690,13 @@ button.waiting-edit:hover {
   }
   .turn-footer .turn-ended + .turn-summary::before {
     content: none;
+  }
+  /* The whole moment starts at the line's own edge, so it fits the smallest phone. */
+  .turn-ended {
+    position: relative;
+  }
+  .turn-ended .hint-anchor {
+    position: static;
   }
 }
 .turn-follow-ups {

@@ -26,6 +26,7 @@ function readerLocale(locale: string): string {
   );
 }
 
+/** A frame's time as a date; `null` for one that can't be read. */
 const read = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -95,8 +96,10 @@ function Moment({ at, now }: { at: string; now: Date }) {
     <span className="hint-anchor">
       {/* Focusable, though it does nothing: the whole moment has no other way to a person without a mouse. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <time dateTime={at} aria-label={full} tabIndex={0}>
-        {shortMoment(at, locale, now)}
+      <time dateTime={at} tabIndex={0}>
+        {/* In words of its own, not a label: a time element takes no name from one. */}
+        <span aria-hidden="true">{shortMoment(at, locale, now)}</span>
+        <span className="sr-only">{full}</span>
       </time>
       <span className="hint type-small" aria-hidden="true">
         {full}
@@ -104,6 +107,9 @@ function Moment({ at, now }: { at: string; now: Date }) {
     </span>
   );
 }
+
+/** Whether `RunEnded` says anything for `at`. */
+export const saysEnd = (at: string | null) => at !== null && read(at) !== null;
 
 /** When the agent got a message, under it (WEB-U-651). */
 export function MessageTime({
@@ -118,7 +124,7 @@ export function MessageTime({
 }) {
   if (!read(at)) return null;
   return (
-    <p className="message-time type-small muted" data-side={side}>
+    <p className="message-time type-label muted" data-side={side}>
       <Moment at={at} now={now} />
     </p>
   );

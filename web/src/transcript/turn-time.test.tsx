@@ -39,7 +39,9 @@ const completed = (run = "r-1"): Event => ({
 });
 /** The times on the page, as they read. */
 const times = () =>
-  [...document.querySelectorAll("time")].map((time) => time.textContent);
+  [...document.querySelectorAll('time > [aria-hidden="true"]')].map(
+    (time) => time.textContent,
+  );
 
 beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Singapore");
@@ -103,7 +105,7 @@ describe("WEB-U-652 each answer shows when and how its run ended", () => {
     ["2026-12-18T10:46:59+08:00", answered],
     [at, end],
   ];
-  it.each([
+  it.each<[string, Event]>([
     ["Answered", completed()],
     ["Stopped", { type: "run.cancelled", run_id: "r-1" }],
     [
@@ -124,6 +126,13 @@ describe("WEB-U-652 each answer shows when and how its run ended", () => {
     // It leads the summary, whose dot is drawn, never read or copied.
     expect(footer?.firstElementChild).toHaveClass("turn-ended");
     expect(footer).not.toHaveTextContent("·  ·");
+  });
+  it("says a plain stop once, with its time", () => {
+    show(run({ type: "run.cancelled", run_id: "r-1" }));
+    expect(screen.getAllByText(/^Stopped/)).toHaveLength(1);
+    // With no time to say, the words stay.
+    show(run({ type: "run.cancelled", run_id: "r-1" }, "soon"));
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
   });
   it("shows no end while the run goes", () => {
     show(run(completed()).slice(0, 3));
@@ -179,14 +188,15 @@ describe("WEB-U-653 times read as the reader's own", () => {
   it("gives the full moment as its tooltip and its name", () => {
     expect(fullMoment("2026-12-18T10:42:00+08:00", "en-GB")).toMatch(WHOLE);
     show([["2026-12-18T10:42:00+08:00", asked("Hello")]]);
-    const time = screen.getByText("10:42");
-    expect(time).toHaveAccessibleName(WHOLE);
+    const time = document.querySelector<HTMLElement>("time");
+    // What a screen reader reads: the whole moment, never the short one beside it.
+    expect(time?.querySelector(".sr-only")).toHaveTextContent(WHOLE);
     expect(time).toHaveAttribute("datetime", "2026-12-18T10:42:00+08:00");
     // Reached by the keyboard too, and drawn by the page's own hint.
-    time.focus();
+    time?.focus();
     expect(time).toHaveFocus();
     expect(
-      time.closest(".hint-anchor")?.querySelector(".hint"),
+      time?.closest(".hint-anchor")?.querySelector(".hint"),
     ).toHaveTextContent(WHOLE);
   });
   it("adds the day by itself once midnight has passed", () => {

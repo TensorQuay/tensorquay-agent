@@ -341,14 +341,15 @@ describe("WEB-U-016 event river", () => {
       expect(
         screen.getByRole("button", { name: /Worked for/ }),
       ).toHaveAttribute("aria-expanded", "true");
-      // A failure says what to do next; a stop says only "Stopped." (a review before 17.0, WEB-U-016).
+      // A failure says what to do next; a stop says only that, and when (WEB-U-016, WEB-U-652).
       if (status === "failed")
         expect(
           screen.getByText(/Send the message again in a moment/),
         ).toBeVisible();
       else {
-        expect(document.querySelector(".turn-outcome")).toHaveTextContent(
-          /^Stopped\.$/,
+        expect(document.querySelector(".turn-outcome")).toBeNull();
+        expect(document.querySelector(".turn-ended")).toHaveTextContent(
+          /^Stopped /,
         );
         expect(
           screen.queryByText(/Send a new message|Send the message again/),
