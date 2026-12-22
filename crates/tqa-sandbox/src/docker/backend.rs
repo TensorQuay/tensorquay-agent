@@ -171,9 +171,12 @@ impl SandboxBackend for DockerBackend {
             .and_then(|network| network.ip_address)
             .and_then(|address| address.parse::<std::net::IpAddr>().ok())
             .filter(|address| !address.is_unspecified() && !address.is_multicast())
-            .ok_or(SandboxError::Preflight(
-                "sandbox has no internal network address",
-            ))?;
+            .ok_or_else(|| {
+                // Off its own network it can never reach the gateway again, so it counts as lost, as one that has
+                // stopped does. As an error it ended every start of the gateway, for everybody (SBX-C-027, GW-I-572).
+                tracing::warn!(conversation_id = %handle.conversation_id, "a running sandbox has no address on its network: it counts as lost");
+                SandboxError::NotFound
+            })?;
         Ok(address)
     }
 

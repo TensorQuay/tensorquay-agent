@@ -83,7 +83,7 @@ pub trait SandboxBackend: Send + Sync {
     /// Reads the started sandbox's address on this backend's owned network.
     ///
     /// # Errors
-    /// Rejects foreign or missing sandboxes and unavailable addresses.
+    /// `NotFound` for one that is missing, not running, or without an address on its network: it is lost. Rejects foreign ones.
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError>;
     /// Waits for registration, failing early on container exit.
     ///

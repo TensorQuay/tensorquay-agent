@@ -553,6 +553,25 @@ async fn sbx_f_001_a_foreign_storage_owner_mapping_is_refused_at_connect()
     Ok(())
 }
 
+// TEST: SBX-F-047
+#[tokio::test]
+async fn sbx_f_047_a_running_vm_host_without_an_address_counts_as_lost()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    let engine = Arc::new(FakeEngine::default());
+    let (backend, spec) = backend(root.path(), Arc::clone(&engine)).await?;
+    let handle = backend.create(spec, CancellationToken::new()).await?;
+    // Its network was taken away; the VM host runs on. It is still listed, so it goes before its task gets another.
+    for container in engine.containers.lock().map_err(|_| "lock")?.values_mut() {
+        container.address = None;
+    }
+    assert_eq!(backend.address(&handle).await, Err(SandboxError::NotFound));
+    assert_eq!(backend.list().await?, std::slice::from_ref(&handle));
+    backend.destroy(&handle).await?;
+    assert!(backend.list().await?.is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 async fn sbx_f_007_after_a_reboot_exited_vms_are_absent_and_stale_directories_are_swept()
 -> Result<(), Box<dyn Error>> {
