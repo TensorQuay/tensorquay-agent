@@ -65,7 +65,8 @@ def field(stack, task):
 
 
 def phase(stack, task, result, cue, width, away):
-    """Runs the spec's `bridge` phase in the background and answers its cues: `cut` (the cut, done before the answer)
+    """Runs the spec's `bridge` phase in the background and answers its cues: `typed` (the field, once what was typed
+    before the cut has reached it), `cut` (the cut, done before the answer)
     and `read` or `read-again` (the field's value then). Returns what the phase wrote."""
     env = dict(stack.env, TQA_STACK_URL=stack.origin, TQA_STACK_SUITE="screen", TQA_SCREEN_PHASE="bridge",
                TQA_STACK_RESULT=str(result), TQA_SCREEN_EMAIL=EMAIL, TQA_SCREEN_TASK=task, TQA_SCREEN_CUE=str(cue),
@@ -82,7 +83,13 @@ def phase(stack, task, result, cue, width, away):
         word = cue.read_text().strip() if cue.exists() else ""
         if word and word not in answered:
             answered.add(word)
-            if word == "cut":
+            if word == "typed":
+                # x11vnc works through the keys a moment after they come: cut before that, it takes them with it.
+                until = time.monotonic() + 15
+                while field(stack, task) != "before" and time.monotonic() < until:
+                    time.sleep(0.2)
+                answer.write_text("typed\n" + field(stack, task))
+            elif word == "cut":
                 stack.in_sandbox(task, ["sh", "-c", CUT_AWAY if away == "gone" else CUT_ONCE],
                                  detach=away == "gone")
                 answer.write_text("cut\n")
