@@ -541,7 +541,7 @@ export function LiveConversation({
             />
           }
         />
-        <div ref={setChoicesRow} />
+        <div className="choices-row" ref={setChoicesRow} />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
         {watchers.length > 0 && (

@@ -767,6 +767,10 @@ textarea.composer-input {
   gap: var(--space-1) var(--space-2);
   padding: var(--space-1) var(--space-2);
 }
+/* Empty, it isn't there at all: the column's gap before it moved every task page 4 px down (WEB-U-007). */
+.choices-row:empty {
+  display: none;
+}
 .composer-card {
   background: var(--paper);
   border: var(--border-width) solid var(--line);
