@@ -594,3 +594,161 @@ async fn tool_i_013_a_hung_delete_does_not_hang_close() -> TestResult {
     );
     Ok(())
 }
+
+/// A remote server that speaks only `spoken`, as the MCP specification has it: `initialize` agrees the version in its
+/// body, every later request names the agreed one in `MCP-Protocol-Version`, and any other value is a 400.
+fn strict(spoken: &'static str) -> Script {
+    let answers = handshake_then(|seen, _| {
+        let id = seen.body["id"].clone();
+        json_answer(
+            200,
+            &json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"found"}]}}),
+        )
+    });
+    Arc::new(move |seen: &Seen, index| {
+        let named = seen.headers.get("mcp-protocol-version").map(String::as_str);
+        let first = seen.body["method"] == "initialize";
+        if named.is_some_and(|version| version != spoken) || (!first && named.is_none()) {
+            return json_answer(400, &json!({"error":"unsupported protocol version"}));
+        }
+        let mut answer = answers(seen, index);
+        if first {
+            let id = seen.body["id"].clone();
+            answer.body = json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":spoken,
+                "capabilities":{"tools":{}},"serverInfo":{"name":"strict","version":"1"}}})
+            .to_string()
+            .into_bytes();
+        }
+        answer
+    })
+}
+
+/// The version each request named, by its JSON-RPC method; the session's `DELETE` has none.
+fn named_versions(seen: &Mutex<Vec<Seen>>) -> Result<Vec<(String, Option<String>)>, &'static str> {
+    Ok(seen
+        .lock()
+        .map_err(|_| "poisoned")?
+        .iter()
+        .map(|seen| {
+            let method = seen.body["method"].as_str().unwrap_or(&seen.method);
+            let version = seen.headers.get("mcp-protocol-version").cloned();
+            (method.to_owned(), version)
+        })
+        .collect())
+}
+
+// TEST: RT-I-088
+#[tokio::test]
+async fn rt_i_088_a_connector_is_spoken_to_in_the_version_it_answered() -> TestResult {
+    for spoken in ["2025-11-25", "2025-06-18", "2025-03-26"] {
+        let (origin, seen) = proxy(strict(spoken)).await?;
+        let server = GatewayServer::connect(
+            &origin,
+            "tracker",
+            token(),
+            HANDSHAKE,
+            Duration::from_secs(5),
+        )
+        .await
+        .map_err(|failure| format!("{spoken}: {failure:?}"))?;
+        assert_eq!(server.tools().len(), 1, "{spoken}");
+        assert_eq!(call(&server).await?.text, "found", "{spoken}");
+        server.close().await;
+        let agreed = Some(spoken.to_owned());
+        assert_eq!(
+            named_versions(&seen)?,
+            [
+                ("initialize".to_owned(), None),
+                ("notifications/initialized".to_owned(), agreed.clone()),
+                ("tools/list".to_owned(), agreed.clone()),
+                ("tools/call".to_owned(), agreed.clone()),
+                ("DELETE".to_owned(), agreed),
+            ],
+            "{spoken}"
+        );
+    }
+    Ok(())
+}
+
+// TEST: RT-I-088
+#[tokio::test]
+async fn rt_i_088_a_new_session_agrees_the_version_again() -> TestResult {
+    // The remote is upgraded between two calls: its new session answers with another version.
+    let upgraded = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (old, new) = (strict("2025-06-18"), strict("2025-11-25"));
+    let now = upgraded.clone();
+    let (origin, seen) = proxy(Arc::new(move |request: &Seen, index| {
+        if !now.load(std::sync::atomic::Ordering::SeqCst) {
+            return old(request, index);
+        }
+        let session = request.headers.get("mcp-session-id").map(String::as_str);
+        if session == Some("session-0") {
+            return json_answer(404, &json!({}));
+        }
+        new(request, index)
+    }))
+    .await?;
+    let server = GatewayServer::connect(
+        &origin,
+        "tracker",
+        token(),
+        HANDSHAKE,
+        Duration::from_secs(5),
+    )
+    .await?;
+    upgraded.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(call(&server).await?.text, "found");
+    let named = named_versions(&seen)?;
+    assert_eq!(
+        named.last(),
+        Some(&("tools/call".to_owned(), Some("2025-11-25".to_owned())))
+    );
+    Ok(())
+}
+
+// TEST: RT-I-088
+#[tokio::test]
+async fn rt_i_088_a_version_that_is_no_version_is_never_repeated() -> TestResult {
+    for answered in [
+        json!(null),
+        json!(7),
+        json!("2025 06\r\nx: y"),
+        json!("1".repeat(65)),
+    ] {
+        let answers = handshake_then(|seen, _| {
+            let id = seen.body["id"].clone();
+            json_answer(
+                200,
+                &json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"found"}]}}),
+            )
+        });
+        let said = answered.clone();
+        let (origin, seen) = proxy(Arc::new(move |request: &Seen, index| {
+            let mut answer = answers(request, index);
+            if request.body["method"] == "initialize" {
+                let id = request.body["id"].clone();
+                answer.body = json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":said}})
+                    .to_string()
+                    .into_bytes();
+            }
+            answer
+        }))
+        .await?;
+        let server = GatewayServer::connect(
+            &origin,
+            "tracker",
+            token(),
+            HANDSHAKE,
+            Duration::from_secs(5),
+        )
+        .await?;
+        assert_eq!(call(&server).await?.text, "found", "{answered}");
+        assert!(
+            named_versions(&seen)?
+                .iter()
+                .all(|(_, version)| version.is_none()),
+            "{answered}"
+        );
+    }
+    Ok(())
+}
