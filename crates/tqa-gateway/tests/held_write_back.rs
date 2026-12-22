@@ -77,7 +77,7 @@ async fn until_counted(pool: &PgPool, sequence: &str, tries: i64) -> TestResult 
         "claims" => "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM gw_i_550_claims",
         _ => "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM gw_i_550_tries",
     };
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let counted: i64 = sqlx::query_scalar(query).fetch_one(pool).await?;
             if counted >= tries {
@@ -328,7 +328,7 @@ async fn gw_i_550_a_turn_whose_write_back_fails_once_is_recorded_and_frees_its_s
             "the person reads it as sent"
         );
         // Past the lifetime, an idle sandbox goes; a turn left "being sent" kept it, as in flight, for good.
-        let retired = tokio::time::timeout(support::DEADLINE, async {
+        let retired = tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 f.clock.advance(Duration::from_mins(1));
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -461,7 +461,7 @@ async fn gw_i_550_a_turn_left_being_sent_by_a_restart_is_listed_as_sent_and_free
         );
         // Past the bound it no longer counts as in flight: the idle sandbox goes at its lifetime.
         tokio::time::sleep(Duration::from_secs(7)).await;
-        let retired = tokio::time::timeout(support::DEADLINE, async {
+        let retired = tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 f.clock.advance(Duration::from_mins(1));
                 tokio::time::sleep(Duration::from_millis(50)).await;
