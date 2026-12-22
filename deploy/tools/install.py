@@ -348,6 +348,14 @@ class Installer:
             except Refused as refused:
                 self.io.say(str(refused))
 
+    def new_password(self, prompt):
+        """A password typed unseen, asked twice so a typo can't make an account nobody can sign in to (INST-U-054)."""
+        while True:
+            password = self.secret_answer(prompt, check_password)
+            if self.io.secret("The same password again:") == password:
+                return password
+            self.io.say("The two passwords differ: nothing is kept. Type the password again.")
+
     def starts_said(self):
         """The two starts, as a preview says them."""
         return "{}, then, once it is ready, {}".format(
@@ -685,7 +693,7 @@ class Installer:
                 raise Refused("Can't read {}.".format(args.admin_password_file)) from None
             password = check_password(text.splitlines()[0] if text.splitlines() else "")
         else:
-            password = self.secret_answer("Password (12 characters or more, not shown):", check_password)
+            password = self.new_password("Password (12 characters or more, not shown):")
         self.extra = (password,)
         return email, password
 

@@ -29,6 +29,7 @@ import shell  # noqa: E402
 HERE = Path(__file__).resolve().parent
 POSTGRES = re.compile(r"^(TQA_POSTGRES_PASSWORD|TQA_BOOTSTRAP_TOKEN)=[0-9a-f]{64}$", re.M)
 ADMIN_PASSWORD = "correct horse battery"
+PASSWORD_AGAIN = "The same password again:"
 # deploy/pull-images.sh's output, as it printed it for 18.0.0 on this kind of host.
 EXPORTS = (
     "== 10:00:00 pulling ghcr.io/tensorquay/tensorquay-agent-runtime:18.1.0\n"
@@ -46,11 +47,12 @@ class Failed(Exception):
 
 
 class FakeIO:
-    """Scripted answers, in order; every printed line kept."""
+    """Scripted answers, in order; every printed line kept. A password is typed the same twice, unless `again` says."""
 
-    def __init__(self, answers=(), secrets=()):
+    def __init__(self, answers=(), secrets=(), again=()):
         self.answers = list(answers)
         self.secrets = list(secrets)
+        self.again, self.typed = list(again), None
         self.prompts = []
         self.lines = []
 
@@ -62,9 +64,12 @@ class FakeIO:
 
     def secret(self, prompt):
         self.prompts.append(prompt)
+        if prompt == PASSWORD_AGAIN:
+            return self.again.pop(0) if self.again else self.typed
         if not self.secrets:
             raise AssertionError("asked a secret with no scripted answer: " + prompt)
-        return self.secrets.pop(0)
+        self.typed = self.secrets.pop(0)
+        return self.typed
 
     def say(self, line):
         self.lines.append(line)
