@@ -41,6 +41,8 @@ pub(super) struct ServerTraits {
     usage_refusal: ByModel,
     /// Named `decision/v1` engines served at `/engines/<name>` (TK-U-048).
     pub(super) engines: BTreeMap<String, Engine>,
+    /// Whether the gateway's naming call gets the task's own first words instead of the script (TK-U-059).
+    pub(super) names_tasks: bool,
 }
 
 /// How a scenario's decision engine answers (TK-U-048).
@@ -172,6 +174,8 @@ struct Document {
     refuses_stream_options: Vec<String>,
     #[serde(default)]
     decision_engines: BTreeMap<String, EngineInput>,
+    #[serde(default)]
+    names_tasks: bool,
 }
 
 /// A model name's failure as the scenario writes it: exactly one of `status`, `text` and `tool_call`.
@@ -267,7 +271,7 @@ pub(super) enum Answer {
     /// One call of `name` with `{"value": value}`.
     Call { name: &'static str, value: String },
     /// A text answer.
-    Text(&'static str),
+    Text(String),
 }
 
 impl Answer {
@@ -280,7 +284,7 @@ impl Answer {
                 split_into: 1,
                 cut: false,
             },
-            Self::Text(text) => Output::Text { text: text.into() },
+            Self::Text(text) => Output::Text { text },
         };
         Reply {
             events: vec![event],
@@ -406,6 +410,7 @@ impl Document {
             std::mem::take(&mut self.ollama),
             std::mem::take(&mut self.refuses_stream_options),
             std::mem::take(&mut self.decision_engines),
+            self.names_tasks,
         )
     }
 }
@@ -417,6 +422,7 @@ impl ServerTraits {
         ollama: BTreeMap<String, u32>,
         refuses: Vec<String>,
         engines: BTreeMap<String, EngineInput>,
+        names_tasks: bool,
     ) -> io::Result<Self> {
         if ollama.len() > 32
             || unusable_names(ollama.keys())
@@ -436,6 +442,7 @@ impl ServerTraits {
             refuses_stream_options: refuses.into_iter().collect(),
             usage_refusal: usage_refusal(),
             engines: engines_of(engines)?,
+            names_tasks,
         })
     }
 }

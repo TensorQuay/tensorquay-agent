@@ -10,6 +10,9 @@ messages in the request. For Responses, it is the number of earlier model respon
 item starts one, and so does a run of `function_call` items that does not follow an assistant message. Responses
 streams always report usage in their terminal event.
 
+The demo scenario says `"names_tasks": true`: the gateway's call for a task's short name gets the task's own first six
+words, so the tasks of a new installation can be told apart. A scenario without it answers that call from its script.
+
 The long scenario makes twelve calls across write, edit, read, search, glob and shell tools. An initial shell test
 fails; an edit fixes the arithmetic function, and the next test run succeeds. Seven model responses include reasoning,
 progress text and a roughly 3 KiB Markdown answer. A 65 ms chunk delay provides approximately eight seconds of streaming

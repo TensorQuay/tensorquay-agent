@@ -184,6 +184,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Desktop or Workstation to an installation" is one place with the pull and the gateway's restart; the desktop guide
   links to it. "Removing the images" gives a command for this product's images only, since `docker image prune` left
   them all; it stops while an installation on the host still needs them.
+- **With the test model, tasks are named after what you asked (TK-U-059).** Every task of a first try was called "I'll
+  create the project", so they couldn't be told apart in the sidebar. The scripted test model now names each by its own
+  first words.
 - **Add a site takes a web address (WEB-U-710).** In Settings › Internet access, a pasted `https://www.example.com/docs`
   was refused with "Enter a host name or address". The field now shows its host, `www.example.com`, before you save, and
   says when a path or a port is left out: a rule covers the whole site.
