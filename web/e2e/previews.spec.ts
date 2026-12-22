@@ -88,9 +88,9 @@ test("WEB-U-022 a chart and an SVG show as images, and the SVG's script never ru
   const chart = panel.getByRole("img", { name: "chart.png" });
   await expect(chart).toBeVisible();
   // The browser decoded it: an image that failed to load has no natural size.
-  expect(
-    await chart.evaluate((image: HTMLImageElement) => image.naturalWidth),
-  ).toBe(2);
+  await expect
+    .poll(() => chart.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBe(2);
   await panel
     .getByRole("navigation", { name: "Folder path" })
     .getByRole("button", { name: "out", exact: true })
