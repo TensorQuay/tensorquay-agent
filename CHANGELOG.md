@@ -171,6 +171,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   GW-I-443).** A weak password was answered with `new_password (password_weak)`; the command now names the rules and says
   that nothing was changed. The guides' commands for resetting a password and replacing the host-key authority name the
   installation's folder themselves: after `deploy/install.sh` they failed with "couldn't find env file: /compose.env".
+- **A restart of the server reads the same in every task (WEB-U-709).** A finished step's summary said "the connection
+  dropped, retried once" when the restart cut the model call, and "a model request failed" when the server refused it on
+  its way down. Both now say that the connection dropped.
 
 ## 18.5.2 (21 December 2026)
 

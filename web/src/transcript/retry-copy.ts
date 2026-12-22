@@ -49,7 +49,9 @@ export function retryWords(reason: string): MessageKey {
       return "retry.unreachable";
     case "native_tools":
       return "retry.hiddenCall";
+    // The runtime's link to the gateway dropped, or the gateway refused the call because it was restarting (WEB-U-709).
     case "gateway_link":
+    case "gateway.restarting":
       return "retry.gatewayLink";
     // The model answered with nothing (WEB-U-364): not a failed request, and nothing refused it.
     case "empty_response":
