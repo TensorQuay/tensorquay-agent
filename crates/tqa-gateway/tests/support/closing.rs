@@ -24,7 +24,7 @@ pub async fn while_closing(
         .await?;
     begin().await?;
     let found = tokio::time::timeout(liveness(), async {
-        loop {
+        for look in 1.. {
             let closing: Option<(i32, String)> = sqlx::query_as(
                 "SELECT pid, xact_start::text FROM pg_stat_activity WHERE datname = current_database() \
                  AND wait_event_type = 'Lock' AND query = 'SELECT id FROM conversations WHERE id=$1 FOR UPDATE'",
@@ -34,8 +34,12 @@ pub async fn while_closing(
             if let Some(closing) = closing {
                 return Ok::<_, sqlx::Error>(closing);
             }
+            if look % 40 == 0 {
+                f.clock.moves_on();
+            }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        Err(sqlx::Error::RowNotFound)
     })
     .await;
     let Ok(found) = found else {

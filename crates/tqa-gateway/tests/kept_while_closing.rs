@@ -65,12 +65,19 @@ async fn idle_and_kept(f: &Fixture, keeps: Keeps) -> TestResult {
     f.clock.freeze();
     f.clock.observed().await?;
     f.clock.observed().await?;
+    // Never before its time: a minute short of its idle time it is all there.
+    f.clock.advance(Duration::from_mins(9));
+    for _ in 0..3 {
+        f.clock.observed().await?;
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0, "too early");
     let phase = while_closing(
         f,
         &task.id,
         keeps.set(),
         async || {
-            f.clock.advance(Duration::from_mins(10));
+            f.clock.advance(Duration::from_mins(1));
             Ok(())
         },
         async || Ok(()),
@@ -82,7 +89,8 @@ async fn idle_and_kept(f: &Fixture, keeps: Keeps) -> TestResult {
     f.clock.advance(Duration::from_mins(10));
     tokio::time::timeout(liveness(), async {
         while f.backend.destroys.load(Ordering::SeqCst) == 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            f.clock.moves_on();
         }
     })
     .await

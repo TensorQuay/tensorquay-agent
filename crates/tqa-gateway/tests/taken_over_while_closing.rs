@@ -25,6 +25,7 @@ use uuid::Uuid;
 /// Keeps the task's row and changes nothing in it.
 const ROW: &str = "UPDATE conversations SET title=title WHERE id=$1 AND $2";
 const LIFETIME: Duration = Duration::from_hours(8);
+const IDLE: Duration = Duration::from_mins(10);
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -197,9 +198,16 @@ async fn message(f: &Fixture, task: &ConversationId, cookie: &str) -> TestResult
     Ok(())
 }
 
-async fn until(step: &str, done: impl Fn() -> bool) -> TestResult {
+/// Waits for `step`, a frozen clock moving on meanwhile.
+async fn until(f: &Fixture, step: &str, done: impl Fn() -> bool) -> TestResult {
     tokio::time::timeout(liveness(), async {
-        while !done() {
+        for look in 1.. {
+            if done() {
+                return;
+            }
+            if look % 40 == 0 {
+                f.clock.moves_on();
+            }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
@@ -212,15 +220,28 @@ async fn until(step: &str, done: impl Fn() -> bool) -> TestResult {
 async fn by_the_clock(f: &Fixture, ended: bool, past: Duration) -> Result<Desk> {
     let mut desk = Desk::open(f, ended).await?;
     f.clock.freeze();
-    f.clock.observed().await?;
-    f.clock.observed().await?;
+    // Several passes of the worker, each of which reads the clock a few times: it has seen the run's end by then.
+    for _ in 0..12 {
+        f.clock.observed().await?;
+    }
     let task = desk.task.clone();
+    // Never before its time: a minute short of its idle time it is all there.
+    let mut left = past;
+    if past == IDLE {
+        left = Duration::from_mins(1);
+        f.clock.advance(past.saturating_sub(left));
+        for _ in 0..3 {
+            f.clock.observed().await?;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0, "too early");
+    }
     let phase = while_closing(
         f,
         &task,
         ROW,
         async || {
-            f.clock.advance(past);
+            f.clock.advance(left);
             Ok(())
         },
         async || desk.takes_over(f).await,
@@ -248,14 +269,11 @@ async fn by_the_clock(f: &Fixture, ended: bool, past: Duration) -> Result<Desk> 
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_503_a_desktop_taken_over_as_its_idle_time_ends_stays(pool: PgPool) -> TestResult {
     support::run(pool, async |f| {
-        let mut desk = by_the_clock(f, true, Duration::from_mins(10)).await?;
+        let mut desk = by_the_clock(f, true, IDLE).await?;
         desk.asks("hand_back").await?;
         until_holder(&mut desk.page, "none").await?;
-        f.clock.observed().await?;
-        f.clock.observed().await?;
-        f.clock.advance(Duration::from_mins(10));
         let gone = || f.backend.destroys.load(Ordering::SeqCst) == 1;
-        until("handed back and idle, it goes", gone).await
+        until(f, "handed back and idle, it goes", gone).await
     })
     .await
 }
@@ -268,7 +286,7 @@ async fn gw_i_503_a_desktop_taken_over_as_its_lifetime_ends_stays(pool: PgPool) 
         let mut desk = by_the_clock(f, true, LIFETIME).await?;
         desk.asks("hand_back").await?;
         let gone = || f.backend.destroys.load(Ordering::SeqCst) == 1;
-        until("handed back past its lifetime, it goes", gone).await
+        until(f, "handed back past its lifetime, it goes", gone).await
     })
     .await
 }
@@ -413,7 +431,7 @@ async fn stopping(f: &Fixture, stop: impl AsyncFnOnce(&Desk) -> TestResult) -> T
     f.backend.hold_destroy.store(true, Ordering::SeqCst);
     stop(&desk).await?;
     let removing = || f.backend.destroys.load(Ordering::SeqCst) == 1;
-    until("its removal began", removing).await?;
+    until(f, "its removal began", removing).await?;
     desk.asks("take_over").await?;
     assert_eq!(
         refused(&mut desk.page).await?,
