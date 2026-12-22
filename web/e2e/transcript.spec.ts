@@ -31,7 +31,9 @@ const SCRIPTS_QUIET_MS = 1_000;
 
 /**
  * Opens a task's page and answers its scripts' encoded bytes once no more arrive. A script the page asks for just after
- * it opened isn't in the browser's list until it has arrived, so a sum taken as the composer showed could miss it.
+ * it opened isn't in the browser's list until it has arrived, so a sum taken as the composer showed could miss it. The
+ * check of the workspace's file list comes last, asked for only once the task is live: it loads before that list is
+ * asked for, so the sum waits for the list's answer. Without it the same page weighed 650 bytes less in some runs.
  */
 async function openAndWeigh(page: Page): Promise<number> {
   const pending = new Set<Request>();
@@ -48,7 +50,11 @@ async function openAndWeigh(page: Page): Promise<number> {
   });
   page.on("requestfinished", ended);
   page.on("requestfailed", ended);
+  const listed = page.waitForResponse((response) =>
+    /\/conversations\/[^/]+\/files$/.test(new URL(response.url()).pathname),
+  );
   await open(page);
+  await listed;
   await expect
     .poll(() => (pending.size === 0 ? Date.now() - changed : 0), {
       message: "the page's scripts have all arrived",

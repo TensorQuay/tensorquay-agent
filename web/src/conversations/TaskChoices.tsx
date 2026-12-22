@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { memo, Suspense, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -17,19 +16,20 @@ import { isWorking } from "../transcript/run-status";
 import type { Transcript } from "../transcript/types";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
-import { IconAction } from "../ui/IconAction";
 import { OpenedBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { keepAnswered } from "./answered";
 import { EnvironmentPicker } from "./EnvironmentPicker";
-import { modelLabels } from "./model-labels";
 import { ModelPicker } from "./ModelPicker";
-import { levelInForce, levelName, ThinkingPicker } from "./ThinkingPicker";
+import { ThinkingPicker } from "./ThinkingPicker";
 import { useModels } from "./use-models";
 import { useTemplates } from "./use-templates";
 
+const LevelBack = part(() =>
+  import("./LevelBack").then(({ LevelBack }) => LevelBack),
+);
 const EnvironmentChange = part(() =>
   import("./EnvironmentChange").then(
     ({ EnvironmentChange }) => EnvironmentChange,
@@ -89,7 +89,7 @@ function Choices({
     transcript.sandbox === "creating";
   // The line a model switch earns, for the task it was made on: it goes with its Close, the next header change, the
   // next run (the person's next message) and another task (found in review on 21 Dec 2026).
-  const [reset, setReset] = useState<{ task: string; text: string } | null>(
+  const [reset, setReset] = useState<{ task: string; route: string } | null>(
     null,
   );
   // A run (the person's next message) or another task takes the reset line away for good.
@@ -165,8 +165,15 @@ function Choices({
       }
     });
     if (!result.ok) return false;
-    const line = resetLine(body, result.value);
-    setReset(line ? { task: conversation.id, text: line } : null);
+    const { model_route: route, reasoning_level: level } = result.value;
+    setReset(
+      body.route !== undefined &&
+        current.data.reasoning_level &&
+        !level &&
+        reasoningOf(route)
+        ? { task: conversation.id, route }
+        : null,
+    );
     keepAnswered(cache, result.value);
     void cache.invalidateQueries({ queryKey: ["conversations"] });
     action.current = null;
@@ -176,19 +183,6 @@ function Choices({
   const reasoningOf = (route: string) =>
     models.data?.items.find((item) => item.name === route)?.reasoning;
   const reasoning = reasoningOf(current.data.model_route);
-  /** The line a model switch earns when it took the task's own level back to the new model's default. */
-  function resetLine(body: PatchConversation, answer: Conversation) {
-    if (body.route === undefined) return null;
-    const before = current.data.reasoning_level;
-    const after = reasoningOf(answer.model_route);
-    if (!before || answer.reasoning_level || !after) return null;
-    return t("controls.thinkingReset", {
-      level: levelName(levelInForce(after, null), t),
-      model:
-        modelLabels(models.data?.items ?? [], t).get(answer.model_route) ??
-        answer.model_route,
-    });
-  }
   // A list read again without an answer is still here: only one that never came is worth words.
   const failed =
     templates.isLoadingError || request.error !== null || models.isLoadingError;
@@ -293,15 +287,18 @@ function Choices({
       {reset &&
         row &&
         createPortal(
-          <div className="choices-reset">
-            <p className="type-small">{reset.text}</p>
-            <IconAction
-              glyph={X}
-              name={t("common.close")}
-              tip={t("common.close")}
-              onClick={() => setReset(null)}
-            />
-          </div>,
+          <OpenedBoundary
+            onClose={() => setReset(null)}
+            onRetry={() => setReset(reset)}
+          >
+            <Suspense fallback={null}>
+              <LevelBack
+                models={models.data?.items ?? []}
+                route={reset.route}
+                onClose={() => setReset(null)}
+              />
+            </Suspense>
+          </OpenedBoundary>,
           row,
         )}
       {failed &&

@@ -433,13 +433,7 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
     // One that can't be used, by its code: the turns word a connector's (WEB-U-721) and leave out any other server's.
     case "mcp.server":
       return event.reason
-        ? notice(
-            state,
-            message("activity.connectorUnreachable", {
-              connector: event.name,
-              code: event.reason,
-            }),
-          )
+        ? notice(state, { connector: event.name, code: event.reason })
         : state;
     // A desktop action's picture (revision 14, ADR-0039 §9): kept on its call, for its card and the replay.
     case "screen.capture":

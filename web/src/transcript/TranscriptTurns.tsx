@@ -379,12 +379,8 @@ function Notices({
 }
 
 /** The connector a notice says can't be used, and its code; null for any other notice. */
-function connectorOut({ copy }: TurnView["notices"][number]) {
-  if (!("key" in copy) || copy.key !== "activity.connectorUnreachable")
-    return null;
-  const { connector, code } = copy.values ?? {};
-  return { connector: String(connector), code: String(code) };
-}
+const connectorOut = ({ copy }: TurnView["notices"][number]) =>
+  "connector" in copy ? copy : null;
 
 /** Why the agent can't use a connector in this run, as a failed call says it; nothing for a code that isn't one's. */
 function ConnectorOut({

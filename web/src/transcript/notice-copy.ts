@@ -10,7 +10,9 @@ export type Copy =
   | { raw: string }
   | { failure: Failure }
   // A refusal's code, worded when shown: the failures' table may arrive after the notice is made (WEB-U-706).
-  | { failureOf: string };
+  | { failureOf: string }
+  // A connector the agent can't use, by its code: its words load with the turns that show it (WEB-U-721).
+  | { connector: string; code: string };
 
 /** A catalogue message for a notice. */
 export function message(key: MessageKey, values?: MessageValues): Copy {
@@ -23,5 +25,6 @@ export function noticeText(copy: Copy, t: Translate = english): string {
   if ("failure" in copy) return failureSentence(copy.failure, t);
   if ("failureOf" in copy)
     return failureSentence(actionFailure(copy.failureOf), t);
+  if ("connector" in copy) return copy.connector;
   return t(copy.key, copy.values);
 }
