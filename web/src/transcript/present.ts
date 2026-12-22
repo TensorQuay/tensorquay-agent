@@ -109,6 +109,8 @@ export type WorkItem =
 export type TurnView = {
   /** When its run started; null before it has one (the agent team's lines are placed by it, WEB-U-222). */
   startedAt: string | null;
+  /** When its run ended; null while it goes, and before it starts. */
+  endedAt: string | null;
   id: string;
   prompt: Extract<Item, { kind: "user" }> | null;
   status: RunStatus;
@@ -267,6 +269,7 @@ function presentTurn(
     prompt: turn.prompt,
     status,
     startedAt: run?.startedAt ?? null,
+    endedAt: terminal ? (run?.finishedAt ?? null) : null,
     activities,
     work,
     runKeys: run?.keys ?? [],

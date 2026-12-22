@@ -1639,6 +1639,52 @@ button.waiting-edit:hover {
 .turn-footer .turn-summary {
   margin: 0;
 }
+/* When a message came and when its answer ended (design note message-times): quiet, on the message's own side, close
+   under its bubble. */
+.message-time {
+  margin: calc(-1 * var(--space-2)) 0 0;
+}
+.message-time[data-side="person"] {
+  align-self: flex-end;
+}
+.message-time time,
+.turn-ended time {
+  border-radius: var(--control-radius);
+  white-space: nowrap;
+}
+.message-time[data-side="agent"] .hint,
+.turn-ended .hint {
+  right: auto;
+  left: 0;
+}
+/* The end leads the answer's summary on one line; the summary wraps within itself, so no line starts or ends with the
+   dot between them, which is drawn, never read. */
+.turn-footer:has(.turn-ended) {
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+.turn-footer .turn-ended {
+  flex: none;
+  margin: 0;
+}
+.turn-footer .turn-ended + .turn-summary::before {
+  content: "· " / "";
+}
+.turn-footer:has(.turn-ended) > button {
+  flex: none;
+}
+/* On a phone the end has a line of its own, above the summary, with no dot. */
+@media (max-width: 640px) {
+  .turn-footer:has(.turn-ended) {
+    flex-wrap: wrap;
+  }
+  .turn-footer .turn-ended {
+    flex-basis: 100%;
+  }
+  .turn-footer .turn-ended + .turn-summary::before {
+    content: none;
+  }
+}
 .turn-follow-ups {
   display: flex;
   flex-wrap: wrap;
