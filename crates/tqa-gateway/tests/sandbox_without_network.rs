@@ -1,10 +1,11 @@
 //! GW-I-572: one sandbox without its network never keeps the gateway from starting (found on 22 Dec 2026: every start
 //! ended with "sandbox has no internal network address", so nobody could sign in). SBX-C-027 and SBX-F-047 are the engine's half.
+//! GW-I-575: under a running gateway a sandbox off its network has two minutes to come back before it counts as lost.
 #[path = "support/fixture.rs"]
 mod support;
 
 use sqlx::PgPool;
-use std::sync::atomic::Ordering;
+use std::{sync::atomic::Ordering, time::Duration};
 use support::{Fixture, TestResult, run_restarting, runtime::Runtime};
 use tqa_sandbox::{SandboxBackend, SandboxHandle};
 use tqa_types::{Event, ServerFrame};
@@ -33,6 +34,31 @@ fn take_address(f: &Fixture, sandbox: &SandboxHandle) -> TestResult {
     let mut without = f.backend.without_address.lock().map_err(|_| "lock")?;
     without.insert(sandbox.id.clone());
     Ok(())
+}
+
+/// Its network has it again, at the same address.
+fn give_address_back(f: &Fixture, sandbox: &SandboxHandle) -> TestResult {
+    let mut without = f.backend.without_address.lock().map_err(|_| "lock")?;
+    without.remove(&sandbox.id);
+    Ok(())
+}
+
+/// A whole pass of the sandbox's worker over what is true now: the first question may have been asked before, the second
+/// one's answer has been acted on once the third comes.
+async fn a_pass(f: &Fixture, sandbox: &SandboxHandle) -> TestResult {
+    let asked = || -> Result<usize, Box<dyn std::error::Error>> {
+        let asked = f.backend.address_asked.lock().map_err(|_| "lock")?;
+        Ok(asked.get(&sandbox.id).copied().unwrap_or_default())
+    };
+    let before = asked()?;
+    tokio::time::timeout(support::liveness(), async {
+        while asked()? < before + 3 {
+            f.clock.changes();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await?
 }
 
 async fn until_creates(f: &Fixture, count: usize) -> TestResult {
@@ -98,10 +124,77 @@ async fn gw_i_572_a_sandbox_without_its_network_is_replaced_at_the_start(
     .await
 }
 
-// TEST: GW-I-572
+// TEST: GW-I-575
+// Cut off for a moment, again and again: the sandbox, its processes and its open run stay (GW-I-318 on the real stack).
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_572_a_running_gateway_replaces_a_sandbox_that_lost_its_network(
+async fn gw_i_575_a_sandbox_back_on_its_network_in_time_lives_on(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (user, _) = f.admin().await?;
+        let (cut, mut link) = working(f, user.id).await?;
+        let sandbox = sandbox_of(f, &cut).await?;
+        f.clock.freeze();
+        // Together past the two minutes: each cut has its own.
+        for _ in 0..3 {
+            take_address(f, &sandbox)?;
+            a_pass(f, &sandbox).await?;
+            f.clock.advance(Duration::from_secs(119));
+            a_pass(f, &sandbox).await?;
+            give_address_back(f, &sandbox)?;
+            a_pass(f, &sandbox).await?;
+            f.clock.advance(Duration::from_secs(5));
+        }
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst), 1);
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0);
+        assert_eq!(f.backend.list().await?, [sandbox]);
+        // Its runtime, never cut from its place, ends its run.
+        let ended = Event::RunCompleted {
+            run_id: "open".parse()?,
+        };
+        link.send(&frame(2, ended)).await?;
+        f.until_sequence(&cut.id, 2).await?;
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-575
+// A deleted task's sandbox goes at once, on its network or off it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_575_a_deleted_tasks_sandbox_isnt_waited_for(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let (cut, _link) = working(f, user.id).await?;
+        let sandbox = sandbox_of(f, &cut).await?;
+        f.clock.freeze();
+        take_address(f, &sandbox)?;
+        a_pass(f, &sandbox).await?;
+        let deleted = f
+            .client
+            .delete(f.url(&format!("/api/v1/conversations/{}", cut.id)))
+            .header("origin", f.origin())
+            .header("cookie", &cookie)
+            .send()
+            .await?;
+        assert_eq!(deleted.status().as_u16(), 204);
+        tokio::time::timeout(support::liveness(), async {
+            while f.backend.destroys.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        assert!(f.backend.list().await?.is_empty());
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-572, GW-I-575
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_572_a_running_gateway_replaces_a_sandbox_that_stays_off_its_network(
     pool: PgPool,
 ) -> TestResult {
     support::run(pool, async |f| {
@@ -109,7 +202,13 @@ async fn gw_i_572_a_running_gateway_replaces_a_sandbox_that_lost_its_network(
         let (cut, cut_link) = working(f, user.id).await?;
         let (other, other_link) = working(f, user.id).await?;
         let (lost, kept) = (sandbox_of(f, &cut).await?, sandbox_of(f, &other).await?);
+        f.clock.freeze();
         take_address(f, &lost)?;
+        a_pass(f, &lost).await?;
+        f.clock.advance(Duration::from_secs(119));
+        a_pass(f, &lost).await?;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0, "not yet");
+        f.clock.advance(Duration::from_secs(1));
 
         until_creates(f, 3).await?;
         drop(cut_link);

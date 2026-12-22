@@ -29,6 +29,8 @@ pub struct Backend {
     pub fail_address: AtomicBool,
     /// Sandboxes, by id, that run without an address: they are listed, and count as lost (SBX-C-027).
     pub without_address: Mutex<std::collections::HashSet<String>>,
+    /// How often each sandbox's address was asked for: a worker asks once at the start of every pass.
+    pub address_asked: Mutex<std::collections::HashMap<String, usize>>,
     /// While set, asking for an address gets no answer from the engine.
     pub address_timeout: AtomicBool,
     pub background_pids: AtomicUsize,
@@ -65,6 +67,7 @@ impl Backend {
             pool_exhausted: AtomicBool::new(false),
             fail_address: AtomicBool::new(false),
             without_address: Mutex::new(std::collections::HashSet::new()),
+            address_asked: Mutex::new(std::collections::HashMap::new()),
             address_timeout: AtomicBool::new(false),
             background_pids: AtomicUsize::new(0),
             runtime_exit: std::sync::Mutex::new(None),
@@ -228,6 +231,9 @@ impl SandboxBackend for Backend {
         Ok(handle)
     }
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError> {
+        if let Ok(mut asked) = self.address_asked.lock() {
+            *asked.entry(handle.id.clone()).or_default() += 1;
+        }
         if self.fail_address.load(Ordering::SeqCst) {
             return Err(SandboxError::NotFound);
         }
@@ -239,7 +245,7 @@ impl SandboxBackend for Backend {
             .lock()
             .is_ok_and(|cut| cut.contains(&handle.id));
         if cut {
-            return Err(SandboxError::NotFound);
+            return Err(SandboxError::OffNetwork);
         }
         self.inner.address(handle).await
     }

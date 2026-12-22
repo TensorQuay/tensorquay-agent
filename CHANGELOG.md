@@ -100,11 +100,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.
 
-- **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, SBX-C-027, SBX-F-047).** When a
+- **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
   now counts as lost: it is removed, its task gets a new one with its files, and an open run goes on. A running
-  gateway replaces it too. An engine that doesn't answer still ends the start, as before.
+  gateway gives it two minutes to come back, with everything that runs in it, before it does the same. An engine that
+  doesn't answer still ends the start, as before.
 
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
   WEB-U-721).** When you hadn't added your key for a connector, or its service was down as the task began, the agent

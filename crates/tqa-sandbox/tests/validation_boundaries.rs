@@ -60,6 +60,7 @@ fn sbx_d_001_limits_images_and_error_codes_have_exact_boundaries() -> TestResult
         ),
         (SandboxError::Backend("redacted".into()), "backend", true),
         (SandboxError::NotFound, "not_found", false),
+        (SandboxError::OffNetwork, "off_network", true),
         (SandboxError::Timeout, "timeout", true),
         (SandboxError::Cancelled, "cancelled", false),
     ];

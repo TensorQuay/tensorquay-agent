@@ -66,7 +66,27 @@ fn found(record: &Record, live: &[SandboxHandle], unlisted: &[tqa_sandbox::Backe
         .map_or(Found::Gone, Found::Running)
 }
 
+/// How long a sandbox may run without an address on its network before it counts as lost. Its network can be cut for a moment
+/// and come back (an engine restarting its networks, a person's `docker network disconnect` and `connect`), and then its
+/// processes, its open files and its connection live on (GW-I-318); one that stays off can never reach the gateway again
+/// (GW-I-572). A gateway that starts doesn't wait: it takes one without an address as lost.
+const OFF_NETWORK_WAIT: std::time::Duration = std::time::Duration::from_mins(2);
+
 impl SandboxManager {
+    /// Whether a running sandbox without an address is given more time ([`OFF_NETWORK_WAIT`]); each side of it is logged once.
+    fn may_come_back(id: &ConversationId, idle: &mut super::idle::Idle) -> bool {
+        let (first, off) = idle.off_network();
+        if first {
+            tracing::warn!(conversation_id = %id, wait_seconds = OFF_NETWORK_WAIT.as_secs(),
+                "a running sandbox has no address on its network; it counts as lost unless it is back in time");
+        }
+        let more = off < OFF_NETWORK_WAIT;
+        if !more && !idle.losses.pending() {
+            tracing::warn!(conversation_id = %id, "a running sandbox stayed off its network: it counts as lost");
+        }
+        more
+    }
+
     /// Replaces a sandbox that is no longer there, after the delay [`super::losses`] sets, or retires it as failed
     /// past its limit. The run's history is untouched either way: the replacement's runtime resumes from its journal.
     pub(super) async fn recover_missing(
@@ -76,21 +96,29 @@ impl SandboxManager {
         handle: &SandboxHandle,
         idle: &mut super::idle::Idle,
     ) -> Result<Recovery, GatewayError> {
-        match self
+        let away = match self
             .bounded(async { Ok(self.backend.of(handle.kind)?.address(handle).await) })
             .await?
         {
-            Ok(_) => return Ok(Recovery::Present),
-            Err(SandboxError::NotFound) => (),
+            Ok(_) => {
+                idle.on_network();
+                return Ok(Recovery::Present);
+            }
+            Err(SandboxError::NotFound) => false,
+            Err(SandboxError::OffNetwork) => Self::may_come_back(id, idle),
             // A daemon outage is not evidence that the container has died.
             Err(_) => return Err(GatewayError::StoreUnavailable),
-        }
+        };
         // A deleted task's sandbox went with it (its runtime's token went at the delete): it is retired and its slot
         // freed, never replaced or retried (candidate 14a: deleted tasks held every slot while their replacements were
         // retried).
         if self.task_gone(id).await? {
             self.retire(id, slot, super::Teardown::TaskDeleted).await?;
             return Ok(Recovery::Stopped);
+        }
+        if away {
+            // Neither there nor lost: looked at again on the next pass, as while the engine doesn't answer.
+            return Err(GatewayError::StoreUnavailable);
         }
         let now = idle.now();
         // A replacement whose create failed (a full disk) is retried on its own schedule, never counted as a new loss.
@@ -619,6 +647,21 @@ impl SandboxManager {
         }
         Ok(())
     }
+    /// Whether a sandbox its record names is there at the start. One without its network counts as lost and never keeps the
+    /// gateway from starting (GW-I-572); an engine that doesn't answer does.
+    async fn there(&self, handle: &SandboxHandle) -> Result<bool, GatewayError> {
+        match self.backend.of(handle.kind)?.address(handle).await {
+            Ok(_) => Ok(true),
+            Err(SandboxError::NotFound) => Ok(false),
+            Err(SandboxError::OffNetwork) => {
+                tracing::warn!(conversation_id = %handle.conversation_id,
+                    "a running sandbox has no address on its network at the start: it counts as lost");
+                Ok(false)
+            }
+            Err(error) => Err(failure("inventory")(error)),
+        }
+    }
+
     /// The sandboxes kept at start: this instance's live ones its records name; every other listed one goes. Also the
     /// kinds that couldn't be listed (microVMs beside Docker whose engine is unavailable).
     async fn live_inventory(
@@ -634,15 +677,7 @@ impl SandboxManager {
                     && record.sandbox_id.as_deref() == Some(&handle.id)
                     && record.phase == "live"
             });
-            let running = if owned {
-                match self.backend.of(handle.kind)?.address(&handle).await {
-                    Ok(_) => true,
-                    Err(tqa_sandbox::SandboxError::NotFound) => false,
-                    Err(error) => return Err(failure("inventory")(error)),
-                }
-            } else {
-                false
-            };
+            let running = owned && self.there(&handle).await?;
             if running {
                 live.push(handle);
                 continue;

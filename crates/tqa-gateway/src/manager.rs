@@ -766,6 +766,7 @@ const fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
         SandboxError::InvalidSpec { .. } => "invalid sandbox specification",
         SandboxError::Backend(_) => "backend operation failed",
         SandboxError::NotFound => "instance not found",
+        SandboxError::OffNetwork => "instance has no address on its network",
         SandboxError::RuntimeExited { .. } => "runtime exited",
         SandboxError::HostDied => "VM host ended before registration",
         SandboxError::RuntimeTooOld { .. } => "runtime image too old",

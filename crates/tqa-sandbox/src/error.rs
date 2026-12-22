@@ -31,6 +31,10 @@ pub enum SandboxError {
     /// The requested sandbox no longer exists.
     #[error("sandbox was not found")]
     NotFound,
+    /// The sandbox runs, but has no address on its network: for a moment, while the engine puts it back, or for good. Whoever
+    /// asks decides how long a moment is.
+    #[error("sandbox has no address on its network")]
+    OffNetwork,
     /// The runtime process exited before registering; only its bounded exit code is exposed. [`ENVIRONMENT_FAILED_EXIT`]
     /// means the environment failed before the runtime ever ran.
     #[error("runtime exited before registration: code {code}")]
@@ -79,6 +83,7 @@ impl SandboxError {
             Self::InvalidSpec { .. } => "sandbox.invalid_spec",
             Self::Backend(_) => "sandbox.backend",
             Self::NotFound => "sandbox.not_found",
+            Self::OffNetwork => "sandbox.off_network",
             Self::RuntimeExited { .. } => "sandbox.runtime_exited",
             Self::HostDied => "sandbox.host_died",
             Self::RuntimeTooOld { .. } => "sandbox.runtime_too_old",
@@ -91,7 +96,10 @@ impl SandboxError {
     /// Whether an unchanged request may succeed after a transient backend failure.
     #[must_use]
     pub const fn retryable(&self) -> bool {
-        matches!(self, Self::Backend(_) | Self::Timeout | Self::Capacity)
+        matches!(
+            self,
+            Self::Backend(_) | Self::Timeout | Self::Capacity | Self::OffNetwork
+        )
     }
 
     pub(crate) const fn invalid(field: &'static str, reason: &'static str) -> Self {

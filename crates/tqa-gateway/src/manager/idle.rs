@@ -37,6 +37,8 @@ pub(super) struct Idle {
     cap: Option<std::time::Duration>,
     /// This worker's replacements of a sandbox that stopped unexpectedly.
     pub losses: super::losses::Losses,
+    /// When a pass first saw the sandbox run without an address on its network, until one sees it back.
+    off_network: Option<std::time::Duration>,
     /// The sandbox's watchers that started and haven't ended (ADR-0042), each with its start's place in the journal:
     /// while one runs, the sandbox isn't idle.
     watching: std::collections::BTreeMap<String, Seq>,
@@ -64,6 +66,7 @@ impl Idle {
             before: std::time::Duration::ZERO,
             cap: None,
             losses: super::losses::Losses::default(),
+            off_network: None,
             watching: std::collections::BTreeMap::new(),
             held: false,
             renewed: None,
@@ -72,6 +75,20 @@ impl Idle {
             after: Seq::ZERO,
             clock,
         }
+    }
+
+    /// The sandbox has no address on its network now: whether this pass is the first to see it so, and for how long it has
+    /// been seen so.
+    pub fn off_network(&mut self) -> (bool, std::time::Duration) {
+        let now = self.now();
+        let first = self.off_network.is_none();
+        let since = *self.off_network.get_or_insert(now);
+        (first, now.saturating_sub(since))
+    }
+
+    /// The sandbox has its address (again).
+    pub fn on_network(&mut self) {
+        self.off_network = None;
     }
 
     /// The manager clock's current reading.
