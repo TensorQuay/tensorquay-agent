@@ -11,6 +11,11 @@ platform = { host = 'cfg(target_os = "macos")' }
 filter = 'package(=tqa-testkit) and binary(=standalone)'
 setup = 'prime-model'
 
+# A test that hangs is ended after 15 minutes and named. Nothing ended one before: on 22 Dec 2026 a gateway test stood
+# still on CI for close to three hours, with every other test passed. The longest, a Desktop on Docker, takes seven minutes.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 15 }
+
 # Every run records each test's outcome, so a failure is named on disk even when its console output was not kept
 # (target/nextest/<profile>/junit.xml; target/ is ignored).
 [profile.default.junit]
