@@ -111,6 +111,15 @@ const CHANNEL_BUDGET: Failure = {
   next: "fail.channelBudgetNext",
 };
 
+/**
+ * Refused inside the answer (the runtime's `protocol`, LLM-U-059): each new message sends the same conversation, so it
+ * is refused again; another model may take it, waiting doesn't help (WEB-U-722).
+ */
+const REFUSED: Failure = {
+  reason: "run.providerError",
+  next: "fail.againOrModelNext",
+};
+
 const EMPTY_REPLY: Failure = {
   reason: "run.emptyReply",
   next: "fail.emptyReplyNext",
@@ -214,6 +223,7 @@ export function knownFailure(
     return reason.endsWith(THINKING_WINDOW) ? THINKING_NARROWED : THINKING;
   if (code === "provider_error" && /^empty_response(:|$)/.test(reason))
     return EMPTY_REPLY;
+  if (code === "provider_error" && reason === "protocol") return REFUSED;
   return FAILURE_COPY[code] ?? null;
 }
 

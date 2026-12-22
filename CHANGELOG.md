@@ -76,6 +76,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   lost showed the time until its step was closed, such as "sleep 240, Interrupted, 4182.46 s" after a 69-minute gap. An
   interrupted command now shows no time; finished and cancelled ones keep theirs.
 
+- **When the model provider refuses a task, the page says why (LLM-U-059, CORE-U-052, WEB-U-722).** A refusal that came
+  inside the provider's answer read "The model provider refused the request. Try again in a moment", with the code
+  "protocol" and none of the provider's words. Each new message sends the same conversation, so it was refused again.
+  The page now shows what the provider said, and advises another model.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.

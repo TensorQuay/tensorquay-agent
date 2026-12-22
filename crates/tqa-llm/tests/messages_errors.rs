@@ -83,7 +83,7 @@ fn tool(id: &str) -> Value {
 }
 
 #[tokio::test]
-async fn llm_e_028_in_stream_errors_map_by_type_and_never_keep_the_message() -> TestResult {
+async fn llm_e_028_in_stream_errors_map_by_type_and_never_log_the_message() -> TestResult {
     let secret = "prompt text that must not leak";
     for (kind, expected) in [
         (json!("rate_limit_error"), "rate_limited"),
@@ -274,5 +274,19 @@ async fn llm_e_028_a_refused_connection_is_retryable() -> TestResult {
         .err()
         .ok_or("connected to a closed port")?;
     assert!(error.retryable(), "{error}");
+    Ok(())
+}
+
+// TEST: LLM-U-059
+#[tokio::test]
+async fn llm_u_059_a_refusal_in_a_messages_stream_keeps_the_providers_words() -> TestResult {
+    let refusal = json!({"type":"error","error":{"type":"invalid_request_error","message":"Output blocked by policy"}});
+    let (_, error) = run(body(&[start(), refusal]), StreamLimits::RECOMMENDED).await?;
+    let error = error.ok_or("a refusal was ignored")?;
+    assert_eq!(
+        error.provider_message().as_deref(),
+        Some("Output blocked by policy")
+    );
+    assert_eq!(error.code(), "protocol");
     Ok(())
 }

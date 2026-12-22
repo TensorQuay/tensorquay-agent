@@ -354,9 +354,13 @@ impl Wire for MessagesWire {
                 Ok(Vec::new())
             }
             "message_stop" => self.finish(),
-            "error" => Err(stream_error(
-                value.get("error").and_then(|error| error.get("type")),
-            )),
+            "error" => {
+                let error = value.get("error");
+                Err(stream_error(
+                    error.and_then(|error| error.get("type")),
+                    error.and_then(|error| error.get("message")),
+                ))
+            }
             _ => Ok(Vec::new()),
         }
     }
@@ -377,9 +381,10 @@ pub(crate) fn usage_update(data: &str) -> Option<WireUsage> {
     }
 }
 
-/// Maps a stream error by its type alone; the message is never read, since it can echo prompt
-/// content. Request, account and billing types are permanent, so they never trigger a route switch.
-fn stream_error(kind: Option<&Value>) -> LlmError {
+/// Maps a stream error by its type alone. A refusal keeps its message too, sanitised and apart from the error's text,
+/// since it can echo prompt content (LLM-U-059). Request, account and billing types are permanent, so they never
+/// trigger a route switch.
+fn stream_error(kind: Option<&Value>, message: Option<&Value>) -> LlmError {
     let kind = kind
         .and_then(Value::as_str)
         .filter(|kind| {
@@ -393,6 +398,6 @@ fn stream_error(kind: Option<&Value>) -> LlmError {
     match kind {
         "rate_limit_error" => LlmError::RateLimited { retry_after: None },
         "overloaded_error" | "api_error" => LlmError::Unavailable { retry_after: None },
-        _ => LlmError::Protocol(format!("model error: {kind}")),
+        _ => LlmError::refused_in_stream(kind, message),
     }
 }
