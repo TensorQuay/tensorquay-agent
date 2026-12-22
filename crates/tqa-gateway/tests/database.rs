@@ -224,3 +224,151 @@ async fn schema(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
     .fetch_all(pool)
     .await
 }
+
+/// The fixture's task and person, whose Take overs it stores.
+const FIXTURE_TASK: &str = "00000000-0000-7000-8000-000000000301";
+const FIXTURE_PERSON: &str = "00000000-0000-7000-8000-000000000101";
+
+/// Inserts a hand-back straight into `screen_notices`: whether the database took it.
+async fn hand_back(
+    pool: &PgPool,
+    kind: &str,
+    (ended, why): (Option<&str>, Option<&str>),
+    seconds: Option<i64>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let inserted = sqlx::query(
+        "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended,ended_why) \
+         VALUES ($1,$2::uuid,$3,$4::uuid,'admin@example.invalid',5,$5,$6,$7)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(FIXTURE_TASK)
+    .bind(kind)
+    .bind(FIXTURE_PERSON)
+    .bind(seconds)
+    .bind(ended)
+    .bind(why)
+    .execute(pool)
+    .await;
+    match inserted {
+        Ok(_) => Ok(true),
+        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23514") => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// A stored notice's kind, its `ended` and `why`, and its seconds.
+type Notice<'a> = (&'a str, (Option<&'a str>, Option<&'a str>), Option<i64>);
+
+// TEST: GW-I-501
+// The migration for the hand-back's cause (ADR-0039 section 6, amended 19 Dec 2026) keeps every stored notice and
+// refuses a cause without its pair. The fixture holds a `hand_back` and a `restart`; a `socket_closed` one, as 18.5
+// wrote for every closed socket, is added at the fixture's level before the upgrade.
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_501_the_hand_back_cause_s_migration_keeps_old_rows_and_checks_pairs(
+    pool: PgPool,
+) -> TestResult {
+    require_database()?;
+    MIGRATOR.run_to(fixture_level()?, &pool).await?;
+    sqlx::raw_sql(PREVIOUS_RELEASE).execute(&pool).await?;
+    // The check's name is the one PostgreSQL gave 0091's inline check: read from the catalogue, as the migration drops it.
+    let named: Option<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint WHERE conrelid = 'screen_notices'::regclass \
+         AND pg_get_constraintdef(oid) LIKE '%socket_closed%'",
+    )
+    .fetch_optional(&pool)
+    .await?;
+    assert_eq!(named.as_deref(), Some("screen_notices_ended_check"));
+    assert!(
+        sqlx::query(
+            "INSERT INTO screen_notices (id,conversation_id,kind,by_user,by_name,after_seq,seconds,ended) \
+             VALUES ('00000000-0000-7000-8000-000000000399',$1::uuid,'screen.handed_back',$2::uuid,'admin@example.invalid',5,40,'socket_closed')",
+        )
+        .bind(FIXTURE_TASK)
+        .bind(FIXTURE_PERSON)
+        .execute(&pool)
+        .await
+        .is_ok()
+    );
+    let old = "SELECT id::text, ended, seconds FROM screen_notices WHERE kind = 'screen.handed_back' ORDER BY id";
+    let before: Vec<(String, Option<String>, Option<i64>)> =
+        sqlx::query_as(old).fetch_all(&pool).await?;
+    assert_eq!(
+        before
+            .iter()
+            .map(|row| row.1.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("hand_back"), Some("restart"), Some("socket_closed")]
+    );
+
+    MIGRATOR.run(&pool).await?;
+    // The old rows read as before, with no why.
+    let after: Vec<(String, Option<String>, Option<i64>)> =
+        sqlx::query_as(old).fetch_all(&pool).await?;
+    assert_eq!(after, before);
+    let whys: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM screen_notices WHERE ended_why IS NOT NULL")
+            .fetch_one(&pool)
+            .await?;
+    assert_eq!(whys, 0);
+
+    // Accepted: each new cause with its length, a sandbox's end with each why, a restart without a length.
+    for ended in ["hand_back", "page_closed", "access_changed", "bridge_lost"] {
+        assert!(
+            hand_back(&pool, "screen.handed_back", (Some(ended), None), Some(95)).await?,
+            "{ended}"
+        );
+    }
+    for why in ["lost", "environment_changed", "other"] {
+        assert!(
+            hand_back(
+                &pool,
+                "screen.handed_back",
+                (Some("sandbox_ended"), Some(why)),
+                Some(95)
+            )
+            .await?,
+            "sandbox_ended {why}"
+        );
+    }
+    assert!(hand_back(&pool, "screen.handed_back", (Some("restart"), None), None).await?);
+
+    // Refused by the database.
+    let refused: [Notice<'_>; 8] = [
+        (
+            "screen.handed_back",
+            (Some("sandbox_ended"), None),
+            Some(95),
+        ),
+        (
+            "screen.handed_back",
+            (Some("page_closed"), Some("lost")),
+            Some(95),
+        ),
+        (
+            "screen.handed_back",
+            (Some("hand_back"), Some("other")),
+            Some(95),
+        ),
+        ("screen.taken_over", (None, Some("lost")), None),
+        ("screen.handed_back", (Some("timeout"), None), Some(95)),
+        (
+            "screen.handed_back",
+            (Some("sandbox_ended"), Some("idle")),
+            Some(95),
+        ),
+        ("screen.handed_back", (Some("restart"), None), Some(95)),
+        (
+            "screen.handed_back",
+            (Some("bridge_lost"), Some("environment_changed")),
+            Some(95),
+        ),
+    ];
+    for (kind, cause, seconds) in refused {
+        assert!(
+            !hand_back(&pool, kind, cause, seconds).await?,
+            "{kind} {cause:?} {seconds:?} was taken"
+        );
+    }
+    Ok(())
+}

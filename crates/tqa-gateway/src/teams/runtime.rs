@@ -467,7 +467,8 @@ pub(crate) async fn start(
     }
     if let Some((source, copy, quota)) = fork {
         copy_directory(&state, copy).await?;
-        // A helper brought back with a fresh copy lets go of the old one first (ADR-0034's rounds amendment, A3).
+        // A helper brought back with a fresh copy lets go of its old one's sandbox first (ADR-0034's rounds amendment,
+        // A3).
         if let Some((helper, _)) = replaced
             && let Ok(helper) = helper.to_string().parse()
         {
@@ -475,10 +476,8 @@ pub(crate) async fn start(
                 .manager
                 .retire_for_switch(&helper, crate::manager::Teardown::WorkspaceDeleted)?;
         }
+        // Its old copy is decided when the copy ends, never before (GW-I-553: `bring_back::fresh_copy_ended`).
         crate::workspaces::fork::copy(&state, (source, copy), quota).await?;
-        if let Some((_, old)) = replaced {
-            super::bring_back::delete_old_copy(&state, old).await?;
-        }
     }
     Ok(answer)
 }

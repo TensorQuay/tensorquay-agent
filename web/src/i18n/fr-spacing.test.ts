@@ -56,8 +56,8 @@ describe("WEB-U-612 French keeps its marks beside their words", () => {
   });
 
   it("gives the page the no-break spaces, in a sentence and in a choice within one", () => {
-    expect(french("composer.queuedSend", { text: "Bonjour" })).toBe(
-      `Envoi quand l’agent aura terminé${NB}: Bonjour`,
+    expect(french("composer.removeWaiting", { text: "Bonjour" })).toBe(
+      `Retirer${NB}: Bonjour`,
     );
     expect(french("clone.fetchFailed", { reason: "io" })).toBe(
       `Impossible de récupérer les fichiers de l’espace de travail${NB}: ils n’ont pas pu être téléchargés`,

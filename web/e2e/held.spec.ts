@@ -2,8 +2,9 @@ import { HOLD } from "./front/stream.mjs";
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
 
-// GW-I-129: a message sent while the agent works is held by the gateway, listed in the composer, and sent
-// as the next turn when the run ends; a stopped run drops it, to send again or dismiss.
+// GW-I-129: a message sent while the agent works is held by the gateway, shown in the composer's waiting block (design
+// note waiting-messages, 18.6.0), and sent as the next turn when the run ends; a stopped run drops it, to send again or
+// dismiss.
 async function working(page: Page, text: string) {
   await signIn(page);
   await page.goto(await createConversation(page));
@@ -15,6 +16,10 @@ async function working(page: Page, text: string) {
 }
 const waiting = (page: Page) =>
   page.getByRole("list", { name: "Messages waiting for the agent" });
+const block = (page: Page) =>
+  page.getByRole("region", { name: "Waiting to send" });
+const others = (page: Page) =>
+  page.getByRole("list", { name: "Other turns for the agent" });
 
 test("WEB-U-079 a message sent while the agent works goes out when the run ends", async ({
   page,
@@ -24,9 +29,12 @@ test("WEB-U-079 a message sent while the agent works goes out when the run ends"
   await expect(page.getByText("I’ll check the project files.")).toBeVisible();
   await input.fill("Also list the tests.");
   await page.getByRole("button", { name: "Send after this" }).click();
-  await expect(waiting(page)).toHaveText(
-    /Sends when the agent finishes: Also list the tests\./,
+  await expect(block(page)).toContainText(
+    "Waiting to send · goes to the agent as one message when it finishes",
   );
+  await expect(waiting(page).getByRole("listitem")).toHaveText([
+    "Also list the tests.",
+  ]);
   await expect(input).toHaveValue("");
   const task = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   expect(
@@ -49,23 +57,27 @@ test("WEB-U-079 a stopped run drops a held message, which can be dismissed", asy
   await expect(waiting(page)).toBeVisible();
   // Stop acts at once (c9): the work so far is kept, so there is nothing to confirm.
   await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(waiting(page)).toHaveText(
+  // Dropped, it leaves the waiting block for its own line, with Send again and Dismiss.
+  await expect(block(page)).toHaveCount(0);
+  await expect(others(page)).toHaveText(
     /Not sent, because the run was stopped: Then update the README\./,
   );
   await expect(
-    waiting(page).getByRole("button", { name: "Send again" }),
+    others(page).getByRole("button", { name: "Send again" }),
   ).toBeVisible();
-  await waiting(page).getByRole("button", { name: "Dismiss" }).click();
-  await expect(waiting(page)).toHaveCount(0);
+  await others(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(others(page)).toHaveCount(0);
 });
 
-test("WEB-U-079 a held message can be cancelled before the run ends", async ({
+test("WEB-U-079 a held message can be removed with ✕ before the run ends", async ({
   page,
 }) => {
   const input = await working(page, "Wait for cancellation");
   await input.fill("Never mind this one.");
   await page.getByRole("button", { name: "Send after this" }).click();
-  await waiting(page).getByRole("button", { name: "Cancel" }).click();
+  await waiting(page)
+    .getByRole("button", { name: "Remove: Never mind this one." })
+    .click();
   await expect(waiting(page)).toHaveCount(0);
   await expect(page.getByLabel("Run status")).toHaveText(/^Working…/);
 });

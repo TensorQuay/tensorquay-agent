@@ -15,6 +15,7 @@ import { Button } from "../ui/Button";
 
 import {
   leadCarriesOn,
+  leadGaveUp,
   leadReminders,
   leadWaiting,
   teamWaitWords,
@@ -296,6 +297,7 @@ export function useTeamPage({
       </p>
     );
   else if (place?.role === "member") bar = <HelperOf team={place} />;
+  const reminders = leadReminders(messages.data ?? []);
   return {
     place,
     team: team.data ?? null,
@@ -318,14 +320,20 @@ export function useTeamPage({
     heldLine,
     // A lead's turn over while its team runs (WEB-U-398, GW-I-306): never Done. Its words whatever the run, which the
     // header reads in the same render as the run's end (WEB-U-415).
-    leadWaiting: leadWaiting(
-      {
-        lead,
-        state: team.data?.state,
-        reminders: leadReminders(messages.data ?? []),
-      },
-      t,
-    ),
+    // Not before its team's messages are read: with none yet, the count of reminders is 0 and a lead that gave up read
+    // "Waiting…" on every load (decided on 21 Dec 2026). Until then the header's place is empty (WEB-U-404).
+    leadWaiting:
+      lead && messages.data === undefined
+        ? null
+        : leadWaiting(
+            {
+              lead,
+              state: team.data?.state,
+              reminders,
+            },
+            t,
+          ),
+    leadGaveUp: leadGaveUp(reminders),
     leadCarriesOn: carriesOn,
     stoppedByPerson,
     workspaceWait: teamWaitWords(place, t, holder),
@@ -335,7 +343,7 @@ export function useTeamPage({
       place?.role === "member" && place.helper_state === "stopped"
         ? t("team.stoppedUnstarted")
         : null,
-    // The team's data is in: the words above are the layer's answer (WEB-U-404).
-    known: team.data !== undefined,
+    // The team's data is in, and a lead's messages too: the words above are the layer's answer (WEB-U-404).
+    known: team.data !== undefined && (!lead || messages.data !== undefined),
   };
 }

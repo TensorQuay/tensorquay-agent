@@ -5,6 +5,20 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Changed
+
+- **Messages waiting for the agent are one block, with one Stop and send now (WEB-U-645 to WEB-U-650, WEB-U-563,
+  WEB-E2E-196 to WEB-E2E-199).** Each message you sent while the agent worked had its own line, "Sends when the agent
+  finishes: …", with its own Send now and Cancel, though all of them go to the agent together as one message and any
+  Send now sent them all. They now stand in one **Waiting to send** block over the message box, which says once that
+  they go as one message when the agent finishes, and shows them in that order, in your words. **Stop and send now**
+  says what it does: the run stops, the waiting messages go at once as one message, and a line then says so ("Sent now."
+  when the run had already ended by itself); what the agent had done is kept. It stays wherever Send now was, also for a
+  watcher's or another task's turn waiting alone. **✕** removes one message. A click on one of yours puts it back in the
+  message box to edit, with its files: it keeps waiting as written until you send the edit, which then takes its place
+  at the end of the line. If the agent finishes first, it gets the message as written, and sending the edit says so
+  instead of sending both.
+
 ### Fixed
 
 - **A page whose files didn't all arrive says so, with a reload (WEB-U-643, WEB-E2E-195).** When one of a page's
@@ -13,6 +27,75 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   seconds, the page says "This page didn't finish loading." in your language, with a link that reloads it, and that
   if it still doesn't load you should close the tab and open the address again, as Safari can keep a lost file for
   the tab. The note goes away if the page finishes loading after all.
+- **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
+  2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
+  2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's
+  tools, and nothing on the page said why. Now the server's answer decides the version for the rest of the session.
+- **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
+  With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
+  person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting
+  line and the free places. An idle sandbox is also no longer asked to go when a place has just come free.
+
+- **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
+  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
+  WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
+  closed", also when the desktop had stopped under you. The line now names the cause: the page closed or lost its
+  connection, the desktop stopped unexpectedly, was replaced because the task's environment changed, or stopped; your
+  access to the task changed; or the desktop's screen stopped answering. Hand-backs recorded before this release read
+  "when its connection closed", since their cause isn't known. When the desktop's screen drops while the desktop still
+  runs, you keep control for up to 60 seconds while it reconnects ("Reconnecting to the desktop's screen… You keep
+  control."), and what you type meanwhile is dropped, never sent later. Another tab of yours opened meanwhile says at
+  once "Another tab of yours has control. Reconnecting to the desktop's screen…". A cause the page doesn't know yet
+  reads "The Take over ended after …". A new database migration adds the cause to stored notices.
+
+- **Send again in the bar over the message box leaves what you are writing (WEB-U-658).** A message that wasn't sent
+  stands in the bar over the box. Its Send again emptied the box, so a text you were writing there was lost; if the
+  message was refused, its text replaced yours. Now the box keeps your text and files whatever happens to that message:
+  it leaves the bar once it is sent or held for a running run, and if it is refused it stays in the bar and the page
+  says why.
+- **The keyboard's focus no longer falls to the page when a waiting message, a file or a chip goes (WEB-U-586 to
+  WEB-U-592, WEB-U-594, WEB-U-596 to WEB-U-601).** A waiting message's **Cancel**, or a dropped one's **Send again** or
+  **Dismiss**, pressed from the keyboard, took its row away and the focus with it, as did the **Send again** or
+  **Dismiss** of a message that wasn't sent; so did a message's **Cancel** or **Retry** in the conversation while it
+  waits for a slot or is sent again, and New task's **Retry** after a first message that failed. Now the message box
+  takes the focus, as after **Send now**, and looks unavailable while the task still waits. Removing a file from a
+  message moves the focus to the next file's remove button, or the previous one's, and removing New task's workspace or
+  profile moves it to the other one; with none left the message box takes it. Removing a person from a shared key's
+  **Who may use** moves it to the next or previous person, then to **Add a person**. In a new channel, removing a member
+  moves it to the next or previous member's button, then the search box, and removing a file waiting to be sent to the
+  next or previous file, then the message box. Removing a model's fallback moves it to the next or previous fallback's
+  **Remove**, then to **Add a fallback**; removing someone from a shared workspace, to the next or previous person's,
+  then the email box; and a ready-made internet list's **Add** or **Remove**, to its other button. A decision engine's
+  **Set a budget** moves it to **Calls**, and **Remove the budget** back to **Set a budget**; dismissing a notification,
+  to the next notification's **Dismiss**, or back to what had the focus before. Holding Enter down presses only the
+  first button, so it removes one thing and never sends a draft. A focus you moved elsewhere stays there, and on a touch
+  screen the box isn't focused, so its keyboard doesn't open. New task's workspace and profile keep their focus while
+  the first message is sent, as before; a test now holds them to it.
+- **A helper brought back with a fresh copy keeps its old copy until the new one is ready (GW-I-553).** When a lead
+  brought a helper back with a fresh copy of its files, the helper's old copy was deleted as soon as the new copy was
+  started. If the new copy then failed, for example because the files were over the workspace's quota, the helper was
+  left with no files, and its earlier work was gone. Now the old copy is deleted only once the new copy is ready. If
+  the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
+  start, as before; a restart of the gateway while the copy is made ends the same way.
+- **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
+  (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
+  its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now
+  the message goes back to waiting, after three times `[limits] io_timeout` (30 s by default), and the sandbox's
+  replacement gets it.
+- **A message naming a file goes at once while the agent answers (GW-I-552).** On a task in a microVM, a message
+  naming a file the task already had, sent while the agent was still answering, showed "Sending" for about 10 s, then
+  "The request timed out. Please try again.", and wasn't sent. The gateway checked the file with the task's sandbox
+  while holding the task, and the sandbox's own news of the answer waited for the task. The file is now checked
+  first, so the message goes at once, and one the page sends again is still taken only once.
+- **A task's header on a phone keeps two lines in every language (WEB-U-638, WEB-E2E-192).** On a narrow phone the
+  Files and "…" buttons fell to a line of their own in Tamil, French, Malay and Vietnamese while the task worked, and
+  in every language in a task with a desktop; a wait for a free slot took up to four lines, its place in the queue was
+  cut, and nothing else told it. Now the title gives way first, then the state's word, and the buttons stay where they
+  are. "Not sent", "Failed" and "Stopped" are never cut. A desktop task's Screen button stands after the model and the
+  environment, whose names become icons where they don't fit. The place in the queue, an environment that was lost and
+  when it restarts, and what a team's lead has yet to do now stand whole above the message box, on every screen; the
+  header says "Waiting…", "Starting…" or, for a lead that stopped without finishing, "Stopped", and still reads the
+  whole to a screen reader. French and Japanese have shorter words for a task that works, waits in line or starts.
 - **A route's check passes when its model works (GW-U-303, TK-U-037).** The Models page said "Check failed" for a hosted
   reasoning model on Responses, and New task warned that "a task with it may fail", though its tasks ran: the check
   asked the model only to call its tool, and that model answered the tool's result with an empty answer every time. The
@@ -94,6 +177,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A helper's copy a person was starting a task on is no longer deleted under it (GW-I-539, GW-I-540).** When a
   helper's task was deleted, or the helper was brought back with a fresh copy, at the moment its person made a task of
   their own on the helper's copy, the copy could be deleted with that task active on it. The copy now stays theirs.
+
+### Upgrade notes
+
+- **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."
+  once, when a Take over on it ends.** The older page doesn't know the new ways a Take over can end. Reloading the page
+  is enough, and nothing is lost.
 
 ## 18.5.2 (21 December 2026)
 

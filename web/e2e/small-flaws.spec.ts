@@ -1,20 +1,30 @@
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
 
-/** What the header shows before the environment's sentence, and that sentence's own mark. */
-async function header(page: Page) {
-  return page.locator(".environment-status > span").evaluate((line) => {
-    const status = line.closest(".conversation-status")!;
-    const shown = status.querySelector<HTMLElement>('[role="group"]')!;
+/** Where a lost environment's sentence stands, what marks it, and what the header itself shows. */
+async function told(page: Page) {
+  return page.locator(".environment-status").evaluate((line) => {
+    const bar = document.querySelector(".conversation-bar")!;
+    const shown = bar.querySelector<HTMLElement>(
+      '.conversation-status > [role="group"]',
+    )!;
+    const { left, right, top, bottom } = line.getBoundingClientRect();
     return {
-      before: Math.round(shown.getBoundingClientRect().width) > 1,
+      inHeader: bar.contains(line),
+      whole:
+        line.scrollWidth <= line.clientWidth + 1 &&
+        left >= 0 &&
+        right <= innerWidth &&
+        top >= bar.getBoundingClientRect().bottom &&
+        bottom <= innerHeight,
       dot: /·/.test(getComputedStyle(line, "::before").content),
+      word: shown.innerText.trim() !== "" || Boolean(shown.dataset.short),
     };
   });
 }
 
 // WEB-E2E-178: the flaws the pictures of 18.5.1 showed.
-test("WEB-E2E-178 the header's dot stands only between two things that show", async ({
+test("WEB-E2E-178 a lost environment's sentence stands whole on the page, with no stray dot", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -37,19 +47,14 @@ test("WEB-E2E-178 the header's dot stands only between two things that show", as
   await input.press("Enter");
   await expect(status).toHaveText(/^Done/, { timeout: 30_000 });
   await lost();
-  expect(await header(page), "after Done, which isn't shown").toEqual({
-    before: false,
-    dot: false,
-  });
+  const right = { inHeader: false, whole: true, dot: false };
+  expect(await told(page), "after Done").toMatchObject(right);
   await input.fill("Wait for cancellation");
   await input.press("Enter");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(status).toHaveText(/^Stopped/, { timeout: 30_000 });
   await lost();
-  expect(await header(page), "after Stopped").toEqual({
-    before: true,
-    dot: true,
-  });
+  expect(await told(page), "after Stopped").toEqual({ ...right, word: true });
 });
 
 // A second window has the task open when its start fails, so it hears of it live: the sender's own window says

@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "../protocol/generated/api";
 import { cellNote } from "../test/cell-note";
@@ -77,6 +77,8 @@ async function menu(name: string) {
   );
   return screen.getByRole("menu", { name: `More actions for ${name}` });
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 // TEST: WEB-U-074
 describe("WEB-U-074 decision engines", () => {
@@ -521,6 +523,58 @@ describe("WEB-U-074 decision engines", () => {
     await waitFor(() => expect(fake.writes).toHaveLength(1));
     expect(fake.writes[0]?.fields).toMatchObject({ protocol: "decision_v1" });
     expect(fake.writes[0]?.fields.budget).toBeUndefined();
+  });
+
+  // TEST: WEB-U-599
+  it("WEB-U-599 Set a budget gives the focus to Calls, and Remove the budget gives it back", async () => {
+    show(fakeEngines().api);
+    const dialog = await openAdd();
+    const button = (name: string) =>
+      within(dialog).getByRole("button", { name });
+    button("Set a budget").focus();
+    fireEvent.keyDown(button("Set a budget"), { key: "Enter" });
+    fireEvent.click(button("Set a budget"));
+    expect(field("Calls")).toHaveFocus();
+    // Held down, Enter would go on to save the form.
+    expect(
+      fireEvent.keyDown(field("Calls"), { key: "Enter", repeat: true }),
+    ).toBe(false);
+    button("Remove the budget").focus();
+    fireEvent.keyDown(button("Remove the budget"), { key: "Enter" });
+    fireEvent.click(button("Remove the budget"));
+    expect(button("Set a budget")).toHaveFocus();
+    expect(
+      fireEvent.keyDown(button("Set a budget"), { key: "Enter", repeat: true }),
+    ).toBe(false);
+    // A focus elsewhere stays.
+    field("Display name").focus();
+    fireEvent.click(button("Set a budget"));
+    expect(field("Display name")).toHaveFocus();
+    fireEvent.click(button("Remove the budget"));
+    expect(field("Display name")).toHaveFocus();
+  });
+
+  it("WEB-U-599 on a touch screen Set a budget opens no keyboard", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    show(fakeEngines().api);
+    const dialog = await openAdd();
+    const set = within(dialog).getByRole("button", { name: "Set a budget" });
+    set.focus();
+    fireEvent.click(set);
+    expect(field("Calls")).not.toHaveFocus();
+    const remove = within(dialog).getByRole("button", {
+      name: "Remove the budget",
+    });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(
+      within(dialog).getByRole("button", { name: "Set a budget" }),
+    ).toHaveFocus();
   });
 
   it("clears each error as its field changes", async () => {

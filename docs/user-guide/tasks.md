@@ -75,7 +75,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Not sent. …** | Your message didn't reach the task; it says what happened and what to do. Your text stays in the message box to send again. When the environment couldn't start, it stays in the conversation instead, with its files: choose **Send again** or **Dismiss** there |
 | **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room |
 | **Working…** | The agent is working; the elapsed time is shown |
-| **Waiting for a free slot** | The installation is busy; your run starts when an environment is free, and the status says how many are ahead |
+| **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |
 | **Done**, **Stopped**, **Failed: …** | The run ended; a failed run says why |
 
@@ -117,18 +117,21 @@ route's **Max output** above its current limit in **Settings**, **Models**.
 While the agent works, the send button becomes **Stop**. Choose it to end the current run at once. You can send another
 message afterwards.
 
-You don't have to wait on the page: a message, **Stop** and **Send now** go through even if you open another page,
-reload this one or close the tab at once. Keep the tab open in two cases, though other pages are fine: until a new
-task has opened, and until a very long message (more than about 8,000 characters) is sent. If **Stop** or **Send now**
-fails after you left, a notice says so, with a link back to the task. A message that can't be sent after you left is
-back in its message box, and a notice says so too.
+You don't have to wait on the page: a message, **Stop** and **Stop and send now** go through even if you open another
+page, reload this one or close the tab at once. Keep the tab open in two cases, though other pages are fine: until a new
+task has opened, and until a very long message (more than about 8,000 characters) is sent. If **Stop** or
+**Stop and send now** fails after you left, a notice says so, with a link back to the task. A message that can't be
+sent after you left is back in its message box, and a notice says so too.
 
 You can also write your next message while the agent works: choose **Send after this** (or press Enter). It waits until
-the agent finishes, and the message box lists it; if several wait, they go together as one message. You, or the task's
-owner, can **Cancel** it until then. To send it without waiting, choose **Send now** beside it: the run stops, as
-**Stop** does, and the waiting messages go out at once as the agent's next instruction; what the agent already did is
-kept. If the run fails or you stop it with **Stop**, a waiting message isn't sent: the message box says so, with **Send
-again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or from another browser.
+the agent finishes, in the **Waiting to send** block over the message box; if several wait, they go together as one
+message, and the block shows them as the agent will get them. You, or the task's owner, can remove one with its ✕
+until then. To change one of yours, click it: it goes back into the message box with its files, and keeps waiting as
+written until you send the edit, which then waits at the end of the line. If the agent finishes first, it gets the
+message as written, and when you send the edit the page says so; send it again to make it a new message. To send
+the waiting messages without waiting, choose **Stop and send now**: the run stops, as **Stop** does, and they go out at
+once as the agent's next instruction; what the agent already did is kept. If the run fails or you stop it with
+**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or from another browser.
 While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
 message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
 back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.

@@ -84,6 +84,32 @@ describe("WEB-U-079 the task's held messages", () => {
     await act(() => result.current.remove("1"));
     expect(result.current.notice).toBe(notice);
   });
+
+  // WEB-U-647 (design note waiting-messages): an edit is sent only once its waiting message is removed, so the page
+  // needs to know what the gateway answered: removed (or already gone), sent, or a failure.
+  it.each([
+    [null, "removed"],
+    [new ApiError(404, "not_found", "Gone"), "removed"],
+    [new ApiError(409, "message_sent", "Sent"), "sent"],
+    [new ApiError(503, "unavailable", "Down"), "failed"],
+    [new Error("offline"), "failed"],
+  ])(
+    "answers what a remove did when the gateway answered %s",
+    async (error, outcome) => {
+      vi.spyOn(api, "queuedMessages").mockResolvedValue({ items: [] });
+      const cancel = vi.spyOn(api, "cancelQueuedMessage");
+      if (error) cancel.mockRejectedValue(error);
+      else cancel.mockResolvedValue(undefined);
+      const { result } = renderHook(() => useHeldMessages(id, 0, true), {
+        wrapper: provider(),
+      });
+      let answered: unknown;
+      await act(async () => {
+        answered = await result.current.remove("1");
+      });
+      expect(answered).toBe(outcome);
+    },
+  );
 });
 
 // A screen review before 17.0 (GW-I-173): a message waiting for a free slot, or for its sandbox to start, is listed so

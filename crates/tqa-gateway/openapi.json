@@ -30866,9 +30866,22 @@
             "enum": [
               "hand_back",
               "socket_closed",
+              "page_closed",
+              "sandbox_ended",
+              "access_changed",
+              "bridge_lost",
               "restart"
             ],
-            "description": "screen.handed_back only: Hand back, the holder's socket closed, or the gateway restarted."
+            "description": "screen.handed_back only: what ended the Take over (ADR-0039 section 6, amended 19 Dec 2026). socket_closed only on rows stored before 18.6.0."
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "lost",
+              "environment_changed",
+              "other"
+            ],
+            "description": "With ended sandbox_ended only, and always with it: why the sandbox ended."
           },
           "reason": {
             "type": "string",

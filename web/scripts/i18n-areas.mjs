@@ -31,6 +31,9 @@ export const AREAS = [
   { name: "teams", registration: "src/teams/catalogue.ts" },
   // The watchers' bar (ADR-0042), loaded only while the task has a running watcher (WEB-U-014).
   { name: "watchers", registration: "src/transcript/watchers-catalogue.ts" },
+  // The waiting block (WEB-U-645 to 650), loaded only when something can wait: a run that works, a message held
+  // (WEB-U-681).
+  { name: "waiting", registration: "src/transcript/waiting-catalogue.ts" },
   // The line over a message box whose files weren't kept (WEB-E2E-173), loaded only to show it (WEB-U-014).
   { name: "unsent", registration: "src/unsent/catalogue.ts" },
   // The Screen panel, its replay and its sign-out dialog, which the files panel imports lazily (WEB-U-014).

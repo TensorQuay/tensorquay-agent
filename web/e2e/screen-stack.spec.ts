@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -440,5 +440,126 @@ test("Slice 3's record on the page: evidence, refusals and a full task stopped",
   ).toHaveCount(0);
   await axe(page);
   checked.push("state-full");
+  await result(checked);
+});
+
+/**
+ * Asks the driver (desktop_bridge.py) for `word` through the cue file, and waits for its answer: `cut` once the desktop's
+ * bridge is cut, `read` with the form's field as the desktop's browser holds it.
+ */
+async function cue(word: string): Promise<string> {
+  const file = process.env.TQA_SCREEN_CUE;
+  if (!file) throw new Error("The driver must give TQA_SCREEN_CUE");
+  await writeFile(file, word);
+  let answer = "";
+  await expect
+    .poll(
+      async () => {
+        answer = await readFile(`${file}.done`, "utf8").catch(() => "");
+        return answer.startsWith(`${word}\n`);
+      },
+      { message: `the driver's answer to ${word}`, timeout: 120_000 },
+    )
+    .toBe(true);
+  return answer.slice(word.length + 1);
+}
+
+// WEB-E2E-204 (GW-I-502 on the real stack; ADR-0039 §6, amended 19 Dec 2026): the driver's `bridge` case. The person
+// holds the screen and types in the fixture form's field; the driver cuts the desktop's bridge from inside the
+// sandbox, which keeps running. During the wait the picture stays as last seen, the panel says it reconnects and that
+// the person keeps control, Hand back stays offered, keys typed are dropped, and a message waits. Back within the wait
+// (TQA_SCREEN_AWAY "back"): the picture moves, control is still the person's, no line in the transcript, and the field
+// holds only what was typed before the cut. Kept away past 60 s ("gone"): the transcript's line says the screen stopped
+// answering, the panel offers Take over once the screen is back, and the waiting message's run starts.
+test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering", async ({
+  page,
+}) => {
+  test.skip(PHASE !== "bridge", "The driver's bridge case");
+  test.setTimeout(budget(0, 420_000));
+  const checked: string[] = [];
+  const width = Number(process.env.TQA_SCREEN_WIDTH ?? "1280");
+  const away = process.env.TQA_SCREEN_AWAY ?? "back";
+  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  await signIn(page);
+  await page.goto(`/c/${TASK}`);
+  const panel = await screenPanel(page);
+  const status = panel.getByRole("status").first();
+  await panel.getByRole("button", { name: "Take over" }).click();
+  await expect(status).toHaveText(words("screen.control"), {
+    timeout: afterStart(45_000),
+  });
+  const picture = panel.getByRole("application", {
+    name: words("screen.pictureControl"),
+  });
+  // The run left the form open; its Name field is the page's first: a click on the page, then Tab.
+  await picture.click();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("before", { delay: 30 });
+  checked.push("control");
+
+  await cue("cut");
+  checked.push("cut");
+  await expect(status).toHaveText(words("screen.controlScreenAway"), {
+    timeout: 20_000,
+  });
+  // The picture stays as last seen, control is still the person's: Hand back offered, no Take over.
+  await expect(picture.locator("canvas").last()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Hand back" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Take over" })).toHaveCount(0);
+  await expect(status).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await capture(page, `bridge-away-${width}`);
+  checked.push("reconnecting");
+  // Typed during the wait: dropped, never sent later.
+  await picture.click();
+  await page.keyboard.type("during", { delay: 30 });
+  // A message waits: no run starts while the screen is taken over.
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill("Do the form steps again.");
+  await input.press("Enter");
+  await expect(
+    page.getByText("Do the form steps again.").first(),
+  ).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect(page.getByLabel("Run status")).not.toHaveText(/^Working/);
+  checked.push("message-waits");
+
+  if (away === "back") {
+    await expect(status).toHaveText(words("screen.control"), {
+      timeout: 60_000,
+    });
+    await expect(panel.getByRole("button", { name: "Take over" })).toHaveCount(
+      0,
+    );
+    checked.push("back");
+    expect(await cue("read"), "only what was typed before the cut").toBe(
+      "before",
+    );
+    checked.push("field-kept");
+    await expect(
+      page.getByText(/ended the Take over|handed back when/),
+    ).toHaveCount(0);
+    checked.push("no-line");
+    await capture(page, `bridge-back-${width}`);
+    await panel.getByRole("button", { name: "Hand back" }).click();
+    await expect(status).toHaveText(words("screen.handedBackIdle"));
+    checked.push("handed-back");
+  } else {
+    await expect(
+      page.getByText(
+        /^The desktop's screen stopped answering, which ended the Take over after \d+ (s|min)\.$/,
+      ),
+    ).toBeVisible({ timeout: 90_000 });
+    checked.push("bridge-lost-line");
+    await expect(panel.getByRole("button", { name: "Take over" })).toBeVisible({
+      timeout: afterStart(120_000),
+    });
+    await capture(page, `bridge-lost-${width}`);
+    checked.push("take-over-again");
+  }
   await result(checked);
 });

@@ -1,8 +1,8 @@
 "use client";
 
-import { Bot, FolderOpen, Info, X } from "lucide-react";
+import { Bot, FolderOpen, Info } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useSession } from "../auth/use-session";
 import { useAttachments } from "../files/use-attachments";
@@ -15,13 +15,14 @@ import { OptimisticMessage } from "../transcript/OptimisticMessage";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
-import { IconAction } from "../ui/IconAction";
 import { MenuButton } from "../ui/MenuButton";
+import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useUnsent } from "../unsent/use-unsent";
 import { useWorkspaces } from "../workspaces/use-workspaces";
 import { workspaceName } from "../workspaces/workspace-state";
 import { WorkspacePicker } from "../workspaces/WorkspacePicker";
 
+import { ChipRemove } from "./ChipRemove";
 import { ConversationBar } from "./ConversationBar";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { defaultRoute, modelLabels } from "./model-labels";
@@ -79,6 +80,14 @@ export function NewConversation({
     ? t("picker.setByProfile", { name: profile.display_name })
     : undefined;
   const action = useFirstMessage(route, template, workspace, profile);
+  // The failed first message's Retry went with the focus (WEB-U-591): the box asks for it through its arrival, the
+  // composer's one focus request, and not on a touch screen.
+  const coarse = useCoarsePointer();
+  const [askFocus, setAskFocus] = useState(false);
+  const retryGone = useCallback(() => {
+    if (!coarse) setAskFocus(true);
+  }, [coarse]);
+  const focusAsked = useCallback(() => setAskFocus(false), []);
   // A Desktop with a route that can't see images leaves the agent blind on the screen (a first-hour check before 17.0):
   // said where the person picks them (WEB-U-370).
   const blind =
@@ -121,7 +130,7 @@ export function NewConversation({
   const loading = !failed && !(models.data && templates.data);
   // A prompt sent before both catalogues arrive is held visibly and sent once they do.
   const [held, setHeld] = useState<string | null>(null);
-  async function send(text: string) {
+  async function send(text: string, handed = false) {
     setDraft("");
     if (!ready) {
       setHeld(text);
@@ -130,6 +139,7 @@ export function NewConversation({
     const sent = await action.send(
       text,
       attachments.items.length > 0 ? attachments.uploadHeld : undefined,
+      handed,
     );
     if (!sent) setDraft(text);
     else attachments.clear();
@@ -233,9 +243,12 @@ export function NewConversation({
               message={
                 action.error ? requestFailureMessage(action.error) : undefined
               }
-              onRetry={() => {
-                if (action.text) void send(action.text);
+              onRetry={(event) => {
+                // Pressed with the focus on it: the box takes the focus while it is sent, and carries it on (WEB-U-591).
+                const handed = document.activeElement === event?.currentTarget;
+                if (action.text) void send(action.text, handed);
               }}
+              onGone={retryGone}
             />
           </div>
         )}
@@ -253,6 +266,8 @@ export function NewConversation({
           </Button>
         )}
         <Composer
+          focusOnArrival={askFocus}
+          onArrived={focusAsked}
           initial={!shown}
           keyHint={noTasksYet}
           attachments={attachments}
@@ -314,14 +329,8 @@ export function NewConversation({
                       <span hidden id={`${id}-workspace-hint`}>
                         {t("start.workspaceHint")}
                       </span>
-                      <IconAction
-                        glyph={X}
+                      <ChipRemove
                         name={t("start.removeWorkspace", {
-                          name: chosen
-                            ? workspaceName(chosen)
-                            : t("workspaces.new"),
-                        })}
-                        tip={t("start.removeWorkspace", {
                           name: chosen
                             ? workspaceName(chosen)
                             : t("workspaces.new"),
@@ -371,12 +380,8 @@ export function NewConversation({
                         })),
                       ]}
                     />
-                    <IconAction
-                      glyph={X}
+                    <ChipRemove
                       name={t("start.removeProfile", {
-                        name: profile?.display_name ?? t("picker.noProfile"),
-                      })}
-                      tip={t("start.removeProfile", {
                         name: profile?.display_name ?? t("picker.noProfile"),
                       })}
                       onClick={() => {

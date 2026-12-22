@@ -225,6 +225,7 @@ fn screen_frames() -> Vec<ServerFrame> {
             after_seq: 41,
             seconds: Some(95),
             ended: Some(tqa_types::ScreenEnded::SocketClosed),
+            why: None,
             reason: None,
         },
         ServerFrame::ScreenUpload {

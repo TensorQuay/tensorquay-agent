@@ -23,8 +23,8 @@ const C16 = [
   "limits.desktop",
   "limits.computer",
   "limits.screenshot",
-  "composer.queuedSendHandBack",
-  "composer.queuedSendByHandBack",
+  // The waiting block's hand-back line (design note waiting-messages, 18.6.0) says what c16's per-message lines did.
+  "composer.waitingGoesHandBack",
   "run.desktopSessions",
   "team.stillWorking",
   "team.stopLeadHint",

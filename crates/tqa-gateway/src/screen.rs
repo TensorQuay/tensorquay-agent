@@ -1,6 +1,7 @@
 //! The desktop's screen (ADR-0039 slice 5): the live viewer with Take over, the sandbox's bridges, the gateway's
 //! notices, Sign out everywhere, and the screenshot store with its read route and retention purge.
 mod bridge;
+mod cause;
 mod notices;
 mod record;
 mod relay;
@@ -65,6 +66,13 @@ pub(crate) fn sandbox_gone(conversation: &ConversationId) {
 /// `conversation` was deleted: nothing of it is kept.
 pub(crate) fn task_deleted(conversation: &ConversationId) {
     SCREENS.forget(conversation);
+    cause::forget(conversation);
+}
+
+/// A teardown of `conversation`'s sandbox has begun, before anything is destroyed: when its screen is held, the cause
+/// is noted for the hand-back's notice (ADR-0039 section 6, amended 19 Dec 2026; GW-I-500).
+pub(crate) fn teardown_begun(conversation: &ConversationId, reason: crate::manager::Teardown) {
+    cause::note(conversation, reason);
 }
 
 #[cfg(feature = "testing")]
@@ -74,6 +82,12 @@ impl crate::Gateway {
     #[must_use]
     pub fn screen_unclean(conversation: &ConversationId) -> bool {
         SCREENS.is_unclean(conversation)
+    }
+
+    /// Shortens how long a held screen waits for a new bridge (60 s), for GW-I-502's tests. Process-wide. Only with the
+    /// `testing` feature, never in a release build.
+    pub fn screen_bridge_wait_for_test(&self, wait: std::time::Duration) {
+        relay::bridge_back_for_test(wait);
     }
 }
 

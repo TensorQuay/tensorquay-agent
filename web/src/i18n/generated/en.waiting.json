@@ -1,0 +1,13 @@
+{
+  "language": "English",
+  "messages": {
+    "composer.heldList": "Messages waiting for the agent",
+    "composer.waitingTitle": "Waiting to send",
+    "composer.waitingGoes": "{count, plural, one {goes to the agent as one message when it finishes} other {goes to the agent as # messages when it finishes}}",
+    "composer.waitingGoesHandBack": "{count, plural, one {goes as one message when you hand back the desktop} other {goes as # messages when you hand back the desktop}}",
+    "composer.waitingFrom": "From {author}",
+    "composer.removeWaiting": "Remove: {text}",
+    "composer.editWaiting": "Edit: {text}",
+    "composer.editingWaiting": "Being edited"
+  }
+}

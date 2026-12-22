@@ -106,6 +106,7 @@ export function statusKey(
     case "taking":
       return "screen.takingStopping";
     case "control":
+      if (state.screenAway) return "screen.controlScreenAway";
       return state.ready ? "screen.control" : "screen.controlNotReady";
     case "watching":
       if (state.takeOverFailed) return "screen.takeOverFailed";
@@ -113,6 +114,8 @@ export function statusKey(
         return working ? "screen.replayingWorking" : "screen.replayingIdle";
       if (working) return "screen.watching";
       return handedBack ? "screen.handedBackIdle" : "screen.watchingIdle";
+    case "other":
+      return state.screenAway ? "screen.otherTabScreenAway" : "screen.otherTab";
     case "unavailable":
       return longAway ? "screen.unavailableLong" : "screen.unavailable";
     case "cantOpen":

@@ -67,6 +67,14 @@ appear under a namespace, and they must obey the same permission policy (ARCHITE
    call); and a `tools/list` that our handshake timeout drops is cancelled with a notice. A crash mid-call is `Crashed`
    at once in both versions (TOOL-I-012). The bounded construction is unchanged, and its tests pass.
 
+   **Amended 22 Dec 2026: the version is agreed, not assumed (RT-I-088).** For a connector (ADR-0031) our own client asks
+   for `2025-11-25` in `initialize`'s body and names no version in its headers there. The remote answers with the version
+   it speaks, and every later request of that session names that one in `MCP-Protocol-Version`, as the specification
+   says. Until now each request named `2025-11-25`, the first included, and a server that speaks only older versions
+   rightly refused the connector. What this client uses (`tools/list`, `tools/call`, the notices) is the same in every
+   version with this transport, so it refuses none. An answer that names no plain version is not repeated: the header is
+   then left out.
+
 ## Consequences
 
 - Any MCP server works without project code, and the conformance suite (TOOL-I-012, RT-I-008, SEC-011) is the acceptance evidence

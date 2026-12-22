@@ -45,9 +45,14 @@ async function waitForSlot(page: Page, id: string) {
     "Waiting for a free slot · 2 ahead",
   );
   await expect(input).toHaveAttribute("placeholder", "Reply…");
-  // WEB-U-161 (a screen review before 17.0): the waiting is said once, in the header; the composer says what to do.
+  // WEB-U-161 (a screen review before 17.0): the waiting is said once on the screen, above the message box, which says
+  // what to do (WEB-U-638); the header reads it, off the screen.
   await expect(page.getByText("You can reply once it starts.")).toHaveCount(1);
-  await expect(page.getByText(/Waiting for a free slot/)).toHaveCount(1);
+  await expect(
+    page
+      .getByText(/Waiting for a free slot/)
+      .and(page.locator(":not(.sr-only)")),
+  ).toHaveCount(1);
   // WEB-U-161: the duplicated words it replaced are gone: the bubble's "Queued" line and the composer's sentence.
   // Exact copy, not /queued/i: an agent's own answer may use the word (the fixture's does).
   await expect(page.getByText("Queued", { exact: true })).toHaveCount(0);
@@ -110,8 +115,8 @@ for (const width of [1024, 1440])
       await advance(page, id);
       await expect(bar.getByRole("status")).toHaveText("Working…");
       await expect(bar.getByRole("status")).toHaveText("Done");
-      // A sleeping environment isn't news in the bar.
-      await expect(bar.locator(".environment-status")).toHaveCount(0);
+      // A sleeping environment isn't news on the page.
+      await expect(page.locator(".environment-status")).toHaveCount(0);
       await expect(input).toBeEnabled();
       await expect(
         page.getByRole("article", { name: "Your message" }),

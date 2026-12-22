@@ -64,10 +64,11 @@ for (const width of [1280, 320])
     const waiting = reader.getByRole("list", {
       name: "Messages waiting for the agent",
     });
-    await expect(waiting, "listed while the history loads").toHaveText(
-      /Sends when the agent finishes: Also list the tests\./,
-      { timeout: 1_500 },
-    );
+    // In the waiting block, in the person's words alone (design note waiting-messages, 18.6.0).
+    await expect(
+      waiting.getByRole("listitem"),
+      "listed while the history loads",
+    ).toHaveText(["Also list the tests."], { timeout: 1_500 });
     await expect(reader.getByRole("heading", end)).toHaveCount(0);
     await expect(reader.getByRole("heading", end)).toBeAttached({
       timeout: 60_000,

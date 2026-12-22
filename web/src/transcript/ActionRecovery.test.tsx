@@ -200,11 +200,15 @@ describe("WEB-U-001 accepted action failure recovery", () => {
     expect(
       screen.getByRole("button", { name: /^Environment:/ }),
     ).toHaveAttribute("aria-disabled", "true");
-    // WEB-U-161: the waiting is said once, in the header; the message itself carries no "Queued" line.
+    // WEB-U-161: the waiting is said once on the screen, above the message box (WEB-U-638); the message itself carries no "Queued" line.
     expect(
       screen.getByRole("article", { name: "Your message" }),
     ).not.toHaveTextContent("Queued");
-    expect(screen.getAllByText(/Waiting for a free slot/)).toHaveLength(1);
+    expect(
+      screen
+        .getAllByText(/Waiting for a free slot/)
+        .filter((element) => !element.classList.contains("sr-only")),
+    ).toHaveLength(1);
     expect(screen.queryByText(/queued/i)).toBeNull();
     const creating = apply(queued, {
       ...ready,
@@ -502,5 +506,35 @@ describe("WEB-U-617 Stop while a task's history loads", () => {
       expect(stopped()).toEqual([expect.stringContaining(`/runs/${runId}/`)]);
     });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+// TEST: WEB-U-590
+// WEB-U-590: a message's Retry pressed from the keyboard goes once the retry starts; the composer's box takes the focus,
+// in its kept form while the message is sent, not the page.
+describe("WEB-U-590 a Retry that goes hands the focus to the box", () => {
+  it("gives the box the focus while the retry is sent", async () => {
+    // The page asks once more by itself after a lost answer (WEB-U-625): the message is offered again (Retry message)
+    // only when that repeat is lost too.
+    fetch
+      .mockRejectedValueOnce(new Error("Lost response"))
+      .mockRejectedValueOnce(new Error("Lost response"));
+    page();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), {
+      target: { value: "Keep this message" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const retry = await screen.findByRole("button", { name: "Retry message" });
+    fetch.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retry message" }),
+      ).toBeNull(),
+    );
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box).not.toBeDisabled();
   });
 });

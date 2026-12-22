@@ -68,6 +68,10 @@ pub(crate) struct ClientFilter {
     pressed: BTreeSet<u32>,
     /// The holder's last pointer message: its button mask and position.
     pointer: [u8; 5],
+    /// The viewer's last `SetPixelFormat` and `SetEncodings` as forwarded: a new bridge is set up with them, so its
+    /// picture comes as the viewer reads it (GW-I-502).
+    pixel_format: Option<Vec<u8>>,
+    encodings: Option<Vec<u8>>,
 }
 
 impl ClientFilter {
@@ -78,6 +82,8 @@ impl ClientFilter {
             last_update: None,
             held_update: None,
             pressed: BTreeSet::new(),
+            pixel_format: None,
+            encodings: None,
             pointer: [0; 5],
         }
     }
@@ -120,6 +126,14 @@ impl ClientFilter {
             self.judge(message, holder, now, &mut forward)?;
         }
         Ok(forward)
+    }
+
+    /// What sets up a new bridge as the viewer set up the one before: its last pixel format and encodings, in that order
+    /// (GW-I-502). Empty when it sent neither.
+    pub(crate) fn set_up(&self) -> Vec<u8> {
+        let mut set_up = self.pixel_format.clone().unwrap_or_default();
+        set_up.extend(self.encodings.iter().flatten());
+        set_up
     }
 
     /// An update request held back by the pacing, once it's due.
@@ -217,7 +231,15 @@ impl ClientFilter {
                 forward.extend_from_slice(&message);
             }
             Phase::Messages => match message[0] {
-                2 => forward.extend_from_slice(&encodings(&message)),
+                0 => {
+                    self.pixel_format = Some(message.clone());
+                    forward.extend_from_slice(&message);
+                }
+                2 => {
+                    let kept = encodings(&message);
+                    forward.extend_from_slice(&kept);
+                    self.encodings = Some(kept);
+                }
                 3 => self.update_request(&message, now, forward),
                 4..=6 if !holder => {}
                 4 => {

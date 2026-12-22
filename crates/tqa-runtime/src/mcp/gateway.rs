@@ -12,7 +12,10 @@ use std::{
 };
 
 use futures::StreamExt;
-use reqwest::{Response, StatusCode, header::HeaderMap};
+use reqwest::{
+    Response, StatusCode,
+    header::{HeaderMap, HeaderName, HeaderValue},
+};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
@@ -25,8 +28,13 @@ use super::{
     stdio::{MAX_LINE_BYTES, MAX_TOOLS_PER_SERVER, output},
 };
 
-/// The one protocol version this client speaks (ADR-0011 decision 6).
+/// The protocol version this client asks for (ADR-0011 decision 6). The remote answers `initialize` with the one it
+/// speaks, and every later request names that one.
 const PROTOCOL: &str = "2025-11-25";
+/// The header that names the agreed version, on every request after `initialize`.
+const VERSION_HEADER: &str = "mcp-protocol-version";
+/// A version is a date; anything longer than this isn't repeated.
+const MAX_VERSION_BYTES: usize = 32;
 /// The proxy's session header (ADR-0031 decision 4).
 const SESSION_HEADER: &str = "mcp-session-id";
 /// The longest wait for a best-effort notice to the proxy: a cancellation or the session's DELETE. A stalled proxy then
@@ -92,6 +100,8 @@ pub struct GatewayServer {
     url: Url,
     token: SecretString,
     session: Mutex<Option<String>>,
+    /// The version the remote answered `initialize` with; `None` before, or when its answer named none.
+    version: Mutex<Option<HeaderValue>>,
     next_id: AtomicU64,
     tools: Vec<ListedTool>,
     calls: Semaphore,
@@ -125,6 +135,7 @@ impl GatewayServer {
             url,
             token,
             session: Mutex::new(None),
+            version: Mutex::new(None),
             next_id: AtomicU64::new(1),
             tools: Vec::new(),
             calls: Semaphore::new(CONCURRENT_CALLS),
@@ -209,14 +220,32 @@ impl GatewayServer {
                 .client
                 .delete(self.url.clone())
                 .bearer_auth(self.token.expose_secret())
+                .headers(self.agreed_version())
                 .header(SESSION_HEADER, session)
                 .send();
             let _ = tokio::time::timeout(NOTICE_BOUND, delete).await;
         }
     }
 
+    /// The header naming the agreed version, for one request; empty while none is agreed.
+    fn agreed_version(&self) -> HeaderMap {
+        self.version
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .map(|version| (HeaderName::from_static(VERSION_HEADER), version))
+            .into_iter()
+            .collect()
+    }
+
+    /// Opens a session and agrees the version: `initialize` names none in its headers, as nothing is agreed yet
+    /// (RT-I-088).
     async fn initialize(&self) -> Result<(), Failure> {
         self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        self.version
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
@@ -224,7 +253,9 @@ impl GatewayServer {
         let request = json!({"jsonrpc":"2.0","id":id,"method":"initialize","params":{
             "protocolVersion":PROTOCOL,"capabilities":{},
             "clientInfo":{"name":"tqa-runtime","version":env!("CARGO_PKG_VERSION")}}});
-        self.request(&request, Some(id), &HeaderMap::new()).await?;
+        let answer = self.request(&request, Some(id), &HeaderMap::new()).await?;
+        *self.version.lock().unwrap_or_else(PoisonError::into_inner) =
+            answer.as_ref().and_then(answered_version);
         let initialized = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
         self.request(&initialized, None, &HeaderMap::new()).await?;
         Ok(())
@@ -281,7 +312,7 @@ impl GatewayServer {
             .post(self.url.clone())
             .bearer_auth(self.token.expose_secret())
             .header("accept", "application/json, text/event-stream")
-            .header("mcp-protocol-version", PROTOCOL)
+            .headers(self.agreed_version())
             .headers(extra.clone())
             .json(message);
         if let Some(session) = &session {
@@ -328,6 +359,18 @@ impl GatewayServer {
         };
         rpc_result(&answer).map(Some)
     }
+}
+
+/// The protocol version an `initialize` answer names, as the header value of the requests after it. An answer that
+/// names none, or something no version can be, gives `None`: the remote's text is never repeated blindly.
+fn answered_version(answer: &Value) -> Option<HeaderValue> {
+    let version = answer.get("protocolVersion")?.as_str()?;
+    let plain = !version.is_empty()
+        && version.len() <= MAX_VERSION_BYTES
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'));
+    plain.then(|| HeaderValue::from_str(version).ok()).flatten()
 }
 
 /// A proxy HTTP error with its stable code; `rate_limited` names its Retry-After. The code comes only from the

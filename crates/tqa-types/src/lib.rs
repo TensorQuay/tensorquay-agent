@@ -119,7 +119,7 @@ pub use screen::{
     ScreenTarget,
 };
 pub use screen_notice::{
-    ScreenEnded, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson, SignOutFailure,
+    ScreenEnded, ScreenEndedWhy, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson, SignOutFailure,
 };
 pub use screen_upload::{MAX_UPLOAD_CHUNK_BYTES, MAX_UPLOAD_CHUNK_CHARS, StoreRefusal};
 pub use secret_names::{

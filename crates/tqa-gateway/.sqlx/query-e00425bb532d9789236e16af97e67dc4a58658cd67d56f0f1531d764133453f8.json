@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE conversations SET workspace_id = $2, updated_at = CURRENT_TIMESTAMP WHERE workspace_id = $1 AND state <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e00425bb532d9789236e16af97e67dc4a58658cd67d56f0f1531d764133453f8"
+}

@@ -22,6 +22,7 @@ import { page } from "./pages.mjs";
 import { profileRoute, taskProfile } from "./profiles.mjs";
 import {
   screenFixture,
+  liveNotices,
   restartScreen,
   screenNoticesRoute,
   hasScreenNotices,
@@ -59,6 +60,13 @@ import {
 import { bindable, workspaceRoute } from "./workspaces.mjs";
 
 const sessions = new Map();
+// A screen's notices go live to the task's open streams, in every session that has the task (ADR-0039 §6).
+liveNotices((id, value) => {
+  for (const conversations of sessions.values()) {
+    const conversation = conversations.get(id);
+    if (conversation) notify(conversation, value);
+  }
+});
 const memberships = new Map();
 const creationKeys = new WeakMap();
 const maximumSessions = 256;
@@ -766,7 +774,8 @@ async function handle(request, response) {
   }
   if (
     method === "POST" &&
-    (suffix === "/messages" || /^\/runs\/[^/]+\/cancel$/.test(suffix))
+    (suffix === "/messages" ||
+      /^\/runs\/[^/]+\/(?:cancel|send-now)$/.test(suffix))
   ) {
     const input = await body(request);
     const key = request.headers["idempotency-key"];
@@ -809,13 +818,21 @@ async function handle(request, response) {
       ids.set(key, String(ids.size + 1));
     if (!previous) {
       conversation.actions.set(key, fingerprint);
-      // As the gateway and the runtime: a cancel for a run that isn't going is accepted and changes nothing.
+      // As the gateway and the runtime: a cancel for a run that isn't going is accepted and changes nothing. Send now
+      // (GW-I-406) stops the run as a cancel does and keeps what waits behind it, which then goes as the next turn.
       if (suffix !== "/messages") {
         if (
           conversation.running &&
           suffix === `/runs/${conversation.run}/cancel`
         )
           cancel(conversation);
+        else if (
+          conversation.running &&
+          suffix === `/runs/${conversation.run}/send-now`
+        ) {
+          conversation.sendingNow = true;
+          cancel(conversation);
+        }
       } else if (
         holdMessage(
           conversation,

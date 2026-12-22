@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -126,8 +127,9 @@ const settle = () =>
 const box = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const cards = () => screen.queryAllByRole("article", { name: "Your message" });
+// The bar over the box where messages that weren't sent stand: the list of other turns, under the waiting block.
 const bar = () =>
-  screen.queryByRole("list", { name: "Messages waiting for the agent" });
+  screen.queryByRole("list", { name: "Other turns for the agent" });
 const button = (name: string) => screen.queryAllByRole("button", { name });
 const gone = vi.fn();
 async function send(text: string) {
@@ -690,4 +692,21 @@ describe("WEB-U-644 a message whose environment didn't start is on its card alon
       ).toHaveTextContent(/couldn't be started/);
     },
   );
+});
+
+// WEB-U-586 on the card of a message that wasn't sent (WEB-U-637): its Dismiss or Send again, pressed from the
+// keyboard, goes with its card, and the box takes the focus rather than the page.
+describe("WEB-U-586 a not-sent message's card hands the focus to the box when it goes", () => {
+  it.each(["Dismiss", "Send again"] as const)("with %s", async (name) => {
+    list = [record("7", TEXT)];
+    const stream = page();
+    await stream();
+    const action = button(name)[0]!;
+    action.focus();
+    fireEvent.click(action);
+    await settle();
+    // Dismiss takes the card away; Send again leaves the message's sending card, without the button.
+    expect(button(name)).toHaveLength(0);
+    await waitFor(() => expect(box()).toHaveFocus());
+  });
 });

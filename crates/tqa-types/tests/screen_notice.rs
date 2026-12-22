@@ -31,6 +31,7 @@ fn proto_u_038_a_screen_notice_round_trips_without_a_sequence()
             after_seq: 41,
             seconds: Some(95),
             ended: Some(ScreenEnded::SocketClosed),
+            why: None,
             reason: None,
         }
     );
@@ -256,6 +257,118 @@ fn proto_u_047_an_administrators_stop_names_nobody() -> Result<(), Box<dyn std::
         assert!(
             ServerFrame::parse(wire.to_string().as_bytes()).is_err(),
             "{kind} without by"
+        );
+    }
+    Ok(())
+}
+
+// TEST: PROTO-U-052
+// A hand-back names what ended it (ADR-0039 section 6, amended 19 Dec 2026): each `ended` round-trips exactly, and a
+// sandbox's end says why, from a closed list. `socket_closed` still parses: rows stored before 18.6.0 carry it.
+#[test]
+fn proto_u_052_a_hand_back_names_its_cause() -> Result<(), Box<dyn std::error::Error>> {
+    use tqa_types::ScreenEndedWhy;
+    for (wire_ended, ended) in [
+        ("hand_back", ScreenEnded::HandBack),
+        ("page_closed", ScreenEnded::PageClosed),
+        ("access_changed", ScreenEnded::AccessChanged),
+        ("bridge_lost", ScreenEnded::BridgeLost),
+        ("socket_closed", ScreenEnded::SocketClosed),
+    ] {
+        let mut wire = notice("screen.handed_back");
+        wire["seconds"] = json!(95);
+        wire["ended"] = json!(wire_ended);
+        let frame = ServerFrame::parse(wire.to_string().as_bytes())?;
+        assert!(
+            matches!(&frame, ServerFrame::ScreenNotice { ended: Some(found), why: None, .. } if *found == ended),
+            "{wire_ended}: {frame:?}"
+        );
+        assert_eq!(serde_json::to_value(&frame)?, wire, "{wire_ended}");
+    }
+    for (wire_why, why) in [
+        ("lost", ScreenEndedWhy::Lost),
+        ("environment_changed", ScreenEndedWhy::EnvironmentChanged),
+        ("other", ScreenEndedWhy::Other),
+    ] {
+        let mut wire = notice("screen.handed_back");
+        wire["seconds"] = json!(95);
+        wire["ended"] = json!("sandbox_ended");
+        wire["why"] = json!(wire_why);
+        let frame = ServerFrame::parse(wire.to_string().as_bytes())?;
+        assert!(
+            matches!(
+                &frame,
+                ServerFrame::ScreenNotice { ended: Some(ScreenEnded::SandboxEnded), why: Some(found), .. }
+                    if *found == why
+            ),
+            "{wire_why}: {frame:?}"
+        );
+        assert_eq!(serde_json::to_value(&frame)?, wire, "{wire_why}");
+    }
+    // A restart's still has no length and no why.
+    let mut wire = notice("screen.handed_back");
+    wire["ended"] = json!("restart");
+    assert_eq!(
+        serde_json::to_value(ServerFrame::parse(wire.to_string().as_bytes())?)?,
+        wire
+    );
+    Ok(())
+}
+
+// TEST: PROTO-U-052
+#[test]
+fn proto_u_052_a_why_comes_with_a_sandbox_s_end_only() {
+    let hand_back = |ended: &str, why: Option<&str>| {
+        let mut wire = notice("screen.handed_back");
+        wire["seconds"] = json!(95);
+        wire["ended"] = json!(ended);
+        if let Some(why) = why {
+            wire["why"] = json!(why);
+        }
+        wire
+    };
+    let mut on_another_kind = notice("screen.taken_over");
+    on_another_kind["why"] = json!("lost");
+    for wire in [
+        // A why without a sandbox's end.
+        hand_back("hand_back", Some("lost")),
+        hand_back("page_closed", Some("other")),
+        hand_back("access_changed", Some("lost")),
+        hand_back("bridge_lost", Some("lost")),
+        hand_back("socket_closed", Some("lost")),
+        // On another kind.
+        on_another_kind,
+        // A sandbox's end without its why, and an unknown one.
+        hand_back("sandbox_ended", None),
+        hand_back("sandbox_ended", Some("idle")),
+        hand_back("sandbox_ended", Some("")),
+        // An unknown cause.
+        hand_back("timeout", None),
+    ] {
+        let refused = ServerFrame::parse(wire.to_string().as_bytes());
+        assert!(
+            matches!(&refused, Err(error) if error.code == ErrorCode::InvalidFrame),
+            "{wire}: {refused:?}"
+        );
+    }
+}
+
+// TEST: PROTO-U-052
+// The protocol schema (`tqa-protocol-v1.json`, which the web's validators are generated from) lists the closed why values and the new causes.
+#[test]
+fn proto_u_052_the_schema_lists_the_causes_and_whys() -> Result<(), Box<dyn std::error::Error>> {
+    let schema = serde_json::to_string(&tqa_types::protocol_schema())?;
+    for value in [
+        "page_closed",
+        "sandbox_ended",
+        "access_changed",
+        "bridge_lost",
+        "socket_closed",
+        "environment_changed",
+    ] {
+        assert!(
+            schema.contains(&format!("\"{value}\"")),
+            "{value} missing from the schema"
         );
     }
     Ok(())

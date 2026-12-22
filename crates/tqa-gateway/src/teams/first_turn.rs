@@ -260,7 +260,8 @@ const START_LIMIT_MINUTES: i32 = 10;
 /// key makes a turn already sent a replay. One still without its turn ten minutes after it was
 /// started fails, with a `member_failed` notice to the lead, so no member waits forever. A copy still being made is
 /// left to the copy's end; one a restart cut short failed at start-up (`workspaces::upkeep::recover`), so its member
-/// fails with a notice too. A member whose first turn is stored but who is still marked starting (a failure between
+/// fails with a notice too, and a brought-back helper's fresh copy then decides its old one, as a copy's end does.
+/// A member whose first turn is stored but who is still marked starting (a failure between
 /// the two) is marked as the send would have: queued while its turn waits, else working. Runs at start-up, then every [`SWEEP_EVERY`]; nothing while agent teams are off.
 ///
 /// # Errors
@@ -271,6 +272,17 @@ const START_LIMIT_MINUTES: i32 = 10;
 pub(crate) async fn sweep(state: &State) -> Result<(), GatewayError> {
     if !state.config.agent_teams.enabled {
         return Ok(());
+    }
+    // A fresh copy whose end didn't decide the copy it replaces: one a restart cut short, or a failed try (GW-I-553).
+    let ended = sqlx::query_scalar!(
+        "SELECT id FROM workspaces WHERE replaces_workspace IS NOT NULL AND state <> 'forking'"
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for fresh in ended {
+        if let Err(error) = super::bring_back::fresh_copy_ended(state, fresh).await {
+            tracing::warn!(workspace_id = %fresh, code = error.code(), "a replaced copy wasn't decided");
+        }
     }
     sqlx::query!(
         "UPDATE agent_team_members m SET state = CASE WHEN i.execution_status = 'queued' THEN 'queued' \

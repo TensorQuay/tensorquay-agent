@@ -1,5 +1,8 @@
+import { useRef, type ComponentProps, type MouseEvent } from "react";
+
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
+import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import { notSentMessage } from "./action-failure";
 
@@ -13,18 +16,22 @@ export function OptimisticMessage({
   onCancel,
   files,
   onDismiss,
+  onGone,
 }: {
   text: string;
   failed?: boolean;
   message?: string | undefined;
   status?: "sending" | "queued" | "starting";
-  onRetry?: () => void;
+  /** The press, for a page that asks where the focus was (WEB-U-591). */
+  onRetry?: (event?: MouseEvent<HTMLButtonElement>) => void;
   /** Takes back a message still waiting for a slot or for its sandbox (WEB-U-167). */
   onCancel?: () => void;
   /** The gateway's own record of a message that wasn't sent (WEB-U-637): the files that go with it. */
   files?: readonly string[];
   /** Takes that record away. */
   onDismiss?: (() => void) | undefined;
+  /** Its Cancel, Retry, Send again or Dismiss went while it had the focus: the page hands it on (WEB-U-586, WEB-U-590). */
+  onGone?: (() => void) | undefined;
 }) {
   const t = useT();
   return (
@@ -47,25 +54,38 @@ export function OptimisticMessage({
         </p>
       )}
       {failed && onRetry && (
-        <Button variant="ghost" onClick={onRetry}>
+        <MessageAction onClick={onRetry} onGone={onGone}>
           {t(files ? "composer.sendAgain" : "prompt.retry")}
-        </Button>
+        </MessageAction>
       )}
       {onDismiss && (
-        <Button variant="ghost" onClick={onDismiss}>
+        <MessageAction onClick={onDismiss} onGone={onGone}>
           {t("composer.dismiss")}
-        </Button>
+        </MessageAction>
       )}
       {!failed && onCancel && (
-        <Button
-          variant="ghost"
+        <MessageAction
+          onGone={onGone}
           className="message-cancel"
           aria-label={t("prompt.cancelName")}
           onClick={onCancel}
         >
           {t("common.cancel")}
-        </Button>
+        </MessageAction>
       )}
     </article>
   );
+}
+
+/**
+ * A message's own Retry, Send again, Dismiss or Cancel: a component of its own, so that the button going on its own (Retry once the retry
+ * starts) runs its cleanup, and says so when it had the focus (WEB-U-590).
+ */
+function MessageAction({
+  onGone,
+  ...props
+}: ComponentProps<typeof Button> & { onGone: (() => void) | undefined }) {
+  const own = useRef<HTMLButtonElement>(null);
+  useOnGoneFocused(own, onGone);
+  return <Button ref={own} variant="ghost" {...props} />;
 }

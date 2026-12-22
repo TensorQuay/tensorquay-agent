@@ -119,7 +119,7 @@ afterEach(() => {
 describe("WEB-U-625 leaving a page cancels nothing that was asked for", () => {
   it.each([
     ["Stop", "/cancel", "stop"],
-    ["Send now", "/send-now", "sendNow"],
+    ["Stop and send now", "/send-now", "sendNow"],
   ] as const)("%s reaches the gateway", async (_, path, press) => {
     const page = task(running);
     act(() => void page.result.current[press]());
@@ -216,7 +216,8 @@ describe("WEB-U-625 leaving a page cancels nothing that was asked for", () => {
 describe("WEB-U-625 a Stop that fails after its person left is said where they are", () => {
   it.each([
     ["stop", "Stop", "a refusal"],
-    ["sendNow", "Send now", "a refusal"],
+    // The waiting block's one button (design note waiting-messages): the notice names it as the person pressed it.
+    ["sendNow", "Stop and send now", "a refusal"],
     ["stop", "Stop", "a lost connection"],
   ] as const)("%s: %s after %s", async (press, name, how) => {
     const page = task(running);

@@ -2,7 +2,8 @@
 // WEB-U-458 (UI-GUIDELINES §7 Composer, decided on 9 Nov 2026): the composer's look, set from the tokens. One row at
 // rest, about 52 px: the card's 8 px around +, the text and Send. The text keeps the round buttons' height and its one
 // line at their middle, and grows to eight lines above them, the row keeping them at its bottom ends. Its focus is the
-// card's thin --focus border, with no 2 px ring. What waits for the agent is a row of chips above the text.
+// card's thin --focus border, with no 2 px ring. What waits for the agent is one block above the text (design note
+// waiting-messages, 18.6.0): the messages in the message style, a blank line's space between them.
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -67,17 +68,23 @@ describe("WEB-U-458 the compact composer's look", () => {
     expect(declared(focused, "box-shadow")).toBe(undefined);
   });
 
-  it("lays what waits for the agent out as a row of chips above the text", () => {
+  it("lays what waits for the agent out as one block above the text, the messages as the agent gets them", () => {
+    const block = rule(conversation, ".waiting-block");
+    expect(declared(block, "background")).toBe("var(--surface)");
+    expect(declared(block, "border-radius")).toBe("var(--control-radius)");
     const list = rule(conversation, ".composer-held");
     expect(declared(list, "display")).toBe("flex");
-    expect(declared(list, "flex-wrap")).toBe("wrap");
+    expect(declared(list, "flex-direction")).toBe("column");
     expect(declared(list, "list-style")).toBe("none");
-    const chip = rule(conversation, ".composer-queued");
-    expect(declared(chip, "border-radius")).toBe("var(--pill-radius)");
-    expect(declared(chip, "background")).toBe("var(--surface)");
-    expect(declared(chip, "max-width")).toBe("100%");
-    const words = rule(conversation, ".composer-queued > span");
-    expect(declared(words, "text-overflow")).toBe("ellipsis");
-    expect(declared(words, "white-space")).toBe("nowrap");
+    // A blank line's space between two messages: each one's 8 px padding and the 8 px gap, a 16 px text's 24 px line.
+    expect(declared(list, "gap")).toBe("var(--space-2)");
+    const words = rule(conversation, ".waiting-edit");
+    expect(declared(words, "padding-block")).toBe("var(--space-2)");
+    expect(declared(words, "font-size")).toBe("var(--body-size)");
+    expect(declared(words, "white-space")).toBe("pre-wrap");
+    // Each ✕ keeps a touch target of at least 44 px (WEB-E2E-197).
+    const remove = rule(conversation, ".waiting-remove");
+    expect(declared(remove, "min-width")).toBe("var(--row-height-touch)");
+    expect(declared(remove, "min-height")).toBe("var(--row-height-touch)");
   });
 });

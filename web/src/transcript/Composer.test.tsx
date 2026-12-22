@@ -123,6 +123,52 @@ describe("WEB-U-001 composer states", () => {
   // Send and Stop are one button, so the second click of a double-click on Send must not stop the run it just started.
   // Only that second click is ignored (the browser counts it): a deliberate click on Stop, however soon, stops
   // (WEB-E2E-004 clicks Stop as soon as the run shows Working…).
+  // The waiting block (design note waiting-messages, WEB-U-650): an edit of a waiting message is sent as any message is;
+  // once the waiting one was removed, a send that fails leaves the edit in the box, as here.
+  it("clears an edit of a waiting message during delivery and restores it on failure", async () => {
+    let finish: (sent: boolean) => void = () => undefined;
+    const onSend = vi.fn(
+      () => new Promise<boolean>((resolve) => (finish = resolve)),
+    );
+    const onReplace = vi.fn(() => Promise.resolve("removed" as const));
+    const waiting: QueuedMessage = {
+      id: "1",
+      text: "Also update the READNE.",
+      attachments: [],
+      author: { id: "u-me", email: "me@example.invalid" },
+      created_at: "2026-12-19T06:00:00Z",
+      state: "held",
+    };
+    render(
+      <Composer
+        {...defaults}
+        run={{ id: "run-1", status: "running" }}
+        onSend={onSend}
+        held={{
+          held: [waiting],
+          dropped: [],
+          me: "u-me",
+          canCancel: () => true,
+          notice: null,
+          onCancel: vi.fn(),
+          onSendAgain: vi.fn(),
+          onReplace,
+        }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit: Also update the READNE." }),
+    );
+    const input = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(input, { target: { value: "Also update the README." } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onReplace).toHaveBeenCalledExactlyOnceWith("1");
+    expect(input).toHaveValue("");
+    finish(false);
+    await waitFor(() => expect(input).toHaveValue("Also update the README."));
+  });
+
   it("ignores the second click of a double-click on Send, never a deliberate Stop", () => {
     const onStop = vi.fn(() => Promise.resolve());
     const { rerender } = render(<Composer {...defaults} onStop={onStop} />);
@@ -256,7 +302,7 @@ describe("WEB-U-079 send after this", () => {
     );
   });
 
-  it("lists held messages; only their author or the task's owner may cancel them", () => {
+  it("lists held messages in the waiting block; only their author or the task's owner may remove them", () => {
     const onCancel = vi.fn();
     render(
       <Composer
@@ -271,30 +317,34 @@ describe("WEB-U-079 send after this", () => {
         })}
       />,
     );
+    const block = screen.getByRole("region", { name: "Waiting to send" });
+    expect(block).toHaveTextContent(
+      "Waiting to send · goes to the agent as one message when it finishes",
+    );
     const list = screen.getByRole("list", {
       name: "Messages waiting for the agent",
     });
     const [mine, theirs] = within(list).getAllByRole("listitem");
-    expect(mine).toHaveTextContent(
-      "Sends when the agent finishes: Also update the README.",
-    );
+    expect(mine).toHaveTextContent(/^Also update the README\.$/);
     expect(theirs).toHaveTextContent(
-      "From colleague@example.invalid, sends when the agent finishes: Add the licence.",
+      "From colleague@example.invalid Add the licence.",
     );
-    // WEB-E2E-177: another person's message keeps its own words apart in the sentence.
+    // WEB-E2E-177: another person's message keeps its own words apart.
     expect(theirs?.querySelector(".composer-queued-text")).toHaveTextContent(
       /^Add the licence\.$/,
     );
     expect(within(theirs as HTMLElement).queryByRole("button")).toBeNull();
     fireEvent.click(
-      within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
+      within(mine as HTMLElement).getByRole("button", {
+        name: "Remove: Also update the README.",
+      }),
     );
     expect(onCancel).toHaveBeenCalledExactlyOnceWith("1");
   });
 
   // WEB-U-306 (ADR-0039 §6): while the desktop is taken over, the gateway holds every message until the hand-back, and no agent is
   // working, so the held line says when it really goes.
-  it("says a held message sends at the hand-back while the desktop is taken over", () => {
+  it("says the held messages go at the hand-back while the desktop is taken over", () => {
     render(
       <Composer
         {...defaults}
@@ -307,14 +357,17 @@ describe("WEB-U-079 send after this", () => {
         })}
       />,
     );
+    expect(
+      screen.getByRole("region", { name: "Waiting to send" }),
+    ).toHaveTextContent(
+      "Waiting to send · goes as one message when you hand back the desktop",
+    );
     const [mine, theirs] = within(
       screen.getByRole("list", { name: "Messages waiting for the agent" }),
     ).getAllByRole("listitem");
-    expect(mine).toHaveTextContent(
-      "Sends when you hand back the desktop: I've signed in; carry on.",
-    );
+    expect(mine).toHaveTextContent(/^I've signed in; carry on\.$/);
     expect(theirs).toHaveTextContent(
-      "From colleague@example.invalid, sends when the desktop is handed back: Add the licence.",
+      "From colleague@example.invalid Add the licence.",
     );
   });
 
@@ -416,7 +469,7 @@ describe("WEB-U-079 send after this", () => {
     expect(onSendAgain).toHaveBeenCalledExactlyOnceWith(notStarted);
   });
 
-  it("says when a Cancel lost the race to the turn going out", () => {
+  it("says when a ✕ lost the race to the turn going out", () => {
     render(
       <Composer
         {...defaults}
@@ -515,6 +568,18 @@ describe("WEB-U-273 a focused chip that goes hands the focus to the box", () => 
     rerender(page([]));
     expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
+  });
+
+  // TEST: WEB-U-588
+  it("WEB-U-588 gives the box the focus when the person removes the last chip", () => {
+    const { rerender } = render(
+      <Composer {...defaults} attachments={files([chip])} />,
+    );
+    const remove = screen.getByRole("button", { name: /notes\.txt/ });
+    remove.focus();
+    fireEvent.click(remove);
+    rerender(<Composer {...defaults} attachments={files([])} />);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
   });
 });
 
@@ -749,190 +814,5 @@ describe("WEB-U-431 the keyboard hint in the placeholder", () => {
       en.messages["composer.placeholderNew"],
     );
     expect(screen.queryByText(hint)).toBeNull();
-  });
-});
-
-describe("WEB-U-563 Send now on a waiting message", () => {
-  const running: Transcript["run"] = { id: "run-1", status: "running" };
-  const me = { id: "u-me", email: "me@example.invalid" };
-  const other = { id: "u-other", email: "colleague@example.invalid" };
-  const waiting = (
-    id: string,
-    text: string,
-    author = me,
-    state: QueuedMessage["state"] = "held",
-  ): QueuedMessage => ({
-    id,
-    text,
-    attachments: [],
-    author,
-    created_at: "2026-12-01T06:00:00Z",
-    state,
-    ...(state === "dropped" ? { reason: "run_cancelled" as const } : {}),
-  });
-  const held = (overrides: Partial<HeldMessages> = {}): HeldMessages => ({
-    held: [],
-    dropped: [],
-    me: me.id,
-    canCancel: (value) => value.author.id === me.id,
-    notice: null,
-    onCancel: vi.fn(),
-    onSendAgain: vi.fn(),
-    onSendNow: vi.fn(),
-    ...overrides,
-  });
-
-  it("offers Send now on a waiting message the person may cancel, and asks for it once", () => {
-    const onSendNow = vi.fn();
-    render(
-      <Composer
-        {...defaults}
-        run={running}
-        held={held({
-          held: [
-            waiting("1", "Skip that step."),
-            waiting("2", "Add the licence.", other),
-          ],
-          onSendNow,
-        })}
-      />,
-    );
-    const [mine, theirs] = within(
-      screen.getByRole("list", { name: "Messages waiting for the agent" }),
-    ).getAllByRole("listitem");
-    expect(within(theirs as HTMLElement).queryByRole("button")).toBeNull();
-    const now = within(mine as HTMLElement).getByRole("button", {
-      name: "Send now",
-    });
-    expect(now).toBeEnabled();
-    fireEvent.click(now);
-    expect(onSendNow).toHaveBeenCalledOnce();
-    // Beside Cancel, which still withdraws the message alone.
-    expect(
-      within(mine as HTMLElement).getByRole("button", { name: "Cancel" }),
-    ).toBeVisible();
-  });
-
-  // WEB-U-273 (decided on 15 Dec 2026): pressed from the keyboard, Send now keeps the focus while the stop it asked for
-  // is on its way, instead of a native disabled that drops it to the page.
-  it("keeps the focus while the stop it asked for is on its way", () => {
-    const onSendNow = vi.fn();
-    const props = {
-      ...defaults,
-      run: running,
-      held: held({ held: [waiting("1", "Skip that step.")], onSendNow }),
-    };
-    const { rerender } = render(<Composer {...props} />);
-    const now = screen.getByRole("button", { name: "Send now" });
-    now.focus();
-    fireEvent.click(now);
-    rerender(<Composer {...props} cancelling />);
-    expect(now).toHaveFocus();
-    expect(now).not.toBeDisabled();
-    expect(now).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(now);
-    expect(onSendNow).toHaveBeenCalledOnce();
-    // The window losing the focus isn't moving away; the person moving away is.
-    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
-    fireEvent.blur(now);
-    away.mockRestore();
-    rerender(<Composer {...props} cancelling />);
-    expect(now).toHaveAttribute("aria-disabled", "true");
-    fireEvent.blur(now);
-    expect(now).toBeDisabled();
-    expect(now).not.toHaveAttribute("aria-disabled");
-  });
-
-  it("hands the focus to the box, in its kept form, when the stop starts the task again", () => {
-    const props = {
-      ...defaults,
-      run: running,
-      held: held({ held: [waiting("1", "Skip that step.")] }),
-    };
-    const { rerender } = render(<Composer {...props} />);
-    const now = screen.getByRole("button", { name: "Send now" });
-    now.focus();
-    rerender(<Composer {...props} cancelling />);
-    expect(now).toHaveFocus();
-    // Stopped, the held message goes out as the next turn, which waits for a slot: the box would be disabled.
-    rerender(<Composer {...props} run={{ id: "run-2", status: "queued" }} />);
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    const box = screen.getByRole("textbox", { name: "Message" });
-    expect(box).toHaveFocus();
-    expect(box).not.toBeDisabled();
-    expect(box).toHaveAttribute("aria-disabled", "true");
-    expect(box).toHaveAttribute("readonly");
-  });
-
-  it("doesn't put the focus in the box on a touch screen, where it would open the keyboard", () => {
-    vi.stubGlobal(
-      "matchMedia",
-      (query: string) =>
-        ({
-          matches: query === "(pointer: coarse)",
-          media: query,
-          addEventListener: () => undefined,
-          removeEventListener: () => undefined,
-        }) as unknown as MediaQueryList,
-    );
-    try {
-      const props = {
-        ...defaults,
-        run: running,
-        held: held({ held: [waiting("1", "Skip that step.")] }),
-      };
-      const { rerender } = render(<Composer {...props} />);
-      screen.getByRole("button", { name: "Send now" }).focus();
-      rerender(<Composer {...props} run={{ id: null, status: "idle" }} />);
-      expect(
-        screen.getByRole("textbox", { name: "Message" }),
-      ).not.toHaveFocus();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("is disabled while a stop is on its way", () => {
-    render(
-      <Composer
-        {...defaults}
-        run={running}
-        cancelling
-        held={held({ held: [waiting("1", "Skip that step.")] })}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
-  });
-
-  it("isn't offered with no run going, during a take over, or on a dropped message", () => {
-    const { rerender } = render(
-      <Composer
-        {...defaults}
-        held={held({ held: [waiting("1", "Skip that step.")] })}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    rerender(
-      <Composer
-        {...defaults}
-        run={running}
-        held={held({
-          held: [waiting("1", "Skip that step.")],
-          untilHandBack: true,
-        })}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    rerender(
-      <Composer
-        {...defaults}
-        run={running}
-        held={held({
-          dropped: [waiting("2", "Never mind.", me, "dropped")],
-        })}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Send again" })).toBeVisible();
   });
 });

@@ -6,7 +6,9 @@ use axum::{Json, extract::Path};
 use serde::Serialize;
 use std::sync::Arc;
 use time::OffsetDateTime;
-use tqa_types::{ConversationId, ScreenEnded, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson};
+use tqa_types::{
+    ConversationId, ScreenEnded, ScreenEndedWhy, ScreenNoticeKind, ScreenNoticeReason, ScreenPerson,
+};
 
 /// The newest notices a read returns.
 const MAX_LISTED: i64 = 100;
@@ -37,6 +39,9 @@ pub(super) struct Item {
     pub(super) seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) ended: Option<ScreenEnded>,
+    /// With `ended: sandbox_ended` only: why the sandbox ended (PROTO-U-052).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) why: Option<ScreenEndedWhy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) reason: Option<ScreenNoticeReason>,
 }
@@ -71,7 +76,7 @@ pub(crate) async fn list(
     let conversation = crate::conversations::uuid(&id)?;
     let rows = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!(
-            "SELECT kind, by_user, by_name, at, after_seq, seconds, ended, reason FROM (SELECT * FROM screen_notices \
+            "SELECT kind, by_user, by_name, at, after_seq, seconds, ended, ended_why, reason FROM (SELECT * FROM screen_notices \
              WHERE conversation_id=$1 ORDER BY at DESC, id DESC LIMIT $2) newest ORDER BY at, id",
             conversation,
             MAX_LISTED
@@ -102,6 +107,7 @@ pub(crate) async fn list(
                     .transpose()
                     .map_err(|_| GatewayError::StoreUnavailable)?,
                 ended: row.ended.as_deref().map(parse_ended).transpose()?,
+                why: row.ended_why.as_deref().map(parse_why).transpose()?,
                 reason: row.reason.as_deref().map(parse_reason).transpose()?,
             })
         })
@@ -134,7 +140,20 @@ fn parse_ended(ended: &str) -> Result<ScreenEnded, GatewayError> {
     match ended {
         "hand_back" => Ok(ScreenEnded::HandBack),
         "socket_closed" => Ok(ScreenEnded::SocketClosed),
+        "page_closed" => Ok(ScreenEnded::PageClosed),
+        "sandbox_ended" => Ok(ScreenEnded::SandboxEnded),
+        "access_changed" => Ok(ScreenEnded::AccessChanged),
+        "bridge_lost" => Ok(ScreenEnded::BridgeLost),
         "restart" => Ok(ScreenEnded::Restart),
+        _ => Err(GatewayError::StoreUnavailable),
+    }
+}
+
+fn parse_why(why: &str) -> Result<ScreenEndedWhy, GatewayError> {
+    match why {
+        "lost" => Ok(ScreenEndedWhy::Lost),
+        "environment_changed" => Ok(ScreenEndedWhy::EnvironmentChanged),
+        "other" => Ok(ScreenEndedWhy::Other),
         _ => Err(GatewayError::StoreUnavailable),
     }
 }

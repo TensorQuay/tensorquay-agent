@@ -68,6 +68,7 @@ import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
 import { isWorking, recordedRun, runEnded } from "./run-status";
+import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
 import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
@@ -336,6 +337,11 @@ export function LiveConversation({
   // bar, not as this tab's own message, not in the box (WEB-U-637). While it is sent again, this tab's message is its
   // place.
   const [resent, setResent] = useState<string | null>(null);
+  // The last message went from the bar over the box, and the banner the page showed at that press. Refused, the bar
+  // keeps the message and the page says why, over that banner; a newer banner is newer news and wins (WEB-U-658).
+  const [barPress, setBarPress] = useState<{
+    banner: typeof transcript.banner;
+  } | null>(null);
   // State, not a ref: the render reads it (WEB-U-644). Set only in the two ways of sending, before their first await,
   // so it lands with the new message in one render.
   const [sentBefore, setSentBefore] = useState<ReadonlySet<string>>(
@@ -365,6 +371,7 @@ export function LiveConversation({
   });
   const sendAgain = async (message: QueuedMessage) => {
     if (actions.sending || resent) return;
+    setBarPress(null);
     setSentBefore(new Set(unsentCards.map(({ id }) => id)));
     setResent(message.id);
     // Sent, or kept by the gateway once more: the new message takes the place of this record.
@@ -396,6 +403,7 @@ export function LiveConversation({
       if (state === "waiting_for_slot") seenWaiting.current.add(id);
   }, [held.listed, ownWaiting, withdraw]);
   const send = async (text: string) => {
+    setBarPress(null);
     resume();
     // While the lead waits for its person, the message box answers it (WEB-U-224).
     if (team.outputs.asked) {
@@ -484,6 +492,32 @@ export function LiveConversation({
   const newest = cards.at(-1);
   const unsentReason = newest ? reasonOf(newest) : null;
   const refusedAgain = keptUnstarted(actions.error) ? null : actions.error;
+  // What the header and the page say of the run, from the same facts (WEB-U-638). A message that wasn't sent says why
+  // there, unless a message is being sent or the task waits for its place.
+  const state = {
+    transcript: now,
+    sending: actions.sending,
+    failure:
+      actions.prompt || slotWait
+        ? (actions.prompt?.failure ?? null)
+        : unsentReason,
+    waitingForYou: team.outputs.asked !== null,
+    leadWaiting: team.outputs.leadWaiting,
+    leadGaveUp: team.outputs.leadGaveUp,
+    leadCarriesOn: team.outputs.leadCarriesOn,
+    teamStopped: stoppedBefore(transcript, team.outputs.stoppedByPerson),
+    // Only while the page shows that it never ran: a helper stopped after it started reads its run's end.
+    helperStopped: beginning && team.outputs.stoppedLine !== null,
+  };
+  // As refusedAgain decides it: a message kept but not started is said on its card (WEB-U-637).
+  const barRefused =
+    barPress &&
+    // No banner is no newer news (a run's start clears it): only another banner than the press's ends the refusal.
+    (transcript.banner === null || transcript.banner === barPress.banner) &&
+    actions.refused &&
+    !keptUnstarted(actions.refused)
+      ? actions.refused
+      : null;
   return (
     <div className="conversation-layout" data-panel={panel.open} ref={layout}>
       {/* Its icon buttons' tooltips stay inside the page, never under the Files panel beside it (a first-hour check
@@ -496,13 +530,7 @@ export function LiveConversation({
       >
         <ConversationControls
           conversation={conversation}
-          transcript={now}
-          sending={actions.sending}
-          failure={
-            actions.prompt || slotWait
-              ? (actions.prompt?.failure ?? null)
-              : unsentReason
-          }
+          {...state}
           panel={
             <>
               {desktop && (
@@ -516,14 +544,8 @@ export function LiveConversation({
             </>
           }
           more={team.outputs.menu}
-          waitingForYou={team.outputs.asked !== null}
-          leadWaiting={team.outputs.leadWaiting}
-          leadCarriesOn={team.outputs.leadCarriesOn}
           teamKnown={team.outputs.known}
           teamSeen={team.joining}
-          teamStopped={stoppedBefore(transcript, team.outputs.stoppedByPerson)}
-          // Only while the page shows that it never ran: a helper stopped after it started reads its run's end.
-          helperStopped={beginning && team.outputs.stoppedLine !== null}
           choices={
             <TaskChoices
               conversation={conversation}
@@ -546,9 +568,11 @@ export function LiveConversation({
               // A card says why its message wasn't sent; here, why it couldn't be sent again.
               unsentReason
                 ? refusedAgain && requestFailureMessage(refusedAgain, t)
-                : transcript.banner
-                  ? noticeText(transcript.banner, t)
-                  : actions.error
+                : barRefused
+                  ? requestFailureMessage(barRefused, t)
+                  : transcript.banner
+                    ? noticeText(transcript.banner, t)
+                    : actions.error
             }
           />
         )}
@@ -620,6 +644,7 @@ export function LiveConversation({
                     {...(canCancel(message)
                       ? { onCancel: () => void held.remove(message.id) }
                       : {})}
+                    onGone={arrival.request}
                   />
                 </Fragment>
               ))}
@@ -637,6 +662,7 @@ export function LiveConversation({
                       ? () => void held.remove(message.id)
                       : undefined
                   }
+                  onGone={arrival.request}
                 />
               ))}
               {actions.prompt &&
@@ -650,6 +676,7 @@ export function LiveConversation({
                     onRetry={() => {
                       if (actions.prompt) void send(actions.prompt.text);
                     }}
+                    onGone={arrival.request}
                   />
                 )}
             </PanelBoundary>
@@ -677,6 +704,11 @@ export function LiveConversation({
             {team.outputs.answerProblem}
           </p>
         )}
+        <RunSentence
+          {...state}
+          stored={conversation.run_status}
+          storedAt={storedAt}
+        />
         <CannotRun code={conversation.cannot_run} />
         <PanelBoundary>
           <Composer
@@ -706,14 +738,22 @@ export function LiveConversation({
               untilHandBack: screen.takenOver,
               line: team.outputs.heldLine,
               onCancel: (id) => void held.remove(id),
-              onSendNow: () => void actions.sendNow(),
-              // A dropped message goes again as a new message; the dropped one then leaves the list.
-              onSendAgain: (message) =>
+              onSendNow: actions.sendNow,
+              // How the page saw that run end: "Stopped" only for a run really stopped (WEB-U-648).
+              runEnd: (run) => transcript.runs[run]?.status,
+              // An edit of a waiting message goes once its first version is removed (design note waiting-messages).
+              onReplace: held.remove,
+              // A dropped message goes again as a new message; the dropped one then leaves the list. It isn't the box's:
+              // what its person writes there stays, and refused it stays in the bar, the reason said once (WEB-U-658).
+              onSendAgain: (message) => {
+                setBarPress({ banner: transcript.banner });
                 void actions
-                  .send(message.text, message.attachments)
+                  .send(message.text, message.attachments, true)
                   .then((sent) => {
                     if (sent) return held.remove(message.id);
-                  }),
+                    actions.withdraw();
+                  });
+              },
             }}
             onSend={send}
             onStop={actions.stop}
