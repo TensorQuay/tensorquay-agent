@@ -259,10 +259,13 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
                           })}
                         </span>
                         {account.reset_pending_until && (
+                          // It wraps in its column: on one line it turned everybody's row into a card (WEB-U-724).
                           <div className="type-small muted">
-                            {t("users.resetWaiting", {
-                              date: resetDate(account.reset_pending_until),
-                            })}
+                            <span className="cell-whole">
+                              {t("users.resetWaiting", {
+                                date: resetDate(account.reset_pending_until),
+                              })}
+                            </span>
                           </div>
                         )}
                       </td>

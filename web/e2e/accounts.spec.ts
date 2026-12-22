@@ -543,6 +543,60 @@ for (const size of [
   });
 }
 
+// TEST: WEB-U-724
+// One waiting reset link must not turn everybody's row into a card: its line wraps in the Status column, under the
+// state, and is there in full.
+for (const width of [1440, 1280])
+  test(`WEB-U-724 People stays a table while a reset link waits at ${String(width)}`, async ({
+    page,
+  }) => {
+    let waiting = false;
+    await page.route("**/api/v1/users", async (route) => {
+      const answer = await route.fetch();
+      const listed = (await answer.json()) as {
+        items: { email: string; reset_pending_until: string | null }[];
+      };
+      // An everyday address, longer than the room a waiting link leaves it.
+      for (const person of listed.items)
+        if (person.email === "colleague@example.invalid") {
+          person.email = "alexandra.whitfield@example.invalid";
+          if (waiting) person.reset_pending_until = "2026-12-23T11:22:00Z";
+        }
+      await route.fulfill({ response: answer, json: listed });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await page.goto("/settings/people");
+    const table = page.locator(".data-table-scroll");
+    const row = page.getByRole("row", { name: /alexandra\.whitfield@/ });
+    await expect(row).toBeVisible();
+    await expect(table, "without a link").not.toHaveAttribute("data-cards");
+    waiting = true;
+    await page.reload();
+    const line = row.getByText(/^Reset link waiting, expires /);
+    await expect(line).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect(table, "with one waiting").not.toHaveAttribute("data-cards");
+    const [state, words, menu] = await Promise.all([
+      row.getByText("Active", { exact: true }).boundingBox(),
+      line.boundingBox(),
+      row.getByRole("button", { name: /^More/ }).boundingBox(),
+    ]);
+    if (!state || !words || !menu) throw new Error("a part of the row is gone");
+    expect(words.y, "under the state").toBeGreaterThanOrEqual(
+      state.y + state.height - 1,
+    );
+    expect(Math.abs(words.x - state.x)).toBeLessThanOrEqual(1);
+    expect(
+      await line.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      "nothing of it is cut",
+    ).toBe(true);
+    expect(
+      await table.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+    ).toBe(true);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+  });
+
 // WEB-U-117: an address longer than its column breaks at its <wbr>s (after its @ and dots), or after a hyphen, never
 // inside a word, in a People table as tight as its row form gets (1124 px beside the expanded sidebar) and as cards.
 // A rule that lets any value of a table wrap anywhere (.cell-whole) must not reach it.
