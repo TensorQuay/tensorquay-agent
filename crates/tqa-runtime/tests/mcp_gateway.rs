@@ -366,7 +366,8 @@ async fn tool_i_013_an_unreachable_proxy_fails_the_handshake_typed() -> TestResu
     .await
     .err()
     .ok_or("connected to nothing")?;
-    assert_eq!(failure.code(), "protocol_error");
+    // The code a call would carry, so the reason can be said (RT-I-091).
+    assert_eq!(failure.code(), "connector_unavailable");
     Ok(())
 }
 

@@ -61,6 +61,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034).**
+  When you hadn't added your key for a connector, or its service was down as the task began, the agent simply lacked its
+  tools and nobody said why. It could look for another way in, or keep its own file instead. It is now told which
+  connector is out and why, and says so. Add the key and write again: it counts in the same task.
+
+- **A tool without arguments no longer stops a local model (LLM-U-058, TOOL-U-172).** With some model servers an agent that
+  called such a tool, for example a connector's "who am I", sat at "Thinking…" for minutes, or was refused again and
+  again for an argument it had made up, and its run failed. Such a tool is now sent in the way these servers can take, and
+  a made-up argument is ignored.
+
 - **A list that a short network cut left unread comes by itself (WEB-U-711, WEB-U-712, WEB-E2E-207, WEB-E2E-208).**
   When one request was cut, as when a laptop changes its Wi-Fi, its list went on saying "The server could not be
   reached. Please try again." until you pressed Try again, though the server answered everything else. Such a list is

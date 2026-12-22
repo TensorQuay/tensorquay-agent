@@ -185,10 +185,8 @@ async fn tool_i_012_start_failures_are_typed_with_a_bounded_reason() -> TestResu
         .await
         .err()
         .ok_or("a missing command started")?;
-    assert_eq!(
-        (failure, failure.code()),
-        (McpFailure::CommandNotFound, "command_not_found")
-    );
+    assert_eq!(failure.code(), "command_not_found");
+    assert_eq!(failure, McpFailure::CommandNotFound);
     Ok(())
 }
 

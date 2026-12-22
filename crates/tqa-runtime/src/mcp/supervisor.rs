@@ -26,8 +26,8 @@ enum Outcome {
     Unchanged,
     /// Started or restarted.
     Up(McpServerState),
-    /// Disabled for the session, with a reason code.
-    Disabled(&'static str),
+    /// Out, with a reason code: a server for the session, a connector until a run's start finds it back.
+    Disabled(String),
 }
 
 /// What a running server needs at a run boundary.
@@ -45,6 +45,15 @@ struct Slot {
     server: Option<Backend>,
     crashes: u8,
     disabled: bool,
+    /// Why the last run's start left this connector out; it is tried again at the next (RT-I-092).
+    out: Option<String>,
+}
+
+impl Slot {
+    /// Whether this is a connector no contact is open with.
+    const fn waits(&self) -> bool {
+        self.server.is_none() && matches!(self.config.transport, McpTransport::Gateway { .. })
+    }
 }
 
 /// Owns the session's MCP servers across runs.
@@ -84,6 +93,7 @@ impl McpSupervisor {
                     server: None,
                     crashes: 0,
                     disabled: false,
+                    out: None,
                 }),
             }
         }
@@ -92,28 +102,37 @@ impl McpSupervisor {
         }
     }
 
-    /// Starts what is needed for this run, registers the servers' tools and returns the transitions as events.
+    /// Starts what is needed for this run, registers the servers' tools and returns the transitions as events. The
+    /// connectors no contact is open with are asked side by side: several that hang cost a run one handshake's bound.
     pub async fn prepare_run(
         &mut self,
         registry: &mut ToolRegistry,
         workspace: &Path,
     ) -> Vec<Event> {
         let mut events = Vec::new();
-        for index in 0..self.slots.len() {
+        let supervisor = &*self;
+        let asked: Vec<_> = futures::future::join_all(supervisor.slots.iter().map(async |slot| {
+            if slot.waits() {
+                Some(supervisor.start(&slot.config, workspace).await)
+            } else {
+                None
+            }
+        }))
+        .await;
+        for (index, answer) in asked.into_iter().enumerate() {
             if self.slots[index].disabled {
                 continue;
             }
-            let reported = match self.check(index, workspace).await {
+            let outcome = match answer {
+                Some(answer) => self.answered(index, answer),
+                None => self.check(index, workspace).await,
+            };
+            let reported = match outcome {
                 Outcome::Unchanged => None,
                 Outcome::Up(state) => Some(state),
                 Outcome::Disabled(reason) => {
                     let config = &self.slots[index].config;
-                    events.push(event(
-                        config,
-                        McpServerState::Disabled,
-                        0,
-                        Some(reason.to_owned()),
-                    ));
+                    events.push(event(config, McpServerState::Disabled, 0, Some(reason)));
                     continue;
                 }
             };
@@ -130,13 +149,41 @@ impl McpSupervisor {
         events
     }
 
+    /// The connectors the last run's start left out, in the session's order, each with its reason's code.
+    #[must_use]
+    pub fn out(&self) -> Vec<(&str, &str)> {
+        self.slots
+            .iter()
+            .filter_map(|slot| Some((slot.config.name.as_str(), slot.out.as_deref()?)))
+            .collect()
+    }
+
+    /// What asking connector `index` gave: it is back, or out, which is reported when the reason is a new one.
+    fn answered(&mut self, index: usize, answer: Result<Backend, McpFailure>) -> Outcome {
+        let slot = &mut self.slots[index];
+        match answer {
+            Ok(backend) => {
+                slot.server = Some(backend);
+                slot.out = None;
+                Outcome::Up(McpServerState::Ready)
+            }
+            Err(failure) => {
+                let reason = failure.code().to_owned();
+                if slot.out.replace(reason.clone()).as_ref() == Some(&reason) {
+                    return Outcome::Unchanged;
+                }
+                Outcome::Disabled(reason)
+            }
+        }
+    }
+
     /// Makes slot `index` usable if it can be.
     async fn check(&mut self, index: usize, workspace: &Path) -> Outcome {
         let state = match self.slots[index].server.clone() {
             None => McpServerState::Ready,
             Some(backend) => match self.settle(index, backend).await {
                 Settled::Keep => return Outcome::Unchanged,
-                Settled::Disable(reason) => return Outcome::Disabled(reason),
+                Settled::Disable(reason) => return Outcome::Disabled(reason.to_owned()),
                 Settled::Start(state) => state,
             },
         };
@@ -150,7 +197,7 @@ impl McpSupervisor {
             }
             Err(failure) => {
                 self.slots[index].disabled = true;
-                Outcome::Disabled(failure.code())
+                Outcome::Disabled(failure.code().to_owned())
             }
         }
     }

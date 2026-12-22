@@ -2,7 +2,7 @@
 //! basic allow-list applied at every depth; both tool shapes (Chat and Responses); never widened.
 use serde_json::{Value, json};
 
-use super::tool_schemas::{SchemaKeywords, StrictTools, reduce_schema, shape_tools};
+use super::tool_schemas::{SchemaKeywords, StrictTools, reduce_schema, shape_specs, shape_tools};
 
 /// A strict-valid schema.
 fn valid() -> Value {
@@ -51,6 +51,40 @@ fn llm_u_041_strict_follows_the_mode_in_both_tool_shapes() {
                 parameters_of(&body),
                 schema,
                 "full leaves the schema as it is"
+            );
+        }
+    }
+}
+
+/// A server that holds a strict tool's call to its schema leaves a model that writes on after a tool without arguments
+/// nothing but blanks, without an end: "Thinking…" for minutes (seen on 22 Dec 2026, two tries of three). Its schema has
+/// nothing for strict to hold, so `auto` leaves it out; `on` is the administrator's word.
+#[test]
+fn llm_u_058_auto_never_sends_a_tool_without_arguments_strict() {
+    let closed =
+        json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false});
+    let bare = json!({"type": "object", "additionalProperties": false});
+    for shape in [chat as fn(&Value) -> Value, responses] {
+        for (mode, schema, expected) in [
+            (StrictTools::Auto, &closed, false),
+            (StrictTools::Auto, &bare, false),
+            (StrictTools::On, &closed, true),
+            (StrictTools::Off, &closed, false),
+            (StrictTools::Auto, &valid(), true),
+        ] {
+            let mut body = shape(schema);
+            shape_tools(mode, SchemaKeywords::Full, &mut body);
+            assert_eq!(strict_of(&body), Some(expected), "{mode:?} {schema}");
+            let spec = crate::ToolSpec {
+                name: "t".into(),
+                description: "d".into(),
+                parameters: schema.clone(),
+                strict: true,
+            };
+            let sent = shape_specs(mode, SchemaKeywords::Full, &[spec]);
+            assert_eq!(
+                sent[0].strict, expected,
+                "as the adapters send it: {mode:?} {schema}"
             );
         }
     }

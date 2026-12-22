@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 /// When tools are sent with `strict: true`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum StrictTools {
-    /// Exactly the tools whose schema meets the strict rules (`tqa_types::strict_compatible`).
+    /// Exactly the tools whose schema meets the strict rules (`tqa_types::strict_compatible`) and declares an argument:
+    /// held to a schema without any, a model may write blanks without an end (LLM-U-058).
     #[default]
     Auto,
     /// Every tool; an endpoint that enforces strict mode refuses an incompatible schema, visibly.
@@ -26,6 +27,20 @@ impl StrictTools {
             Some("on") => Some(Self::On),
             Some("off") => Some(Self::Off),
             Some(_) => None,
+        }
+    }
+
+    /// Whether a tool with this schema, as sent, goes out strict.
+    fn applies(self, parameters: &Value) -> bool {
+        match self {
+            Self::Auto => {
+                parameters["properties"]
+                    .as_object()
+                    .is_some_and(|declared| !declared.is_empty())
+                    && tqa_types::strict_compatible(parameters)
+            }
+            Self::On => true,
+            Self::Off => false,
         }
     }
 }
@@ -116,11 +131,7 @@ pub fn shape_specs(
                 SchemaKeywords::Full => tool.parameters.clone(),
                 SchemaKeywords::Basic => reduce_schema(&tool.parameters),
             };
-            let strict = match strict {
-                StrictTools::Auto => tqa_types::strict_compatible(&parameters),
-                StrictTools::On => true,
-                StrictTools::Off => false,
-            };
+            let strict = strict.applies(&parameters);
             crate::ToolSpec {
                 parameters,
                 strict,
@@ -161,11 +172,7 @@ pub(crate) fn shape_tool_list(strict: StrictTools, keywords: SchemaKeywords, too
         if keywords == SchemaKeywords::Basic {
             *parameters = reduce_schema(parameters);
         }
-        let strict_value = match strict {
-            StrictTools::Auto => tqa_types::strict_compatible(parameters),
-            StrictTools::On => true,
-            StrictTools::Off => false,
-        };
+        let strict_value = strict.applies(parameters);
         definition.insert("strict".into(), Value::Bool(strict_value));
     }
 }
