@@ -309,7 +309,7 @@ impl SandboxManager {
         slot: &Arc<Slot>,
     ) -> Result<(), GatewayError> {
         tracing::warn!(conversation_id = %id, "retiring a sandbox whose run did not stop over its quota");
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         self.retire(id, slot, super::Teardown::Quota).await?;
         self.state_notice(id, tqa_types::SandboxState::Failed)
     }

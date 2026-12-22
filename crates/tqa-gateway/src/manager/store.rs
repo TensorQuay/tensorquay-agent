@@ -192,12 +192,23 @@ impl SandboxManager {
                     .unfinished()))
     }
 
-    pub(super) async fn mark_closing(
+    pub(super) async fn mark_closing(&self, id: &ConversationId) -> Result<bool, GatewayError> {
+        self.close_when(id, Closing::Always).await
+    }
+
+    /// As [`Self::mark_closing`] for a sandbox idle past its idle time, unless it got work, or a reason to be kept,
+    /// since the pass looked.
+    pub(super) async fn mark_idle(
         &self,
         id: &ConversationId,
-        idle: Option<&super::idle::Idle>,
+        idle: &super::idle::Idle,
     ) -> Result<bool, GatewayError> {
-        self.close_when(id, idle, false).await
+        self.close_when(id, Closing::Idle(idle)).await
+    }
+
+    /// As [`Self::mark_closing`] for a sandbox picked to make room, unless it got a reason to be kept since.
+    pub(super) async fn mark_evicted(&self, id: &ConversationId) -> Result<bool, GatewayError> {
+        self.close_when(id, Closing::Evicted).await
     }
 
     /// As [`Self::mark_closing`] for an idle sandbox at its lifetime: it takes no new work, so what is queued waits for
@@ -208,16 +219,21 @@ impl SandboxManager {
         id: &ConversationId,
         idle: &super::idle::Idle,
     ) -> Result<bool, GatewayError> {
-        self.close_when(id, Some(idle), true).await
+        self.close_when(id, Closing::PastLifetime(idle)).await
     }
 
     async fn close_when(
         &self,
         id: &ConversationId,
-        idle: Option<&super::idle::Idle>,
-        queued_waits: bool,
+        closing: Closing<'_>,
     ) -> Result<bool, GatewayError> {
         let id = crate::conversations::uuid(id)?;
+        let idle = match closing {
+            Closing::Idle(idle) | Closing::PastLifetime(idle) => Some(idle),
+            Closing::Always | Closing::Evicted => None,
+        };
+        let queued_waits = matches!(closing, Closing::PastLifetime(_));
+        let unless_kept = matches!(closing, Closing::Idle(_) | Closing::Evicted);
         let action = idle.and_then(|idle| idle.action);
         let sequence = idle
             .map(|idle| crate::wire::db_sequence(idle.sequence))
@@ -225,10 +241,11 @@ impl SandboxManager {
         self.bounded(async {
             let mut tx=self.services.pool.begin().await?;
             // Match append's conversation lock before the admission lock. A new event or action
-            // invalidates this idle observation before retirement can close admission.
+            // invalidates this idle observation before retirement can close admission; so does a pin or a kept
+            // sign-in, which only the lifetime ends (GW-I-556, GW-I-557).
             sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id).fetch_one(&mut *tx).await?;
             crate::db::queue(&mut tx, crate::db::Queue::Key(74_271_012)).await?;
-            let row=sqlx::query!("UPDATE sandbox_instances SET phase='destroying',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (last_action_at=$2 AND $3=COALESCE((SELECT MAX(seq) FROM events WHERE conversation_id=$1),0) AND ($4 OR NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')))) RETURNING conversation_id",id,action,sequence,queued_waits).fetch_optional(&mut *tx).await?;
+            let row=sqlx::query!("UPDATE sandbox_instances SET phase='destroying',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (last_action_at=$2 AND $3=COALESCE((SELECT MAX(seq) FROM events WHERE conversation_id=$1),0) AND ($4 OR NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')))) AND NOT ($5 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id=$1 AND (c.pinned OR (c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities)))))) RETURNING conversation_id",id,action,sequence,queued_waits,unless_kept).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
             Ok(row.is_some())
         }).await
@@ -260,4 +277,17 @@ impl SandboxManager {
         self.nudge_admission();
         Ok(())
     }
+}
+
+/// Why a sandbox is closed, which says what still keeps it at that moment.
+#[derive(Clone, Copy)]
+enum Closing<'a> {
+    /// Nothing does.
+    Always,
+    /// Work since `Idle` was read, a pin, or a kept desktop sign-in.
+    Idle(&'a super::idle::Idle),
+    /// Work since `Idle` was read, but not what is queued: that waits for the replacement.
+    PastLifetime(&'a super::idle::Idle),
+    /// A pin, or a kept desktop sign-in.
+    Evicted,
 }

@@ -326,7 +326,7 @@ impl SandboxManager {
         tracing::warn!(conversation_id = %id, losses = recovery.losses,
             "sandbox stopped unexpectedly too often; not replacing it until the owner resumes");
         self.services.telemetry.sandbox_retired("repeated_loss");
-        self.mark_closing(id, None).await?;
+        self.mark_closing(id).await?;
         self.retire(id, slot, super::Teardown::RepeatedLoss).await?;
         self.services.events.control(
             id,
