@@ -129,8 +129,10 @@ async fn sbx_c_027_a_sandbox_off_its_network_counts_as_lost_and_its_neighbour_st
         // The lost one is still listed, and can be removed with everything it had.
         assert_eq!(fixture.backend.list().await?.len(), 2);
         fixture.backend.destroy(&cut).await?;
+        // By id: the engine's own time of its creation can stand in the next second of the one the create kept.
         let left = fixture.backend.list().await?;
-        assert_eq!(left, vec![neighbour.clone()]);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, neighbour.id);
         assert!(
             support::bounded(fixture.docker.inspect_network(&network, None))
                 .await
