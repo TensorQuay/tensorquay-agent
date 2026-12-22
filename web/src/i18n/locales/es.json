@@ -2252,6 +2252,8 @@
     "egress.deleteConfirm": "Eliminar regla",
     "egress.portsInvalid": "Introduce de 1 a 16 puertos distintos de 1 a 65535, separados por comas.",
     "egress.hostInvalid": "Introduce un nombre de host o dirección, como api.example.com o 10.0.0.5.",
+    "egress.addressCut": "Solo se conserva el sitio: una regla abarca todo el sitio, no una de sus páginas.",
+    "egress.addressPort": "El puerto {port} de la dirección se ha omitido: añádelo a los puertos si el sitio lo necesita.",
     "egress.fieldInvalid": "Revisa este campo.",
     "egress.conflict": "Alguien cambió esta regla desde que la abriste. Tus ediciones se conservan: guarda de nuevo para reemplazar su cambio con el tuyo.",
     "egress.full": "La lista de permitidos está llena ({limit} reglas). Elimina una regla para añadir otra.",

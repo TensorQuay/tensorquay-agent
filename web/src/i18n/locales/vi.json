@@ -2256,6 +2256,8 @@
     "egress.deleteConfirm": "Xóa quy tắc",
     "egress.portsInvalid": "Nhập từ 1 đến 16 cổng khác nhau từ 1 đến 65535, phân tách bằng dấu phẩy.",
     "egress.hostInvalid": "Nhập tên hoặc địa chỉ máy chủ, ví dụ api.example.com hoặc 10.0.0.5.",
+    "egress.addressCut": "Chỉ giữ lại trang web: một quy tắc áp dụng cho toàn bộ trang web, không chỉ một trang trong đó.",
+    "egress.addressPort": "Cổng {port} của địa chỉ bị bỏ qua: hãy thêm cổng này vào danh sách cổng nếu trang web cần.",
     "egress.fieldInvalid": "Kiểm tra trường này.",
     "egress.conflict": "Ai đó đã thay đổi quy tắc này kể từ khi bạn mở. Các chỉnh sửa của bạn được giữ lại: lưu lại để thay thế thay đổi của họ bằng của bạn.",
     "egress.full": "Danh sách cho phép đã đầy ({limit} quy tắc). Xóa một quy tắc để thêm quy tắc khác.",

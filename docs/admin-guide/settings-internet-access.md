@@ -21,7 +21,8 @@ page for one site (`/settings/internet-access?host=api.example.com`, with `&port
 **Add a site** with it filled in, or its rule if it has one. The rules are listed under **Allowed sites**; each row has
 **Edit**, and **Delete…** in its … menu, which asks first.
 
-- **Host:** a host name or an address, such as `api.example.com` or `10.0.0.5`.
+- **Host:** a host name or an address, such as `api.example.com` or `10.0.0.5`. A web address pasted here, such as
+  `https://www.example.com/docs`, becomes its host, `www.example.com`: a rule covers the whole site.
 - **Ports:** 1 to 16 different ports from 1 to 65535, separated by commas, such as `443, 8443`.
 - **Delete:** asks for confirmation. The next connection to that host from any environment is refused.
 

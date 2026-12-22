@@ -2263,6 +2263,8 @@
     "egress.deleteConfirm": "删除规则",
     "egress.portsInvalid": "请输入 1 到 16 个不同的端口（1 到 65535），用逗号分隔。",
     "egress.hostInvalid": "请输入主机名或地址，例如 api.example.com 或 10.0.0.5。",
+    "egress.addressCut": "仅保留网站：规则适用于整个网站，而不是其中的某个页面。",
+    "egress.addressPort": "地址中的端口 {port} 未保留：如果网站需要，请将其添加到端口中。",
     "egress.fieldInvalid": "请检查此字段。",
     "egress.conflict": "自你打开以来，有人修改了此规则。你的编辑已保留：再次保存将用你的更改替换对方的更改。",
     "egress.full": "允许列表已满（{limit} 条规则）。请删除一条规则后再添加。",

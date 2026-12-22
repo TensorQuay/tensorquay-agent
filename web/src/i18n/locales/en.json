@@ -2263,6 +2263,8 @@
     "egress.deleteConfirm": "Delete rule",
     "egress.portsInvalid": "Enter 1 to 16 different ports from 1 to 65535, separated by commas.",
     "egress.hostInvalid": "Enter a host name or address, like api.example.com or 10.0.0.5.",
+    "egress.addressCut": "Only the site is kept: a rule covers the whole site, not one page of it.",
+    "egress.addressPort": "The address's port {port} is left out: add it to the ports if the site needs it.",
     "egress.fieldInvalid": "Check this field.",
     "egress.conflict": "Someone changed this rule since you opened it. Your edits are kept: save again to replace their change with yours.",
     "egress.full": "The allow-list is full ({limit} rules). Delete a rule to add another.",

@@ -2247,6 +2247,8 @@
     "egress.deleteConfirm": "Supprimer la règle",
     "egress.portsInvalid": "Saisissez de 1 à 16 ports différents de 1 à 65535, séparés par des virgules.",
     "egress.hostInvalid": "Saisissez un nom d’hôte ou une adresse, comme api.example.com ou 10.0.0.5.",
+    "egress.addressCut": "Seul le site est conservé\u00a0: une règle couvre tout le site, pas une seule de ses pages.",
+    "egress.addressPort": "Le port {port} de l’adresse est laissé de côté\u00a0: ajoutez-le aux ports si le site en a besoin.",
     "egress.fieldInvalid": "Vérifiez ce champ.",
     "egress.conflict": "Cette règle a été modifiée par quelqu’un depuis que vous l’avez ouverte. Vos modifications sont conservées\u00a0: enregistrez à nouveau pour remplacer leur modification par la vôtre.",
     "egress.full": "La liste d’autorisation est pleine ({limit} règles). Supprimez une règle pour en ajouter une autre.",

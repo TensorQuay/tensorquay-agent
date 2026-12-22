@@ -2255,6 +2255,8 @@
     "egress.deleteConfirm": "Padam peraturan",
     "egress.portsInvalid": "Masukkan 1 hingga 16 port berbeza dari 1 hingga 65535, dipisahkan oleh koma.",
     "egress.hostInvalid": "Masukkan nama atau alamat hos, seperti api.example.com atau 10.0.0.5.",
+    "egress.addressCut": "Hanya laman disimpan: peraturan meliputi seluruh laman, bukan satu halamannya sahaja.",
+    "egress.addressPort": "Port {port} pada alamat itu ditinggalkan: tambahkannya pada port jika laman memerlukannya.",
     "egress.fieldInvalid": "Semak medan ini.",
     "egress.conflict": "Seseorang telah mengubah peraturan ini sejak anda membukanya. Suntingan anda dikekalkan: simpan sekali lagi untuk menggantikan perubahan mereka dengan anda.",
     "egress.full": "Senarai benah penuh ({limit} peraturan). Padam satu peraturan untuk menambah yang lain.",

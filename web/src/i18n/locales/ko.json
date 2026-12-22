@@ -2255,6 +2255,8 @@
     "egress.deleteConfirm": "규칙 삭제",
     "egress.portsInvalid": "1에서 65535 사이의 서로 다른 포트 1~16개를 쉼표로 구분하여 입력하세요.",
     "egress.hostInvalid": "api.example.com 또는 10.0.0.5와 같은 호스트 이름 또는 주소를 입력하세요.",
+    "egress.addressCut": "사이트만 남겼습니다. 규칙은 한 페이지가 아니라 사이트 전체에 적용됩니다.",
+    "egress.addressPort": "주소의 포트 {port}은(는) 제외되었습니다. 사이트에 필요하면 포트에 추가하세요.",
     "egress.fieldInvalid": "이 필드를 확인하세요.",
     "egress.conflict": "열어둔 동안 누군가가 이 규칙을 변경했습니다. 편집 내용이 유지됩니다: 다시 저장하면 변경 사항이 yours로 대체됩니다.",
     "egress.full": "허용 목록이 가득 찼습니다({limit}개 규칙). 다른 규칙을 추가하려면 규칙을 삭제하세요.",

@@ -13,6 +13,7 @@ import { FormRefusal } from "../ui/FormRefusal";
 import { Input } from "../ui/Input";
 
 import type { EgressApi, EgressRule } from "./admin/egress";
+import { siteOf } from "./egress-address";
 import { parsePorts, ruleFailure, ruleProblems } from "./egress-copy";
 import { isIpAddress } from "./host-keys/address";
 
@@ -35,21 +36,48 @@ type FormProps = {
   start?: { host: string; ports: string } | undefined;
 };
 
+/** What a web address given as the host lost: its path and the like, and a port the typed ports don't have. */
+type LeftOut = { cut: boolean; port: number | null };
+
+const FIRST_PORTS = "443";
+
 /** The typed host and ports and their save: the ports are checked first, then the gateway's problems; a conflict keeps the edits. */
 function useRuleSave({ item, api, onSaved, onStale, start }: FormProps) {
-  const [host, setHost] = useState(item?.host ?? start?.host ?? "");
+  const [host, setTyped] = useState(item?.host ?? start?.host ?? "");
+  const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
+  const setHost = (value: string) => {
+    setTyped(value);
+    setLeftOut(null);
+  };
   // A start's ports win over a rule's own: opened for a port the rule lacks, it is added (WEB-U-150). A new site starts
   // at 443, the port most sites need (WEB-U-421).
   const [ports, setPorts] = useState(
-    start?.ports ?? item?.ports.join(", ") ?? "443",
+    start?.ports ?? item?.ports.join(", ") ?? FIRST_PORTS,
   );
   const [internal, setInternal] = useState(item?.internal ?? false);
   const [version, setVersion] = useState(item?.version);
   const [problems, setProblems] = useState<Record<string, MessageKey>>({});
   const [failure, setFailure] = useState<MessageKey | null>(null);
   const [pending, setPending] = useState(false);
+  /** Puts the site of a whole web address in the fields, saying what is left out; false for any other text (WEB-U-710). */
+  function takeAddress(text: string): boolean {
+    const site = siteOf(text);
+    if (!site) return false;
+    const covered = parsePorts(ports)?.includes(site.port) ?? false;
+    const untouched = ports.trim() === FIRST_PORTS;
+    if (!covered && untouched) setPorts(String(site.port));
+    setTyped(site.host);
+    setLeftOut({
+      cut: site.cut,
+      port: covered || untouched ? null : site.port,
+    });
+    setProblems({});
+    return true;
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // A typed address becomes its host first, and is seen before it is saved: the next Save saves it.
+    if (takeAddress(host)) return;
     const parsed = parsePorts(ports);
     setFailure(null);
     setProblems(parsed ? {} : { ports: "egress.portsInvalid" });
@@ -77,6 +105,8 @@ function useRuleSave({ item, api, onSaved, onStale, start }: FormProps) {
   return {
     host,
     setHost,
+    takeAddress,
+    leftOut,
     ports,
     setPorts,
     internal,
@@ -95,6 +125,8 @@ export function RuleForm(props: FormProps) {
   const {
     host,
     setHost,
+    takeAddress,
+    leftOut,
     ports,
     setPorts,
     internal,
@@ -104,6 +136,10 @@ export function RuleForm(props: FormProps) {
     pending,
     submit,
   } = useRuleSave(props);
+  const lost = [
+    leftOut?.cut ? t("egress.addressCut") : null,
+    leftOut?.port ? t("egress.addressPort", { port: leftOut.port }) : null,
+  ].filter((line) => line !== null);
   const internalAllowed = canBeInternal(host);
   const problem = (field: string) =>
     problems[field] ? { error: t(problems[field]) } : {};
@@ -127,10 +163,19 @@ export function RuleForm(props: FormProps) {
             label={t("egress.host")}
             value={host}
             onChange={(event) => setHost(event.target.value)}
+            onPaste={(event) => {
+              if (takeAddress(event.clipboardData.getData("text")))
+                event.preventDefault();
+            }}
             autoComplete="off"
             spellCheck={false}
             {...problem("host")}
           />
+        )}
+        {lost.length > 0 && (
+          <p className="type-small muted" role="status">
+            {lost.join(" ")}
+          </p>
         )}
         <Input
           label={t("egress.ports")}
