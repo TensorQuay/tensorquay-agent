@@ -706,6 +706,27 @@ async fn rt_i_088_a_new_session_agrees_the_version_again() -> TestResult {
     Ok(())
 }
 
+/// The usual answers, `initialize`'s naming `version` as it is, whatever it is.
+fn answering(version: serde_json::Value) -> Script {
+    let answers = handshake_then(|seen, _| {
+        let id = seen.body["id"].clone();
+        json_answer(
+            200,
+            &json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"found"}]}}),
+        )
+    });
+    Arc::new(move |seen: &Seen, index| {
+        let mut answer = answers(seen, index);
+        if seen.body["method"] == "initialize" {
+            let id = seen.body["id"].clone();
+            answer.body = json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":version}})
+                .to_string()
+                .into_bytes();
+        }
+        answer
+    })
+}
+
 // TEST: RT-I-088
 #[tokio::test]
 async fn rt_i_088_a_version_that_is_no_version_is_never_repeated() -> TestResult {
@@ -715,25 +736,7 @@ async fn rt_i_088_a_version_that_is_no_version_is_never_repeated() -> TestResult
         json!("2025 06\r\nx: y"),
         json!("1".repeat(65)),
     ] {
-        let answers = handshake_then(|seen, _| {
-            let id = seen.body["id"].clone();
-            json_answer(
-                200,
-                &json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"found"}]}}),
-            )
-        });
-        let said = answered.clone();
-        let (origin, seen) = proxy(Arc::new(move |request: &Seen, index| {
-            let mut answer = answers(request, index);
-            if request.body["method"] == "initialize" {
-                let id = request.body["id"].clone();
-                answer.body = json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":said}})
-                    .to_string()
-                    .into_bytes();
-            }
-            answer
-        }))
-        .await?;
+        let (origin, seen) = proxy(answering(answered.clone())).await?;
         let server = GatewayServer::connect(
             &origin,
             "tracker",

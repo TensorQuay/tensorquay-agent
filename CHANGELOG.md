@@ -7,6 +7,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
+  2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
+  2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's
+  tools, and nothing on the page said why. Now the server's answer decides the version for the rest of the session.
+
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
   it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
   WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
