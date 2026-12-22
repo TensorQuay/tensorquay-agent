@@ -81,6 +81,21 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   "protocol" and none of the provider's words. Each new message sends the same conversation, so it was refused again.
   The page now shows what the provider said, and advises another model.
 
+- **A malformed PDF no longer ends the sandbox's runtime (PDF-U-003, TOOL-U-171, CORE-U-100, WEB-E2E-225).** Reading
+  such a file, or drawing its pages for a model that reads pictures, could end the runtime's process, and with it every
+  task in that sandbox. The agent now gets the file's text or hears that it is damaged, and the task goes on. The PDF
+  engine stays at oxidize-pdf 5.7.0, with an upstream fix not yet in a release, pinned by commit.
+
+- **What you change while a task's link is down counts from its next run (RT-I-085, RT-I-086).** When you switched off
+  **Keep the sign-in for this task** in the seconds the gateway was restarting, the Desktop stayed signed in; a changed
+  route's fallback routes, or a renewed certificate authority, didn't reach the task either. The sign-in now ends as
+  soon as the link is back, or with the run that is going, and the next run has the rest.
+
+- **The installer works behind an HTTP proxy (INST-U-011).** With `http_proxy` set and 127.0.0.1 not in `no_proxy`,
+  the installer's own checks of the new gateway on this computer went to the proxy, and it stopped after three
+  minutes saying that the gateway didn't answer, though it ran. Now the installer always talks to the gateway
+  directly, and never follows a redirect away from it.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.

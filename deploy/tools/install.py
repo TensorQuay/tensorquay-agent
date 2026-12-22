@@ -238,7 +238,7 @@ class HostSystem:
 
     def __init__(self, repository):
         self.repository = repository
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        self.opener = shell.local_opener()
 
     def run(self, args, *, env=None, capture=False, timeout=None):
         try:

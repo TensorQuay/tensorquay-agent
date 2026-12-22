@@ -342,11 +342,15 @@ impl Supervisor {
         if let Some(current) = &mut self.session {
             current.compare_frozen(&session)?;
             self.services.journal.register(watermark).await?;
-            current.route = session.route;
-            current.mcp = session.mcp;
-            current.network = session.network;
-            current.watchers = session.watchers;
-            self.watching.watchers.allow(session.watchers);
+            let watchers = session.watchers;
+            let released = current.registered_again(session);
+            self.watching.watchers.allow(watchers);
+            // The sign-in switch turned off while the link was down: the gateway couldn't say it then, so the redial
+            // does, and it is acted on as `screen.keep_sign_in` is (RT-I-085). Only the change: a switch off before and
+            // after leaves the browser alone, as a sign-in may be under way in a Take over.
+            if released {
+                self.screen_keep_sign_in(false).await;
+            }
             return Ok(());
         }
         if session.protocol != 1 {

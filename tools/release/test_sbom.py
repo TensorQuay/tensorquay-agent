@@ -189,6 +189,30 @@ class CargoPackages(unittest.TestCase):
         metadata["packages"][1]["license"] = "Apache-2.0 / MIT"
         self.assertEqual(sources.cargo_packages(metadata, tree, lock)[0].license, "Apache-2.0 OR MIT")
 
+    def test_a_crate_from_git_is_its_commit_not_a_registry_release(self):
+        metadata, _, lock = cargo_fixture()
+        commit = "7a5df3d451da99c33f5138e036bde00013f3d9c5"
+        source = "git+https://github.com/example/fork?rev={0}#{0}".format(commit)
+        metadata["packages"].append({"name": "forked", "version": "5.7.0", "license": "MIT", "source": source,
+                                     "id": "forked"})
+        lock += '\n[[package]]\nname = "forked"\nversion = "5.7.0"\nsource = "{}"\n'.format(source)
+        forked = sources.cargo_packages(metadata, "forked v5.7.0\n", lock)[0]
+        self.assertEqual(forked.download_location, "git+https://github.com/example/fork@" + commit)
+        self.assertEqual((forked.sha256, forked.license), ("", "MIT"))
+        self.assertEqual(forked.source_info, "built from a git commit, not a registry release")
+        self.assertEqual(forked.purl, "pkg:cargo/forked@5.7.0?vcs_url=git%2Bhttps%3A%2F%2Fgithub.com%2Fexample"
+                                      "%2Ffork%40" + commit)
+        # A branch with no commit is no exact source.
+        metadata["packages"][-1]["source"] = "git+https://github.com/example/fork?branch=main"
+        with self.assertRaisesRegex(ValueError, "without a full commit"):
+            sources.cargo_packages(metadata, "forked v5.7.0\n", lock)
+
+    def test_a_crate_from_another_registry_is_an_error(self):
+        metadata, tree, lock = cargo_fixture()
+        metadata["packages"][1]["source"] = "registry+https://example.org/index"
+        with self.assertRaisesRegex(ValueError, "neither crates.io nor git"):
+            sources.cargo_packages(metadata, tree, lock)
+
     def test_a_crate_outside_the_metadata_is_an_error(self):
         metadata, _, lock = cargo_fixture()
         with self.assertRaisesRegex(ValueError, "unknown-crate"):

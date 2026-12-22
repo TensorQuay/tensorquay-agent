@@ -1,11 +1,13 @@
 """What the installer (install.py) and the integration harness (deploy/tests/compose.py) print about a command that
 failed: its name and its last stderr lines, with the installation's secrets removed. One copy, imported by both.
 Also the installer's two refusals, Refused and StepFailed: here, so install.py run as __main__ and imported again by
-microvms.py raises and catches the same classes; and run_pull, the one retry an image pull gets."""
+microvms.py raises and catches the same classes; run_pull, the one retry an image pull gets; and local_opener, the
+installer's own calls to its gateway."""
 import re
 import shlex
 import subprocess
 import sys
+import urllib.request
 
 STDERR_TAIL_LINES = 40
 # The generated database password and bootstrap token, and the harness's stack password.
@@ -86,3 +88,17 @@ def run_pull(system, io, args, **options):
     io.say("The image registry didn't answer in time; trying once more in {} s…".format(PULL_RETRY_SECONDS))
     system.sleep(PULL_RETRY_SECONDS)
     return system.run(args, **options)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is never followed: the installer only talks to its own gateway."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def local_opener():
+    """Straight to the gateway on this computer (INST-U-011): no proxy from the environment, and a redirect comes back as
+    its own status. Keeps its cookies."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
+                                       urllib.request.HTTPCookieProcessor())

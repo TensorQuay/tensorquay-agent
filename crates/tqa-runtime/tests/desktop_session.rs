@@ -432,3 +432,164 @@ fn kept_reset(frame: &tqa_types::ServerFrame) -> bool {
 fn clean_reset(frame: &tqa_types::ServerFrame) -> bool {
     matches!(frame, tqa_types::ServerFrame::ScreenReset { ok: true, .. })
 }
+
+/// The desktop session with the task's switch at `on`.
+fn kept(on: bool) -> Result<ClientFrame, Box<dyn std::error::Error>> {
+    let mut session = serde_json::to_value(desktop_session()?)?;
+    session["keep_sign_in"] = json!(on);
+    Ok(ClientFrame::parse(&serde_json::to_vec(&session)?)?)
+}
+
+/// The link drops and the runtime dials again after its first wait (RT-I-014's way): its next registration.
+async fn redialled(f: &Fixture, registrations: usize) -> TestResult {
+    f.gateway.disconnect();
+    let delay = std::time::Duration::from_millis(125);
+    wait_for(|| f.sleeper.pending_durations().contains(&delay)).await?;
+    f.clock.advance(delay)?;
+    f.gateway.wait_for_registrations(registrations).await?;
+    Ok(())
+}
+
+/// A fixture with the browser's profile in a directory of its own; the browser's starts counted.
+struct Browser {
+    _directory: tempfile::TempDir,
+    profile: std::path::PathBuf,
+    cookies: std::path::PathBuf,
+}
+
+fn browser() -> Result<(Browser, tqa_runtime::testing::TestingHooks), Box<dyn std::error::Error>> {
+    let directory = tempfile::tempdir()?;
+    let profile = directory.path().join("profile");
+    let cookies = profile.join("Default").join("Cookies");
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.browser_profile.lock().map_err(|_| "lock")? = Some(profile.clone());
+    Ok((
+        Browser {
+            _directory: directory,
+            profile,
+            cookies,
+        },
+        testing,
+    ))
+}
+
+// TEST: RT-I-085
+/// The switch turned off while the link was down, with no run going: the gateway couldn't tell the runtime, and the
+/// redial's session says it. The runtime acts on the change as on `screen.keep_sign_in`: the profile emptied at once
+/// and the browser started again blank, said as a clean reset; the next run's end keeps, as every run's end does.
+#[tokio::test]
+async fn rt_i_085_the_switch_turned_off_while_the_link_was_down_empties_at_the_redial() -> TestResult
+{
+    let f = Fixture::new(vec![answer()]).await?;
+    f.gateway.set_session(kept(true)?)?;
+    f.gateway.set_bound(true);
+    let (b, testing) = browser()?;
+    let reopened = testing.browser_reopened.clone();
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    signed_in_by_hand(&reopened, 1, &b.profile, &b.cookies).await?;
+    f.gateway.set_session(kept(false)?)?;
+    redialled(&f, 2).await?;
+    blank(&reopened, 2, &b.profile).await?;
+    frames_counted(&f, 1, |frame| clean_reset(frame) && !kept_reset(frame)).await?;
+    // Released once: a sign-in after it lasts through the next run's end.
+    signed_in_by_hand(&reopened, 2, &b.profile, &b.cookies).await?;
+    f.gateway.send(user()).await?;
+    f.wait_event("run.completed").await?;
+    // No run came before the redial, so this is the first kept reset.
+    frames_counted(&f, 1, kept_reset).await?;
+    assert!(
+        b.cookies.is_file(),
+        "the run after the release kept the sign-in"
+    );
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    Ok(())
+}
+
+// TEST: RT-I-085
+/// The switch turned off while the link was down, during a run that began before the drop: that run's end empties the
+/// profile, once, as when `screen.keep_sign_in` comes during a run; the next run's end keeps.
+#[tokio::test]
+async fn rt_i_085_turned_off_while_the_link_was_down_during_a_run_empties_at_that_runs_end()
+-> TestResult {
+    let waits = Script::new(vec![Scripted::ToolCall {
+        name: "shell".into(),
+        arguments_json: json!({ "command": "sleep 2" }).to_string(),
+        split_into: 1,
+    }]);
+    let f = Fixture::new(vec![waits, answer(), answer()]).await?;
+    f.gateway.set_session(kept(true)?)?;
+    f.gateway.set_bound(true);
+    let (b, testing) = browser()?;
+    let reopened = testing.browser_reopened.clone();
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    signed_in_by_hand(&reopened, 1, &b.profile, &b.cookies).await?;
+    f.gateway.send(user()).await?;
+    frames_counted(&f, 1, |frame| is_event(frame, "run.started")).await?;
+    f.gateway.set_session(kept(false)?)?;
+    redialled(&f, 2).await?;
+    assert!(
+        b.cookies.is_file(),
+        "nothing is emptied while the run goes on"
+    );
+    f.wait_event("run.completed").await?;
+    blank(&reopened, 2, &b.profile).await?;
+    frames_counted(&f, 1, |frame| clean_reset(frame) && !kept_reset(frame)).await?;
+    signed_in_by_hand(&reopened, 2, &b.profile, &b.cookies).await?;
+    f.gateway.send(user()).await?;
+    frames_counted(&f, 2, |frame| is_event(frame, "run.completed")).await?;
+    frames_counted(&f, 2, kept_reset).await?;
+    assert!(
+        b.cookies.is_file(),
+        "released once: the run after it kept the sign-in"
+    );
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    Ok(())
+}
+
+// TEST: RT-I-085
+/// The guard: the switch off before the drop and after it, and the person signing in during a Take over when the link
+/// comes back. The redial changes nothing, so nothing is emptied: a redial never takes a sign-in the person is making.
+#[tokio::test]
+async fn rt_i_085_a_redial_with_the_switch_off_before_and_after_leaves_a_take_over_alone()
+-> TestResult {
+    let f = Fixture::new(vec![answer()]).await?;
+    f.gateway.set_session(kept(false)?)?;
+    f.gateway.set_bound(true);
+    let (b, testing) = browser()?;
+    let reopened = testing.browser_reopened.clone();
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    // The session's start emptied the profile once (a clean reset); the person then signs in by hand.
+    signed_in_by_hand(&reopened, 1, &b.profile, &b.cookies).await?;
+    frames_counted(&f, 1, |frame| clean_reset(frame) && !kept_reset(frame)).await?;
+    redialled(&f, 2).await?;
+    // A run after the redial, so the registration was surely handled: its end keeps, as every run's end does.
+    f.gateway.send(user()).await?;
+    f.wait_event("run.completed").await?;
+    frames_counted(&f, 1, kept_reset).await?;
+    assert!(
+        b.cookies.is_file(),
+        "the sign-in made during the Take over is still there"
+    );
+    assert_eq!(
+        reopened.load(Ordering::SeqCst),
+        2,
+        "the browser only checked at the run's end, never emptied"
+    );
+    assert_eq!(
+        f.gateway
+            .frames()
+            .iter()
+            .filter(|frame| clean_reset(frame) && !kept_reset(frame))
+            .count(),
+        1,
+        "no clean reset beyond the session's start"
+    );
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    Ok(())
+}

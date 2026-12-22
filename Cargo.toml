@@ -22,6 +22,12 @@ license = "Apache-2.0"
 rust-version = "1.97"
 publish = false
 
+# oxidize-pdf 5.7.0 with a parser fix not yet in an upstream release: a long run of bytes the lexer skips is read in a
+# loop, not one call deep per byte. The branch is the 5.7.0 tag plus upstream's own two commits for it; tqa-pdf keeps
+# "=5.7.0", and this goes when a crates.io release has the fix.
+[patch.crates-io]
+oxidize-pdf = { git = "https://github.com/TensorQuay-Dev/oxidizePdf", rev = "7a5df3d451da99c33f5138e036bde00013f3d9c5" }
+
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "forbid"

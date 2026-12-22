@@ -9,6 +9,9 @@
     {"when": "Read the attached files that can't be read", "events": [{"type": "tool_call", "name": "read_file", "arguments": {"path": "uploads/locked.pdf", "start_line": null, "end_line": null, "cursor": null}, "split_into": 2}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
     {"when": "Read the attached files that can't be read", "events": [{"type": "tool_call", "name": "read_file", "arguments": {"path": "uploads/broken.pdf", "start_line": null, "end_line": null, "cursor": null}, "split_into": 2}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
     {"when": "Read the attached files that can't be read", "events": [{"type": "tool_call", "name": "read_file", "arguments": {"path": "uploads/nested.pdf", "start_line": null, "end_line": null, "cursor": null}, "split_into": 2}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
-    {"when": "Read the attached files that can't be read", "events": [{"type": "text", "text": "None of the three files could be read; each said why."}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}}
+    {"when": "Read the attached files that can't be read", "events": [{"type": "text", "text": "None of the three files could be read; each said why."}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
+    {"when": "Read the attached file with a long run", "events": [{"type": "tool_call", "name": "read_file", "arguments": {"path": "uploads/long-run.pdf", "start_line": null, "end_line": null, "cursor": null}, "split_into": 2}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
+    {"when": "Read the attached file with a long run", "events": [{"type": "text", "text": "I read the file."}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}},
+    {"when": "Read the attached file with a long run", "events": [{"type": "text", "text": "Still here; the file was read."}], "usage": {"prompt_tokens": 20, "completion_tokens": 20}}
   ]
 }
