@@ -22,7 +22,7 @@ const later = (days) => new Date(Date.now() + days * DAY_MS).toISOString();
 export const UPLOAD_LIMITS = {
   upload_bytes: 25 * 1024 * 1024,
   uploads_bytes: 1024 * 1024 * 1024,
-  preview_html_bytes: 2 * 1024 * 1024,
+  preview_html_bytes: 20 * 1024 * 1024,
   preview_pdf_bytes: 20 * 1024 * 1024,
   preview_sheet_bytes: 10 * 1024 * 1024,
   // The install's sandbox lifetime, the end of a kept desktop sign-in (ADR-0039 section 6, amended for 18.0).

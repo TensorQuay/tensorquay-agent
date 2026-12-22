@@ -33,7 +33,7 @@ import "./changes-catalogue";
 const PREVIEW_BYTES = 512 * 1024;
 /** The gateway's default preview limits, until sign-in's own arrive (the gateway enforces them either way). */
 const PREVIEW_LIMITS = {
-  preview_html_bytes: 2 * 1024 * 1024,
+  preview_html_bytes: 20 * 1024 * 1024,
   preview_pdf_bytes: 20 * 1024 * 1024,
   preview_sheet_bytes: 10 * 1024 * 1024,
 };

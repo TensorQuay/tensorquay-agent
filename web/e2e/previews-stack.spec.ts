@@ -180,7 +180,7 @@ test("WEB-E2E-032 the agent's page, PDFs and spreadsheets in the Files panel", a
   await step("a page over the limit is only downloaded");
   const big = await open(panel, "big.html");
   await expect(
-    big.getByText(/^This page is too large to preview \(3 MB of 2 MB\)/),
+    big.getByText(/^This page is too large to preview \(21 MB of 20 MB\)/),
   ).toBeVisible();
   await expect(big.getByTitle(/^Preview of/)).toHaveCount(0);
 

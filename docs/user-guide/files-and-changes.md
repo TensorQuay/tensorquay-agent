@@ -40,7 +40,7 @@ preview it as what it is:
   shown the pages it just read; you don't need to convert a PDF first.
 - A Markdown document shows formatted; **Show the source** shows its text, and the panel remembers your choice.
 - A CSV or TSV file shows as a table of its first 200 rows, with how many there are; **Show as text** shows it as text.
-- A web page (HTML, up to 2 MB) shows as the page, with the style sheets, scripts, pictures and fonts beside it in
+- A web page (HTML, up to 20 MB) shows as the page, with the style sheets, scripts, pictures and fonts beside it in
   its folder (see [A web page with its folder](#a-web-page-with-its-folder)). Its scripts run in a sandbox, as the
   line above it says. **Reload** starts the page again. **Expand** opens a web page, a PDF or a spreadsheet wide, over
   the task; Escape closes it.

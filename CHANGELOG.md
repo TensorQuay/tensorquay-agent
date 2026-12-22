@@ -61,6 +61,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
+  built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
+  set `preview_html_bytes` itself keeps its number.
+
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
   WEB-U-721).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
   simply lacked its tools and nobody said why. It could look for another way in, or keep its own file instead. It is now
