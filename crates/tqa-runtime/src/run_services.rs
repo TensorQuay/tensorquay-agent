@@ -77,9 +77,10 @@ impl Services {
         {
             return Ok(RunOutcome::Idle);
         }
-        let (workspace, prompt, mut tools) = self.prepare(&input).await?;
+        let (workspace, mut prompt, mut tools) = self.prepare(&input).await?;
         let mut history = std::mem::take(&mut input.history);
-        self.prepare_mcp(&input, &mut tools, &mut history).await?;
+        let out = self.prepare_mcp(&input, &mut tools, &mut history).await?;
+        prompt.system.push_str(&out);
         input.history = history;
         self.prepare_channels(&input, &mut tools).await?;
         self.prepare_teams(&input, &mut tools).await?;
@@ -174,16 +175,18 @@ impl Services {
     /// The session's MCP servers, ready for this run, and their `mcp.server` events journaled. Each event is also added
     /// to `history`, the run's view of the journal, as the workspace's events are: the run's first event follows them, and
     /// a view that ended before them would see a gap and stop the run (a connector failure before 17.0, RT-I-043).
+    /// Gives what the prompt says of the connectors that are out (RT-I-094).
     async fn prepare_mcp(
         &self,
         input: &Invocation,
         tools: &mut ToolRegistry,
         history: &mut Vec<ServerFrame>,
-    ) -> Result<(), RuntimeError> {
-        let events = {
+    ) -> Result<String, RuntimeError> {
+        let (events, out) = {
             let mut mcp = self.mcp.lock().await;
             mcp.configure(&input.session.mcp).await;
-            mcp.prepare_run(tools, &self.config.workspace).await
+            let events = mcp.prepare_run(tools, &self.config.workspace).await;
+            (events, tqa_prompt::connectors_out(mcp.out()))
         };
         for event in events {
             let seq = self
@@ -198,7 +201,7 @@ impl Services {
                 event,
             });
         }
-        Ok(())
+        Ok(out)
     }
     /// The channel tools, when the conversation belongs to a channel at this run's start (ADR-0014; asked at every run
     /// start, since membership changes between runs) and the profile's allow-list lets them in. The question is bounded:

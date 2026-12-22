@@ -121,6 +121,10 @@ enabled_by_default = false
 - Everything your server returns reaches the model marked as untrusted content, so a tool's text can inform the agent
   but cannot pose as its instructions.
 
+- When your connector can't be used as a run starts, because the person has added no key, your server refused it or is
+  out of reach, the agent is told so with the reason, and works without its tools. It is tried again with the person's
+  next message, so a key added meanwhile counts in the same task.
+
 ## Limits on use
 
 The gateway counts every message it forwards against the person's limit, `calls_per_minute` under `[mcp]` in

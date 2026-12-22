@@ -155,3 +155,35 @@ async fn rt_i_043_an_mcp_sessions_first_run_from_a_stored_message_and_its_resume
     stop(shutdown, task).await?;
     resumed
 }
+
+// TEST: RT-I-094
+/// GW-I-484: a run whose connector is out tells the agent so, by name and reason, and writes it once; the run itself goes
+/// on. The fake gateway has no such connector.
+#[tokio::test]
+async fn rt_i_094_the_agent_is_told_which_connector_it_cannot_use() -> TestResult {
+    let f = Fixture::in_memory(vec![answer(), answer()]).await?;
+    let mut value = serde_json::to_value(session()?)?;
+    value["mcp"] =
+        json!([{"name": "ledger", "transport": {"kind": "gateway", "connector": "ledger"}}]);
+    f.gateway
+        .set_session(ClientFrame::parse(&serde_json::to_vec(&value)?)?)?;
+    f.gateway.set_bound(true);
+    let (shutdown, task) = f.launch()?;
+    f.gateway.wait_for_registrations(1).await?;
+    f.gateway.send(user()).await?;
+    f.wait_event("run.completed").await?;
+    stop(shutdown, task).await?;
+    let states = server_states(&stored_events(&f));
+    assert_eq!(states.len(), 1, "{states:?}");
+    assert_eq!(
+        (states[0].0.as_str(), states[0].1),
+        ("ledger", McpServerState::Disabled)
+    );
+    let request = f.gateway.model_requests().remove(0).body;
+    let system = request["messages"][0]["content"].to_string();
+    assert!(
+        system.contains("Connectors that can't be used in this run: ledger ("),
+        "{system}"
+    );
+    Ok(())
+}

@@ -201,6 +201,20 @@ Two facts shape the design:
   - SEC-040 (a server's text is marked and can't close its marker);
   - TOOL-I-018 and SEC-013 on the stack, and WEB-E2E-010's connector half.
 
+## Amendment: a connector that can't be used is said, and tried again (22 Dec 2026)
+
+A connector that couldn't be used at a session's first run, because its person had added no key, the remote refused
+theirs, or it was out of reach, was left out of that session without a word to the agent or the person, and for good: a
+key added later didn't count until a new sandbox (GW-I-484). In a joint test an agent without the tool asked another
+task, guessed two hundred calls at the service's address, and kept books of its own in a file. Now:
+
+- The runtime keeps the gateway's own code for the refusal and writes it in the `mcp.server` event (RT-I-091).
+- It asks each connector no contact is open with again at every run's start, side by side, so several that hang cost a
+  run one handshake's limit (RT-I-092, RT-I-093). The event is written only when the reason changes. A stdio server
+  that fails is disabled for the session as before (ADR-0011 decision 3).
+- The run's prompt ends with the connectors that are out, each with its reason and who can change it, and says not to
+  look for another way or make a stand-in (PROMPT-U-034, RT-I-094).
+
 ## Alternatives
 
 - **Give the sandbox a scoped credential.** Rejected: SEC-013, and no secrets in the sandbox.
