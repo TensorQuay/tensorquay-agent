@@ -27,6 +27,10 @@ pub struct Backend {
     /// While set, `create` finds the per-sandbox network pool exhausted.
     pub pool_exhausted: AtomicBool,
     pub fail_address: AtomicBool,
+    /// Sandboxes, by id, that run without an address: they are listed, and count as lost (SBX-C-027).
+    pub without_address: Mutex<std::collections::HashSet<String>>,
+    /// While set, asking for an address gets no answer from the engine.
+    pub address_timeout: AtomicBool,
     pub background_pids: AtomicUsize,
     /// When set, the runtime "exits" with this code before registering.
     pub runtime_exit: std::sync::Mutex<Option<i32>>,
@@ -60,6 +64,8 @@ impl Backend {
             fail_create: AtomicBool::new(false),
             pool_exhausted: AtomicBool::new(false),
             fail_address: AtomicBool::new(false),
+            without_address: Mutex::new(std::collections::HashSet::new()),
+            address_timeout: AtomicBool::new(false),
             background_pids: AtomicUsize::new(0),
             runtime_exit: std::sync::Mutex::new(None),
             host_deaths: AtomicUsize::new(0),
@@ -223,6 +229,16 @@ impl SandboxBackend for Backend {
     }
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError> {
         if self.fail_address.load(Ordering::SeqCst) {
+            return Err(SandboxError::NotFound);
+        }
+        if self.address_timeout.load(Ordering::SeqCst) {
+            return Err(SandboxError::Timeout);
+        }
+        let cut = self
+            .without_address
+            .lock()
+            .is_ok_and(|cut| cut.contains(&handle.id));
+        if cut {
             return Err(SandboxError::NotFound);
         }
         self.inner.address(handle).await
