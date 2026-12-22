@@ -514,7 +514,8 @@ describe("WEB-U-617 Stop while a task's history loads", () => {
 // in its kept form while the message is sent, not the page.
 describe("WEB-U-590 a Retry that goes hands the focus to the box", () => {
   it("gives the box the focus while the retry is sent", async () => {
-    // The page asks once more by itself (WEB-U-625): both are lost, so the message offers its Retry.
+    // The page asks once more by itself after a lost answer (WEB-U-625): the message is offered again (Retry message)
+    // only when that repeat is lost too.
     fetch
       .mockRejectedValueOnce(new Error("Lost response"))
       .mockRejectedValueOnce(new Error("Lost response"));

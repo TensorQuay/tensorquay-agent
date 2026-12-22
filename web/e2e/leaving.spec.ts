@@ -21,7 +21,7 @@ const ways: Record<string, (page: Page, other: string) => Promise<unknown>> = {
 // does, drops what its sender has left.
 test.describe("WEB-E2E-186 what was asked for goes on when its person leaves", () => {
   for (const [way, leave] of Object.entries(ways))
-    test(`a message, Stop and Send now, left by ${way}`, async ({
+    test(`a message, Stop and Stop and send now, left by ${way}`, async ({
       page,
       context,
     }) => {
@@ -30,7 +30,7 @@ test.describe("WEB-E2E-186 what was asked for goes on when its person leaves", (
       const other = await createConversation(page);
       const server = await busyServer();
       try {
-        for (const press of ["message", "Stop", "Send now"]) {
+        for (const press of ["message", "Stop", "Stop and send now"]) {
           const url = await createConversation(page);
           const tab = await context.newPage();
           await tab.goto(server.origin + url);
@@ -43,7 +43,7 @@ test.describe("WEB-E2E-186 what was asked for goes on when its person leaves", (
             ).toBeVisible();
             await expect(tab.getByText("Working…").first()).toBeVisible();
           }
-          if (press === "Send now") {
+          if (press === "Stop and send now") {
             await box(tab).fill(TEXT);
             await box(tab).press("Enter");
           }

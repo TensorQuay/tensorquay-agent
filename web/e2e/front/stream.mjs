@@ -207,11 +207,16 @@ export function beginNext(conversation, ...run) {
   setTimeout(() => beginNext(conversation, ...run), 20);
 }
 
-/** A run that completed sends every held message as one turn; a failed or stopped one drops them. */
+/**
+ * A run that completed sends every held message as one turn; a failed or stopped one drops them, but for one stopped by
+ * Send now (GW-I-406), which sends them as a completed one does.
+ */
 function releaseHeld(conversation, ended) {
+  const sentNow = ended === "run.cancelled" && conversation.sendingNow;
+  conversation.sendingNow = false;
   const waiting = (conversation.held ?? []).filter((m) => m.state === "held");
   if (!waiting.length) return;
-  if (ended !== "run.completed") {
+  if (ended !== "run.completed" && !sentNow) {
     for (const m of waiting)
       Object.assign(m, {
         state: "dropped",

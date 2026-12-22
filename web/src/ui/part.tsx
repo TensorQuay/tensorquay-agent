@@ -32,6 +32,14 @@ export function part<Props extends object>(
   };
 }
 
+/**
+ * A part drawn some other way whose code failed to load (waiting-part.tsx): `again` lets it ask anew, and is called with
+ * the others' when the boundary shows the failure.
+ */
+export function failedToLoad(again: () => void) {
+  failed.add(again);
+}
+
 /** Forgets the failed loads, so each part is asked for again when it is next drawn (PanelBoundary). */
 export function forgetFailedParts() {
   for (const again of failed) again();

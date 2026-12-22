@@ -429,10 +429,13 @@ test("WEB-E2E-072 Take over and Hand back: control, Expand, the keyboard, a relo
   const input = page.getByLabel("Message", { exact: true });
   await input.fill("I signed in; carry on.");
   await input.press("Enter");
+  // The waiting block says once that it goes at the hand-back (design note waiting-messages, 18.6.0).
+  const block = page.getByRole("region", { name: "Waiting to send" });
+  await expect(block).toContainText(
+    "goes as one message when you hand back the desktop",
+  );
   await expect(
-    page.getByText(
-      "Sends when you hand back the desktop: I signed in; carry on.",
-    ),
+    block.getByRole("listitem").filter({ hasText: "I signed in; carry on." }),
   ).toBeVisible();
   await panel(page).getByRole("button", { name: "Hand back" }).click();
   await expect(page.getByText("Carried on after the hand-back.")).toBeVisible({

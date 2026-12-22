@@ -39,6 +39,9 @@ async function task(page: Page, baseURL: string, title: string) {
 }
 const waiting = (page: Page) =>
   page.getByRole("list", { name: "Messages waiting for the agent" });
+// A message not sent stands on its own line under the waiting block (design note waiting-messages, 18.6.0).
+const notSent = (page: Page) =>
+  page.getByRole("list", { name: "Other turns for the agent" });
 
 const results: Record<string, unknown> = {};
 test.afterAll(async () => {
@@ -48,7 +51,7 @@ test.afterAll(async () => {
     });
 });
 
-test("WEB-U-079 on the real stack: Stop ends a run, a message sent meanwhile waits, is cancelled or dropped", async ({
+test("WEB-U-079 on the real stack: Stop ends a run, a message sent meanwhile waits, is removed or dropped", async ({
   page,
   baseURL,
 }) => {
@@ -64,13 +67,17 @@ test("WEB-U-079 on the real stack: Stop ends a run, a message sent meanwhile wai
   });
 
   // A message sent while it works waits, and can be taken back.
-  await step("G6 T5: a message sent while it works waits, and is cancelled");
+  await step(
+    "G6 T5: a message sent while it works waits, and is removed with ✕",
+  );
   await input.fill("Never mind this one.");
   await page.getByRole("button", { name: "Send after this" }).click();
-  await expect(waiting(page)).toHaveText(
-    /Sends when the agent finishes: Never mind this one\./,
-  );
-  await waiting(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(waiting(page).getByRole("listitem")).toHaveText([
+    "Never mind this one.",
+  ]);
+  await waiting(page)
+    .getByRole("button", { name: "Remove: Never mind this one." })
+    .click();
   await expect(waiting(page)).toHaveCount(0);
   await expect(page.getByLabel("Run status")).toHaveText(/^Working…/);
 
@@ -78,19 +85,19 @@ test("WEB-U-079 on the real stack: Stop ends a run, a message sent meanwhile wai
   await step("G6 T3: Stop ends the held run and drops the waiting message");
   await input.fill("Then summarise it.");
   await input.press("Enter");
-  await expect(waiting(page)).toHaveText(
-    /Sends when the agent finishes: Then summarise it\./,
-  );
+  await expect(waiting(page).getByRole("listitem")).toHaveText([
+    "Then summarise it.",
+  ]);
   // Stop acts at once (c9): the work so far is kept, so there is nothing to confirm.
   await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(waiting(page)).toHaveText(
+  await expect(notSent(page)).toHaveText(
     /Not sent, because the run was stopped: Then summarise it\./,
   );
   await expect(
-    waiting(page).getByRole("button", { name: "Send again" }),
+    notSent(page).getByRole("button", { name: "Send again" }),
   ).toBeVisible();
-  await waiting(page).getByRole("button", { name: "Dismiss" }).click();
-  await expect(waiting(page)).toHaveCount(0);
+  await notSent(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(notSent(page)).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),
   ).toBeVisible();

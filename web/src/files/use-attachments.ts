@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError } from "../api/error";
 import type { uploadFile } from "../api/upload";
@@ -28,6 +28,11 @@ export type Attachment = {
   error: string | null;
   /** An image's own pixels for its chip's thumbnail (an object URL), freed when the chip goes. */
   preview: string | null;
+  /**
+   * Already in the workspace's uploads, taken back from a waiting message put in the box to edit (WEB-U-647): its
+   * size isn't known here, so its chip names none.
+   */
+  adopted?: true;
 };
 
 /** An object URL for an image's thumbnail; none for other files, or where the browser can't make one. */
@@ -56,6 +61,11 @@ export function useAttachments(
   limit = MAX_FILE_BYTES,
 ) {
   const [items, setItems] = useState<Attachment[]>([]);
+  // The chips as last rendered, and as adopt left them, so two adopts in one event don't add a path twice.
+  const itemsNow = useRef<Attachment[]>(items);
+  useLayoutEffect(() => {
+    itemsNow.current = items;
+  }, [items]);
   const [refused, setRefused] = useState(0);
   const count = useRef(0);
   const serial = useRef(0);
@@ -146,6 +156,35 @@ export function useAttachments(
     });
     next();
   }
+  /**
+   * Takes back files a waiting message carries, already uploaded (WEB-U-647): done chips by their paths, in order, each
+   * once, within the limit as added files are. Nothing is uploaded again.
+   */
+  function adopt(paths: readonly string[]) {
+    const known = new Set(
+      itemsNow.current.flatMap((item) => (item.path ? [item.path] : [])),
+    );
+    const fresh = paths.filter(
+      (path, index) => !known.has(path) && paths.indexOf(path) === index,
+    );
+    const room = Math.max(0, MAX_ATTACHMENTS - count.current);
+    const taken = fresh.slice(0, room);
+    setRefused(fresh.length - taken.length);
+    count.current += taken.length;
+    const added = taken.map((path): Attachment => ({
+      key: `attachment-${++serial.current}`,
+      name: path.slice(path.lastIndexOf("/") + 1) || path,
+      size: 0,
+      status: "done",
+      loaded: 0,
+      path,
+      error: null,
+      preview: null,
+      adopted: true,
+    }));
+    itemsNow.current = [...itemsNow.current, ...added];
+    setItems((previous) => [...previous, ...added]);
+  }
   function remove(key: string) {
     held.current.delete(key);
     freePreview(previews.current.get(key) ?? null);
@@ -212,6 +251,7 @@ export function useAttachments(
     limit,
     refused,
     add,
+    adopt,
     remove,
     clear,
     uploadHeld,

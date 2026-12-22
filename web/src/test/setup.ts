@@ -44,6 +44,9 @@ beforeAll(async () => {
   // The turns' renderers likewise (WEB-U-473): a test's transcript renders its turns in the first pass, as a page
   // does once they are here.
   await (await import("../transcript/turns-loader")).preloadTurns();
+  // The waiting block likewise (WEB-U-681): a test's held messages show in the first pass, as on a page whose run
+  // works. Not through warmWaiting, so WEB-U-681's own test still sees whether the composer asks.
+  await (await import("../transcript/waiting-loader")).preloadWaiting();
 });
 
 // After each test's unmount, its queued query notifications run while its environment is still there (§19a, WEB-U-195).

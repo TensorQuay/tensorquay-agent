@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,13 +51,9 @@ const conversation: Conversation = {
   run_status: "running",
 };
 const TEXT = "Also list the tests.";
-/** The waiting line of `text`, read as one sentence. */
+/** The waiting block's line of `text` (design note waiting-messages: the person's words alone). */
 const line = (text: string) =>
-  screen
-    .getAllByRole("listitem")
-    .find((item) =>
-      item.textContent.startsWith(`Sends when the agent finishes: ${text}`),
-    );
+  screen.getAllByRole("listitem").find((item) => item.textContent === text);
 const mine: QueuedMessage = {
   id: "7",
   text: TEXT,
@@ -106,11 +103,12 @@ async function sendWhileLoading(later: () => Promise<List>, held = true) {
   await act(() => new Promise((done) => setTimeout(done, 20)));
   return list;
 }
-const lines = () =>
-  (
-    screen.queryByRole("list", { name: "Messages waiting for the agent" })
-      ?.textContent ?? ""
-  ).split("Sends when").length - 1;
+const lines = () => {
+  const list = screen.queryByRole("list", {
+    name: "Messages waiting for the agent",
+  });
+  return list ? within(list).queryAllByRole("listitem").length : 0;
+};
 
 beforeEach(() => {
   // The stream is open and its replay isn't through: no message.queue frame has come (they follow the replay).

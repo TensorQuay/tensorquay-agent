@@ -23,7 +23,8 @@ async function capture(page: Page, name: string) {
 async function onItsCardOnly(page: Page, again: string) {
   const card = page.locator("article.user-message").last();
   await expect(card.getByRole("button", { name: again })).toBeVisible();
-  await expect(page.locator(".composer-held")).toHaveCount(0);
+  // Neither in the waiting block nor on a line under it (design note waiting-messages).
+  await expect(page.locator(".composer-held, .composer-others")).toHaveCount(0);
   await expect(page.locator(".composer textarea")).toHaveValue("");
   await expect(page.getByText("the last line")).toHaveCount(1);
   await expect(card.locator(".message-text")).toHaveJSProperty(
@@ -89,5 +90,7 @@ for (const width of [320, 1280])
     await expect(page.getByLabel("Run status")).toHaveText(/Done/);
     await expect(page.locator("article.user-message")).toHaveCount(1);
     await expect(other.locator("article.user-message")).toHaveCount(1);
-    await expect(page.locator(".composer-held")).toHaveCount(0);
+    await expect(page.locator(".composer-held, .composer-others")).toHaveCount(
+      0,
+    );
   });

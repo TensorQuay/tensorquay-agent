@@ -30,7 +30,8 @@ export async function busyServer() {
             to.writeHead(refusal, { "content-type": "text/plain" });
             return to.end("no");
           }
-          // The fake front has no Send now: the run goes on there, and this answers for it.
+          // A slow Stop and send now is answered here, never passed on: the fake front's would stop the run, and the
+          // test leaves the page while it is on its way.
           if (name.endsWith("send-now")) {
             to.writeHead(202, { "content-type": "application/json" });
             return to.end(
