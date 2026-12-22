@@ -156,6 +156,7 @@ const PARTS: Record<
   "conversations/ConversationList.tsx SidebarHelpers": "in its place",
   "conversations/ConversationPage.tsx PrivateTask": "page",
   "conversations/TaskChoices.tsx EnvironmentChange": "notice",
+  "conversations/TaskChoices.tsx LevelBack": "notice",
   "conversations/TaskSearch.tsx TaskSearchResults": "in its place",
   "conversations/TaskSearchHost.tsx TaskSearch": "notice",
   "files/FilesPanel.tsx ChangesView": "panel",
