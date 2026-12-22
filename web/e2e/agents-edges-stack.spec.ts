@@ -282,7 +282,7 @@ async function runsStarted(page: Page, task: string) {
 }
 
 // E2E-AGENTS-031 (a review before 17.0, GW-I-307; real-world use before 17.0: "Add MySQL as a fourth database" waited
-// until the whole team ended): while the lead's run is active, a person's message is held as before, cancellable, and
+// until the whole team ended): while the lead's run is active, a person's message is held as before, removable, and
 // copied into the team's log; the lead reads it at its next check of the team, and it then never starts a run of its
 // own. EDGE-K's lead starts a helper, and its next model call holds a minute before it reads its team, so the message
 // arrives during its run.
@@ -320,14 +320,17 @@ test("E2E-AGENTS-031 a message to a leading lead: held, read at its next check o
   );
   await expect(
     item("Add MySQL as a fourth database.").getByRole("button", {
-      name: "Cancel",
+      name: "Remove: Add MySQL as a fourth database.",
+      exact: true,
     }),
   ).toBeVisible();
   await expect(
     page.getByText("You told the lead: Add MySQL as a fourth database."),
   ).toBeVisible();
-  // Cancelled before the lead reads it: it never reaches the lead.
-  await item("Drop DuckDB.").getByRole("button", { name: "Cancel" }).click();
+  // Removed before the lead reads it: it never reaches the lead.
+  await item("Drop DuckDB.")
+    .getByRole("button", { name: "Remove: Drop DuckDB.", exact: true })
+    .click();
   await expect(item("Drop DuckDB.")).toHaveCount(0);
   // The lead reads at its next check, then finishes the team.
   await expect
