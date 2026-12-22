@@ -194,6 +194,19 @@ export const settingsOperations = {
   invitations: { method: "GET", path: "/api/v1/invitations" },
   createInvitation: { method: "POST", path: "/api/v1/invitations" },
   revokeInvitation: { method: "DELETE", path: "/api/v1/invitations/{id}" },
+  createPasswordReset: {
+    method: "POST",
+    path: "/api/v1/users/{id}/password-reset",
+  },
+  revokePasswordReset: {
+    method: "DELETE",
+    path: "/api/v1/users/{id}/password-reset",
+  },
+  changePassword: { method: "POST", path: "/api/v1/auth/password" },
+  dismissResetNotice: {
+    method: "DELETE",
+    path: "/api/v1/auth/me/reset-notice",
+  },
   tokens: { method: "GET", path: "/api/v1/tokens" },
   createToken: { method: "POST", path: "/api/v1/tokens" },
   revokeToken: { method: "DELETE", path: "/api/v1/tokens/{id}" },

@@ -22,6 +22,7 @@ export const DYNAMIC_ROUTES = [
   "/c/[id]",
   "/channels/[id]",
   "/join/[token]",
+  "/reset/[token]",
   "/settings/people/[id]",
   "/settings/environments/[name]",
   "/settings/models/[name]",

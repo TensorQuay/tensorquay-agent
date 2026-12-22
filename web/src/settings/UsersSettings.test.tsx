@@ -39,9 +39,16 @@ const colleague: Account = {
   disabled: false,
   created_at: stamp,
   last_active_at: null,
+  reset_pending_until: null,
 };
 const accounts: Account[] = [
-  { ...me, disabled: false, created_at: stamp, last_active_at: null },
+  {
+    ...me,
+    disabled: false,
+    created_at: stamp,
+    last_active_at: null,
+    reset_pending_until: null,
+  },
   colleague,
 ];
 const task = (owner: string, id: string): Conversation => ({
@@ -612,5 +619,177 @@ describe("WEB-U-355 the invitee's email, said by the page", () => {
           target(input).includes("/invitations") && init?.method === "POST",
       ),
     ).toEqual([]);
+  });
+});
+
+// TEST: WEB-U-574
+// ADR-0043: an administrator makes a one-time reset link for someone who forgot their password. It is shown once, the
+// row then says it waits until its expiry, and it can be revoked; not offered for a disabled account or your own.
+describe("WEB-U-574 People makes and revokes a reset link", () => {
+  const link = "https://agent.example.invalid/reset/synthetic-reset-token";
+  const expires = "2026-01-03T12:00:00Z";
+  const menu = async (email: string) => {
+    fireEvent.click(
+      (await row(email)).getByRole("button", {
+        name: `More actions for ${email}`,
+      }),
+    );
+  };
+
+  it("offers Reset password for another enabled person only", async () => {
+    const off = {
+      ...colleague,
+      id: "0195d8c0-0000-7000-8000-000000000003",
+      email: "off@example.invalid",
+      disabled: true,
+    };
+    standard();
+    on("GET /api/v1/users", json({ items: [...accounts, off] }));
+    show();
+    await menu(colleague.email);
+    expect(
+      screen.getByRole("menuitem", {
+        name: `Make a reset link for ${colleague.email}`,
+      }),
+    ).toHaveTextContent("Reset password…");
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await menu(off.email);
+    expect(
+      screen.queryByRole("menuitem", { name: /^Make a reset link/ }),
+    ).toBeNull();
+    expect(
+      (await row(me.email)).queryByRole("button", { name: /^More actions/ }),
+    ).toBeNull();
+  });
+
+  it("makes the link after a named confirm, shows it once, then says it waits", async () => {
+    standard();
+    on(
+      `POST /api/v1/users/${colleague.id}/password-reset`,
+      json({ link, expires_at: expires }, 201),
+    );
+    show();
+    await menu(colleague.email);
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: `Make a reset link for ${colleague.email}`,
+      }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: `Make a reset link for ${colleague.email}?`,
+    });
+    expect(confirm).toHaveTextContent(
+      "Anyone with the link can set this person’s password, until it’s used or expires. Send it only to them.",
+    );
+    on(
+      "GET /api/v1/users",
+      json({
+        items: [accounts[0], { ...colleague, reset_pending_until: expires }],
+      }),
+    );
+    fireEvent.click(within(confirm).getByRole("button", { name: "Make link" }));
+    const made = await screen.findByRole("dialog", { name: "Reset link made" });
+    expect(
+      within(made).getByRole("textbox", { name: "Reset link" }),
+    ).toHaveValue(link);
+    expect(within(made).getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(made).toHaveTextContent(
+      `Send this link to ${colleague.email} yourself; nothing is emailed. It works once and expires`,
+    );
+    expect(made).toHaveTextContent(
+      "Their current password keeps working until they use it.",
+    );
+    expect(made).toHaveTextContent(/expires Jan(uary)? 3, 2026/);
+    fireEvent.click(
+      within(made).getByRole("button", { name: "I’ve copied it" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByDisplayValue(link)).toBeNull();
+    expect(
+      await (
+        await row(colleague.email)
+      ).findByText(/^Reset link waiting, expires Jan 3, 2026/),
+    ).toBeInTheDocument();
+    expect(
+      calls.filter((call) => call.key.includes("/password-reset")),
+    ).toEqual([
+      {
+        key: `POST /api/v1/users/${colleague.id}/password-reset`,
+        body: undefined,
+      },
+    ]);
+  });
+
+  it("revokes a waiting link from the row", async () => {
+    standard();
+    on(
+      "GET /api/v1/users",
+      json({
+        items: [accounts[0], { ...colleague, reset_pending_until: expires }],
+      }),
+      json({ items: accounts }),
+    );
+    on(`DELETE /api/v1/users/${colleague.id}/password-reset`, empty);
+    show();
+    expect(
+      await (await row(colleague.email)).findByText(/^Reset link waiting/),
+    ).toBeInTheDocument();
+    await menu(colleague.email);
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: `Revoke the reset link for ${colleague.email}`,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.key === `DELETE /api/v1/users/${colleague.id}/password-reset`,
+        ),
+      ).toBe(true),
+    );
+    await waitFor(async () =>
+      expect(
+        (await row(colleague.email)).queryByText(/^Reset link waiting/),
+      ).toBeNull(),
+    );
+  });
+
+  it("offers no Revoke without a waiting link", async () => {
+    standard();
+    show();
+    await menu(colleague.email);
+    expect(
+      screen.queryByRole("menuitem", { name: /^Revoke the reset link/ }),
+    ).toBeNull();
+  });
+
+  it("says plainly when the account was disabled in the meantime", async () => {
+    standard();
+    on(
+      `POST /api/v1/users/${colleague.id}/password-reset`,
+      problem(409, "account_disabled"),
+    );
+    show();
+    await menu(colleague.email);
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: `Make a reset link for ${colleague.email}`,
+      }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: `Make a reset link for ${colleague.email}?`,
+    });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Make link" }));
+    expect(
+      await within(confirm).findByText(
+        "Enable this account first, then make its reset link.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Reset link made" }),
+    ).toBeNull();
   });
 });

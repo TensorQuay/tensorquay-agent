@@ -166,6 +166,12 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
   const t = useT();
   // A refusal is said under its field instead (above), so the form's own message is for everything else.
   const error = refusal(setup, request.error) ? null : request.error;
+  // A reset link's page sends the person here once the password is set (ADR-0043); read once the page is live, as the
+  // server's HTML has no address to read.
+  const changed =
+    ready &&
+    !setup &&
+    new URLSearchParams(window.location.search).get("reset") === "done";
   // The variable name stays code; the sentence around it is translated.
   const [helpBefore, helpAfter] = t("auth.setupTokenHelp", {
     variable: VARIABLE_MARK,
@@ -184,6 +190,11 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
           {t(setup ? "auth.setupIntro" : "auth.signInIntro")}
         </p>
       </header>
+      {changed && (
+        <p role="status" className="type-small">
+          {t("auth.passwordChanged")}
+        </p>
+      )}
       <form
         method="post"
         ref={formRef}
@@ -264,6 +275,8 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
           {t(setup ? "auth.createAdministrator" : "auth.signIn")}
         </Button>
       </form>
+      {/* The same words for everyone, so they say nothing about which accounts exist (ADR-0043). */}
+      {!setup && <p className="type-small muted">{t("auth.forgot")}</p>}
     </section>
   );
 }

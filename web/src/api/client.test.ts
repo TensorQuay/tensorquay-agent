@@ -85,8 +85,10 @@ describe("GW-U-022 browser API contract", () => {
     // added a channel post's file download there, and the composer's upload and its remove (ADR-0014's amendment of 20
     // Nov 2026, A9). Send now (WEB-U-563) added a run's send-now here.
     // A task's running watchers and Stop watchers (WEB-U-570) added two.
-    expect(Object.keys(operations)).toHaveLength(53);
-    expect(Object.keys(settingsOperations)).toHaveLength(90);
+    // Reset links (ADR-0043) added the reset page's lookup and accept here, and People's make and revoke and the
+    // account page's Dismiss to the settings table; the account page's Change password (GW-I-124) one more there.
+    expect(Object.keys(operations)).toHaveLength(55);
+    expect(Object.keys(settingsOperations)).toHaveLength(94);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),
     ).toEqual([]);
@@ -242,7 +244,8 @@ describe("typed JSON requests", () => {
           );
         }),
     );
-    const result = client.me();
+    // A plain read (the account answer waits longer, WEB-U-595).
+    const result = client.models();
     const assertion = expect(result).rejects.toMatchObject({ code: "timeout" });
     await vi.advanceTimersByTimeAsync(10_000);
     await assertion;
@@ -429,6 +432,7 @@ describe("WEB-U-023 team account requests", () => {
       disabled: true,
       created_at: stamp,
       last_active_at: null,
+      reset_pending_until: null,
     };
     fetch.mockResolvedValueOnce(Response.json(account));
     await expect(

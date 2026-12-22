@@ -17,6 +17,10 @@ export function PasswordField({
   setup,
   disabled,
   error,
+  label,
+  name = "password",
+  readOnly,
+  checklist = setup,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -25,6 +29,13 @@ export function PasswordField({
   disabled: boolean;
   /** The form's own words for an empty or short password (WEB-U-355); the browser's bubble is off (`noValidate`). */
   error?: string | undefined;
+  /** The field's own label where "Password" isn't enough, such as a reset's New password. */
+  label?: string;
+  name?: string;
+  /** Read-only, not disabled, while a change is on its way: the field keeps the keyboard's focus (WEB-U-273). */
+  readOnly?: boolean;
+  /** The rule checklist under the field; a new password's confirmation has the hints without it. */
+  checklist?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
   const rulesId = useId();
@@ -43,8 +54,8 @@ export function PasswordField({
     <div className="password-field stack">
       <div className="password-input">
         <Input
-          label={t("password.label")}
-          name="password"
+          label={label ?? t("password.label")}
+          name={name}
           type={visible ? "text" : "password"}
           autoComplete={setup ? "new-password" : "current-password"}
           value={value}
@@ -53,7 +64,8 @@ export function PasswordField({
           minLength={setup ? 12 : 1}
           maxLength={1024}
           disabled={disabled}
-          aria-describedby={setup ? rulesId : undefined}
+          readOnly={readOnly}
+          aria-describedby={checklist ? rulesId : undefined}
           {...(error ? { error } : {})}
           adornment={
             <Button
@@ -69,7 +81,7 @@ export function PasswordField({
           }
         />
       </div>
-      {setup && (
+      {checklist && (
         <ul className="password-rules type-small muted" id={rulesId}>
           {rules.map(({ label, met }) => (
             <li

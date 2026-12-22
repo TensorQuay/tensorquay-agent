@@ -55,8 +55,11 @@ test("WEB-E2E-107 every Settings section opens with its name, one muted line and
         const primary = after.findIndex((node) =>
           node.matches("[data-variant='primary']"),
         );
-        const list = after.findIndex((node) =>
-          node.matches("table, [role='table'], ul, ol"),
+        // A field's checklist inside a form isn't the section's list: a form's submit goes after its fields.
+        const list = after.findIndex(
+          (node) =>
+            node.matches("table, [role='table'], ul, ol") &&
+            !node.closest("form"),
         );
         return {
           firstIsParagraph: first?.tagName === "P",

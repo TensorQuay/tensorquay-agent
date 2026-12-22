@@ -141,7 +141,12 @@ export default defineConfig({
                                                                 "pdf"
                                                               ? // WEB-E2E-126: read_file on PDFs, on a route with vision and one without.
                                                                 "pdf-stack.spec.ts"
-                                                              : "full-stack.spec.ts",
+                                                              : process.env
+                                                                    .TQA_STACK_SUITE ===
+                                                                  "password-reset"
+                                                                ? // WEB-E2E-163, on a stack of its own: with the accounts suite's, its sign-ins could pass the limit.
+                                                                  "password-reset-stack.spec.ts"
+                                                                : "full-stack.spec.ts",
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   // Baselines are never rewritten by a check run; TQA_STACK_UPDATE_SNAPSHOTS=1 rewrites the ones a suite reads, for a

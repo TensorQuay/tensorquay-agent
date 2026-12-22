@@ -407,3 +407,37 @@ describe("WEB-U-548 the sign-in and setup forms wait until the page is ready", (
     },
   );
 });
+
+// TEST: WEB-U-575
+// ADR-0043: the sign-in page says how a forgotten password is reset, the same to everyone, and after a reset it says the
+// password changed; the first-setup page says neither.
+describe("WEB-U-575 the sign-in page's reset lines", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("says, to everyone, who resets a forgotten password", () => {
+    page("login");
+    expect(
+      screen.getByText(
+        "Forgot your password? Ask your administrator for a reset link.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("says the password is changed when a reset sent the person here", () => {
+    window.history.replaceState(null, "", "/login?reset=done");
+    page("login");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your password is changed. Sign in with the new one.",
+    );
+  });
+
+  it("says neither on the first-setup page", () => {
+    window.history.replaceState(null, "", "/setup?reset=done");
+    page("setup");
+    expect(screen.queryByText(/Forgot your password\?/)).toBeNull();
+    expect(screen.queryByText(/Your password is changed\./)).toBeNull();
+  });
+});

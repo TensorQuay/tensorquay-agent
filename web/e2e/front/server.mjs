@@ -7,6 +7,7 @@ import {
   invitationRoute,
   membership,
   otherTask,
+  passwordRefused,
   sessionUser,
   teamTasks,
 } from "./accounts.mjs";
@@ -308,7 +309,7 @@ async function handle(request, response) {
   }
   if (path === "/api/v1/auth/login" && method === "POST") {
     const login = await body(request);
-    if (login.password === "wrong") {
+    if (passwordRefused(login.email, login.password)) {
       error(
         response,
         401,

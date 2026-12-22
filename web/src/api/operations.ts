@@ -67,6 +67,14 @@ export const operations = {
   users: { method: "GET", path: "/api/v1/users" },
   lookupInvitation: { method: "POST", path: "/api/v1/invitations/lookup" },
   acceptInvitation: { method: "POST", path: "/api/v1/invitations/accept" },
+  lookupPasswordReset: {
+    method: "POST",
+    path: "/api/v1/password-resets/lookup",
+  },
+  acceptPasswordReset: {
+    method: "POST",
+    path: "/api/v1/password-resets/accept",
+  },
   files: { method: "GET", path: "/api/v1/conversations/{id}/files" },
   fileContent: {
     method: "GET",

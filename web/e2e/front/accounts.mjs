@@ -8,6 +8,12 @@ import { teamsOn } from "./teams.mjs";
 // owns two tasks the administrator may see only as metadata. Invitation links let a second browser join that team.
 const DAY_MS = 86_400_000;
 const invitationLinks = seededMap();
+// Reset links (ADR-0043), by token: the team, the account and when the link ends. Used or revoked ones are removed.
+const resetLinks = seededMap();
+// Passwords people changed on their account page (design password-reset §8), by email: sign-in then takes only that one.
+const changedPasswords = seededMap();
+// The links the gateway answers name its public origin: the fake front's own (playwright.config.ts).
+const PUBLIC_ORIGIN = "http://localhost:3100";
 const colleagueEmail = "colleague@example.invalid";
 
 const now = () => new Date().toISOString();
@@ -38,7 +44,23 @@ const listed = ({ id, email, role, disabled, created_at }) => ({
   disabled,
   created_at,
   last_active_at: null,
+  reset_pending_until: resetPending(id),
 });
+/** When the account's live reset link ends, or null. */
+function resetPending(id) {
+  for (const link of resetLinks.values())
+    if (link.account.id === id && Date.parse(link.expires_at) > Date.now())
+      return link.expires_at;
+  return null;
+}
+function usableReset(token) {
+  const link = typeof token === "string" ? resetLinks.get(token) : null;
+  return link &&
+    !link.account.disabled &&
+    Date.parse(link.expires_at) > Date.now()
+    ? link
+    : null;
+}
 const listedToken = ({
   id,
   name,
@@ -100,6 +122,12 @@ export function membership(email) {
 
 export const sessionUser = (member) => publicAccount(member.account);
 
+/** Sign-in's check: "wrong" is refused, and after a change only the changed password is taken. */
+export function passwordRefused(email, password) {
+  const changed = changedPasswords.get(email);
+  return changed === undefined ? password === "wrong" : password !== changed;
+}
+
 /** Another member's task, visible to administrators as metadata only (no title, no events). */
 export function otherTask(member, id) {
   return member.team.tasks.find((value) => value.id === id);
@@ -119,6 +147,26 @@ export async function invitationRoute(path, method, read, reply, refuse) {
         role: link.invitation.role,
         expires_at: link.invitation.expires_at,
       });
+    return true;
+  }
+  // A reset link names its account and sets the password once; every unusable link is refused alike (ADR-0043).
+  if (path === "/api/v1/password-resets/lookup") {
+    const { token } = await read();
+    const link = usableReset(token);
+    if (!link) refuse(400, "reset_invalid", "Invalid reset link.");
+    else reply(200, { email: link.account.email, expires_at: link.expires_at });
+    return true;
+  }
+  if (path === "/api/v1/password-resets/accept") {
+    const { token, new_password: password } = await read();
+    const link = usableReset(token);
+    if (!link) refuse(400, "reset_invalid", "Invalid reset link.");
+    else if (typeof password !== "string" || Array.from(password).length < 12)
+      refuse(400, "invalid_request", "The password is too weak.");
+    else {
+      resetLinks.delete(token);
+      reply(204);
+    }
     return true;
   }
   if (path === "/api/v1/invitations/accept") {
@@ -160,6 +208,33 @@ export async function accountRoute(member, path, method, read, reply, refuse) {
   const { team, account } = member;
   const admin = account.role === "admin";
   const forbid = () => refuse(403, "forbidden", "Administrators only.");
+  // The person changes their own password (GW-I-124): each refusal names its field, as the gateway's does.
+  if (path === "/api/v1/auth/password" && method === "POST") {
+    const { current_password: current, new_password: next } = await read();
+    const invalid = (field, reason) =>
+      reply(400, {
+        error: {
+          code: "invalid_request",
+          message: "Invalid request.",
+          retryable: false,
+          details: [{ field, reason }],
+        },
+      });
+    if (passwordRefused(account.email, current))
+      invalid("current_password", "password_incorrect");
+    else if (
+      typeof next !== "string" ||
+      Array.from(next).length < 12 ||
+      next.toLowerCase().includes(account.email)
+    )
+      invalid("new_password", "password_weak");
+    else if (next === current) invalid("new_password", "password_unchanged");
+    else {
+      changedPasswords.set(account.email, next);
+      reply(204);
+    }
+    return true;
+  }
   if (path === "/api/v1/tokens") {
     const tokens = team.tokens.get(account.id) ?? [];
     team.tokens.set(account.id, tokens);
@@ -202,6 +277,37 @@ export async function accountRoute(member, path, method, read, reply, refuse) {
   if (path === "/api/v1/users" && method === "GET") {
     if (!admin) forbid();
     else reply(200, { items: team.accounts.map(listed) });
+    return true;
+  }
+  const resetFor = /^\/api\/v1\/users\/([^/]+)\/password-reset$/.exec(path);
+  if (resetFor && (method === "POST" || method === "DELETE")) {
+    const target = team.accounts.find((value) => value.id === resetFor[1]);
+    if (!admin) forbid();
+    else if (!target) refuse(404, "not_found", "No such account.");
+    else if (target.id === account.id)
+      refuse(409, "own_account", "Not your own account.");
+    else if (method === "POST" && target.disabled)
+      refuse(409, "account_disabled", "The account is disabled.");
+    else {
+      // One live link per person: a new one, or Revoke, ends the earlier one.
+      const earlier = [...resetLinks].filter(
+        ([, link]) => link.account.id === target.id,
+      );
+      for (const [token] of earlier) resetLinks.delete(token);
+      if (method === "DELETE") {
+        if (earlier.length === 0) refuse(404, "not_found", "No live link.");
+        else reply(204);
+      } else {
+        const token = randomBytes(32).toString("base64url");
+        const expires_at = later(1);
+        resetLinks.set(token, { account: target, expires_at });
+        reply(201, { link: `${PUBLIC_ORIGIN}/reset/${token}`, expires_at });
+      }
+    }
+    return true;
+  }
+  if (path === "/api/v1/auth/me/reset-notice" && method === "DELETE") {
+    reply(204);
     return true;
   }
   const change = /^\/api\/v1\/users\/([^/]+)$/.exec(path);

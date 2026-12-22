@@ -141,6 +141,7 @@ describe("WEB-U-187 the host keys client", () => {
             disabled: false,
             created_at: "2026-09-01T10:00:00Z",
             last_active_at: null,
+            reset_pending_until: null,
           },
         ],
       }),

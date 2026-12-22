@@ -266,6 +266,12 @@
         },
         "features": {
           "$ref": "#/definitions/UserFeatures"
+        },
+        "reset_notice": {
+          "$ref": "#/definitions/ResetNotice"
+        },
+        "last_reset": {
+          "$ref": "#/definitions/ResetNotice"
         }
       },
       "required": [
@@ -746,7 +752,8 @@
         "role",
         "disabled",
         "created_at",
-        "last_active_at"
+        "last_active_at",
+        "reset_pending_until"
       ],
       "additionalProperties": false,
       "properties": {
@@ -777,6 +784,13 @@
             "null"
           ],
           "format": "date-time"
+        },
+        "reset_pending_until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
         }
       }
     },
@@ -793,6 +807,40 @@
           "items": {
             "$ref": "#/definitions/Account"
           }
+        }
+      }
+    },
+    "PasswordResetLink": {
+      "type": "object",
+      "required": [
+        "link",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "link": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PasswordResetFor": {
+      "type": "object",
+      "required": [
+        "email",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     },
@@ -4640,6 +4688,26 @@
           }
         }
       }
+    },
+    "ResetNotice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maker_email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "used_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "maker_email",
+        "used_at"
+      ]
     }
   }
 }
