@@ -240,7 +240,7 @@ impl SandboxManager {
             .destroy(handle)
             .await
             .map_err(failure("destroy"))?;
-        slot.ended_for();
+        slot.goes_on();
         *slot
             .handle
             .lock()
