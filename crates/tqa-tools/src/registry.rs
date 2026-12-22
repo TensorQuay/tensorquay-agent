@@ -139,12 +139,19 @@ impl ToolRegistry {
     /// Any other tool's arguments are left exactly as sent. The run records the normalised call, so `tool.call`,
     /// approvals, policy matching and dispatch see the tool's real arguments (TOOL-U-034). A `null` for a non-nullable
     /// property stays, for validation to refuse; an unknown tool is left as it is.
+    ///
+    /// Whatever a model adds to a tool that takes no argument is dropped, an external tool's too: such a call can only
+    /// mean one thing (TOOL-U-172).
     pub fn normalize_arguments(&self, name: &str, args: &mut Value) {
-        if let Some(entry) = self
-            .entries
-            .get(name)
-            .filter(|entry| entry.tool.null_means_absent())
+        let Some(entry) = self.entries.get(name) else {
+            return;
+        };
+        if takes_no_argument(&entry.spec.parameters)
+            && let Value::Object(sent) = args
         {
+            sent.clear();
+        }
+        if entry.tool.null_means_absent() {
             literal_scalars(&entry.spec.parameters, args);
             drop_null_optionals(&entry.spec.parameters, args);
         }
@@ -273,6 +280,14 @@ impl ToolRegistry {
             .ok()?;
         entry.tool.before(action.arguments(), cx).await
     }
+}
+/// Whether a call with any argument is refused by this schema: it declares none, and no other is allowed.
+fn takes_no_argument(schema: &Value) -> bool {
+    schema["additionalProperties"] == Value::Bool(false)
+        && schema["properties"]
+            .as_object()
+            .is_none_or(serde_json::Map::is_empty)
+        && schema.get("patternProperties").is_none()
 }
 
 fn fill_nulls(schema: &Value, value: &mut Value) {
