@@ -102,7 +102,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **"Watching" goes with the sandbox that watched (WEB-U-726).** When a sandbox was lost and a new one took its place, an
   open task page went on saying "Watching: 1", with Stop watchers, though nothing was running any more, until it was
-  loaded again. The page now asks again for each new sandbox.
+  loaded again. The page now asks again for each new sandbox. When the sandbox was lost while the server itself was
+  away, load the page once more.
 
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
