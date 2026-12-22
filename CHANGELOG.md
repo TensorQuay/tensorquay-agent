@@ -14,6 +14,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   also lay on top of the helpers' strip, so **All helpers** couldn't be pressed; it now has a row of its own under the
   header.
 
+- **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
+  2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
+  2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's
+  tools, and nothing on the page said why. Now the server's answer decides the version for the rest of the session.
 - **A run that waits isn't passed over when a sandbox ends at that moment (GW-I-491, GW-I-492).**
   With every place taken, a sandbox that ended just as the gateway gave out places could hand its place to another
   person's later message, ahead of a run that had waited longer. The gateway now decides from one view of the waiting
