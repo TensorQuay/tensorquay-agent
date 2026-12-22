@@ -169,7 +169,8 @@ impl SandboxManager {
         .await
     }
 
-    /// Whether the conversation still has queued work, or an open run in the line (GW-I-478), under the admission lock:
+    /// Whether the conversation still has queued work, or an open run or an unanswered message in the line (GW-I-478,
+    /// GW-I-559), under the admission lock:
     /// the conversation's lock, then the admission lock, as `mark_closing` takes them (`admit` takes the admission lock
     /// again, which a transaction already holding it passes).
     async fn still_waiting(
@@ -187,9 +188,10 @@ impl SandboxManager {
         .unwrap_or(false);
         Ok(queued
             || (self.in_line(id)
-                && crate::events::run_activity(&mut **tx, id)
+                && (crate::events::run_activity(&mut **tx, id)
                     .await?
-                    .unfinished()))
+                    .unfinished()
+                    || crate::events::unanswered(&mut **tx, id).await?)))
     }
 
     pub(super) async fn mark_closing(&self, id: &ConversationId) -> Result<bool, GatewayError> {
@@ -273,10 +275,21 @@ impl SandboxManager {
         closes
     }
 
-    pub(super) async fn forget(&self, id: &ConversationId) -> Result<(), GatewayError> {
-        let id = crate::conversations::uuid(id)?;
-        self.bounded(async {
+    /// Removes the record of a sandbox that is gone, and settles what it left unfinished (`settle`).
+    pub(super) async fn forget(
+        &self,
+        task: &ConversationId,
+        ending: super::settle::Ending,
+    ) -> Result<(), GatewayError> {
+        let id = crate::conversations::uuid(task)?;
+        let before = self.put_back.of(id);
+        let settled = self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
+            // As append and `close_when` take it: what the sandbox journaled is stored, and nothing more comes.
+            sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+            let settled = super::settle::settle(&mut transaction, id, ending, &before).await?;
             sqlx::query!("DELETE FROM sandbox_instances WHERE conversation_id=$1", id)
                 .execute(&mut *transaction)
                 .await?;
@@ -285,9 +298,23 @@ impl SandboxManager {
                 .execute(&mut *transaction)
                 .await?;
             transaction.commit().await?;
-            Ok(())
+            Ok(settled)
         })
         .await?;
+        if settled.unanswered {
+            // Nothing is queued for it: it waits where an open run does.
+            self.stands_in_line(task, None);
+        }
+        self.put_back.now(id, settled.put_back);
+        if !settled.given_up.is_empty() {
+            let cause = GatewayError::Sandbox {
+                stage: "message",
+                cause: "two sandboxes ended without taking it",
+            };
+            self.report_failure(task, &settled.given_up, &cause).await?;
+        } else if settled.failed {
+            self.publish_dropped(task).await;
+        }
         // No sandbox has the workspace mounted now: measure it for the quota.
         crate::workspaces::measure_later(
             &self.services.pool,

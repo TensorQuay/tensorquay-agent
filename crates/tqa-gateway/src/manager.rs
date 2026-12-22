@@ -22,6 +22,7 @@ mod pass_hold;
 pub use pass_hold::PassHold;
 mod recovery;
 mod sampler;
+mod settle;
 pub(crate) use sampler::Usage;
 mod store;
 mod strays;
@@ -196,6 +197,9 @@ struct Slot {
     running: AtomicBool,
     // Set when the gateway's start found the sandbox running; its worker then takes the sandbox's age from its record.
     adopted: AtomicBool,
+    // Why its sandbox began to end, the first reason kept: a removal that fails is tried again later, by a caller that
+    // knows only that (GW-I-558). Taken off when a lost one is gone, as the slot serves its replacement.
+    ends_for: Mutex<Option<Teardown>>,
     // Set by an environment switch; the worker retires the sandbox at its next pass.
     switch: AtomicBool,
     // Why the switch was asked for (a hand-over, an eviction, an environment change), for the teardown's log line.
@@ -219,6 +223,22 @@ struct Slot {
 }
 
 impl Slot {
+    /// Its sandbox begins to end for `reason`, unless it already did for another.
+    fn ends(&self, reason: Teardown) {
+        self.ends_for
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert(reason);
+    }
+
+    /// The reason its sandbox began to end for, taken.
+    fn ended_for(&self) -> Option<Teardown> {
+        self.ends_for
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
     fn empty() -> Self {
         Self {
             handle: Mutex::new(None),
@@ -226,6 +246,7 @@ impl Slot {
             notify: Notify::new(),
             running: AtomicBool::new(false),
             adopted: AtomicBool::new(false),
+            ends_for: Mutex::new(None),
             switch: AtomicBool::new(false),
             switch_reason: Mutex::new(Teardown::EnvironmentSwitch),
             refused: std::sync::atomic::AtomicU8::new(0),
@@ -359,6 +380,8 @@ pub struct SandboxManager {
     slots: Mutex<HashMap<ConversationId, Arc<Slot>>>,
     /// The sandboxes at work that this start found past their lifetime: they go one at a time.
     overdue: Mutex<overdue::Overdue>,
+    /// The messages put back once already, so none costs a third sandbox (GW-I-559).
+    put_back: settle::PutBack,
     admission: admission::Queue,
     networks: networks::Sweeper,
     // At most this many live workspace measurements at once, gateway-wide.
@@ -402,6 +425,7 @@ impl SandboxManager {
             services,
             slots: Mutex::new(HashMap::new()),
             overdue: Mutex::new(overdue::Overdue::default()),
+            put_back: settle::PutBack::default(),
             admission: admission::Queue::default(),
             networks: networks::Sweeper::default(),
             measurements: Arc::new(Semaphore::new(live_quota::CONCURRENT_MEASUREMENTS)),

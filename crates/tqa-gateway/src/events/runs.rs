@@ -52,6 +52,25 @@ pub(crate) async fn run_activity(
     })
 }
 
+/// Whether the journal ends in a message no run was started for, as a runtime that resumes asks it
+/// (`tqa_context`, GW-I-559): its next runtime starts that run.
+///
+/// # Errors
+/// Fails on a storage error.
+pub(crate) async fn unanswered(
+    executor: impl sqlx::PgExecutor<'_>,
+    id: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=$1 \
+         AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s \
+         WHERE s.conversation_id=$1 AND s.lifecycle='run.started'),0)) AS \"unanswered!\"",
+        id
+    )
+    .fetch_one(executor)
+    .await?)
+}
+
 impl EventStore {
     /// Reads the latest run lifecycle event through the partial lifecycle index.
     ///

@@ -199,6 +199,20 @@ markers, and a run that was parked at the upgrade is ended with `approvals_remov
    supervisor heartbeats do not extend it. A sandbox whose run is active is never idle;
 3. busy but no heartbeat for 3 intervals → mark `dead`, destroy, mark the run `interrupted` (resumable).
 
+**What a sandbox left unfinished** is settled once, in the transaction that removes its record: its removal is confirmed
+by then, so nothing is left that could still take a message. By why the sandbox ended (GW-I-558, GW-I-559):
+- **The work goes on** (idle, lifetime, eviction, hand-over, a changed environment, a runtime update, an administrator's
+  Stop, a failed start): a message it never took waits again and goes to the next sandbox; one it took is in the journal,
+  is not sent again, and the next runtime starts its run from there. A person's Stop goes on too, as long as there is
+  something to stop, and ends a message before it that nobody took.
+  A message is put back once: when the next sandbox goes too without having taken it, it fails and its person is told, so
+  a runtime that takes messages and journals none costs no third sandbox. Known in memory: a restart gives one more try.
+- **Nothing replaces it** (lost too often, refused, over its quota): the message fails, and its person is told.
+- **The work ended** (the task or workspace deleted, access lost, a person switched off, a team stopped): nothing goes on.
+
+A message in the journal waits for a place in the admission's line, in memory: a restart of the gateway in between leaves it
+until its person writes again. No start looks for such messages, which every task ever left unanswered would match.
+
 **Admission: slots from a resource budget.** The gateway takes a configured share of the host (defaults: half the
 memory, cores minus one), divides it by the per-sandbox limits, and gets a number of **slots**. A per-user cap
 applies on top. When a run needs a sandbox and no slot is free, in order:

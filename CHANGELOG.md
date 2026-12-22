@@ -150,6 +150,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   sandbox still ended while the switch showed as on. It is now checked once more at the moment the sandbox closes, and
   so is **Keep the sign-in for this task** on a desktop.
 
+- **A message caught half sent when a sandbox ends is no longer lost (GW-I-558, GW-I-559).** When a task's sandbox ended
+  for good while the gateway was handing it a message, after a restart, a lost connection or its longest running time,
+  the message showed as sent and nobody ever answered it. The task's next sandbox now gets it, and never twice when the
+  first had already taken it. If the sandbox stopped too often to be replaced, or was refused, or its next sandbox ended
+  without taking the message either, the message says that it wasn't sent. A **Stop** caught the same way reaches the
+  next sandbox, so a run you stopped doesn't go on there, and a message you stopped before anyone took it is not
+  answered later.
+
 - **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
   (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past
   its `max_lifetime_seconds` at the next start, the message was never answered and the sandbox was never replaced. Now
