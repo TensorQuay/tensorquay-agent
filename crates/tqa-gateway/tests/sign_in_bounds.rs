@@ -1,0 +1,233 @@
+//! GW-I-442: each store call of a sign-in and of the account answer is bounded by `io_timeout`, so the router's own
+//! limit for the route counts every one of them. A request whose calls each stay within their bound is answered, never
+//! cut off with a 504 after its work (a sign-in's session) was done. The store is slowed from the test: a trigger on the
+//! session's insert, and holds of the users table from another connection.
+#[path = "support/fixture.rs"]
+mod support;
+
+use std::time::Duration;
+
+use serde_json::json;
+use sqlx::PgPool;
+use support::TestResult;
+
+/// A spawned holder's result, sent back from its task.
+type Sent<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+type Plain<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// A holder's outcome, its error as the test's own.
+async fn joined(task: tokio::task::JoinHandle<Sent<()>>) -> Plain<()> {
+    match task.await? {
+        Ok(()) => Ok(()),
+        Err(error) => Err(error as Box<dyn std::error::Error>),
+    }
+}
+
+/// Waits until `sql` (a boolean query) holds, failing after 15 s so a broken request never hangs the test.
+async fn until(pool: &PgPool, sql: &'static str, holds: bool) -> Sent<()> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let now: bool = sqlx::query_scalar(sql).fetch_one(pool).await?;
+        if now == holds {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err(format!("never saw ({sql}) = {holds}").into());
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Makes the session's insert sleep `seconds`, after its foreign key check took its lock on users.
+async fn slow_session_insert(pool: &PgPool, seconds: f64) -> Plain<()> {
+    // The test's own number, never input.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION slow_session() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN PERFORM pg_sleep({seconds}); RETURN NEW; END $$; \
+         CREATE TRIGGER zz_slow_session AFTER INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION slow_session();"
+    )))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// Both ask of this test's own database: the others beside it on the server sleep and wait in the same statements.
+const INSERT_SLEEPING: &str = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
+                               AND query LIKE 'INSERT INTO sessions%' AND wait_event = 'PgSleep')";
+const SESSION_READ_WAITING: &str = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
+                                    AND wait_event_type = 'Lock' AND query LIKE '%FROM sessions s JOIN%')";
+
+/// Holds the users table for `held` once `after` holds (if given), from a connection of its own.
+fn hold_users(
+    pool: &PgPool,
+    after: Option<(&'static str, bool)>,
+    held: Duration,
+) -> tokio::task::JoinHandle<Sent<()>> {
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        if let Some((sql, holds)) = after {
+            until(&pool, sql, holds).await?;
+        }
+        let mut lock = pool.begin().await?;
+        sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await?;
+        tokio::time::sleep(held).await;
+        lock.commit().await?;
+        Ok(())
+    })
+}
+
+async fn sessions(pool: &PgPool, user: uuid::Uuid) -> Plain<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+// TEST: GW-I-442
+/// The session's insert takes 1.5 s and the read after it 1.7 s, each within `io_timeout` 2 s, past the 3 s a sign-in
+/// with `password_seconds` 1 was allowed when only its check was counted.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_442_a_sign_in_within_each_bound_is_not_cut_off(pool: PgPool) -> TestResult {
+    support::run_configured(
+        pool,
+        None,
+        "[limits]\nio_timeout=2\npassword_seconds=1\n",
+        async |f| {
+            f.admin().await?;
+            let (ana, _) = f.member("ana@example.invalid").await?;
+            slow_session_insert(&f.pool, 1.5).await?;
+            // Queued while the insert sleeps, so it holds the table once the insert commits: the read after it waits.
+            let holder = hold_users(
+                &f.pool,
+                Some((INSERT_SLEEPING, true)),
+                Duration::from_millis(1700),
+            );
+            let response = f
+                .post(
+                    "/api/v1/auth/login",
+                    &json!({"email": "ana@example.invalid", "password": f.password()}),
+                )
+                .await?;
+            joined(holder).await?;
+            assert_eq!(
+                sessions(&f.pool, ana.id).await?,
+                2,
+                "the member's fixture session and this sign-in's"
+            );
+            assert_eq!(
+                response.status(),
+                200,
+                "a sign-in that made its session is answered"
+            );
+            Ok(())
+        },
+    )
+    .await
+}
+
+// TEST: GW-I-442
+/// All three of a sign-in's store calls are counted: the account's read before the check waits 2.5 s, the session's
+/// insert takes 2.5 s and the read after it 2.5 s, each within `io_timeout` 3 s, past the 7 s that counting two allows.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_442_a_sign_in_counts_its_account_read_too(pool: PgPool) -> TestResult {
+    support::run_configured(
+        pool,
+        None,
+        "[limits]\nio_timeout=3\npassword_seconds=1\n",
+        async |f| {
+            f.admin().await?;
+            let (ana, _) = f.member("ana@example.invalid").await?;
+            slow_session_insert(&f.pool, 2.5).await?;
+            let mut first = f.pool.begin().await?;
+            sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *first)
+                .await?;
+            let second = hold_users(
+                &f.pool,
+                Some((INSERT_SLEEPING, true)),
+                Duration::from_millis(2500),
+            );
+            let asked = tokio::spawn({
+                let client = f.client.clone();
+                let url = f.url("/api/v1/auth/login");
+                let body = json!({"email": "ana@example.invalid", "password": f.password()});
+                let origin = f.origin().to_owned();
+                async move {
+                    client
+                        .post(url)
+                        .header("origin", origin)
+                        .json(&body)
+                        .send()
+                        .await
+                }
+            });
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            first.commit().await?;
+            let response = tokio::time::timeout(Duration::from_secs(20), asked).await???;
+            joined(second).await?;
+            assert_eq!(
+                sessions(&f.pool, ana.id).await?,
+                2,
+                "the member's fixture session and this sign-in's"
+            );
+            assert_eq!(
+                response.status(),
+                200,
+                "a sign-in that made its session is answered"
+            );
+            Ok(())
+        },
+    )
+    .await
+}
+
+// TEST: GW-I-442
+/// The account answer's store calls (the session, the activity mark, the reset notice) each stay within `io_timeout`
+/// 2 s: the session's read waits out a 1.2 s hold, and the call after it a second one, queued once that read has its
+/// lock. Together they pass the 2 s every request is allowed; `me` answers 200, never a 504.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_442_the_account_answer_within_each_bound_is_not_cut_off(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, "[limits]\nio_timeout=2\n", async |f| {
+        f.admin().await?;
+        let (_, cookie) = f.member("ana@example.invalid").await?;
+        let mut first = f.pool.begin().await?;
+        sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *first)
+            .await?;
+        let pool = f.pool.clone();
+        let second = tokio::spawn(async move {
+            until(&pool, SESSION_READ_WAITING, true).await?;
+            until(&pool, SESSION_READ_WAITING, false).await?;
+            let mut lock = pool.begin().await?;
+            sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+            lock.commit().await?;
+            Sent::Ok(())
+        });
+        let asked = tokio::spawn({
+            let client = f.client.clone();
+            let url = f.url("/api/v1/auth/me");
+            async move { client.get(url).header("cookie", cookie).send().await }
+        });
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        first.commit().await?;
+        let response = tokio::time::timeout(Duration::from_secs(20), asked).await???;
+        joined(second).await?;
+        assert_eq!(
+            response.status(),
+            200,
+            "the account answer, within each call's bound"
+        );
+        Ok(())
+    })
+    .await
+}

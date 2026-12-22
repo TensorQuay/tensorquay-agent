@@ -172,6 +172,11 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: Handler::Me,
     },
     Route {
+        method: "DELETE",
+        path: "/api/v1/auth/me/reset-notice",
+        handler: Handler::DismissResetNotice,
+    },
+    Route {
         method: "POST",
         path: "/api/v1/channels",
         handler: Handler::Channels(ChannelRoute::Create),
@@ -432,6 +437,16 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: Handler::UserChange,
     },
     Route {
+        method: "POST",
+        path: "/api/v1/users/{id}/password-reset",
+        handler: Handler::PasswordResetCreate,
+    },
+    Route {
+        method: "DELETE",
+        path: "/api/v1/users/{id}/password-reset",
+        handler: Handler::PasswordResetRevoke,
+    },
+    Route {
         method: "GET",
         path: "/api/v1/admin/usage",
         handler: Handler::AdminUsage,
@@ -685,6 +700,16 @@ pub(crate) const ROUTES: &[Route] = &[
         method: "POST",
         path: "/api/v1/invitations/accept",
         handler: Handler::InvitationAccept,
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/password-resets/lookup",
+        handler: Handler::PasswordResetLookup,
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/password-resets/accept",
+        handler: Handler::PasswordResetAccept,
     },
     Route {
         method: "GET",

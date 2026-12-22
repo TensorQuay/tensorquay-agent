@@ -90,6 +90,13 @@ pub enum GatewayError {
     /// An invitation token is unknown, used, expired or revoked; one answer for all, so it reveals nothing.
     #[error("invitation is not valid")]
     InvitationInvalid,
+    /// A password reset token is unknown, used, expired or revoked, or its account was disabled since (ADR-0043); one
+    /// answer for all, so it reveals nothing.
+    #[error("reset link is not valid")]
+    ResetInvalid,
+    /// An administrator asked for a reset link for their own account: the account page changes it (ADR-0043).
+    #[error("change your own password on your account page")]
+    OwnAccount,
     /// Token or user administration was attempted with a personal API token instead of a browser session.
     #[error("this operation requires a signed-in session")]
     SessionRequired,
@@ -375,6 +382,8 @@ impl GatewayError {
             Self::Unauthorized => "unauthorized",
             Self::Forbidden(_) => "forbidden",
             Self::InvitationInvalid => "invitation_invalid",
+            Self::ResetInvalid => "reset_invalid",
+            Self::OwnAccount => "own_account",
             Self::SessionRequired => "session_required",
             Self::ScreenshotExpired => "screenshot_expired",
             Self::PathInvalid => "path_invalid",
@@ -464,6 +473,7 @@ impl GatewayError {
             | Self::Protocol(_)
             | Self::UnsupportedProtocol(_)
             | Self::InvitationInvalid
+            | Self::ResetInvalid
             | Self::PathInvalid
             | Self::AttachmentMissing => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
@@ -477,6 +487,7 @@ impl GatewayError {
                 StatusCode::NOT_FOUND
             }
             Self::Conflict(_)
+            | Self::OwnAccount
             | Self::ConflictSaid { .. }
             | Self::MemberLimit { .. }
             | Self::TeamEnded(_)
@@ -547,6 +558,8 @@ impl GatewayError {
             | Self::Forbidden(_)
             | Self::Denied(_)
             | Self::InvitationInvalid
+            | Self::ResetInvalid
+            | Self::OwnAccount
             | Self::SessionRequired
             | Self::ScreenshotExpired
             | Self::PathInvalid

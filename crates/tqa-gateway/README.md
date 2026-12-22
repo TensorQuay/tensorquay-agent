@@ -215,6 +215,18 @@ closes the database pool. SIGINT and SIGTERM both initiate this shutdown.
     stored only hashed. Public `POST /api/v1/invitations/lookup` and `/accept` share the login limiter; every
     unusable token gets the same `400 invitation_invalid`. An invitation works only while the administrator who made it
     is one: disabling or demoting them revokes their open invitations in the same transaction, for good (GW-I-462).
+  - Password reset links (ADR-0043): `POST /api/v1/users/{id}/password-reset` (administrator, session) answers `{link,
+    expires_at}` once, the link `<public_origin>/reset/{token}`, valid for `limits.reset_hours` (default 24, 1-168);
+    only the token's SHA-256 is stored. A new link revokes the person's live one, and so do disabling the account and
+    any other change of its password; disabling an administrator, or making them a member, revokes for good the live
+    links they made for others (GW-I-464). `DELETE` on the same path revokes it, and the user list shows
+    `reset_pending_until`, never the link. The caller's own account is `409 own_account`, a disabled one `409
+    account_disabled`. Public `POST /api/v1/password-resets/lookup` and `/accept {token, new_password}` share the
+    login limiter; every unusable token, or one whose account was disabled since, gets the same `400 reset_invalid`.
+    Accept checks the password rules before it uses the link, then in one transaction uses it (once), replaces the
+    password, ends every session of the person and audits it; nobody is signed in, and personal API tokens keep
+    working. On the host, `tqa-gateway reset-link <email> [gateway.toml]` prints a link with no maker, for an
+    administrator who has forgotten their own password.
   - Personal API tokens: `POST /api/v1/tokens {name, expires_in_days}` (1-365, required) returns
     `tqa_pat_` + 43 base64url characters once; only the SHA-256 and the last four characters are stored. A token
     acts as its user on every `/api/v1` operation. A request with `Authorization` is authenticated only by that

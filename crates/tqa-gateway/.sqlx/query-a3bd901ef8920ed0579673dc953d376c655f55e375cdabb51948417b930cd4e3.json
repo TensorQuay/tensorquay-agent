@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at FROM users ORDER BY created_at, id LIMIT $1",
+  "query": "SELECT id, email::text AS \"email!\", role, disabled_at IS NOT NULL AS \"disabled!\", created_at, last_active_at, (SELECT r.expires_at FROM password_resets r WHERE r.user_id = users.id AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > CURRENT_TIMESTAMP) AS reset_pending_until FROM users ORDER BY created_at, id LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -58,6 +58,12 @@
             "name": "last_active_at"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "reset_pending_until",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -71,8 +77,9 @@
       false,
       null,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "019897d69be7a75eb4d2b21ccb23908f8fe4748057dde7ca4e4c32e397f0ea3c"
+  "hash": "a3bd901ef8920ed0579673dc953d376c655f55e375cdabb51948417b930cd4e3"
 }

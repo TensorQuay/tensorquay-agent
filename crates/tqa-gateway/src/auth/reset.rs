@@ -4,6 +4,9 @@
 //! and the shell's history), and meets the same rules as a person's own change. The person's sessions end, and the
 //! change is audited as the gateway's own, without the password. Personal API tokens are left as they are, as a
 //! person's own change leaves them.
+//!
+//! `tqa-gateway reset-link <email> [gateway.toml]` (ADR-0043) makes a one-time reset link instead, so whoever helps
+//! never chooses or sees the password: see [`reset_link`].
 use super::{password::Passwords, policy};
 use crate::{GatewayConfig, GatewayError, GatewaySecrets};
 use secrecy::{ExposeSecret, SecretString};
@@ -72,6 +75,8 @@ pub async fn reset_password_in(
         sqlx::query!("DELETE FROM sessions WHERE user_id = $1", account.id)
             .execute(&mut *transaction)
             .await?;
+        // A live reset link stops working once the password is set another way (ADR-0043).
+        super::resets::revoke_live(&mut transaction, account.id).await?;
         crate::settings::audit_system(
             &mut transaction,
             "account",
@@ -86,4 +91,65 @@ pub async fn reset_password_in(
     tasks.wait().await;
     tracing::info!(user_id = %account.id, "password reset from the host; sessions ended");
     Ok(account.email)
+}
+
+/// A reset link made from the host (ADR-0043): the account's email as stored, and the link, shown once.
+#[derive(Debug)]
+pub struct ResetLink {
+    /// The account's email as stored.
+    pub email: String,
+    /// `<public origin>/reset/<token>`.
+    pub link: SecretString,
+    /// When the link stops working.
+    pub expires_at: time::OffsetDateTime,
+}
+
+/// `tqa-gateway reset-link <email> [gateway.toml]` (ADR-0043): a reset link for the account `email`, with no maker,
+/// audited as the gateway's own; it revokes the account's live link. For the administrator who has forgotten their own
+/// password, so it also serves their own account.
+///
+/// # Errors
+/// `user_not_found` for no account with that email, `409 account_disabled` for a disabled one; a storage or connection
+/// failure.
+pub async fn reset_link(
+    config: &GatewayConfig,
+    secrets: &GatewaySecrets,
+    email: &str,
+    cancel: &CancellationToken,
+) -> Result<ResetLink, GatewayError> {
+    let pool = Box::pin(crate::db::connect(config, secrets, cancel)).await?;
+    let made = reset_link_in(&pool, config, email, cancel).await;
+    pool.close().await;
+    made
+}
+
+/// [`reset_link`] on an open pool (the gateway's tests use their own database).
+///
+/// # Errors
+/// As [`reset_link`].
+pub async fn reset_link_in(
+    pool: &sqlx::PgPool,
+    config: &GatewayConfig,
+    email: &str,
+    cancel: &CancellationToken,
+) -> Result<ResetLink, GatewayError> {
+    let (id, email, expires_at, secret) = crate::io::bounded(config.io_timeout(), cancel, async {
+        let account = sqlx::query!(
+            "SELECT id, email::text AS \"email!\" FROM users WHERE email = $1::text::citext",
+            email
+        )
+        .fetch_optional(pool)
+        .await?
+        .ok_or(GatewayError::UserNotFound)?;
+        let (secret, expires_at) =
+            super::resets::make(pool, config.limits.reset_hours, account.id, None).await?;
+        Ok((account.id, account.email, expires_at, secret))
+    })
+    .await?;
+    tracing::info!(user_id = %id, "password reset link made from the host");
+    Ok(ResetLink {
+        email,
+        link: super::resets::link(&config.public_origin, secret.expose_secret()).into(),
+        expires_at,
+    })
 }

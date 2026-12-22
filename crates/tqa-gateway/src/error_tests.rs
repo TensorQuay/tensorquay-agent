@@ -180,6 +180,8 @@ fn gw_u_022_dependency_failures_never_expose_raw_diagnostics()
 async fn gw_i_046_account_refusals_have_stable_codes() -> Result<(), Box<dyn std::error::Error>> {
     for (error, code, status) in [
         (GatewayError::InvitationInvalid, "invitation_invalid", 400),
+        (GatewayError::ResetInvalid, "reset_invalid", 400),
+        (GatewayError::OwnAccount, "own_account", 409),
         (GatewayError::SessionRequired, "session_required", 403),
     ] {
         assert!(!error.retryable());

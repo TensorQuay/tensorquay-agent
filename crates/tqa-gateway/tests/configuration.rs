@@ -149,12 +149,22 @@ fn gw_i_001_configuration_rejects_unbounded_paths_inputs_and_limits() -> TestRes
         "page_size",
         "idempotency_hours",
         "idempotency_purge_seconds",
+        "reset_hours",
     ] {
         assert!(
             GatewayConfig::from_toml(&format!("{}\n[limits]\n{name}=0", configuration("")))
                 .is_err()
         );
     }
+    // A reset link lasts 1 to 168 hours (ADR-0043).
+    assert!(
+        GatewayConfig::from_toml(&format!("{}\n[limits]\nreset_hours=168", configuration("")))
+            .is_ok()
+    );
+    assert!(
+        GatewayConfig::from_toml(&format!("{}\n[limits]\nreset_hours=169", configuration("")))
+            .is_err()
+    );
     // The microVM backend loads with its required section (GW-I-055 covers the refusal without it).
     let config = GatewayConfig::from_toml(&format!(
         "{}\n[runtime]\nbackend='firecracker'\n[firecracker]\nvmm_image='sha256:{}'\ngateway_address='192.0.2.10'",

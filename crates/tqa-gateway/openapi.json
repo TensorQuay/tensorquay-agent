@@ -950,6 +950,93 @@
         ]
       }
     },
+    "/api/v1/auth/me/reset-notice": {
+      "delete": {
+        "operationId": "dismissResetNotice",
+        "summary": "Dismiss the person's password reset notice",
+        "description": "The caller has read the notice that their password was reset with a link (reset_notice in the sign-in and me answers); afterwards neither answer carries it, though both keep last_reset. Idempotent: 204 with or without a notice. The caller's own account; needs a signed-in session (a personal token gets 403 session_required). ADR-0043.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Successful operation"
+          }
+        }
+      }
+    },
     "/api/v1/conversations": {
       "post": {
         "operationId": "create",
@@ -4122,6 +4209,226 @@
         }
       }
     },
+    "/api/v1/users/{id}/password-reset": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "createPasswordReset",
+        "summary": "Make a password reset link for an account",
+        "description": "Answers a single-use link to <public origin>/reset/{token} once, valid for limits.reset_hours (default 24, 1-168); only the token's SHA-256 is stored, and the link is never listed, logged or audited. A new link revokes the person's live one. The caller's own account is 409 own_account (the account page changes it), a disabled account 409 account_disabled. Audited with the administrator as the actor. Administrators only; needs a signed-in session (a personal token gets 403 session_required). ADR-0043.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "own_account or account_disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetLink"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokePasswordReset",
+        "summary": "Revoke an account's password reset link",
+        "description": "Revokes the person's live link; 404 when there is none. Audited with the administrator as the actor. Administrators only; needs a signed-in session (a personal token gets 403 session_required). ADR-0043.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Successful operation"
+          }
+        }
+      }
+    },
     "/api/v1/invitations": {
       "get": {
         "operationId": "listInvitations",
@@ -4712,6 +5019,199 @@
                 "$ref": "#/components/schemas/AcceptInvitation"
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/password-resets/lookup": {
+      "post": {
+        "operationId": "lookupPasswordReset",
+        "summary": "Show which account a password reset link is for",
+        "description": "Public, shares the login limiter (10 per minute per address). Any unknown, used, expired or revoked token, or one whose account was disabled since or whose maker is no enabled administrator any more, is the same 400 reset_invalid. ADR-0043.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "reset_invalid or invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin, ownership or role denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bootstrap closed, idempotency route conflict or deleted conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetFor"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/password-resets/accept": {
+      "post": {
+        "operationId": "acceptPasswordReset",
+        "summary": "Set a new password with a reset link",
+        "description": "Public, shares the login limiter. The password policy applies against the account's email before the link is used, so a weak password (400 naming new_password) leaves it working. Then, at once: the link is used up (only one of two accepts wins), the password is replaced, every session of the person ends and the change is audited as the person's, naming the link's maker. Nobody is signed in; personal API tokens keep working. Any unusable token is 400 reset_invalid. ADR-0043.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptPasswordReset"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "reset_invalid, weak password or invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Successful operation"
           }
         }
       }
@@ -21709,6 +22209,13 @@
           },
           "features": {
             "$ref": "#/components/schemas/UserFeatures"
+          },
+          "reset_notice": {
+            "$ref": "#/components/schemas/ResetNotice"
+          },
+          "last_reset": {
+            "$ref": "#/components/schemas/ResetNotice",
+            "description": "The latest password reset with a link: the same maker and time as the notice, with no dismiss and no expiry until a newer reset (ADR-0043). Sign-in and me carry it; absent before any reset."
           }
         },
         "required": [
@@ -22400,7 +22907,8 @@
           "role",
           "disabled",
           "created_at",
-          "last_active_at"
+          "last_active_at",
+          "reset_pending_until"
         ],
         "additionalProperties": false,
         "properties": {
@@ -22432,6 +22940,14 @@
             ],
             "format": "date-time",
             "description": "The account's last authenticated request, to the minute (written at most once a minute); null if it never made one."
+          },
+          "reset_pending_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when the account's live password reset link works; null without one. Never the link."
           }
         }
       },
@@ -22465,6 +22981,74 @@
           },
           "disabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "PasswordResetLink": {
+        "type": "object",
+        "required": [
+          "link",
+          "expires_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "<public origin>/reset/{token}, shown once."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PasswordResetToken": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "PasswordResetFor": {
+        "type": "object",
+        "required": [
+          "email",
+          "expires_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AcceptPasswordReset": {
+        "type": "object",
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -31258,6 +31842,28 @@
             "description": "The task it went to, with its title now."
           }
         }
+      },
+      "ResetNotice": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "After a password reset with a link, who made the link and when it was used, until the person dismisses it (ADR-0043). Sign-in and me carry it; absent otherwise.",
+        "properties": {
+          "maker_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The maker's email as it was at the reset; null for a link made on the host."
+          },
+          "used_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "maker_email",
+          "used_at"
+        ]
       }
     }
   }

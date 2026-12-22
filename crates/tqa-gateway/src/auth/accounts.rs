@@ -135,6 +135,8 @@ pub(super) async fn change_password(
         }
         sqlx::query!("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", user.id, keep)
             .execute(&mut *transaction).await?;
+        // A reset link the person no longer needs stops working (ADR-0043).
+        crate::auth::resets::revoke_live(&mut transaction, user.id).await?;
         crate::settings::audit_user(&mut transaction, user.id, "account", "password", "replace").await?;
         transaction.commit().await?;
         Ok(())
