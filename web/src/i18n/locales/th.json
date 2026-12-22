@@ -3190,6 +3190,9 @@
     "health.openSandboxes": "เปิดแซนด์บ็อกซ์",
     "health.hours": "{count, plural, other {# ชม.}}",
     "health.minutes": "{count, plural, other {# นาที}}",
-    "screen.noticeSandboxStopped": "ผู้ดูแลระบบหยุดแซนด์บ็อกซ์ของงานนี้ จะเริ่มอีกครั้งเมื่อคุณส่งข้อความ"
+    "screen.noticeSandboxStopped": "ผู้ดูแลระบบหยุดแซนด์บ็อกซ์ของงานนี้ จะเริ่มอีกครั้งเมื่อคุณส่งข้อความ",
+    "page.notLive": "หน้านี้โหลดไม่เสร็จ",
+    "page.notLiveReload": "รีโหลดหน้านี้",
+    "page.notLiveNewTab": "ถ้ายังโหลดไม่ได้ ให้ปิดแท็บนี้แล้วเปิดที่อยู่นี้อีกครั้ง"
   }
 }

@@ -3203,6 +3203,9 @@
     "health.openSandboxes": "Open Sandboxes",
     "health.hours": "{count, plural, one {# h} other {# h}}",
     "health.minutes": "{count, plural, one {# min} other {# min}}",
-    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again when you send a message."
+    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again when you send a message.",
+    "page.notLive": "This page didn't finish loading.",
+    "page.notLiveReload": "Reload the page.",
+    "page.notLiveNewTab": "If it still doesn't load, close this tab and open the address again."
   }
 }

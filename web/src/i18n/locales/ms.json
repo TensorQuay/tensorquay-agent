@@ -3188,6 +3188,9 @@
     "health.openSandboxes": "Buka Kotak pasir",
     "health.hours": "{count, plural, one {# j} other {# j}}",
     "health.minutes": "{count, plural, other {# min}}",
-    "screen.noticeSandboxStopped": "Pentadbir menghentikan kotak pasir tugas ini. Ia bermula semula apabila anda menghantar mesej."
+    "screen.noticeSandboxStopped": "Pentadbir menghentikan kotak pasir tugas ini. Ia bermula semula apabila anda menghantar mesej.",
+    "page.notLive": "Halaman ini tidak selesai dimuatkan.",
+    "page.notLiveReload": "Muat semula halaman.",
+    "page.notLiveNewTab": "Jika masih tidak dimuatkan, tutup tab ini dan buka alamat itu sekali lagi."
   }
 }

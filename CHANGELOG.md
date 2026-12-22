@@ -28,6 +28,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   also lay on top of the helpers' strip, so **All helpers** couldn't be pressed; it now has a row of its own under the
   header.
 
+- **A page whose files didn't all arrive says so, with a reload (WEB-U-643, WEB-E2E-195).** When one of a page's
+  files didn't arrive while it loaded, for example when the connection dropped for a moment, its button could stay
+  greyed out without saying why: Sign in on the sign-in page, Create administrator on the setup page. Now, after 10
+  seconds, the page says "This page didn't finish loading." in your language, with a link that reloads it, and that
+  if it still doesn't load you should close the tab and open the address again, as Safari can keep a lost file for
+  the tab. The note goes away if the page finishes loading after all.
 - **A connector whose server speaks an older MCP version works (RT-I-088).** The agent's side named the version
   2025-11-25 on every request, also on the first, where the version is still to be agreed. A server that speaks only
   2025-06-18 or 2025-03-26 and checks it, as the specification asks, answered 400: the task had none of that connector's

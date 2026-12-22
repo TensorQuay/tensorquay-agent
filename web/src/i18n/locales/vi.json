@@ -3191,6 +3191,9 @@
     "health.openSandboxes": "Mở Hộp cát",
     "health.hours": "{count, plural, other {# h}}",
     "health.minutes": "{count, plural, other {# phút}}",
-    "screen.noticeSandboxStopped": "Một quản trị viên đã dừng hộp cát của tác vụ này. Nó khởi động lại khi bạn gửi tin nhắn."
+    "screen.noticeSandboxStopped": "Một quản trị viên đã dừng hộp cát của tác vụ này. Nó khởi động lại khi bạn gửi tin nhắn.",
+    "page.notLive": "Trang này chưa tải xong.",
+    "page.notLiveReload": "Tải lại trang.",
+    "page.notLiveNewTab": "Nếu trang vẫn không tải được, hãy đóng thẻ này và mở lại địa chỉ."
   }
 }

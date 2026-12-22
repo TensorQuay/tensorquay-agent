@@ -3181,6 +3181,9 @@
     "health.sandboxesWhat": "{count, plural, one {# {kind, select, containers {conteneur} networks {réseau} other {volume}}} other {# {kind, select, containers {conteneurs} networks {réseaux} other {volumes}}}}",
     "health.sandboxesNoVolumes": "Les volumes ne sont pas comptés\u00a0: les espaces de travail sont des dossiers sur l’hôte, pas des volumes.",
     "health.openSandboxes": "Ouvrir Bacs à sable",
-    "screen.noticeSandboxStopped": "Un administrateur a arrêté le bac à sable de cette tâche. Il redémarre quand vous envoyez un message."
+    "screen.noticeSandboxStopped": "Un administrateur a arrêté le bac à sable de cette tâche. Il redémarre quand vous envoyez un message.",
+    "page.notLive": "Cette page n’a pas fini de se charger.",
+    "page.notLiveReload": "Recharger la page.",
+    "page.notLiveNewTab": "Si elle ne se charge toujours pas, fermez cet onglet et rouvrez l’adresse."
   }
 }

@@ -3203,6 +3203,9 @@
     "health.openSandboxes": "打开沙箱",
     "health.hours": "{count, plural, other {# 小时}}",
     "health.minutes": "{count, plural, other {# 分钟}}",
-    "screen.noticeSandboxStopped": "管理员停止了此任务的沙箱。你发送消息时它会重新启动。"
+    "screen.noticeSandboxStopped": "管理员停止了此任务的沙箱。你发送消息时它会重新启动。",
+    "page.notLive": "此页面未加载完成。",
+    "page.notLiveReload": "重新加载页面。",
+    "page.notLiveNewTab": "如果仍然无法加载，请关闭此标签页，然后重新打开该地址。"
   }
 }

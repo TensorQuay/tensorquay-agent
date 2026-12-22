@@ -7,6 +7,7 @@ import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
+import { usePageLive } from "./live";
 import {
   currentSidebar,
   effectiveSidebar,
@@ -18,7 +19,6 @@ import {
 
 const serverState = (): SidebarState => "auto";
 const serverWidth = () => false;
-const noSubscription = () => () => undefined;
 
 /** Whether a key press belongs to text the user is editing. */
 function typing(target: EventTarget | null) {
@@ -43,11 +43,7 @@ export function SidebarToggle() {
   );
   const expanded = effectiveSidebar(state, narrow) === "expanded";
   // Until hydrated the page can't know the width or the stored choice; the stylesheet already shows the layout.
-  const known = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
+  const known = usePageLive().ready;
   const t = useT();
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
