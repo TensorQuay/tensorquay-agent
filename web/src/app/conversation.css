@@ -742,8 +742,8 @@ textarea.composer-input {
 .composer-submit .button[data-variant="primary"] .button-label > svg {
   transform: translateY(-1px);
 }
-/* An environment's question to switch, and a choice that failed, float just under the header (WEB-U-031): under its
-   end, where the pickers are, at most the reading column's width, as the header spans the main area. */
+/* An environment's question to switch floats just under the header (WEB-U-031): under its end, where the pickers are, at
+   most the reading column's width, as the header spans the main area. */
 .choices-notice {
   position: absolute;
   top: 100%;
@@ -757,6 +757,19 @@ textarea.composer-input {
   border-radius: var(--control-radius);
   background: var(--surface-raised);
   box-shadow: var(--elevation);
+}
+/* A choice that failed, or a list of them that never came, stays until it is dealt with: it has a row of its own under
+   the header, so it covers neither the team's strip nor the conversation (WEB-U-712). */
+.choices-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+/* Empty, it isn't there at all: the column's gap before it moved every task page 4 px down (WEB-U-007). */
+.choices-row:empty {
+  display: none;
 }
 .composer-card {
   background: var(--paper);
