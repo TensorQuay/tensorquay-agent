@@ -642,7 +642,9 @@ key. If your hosts run other stacks, give each one its own `[sandbox.network_poo
 
 ### Log level
 
-The gateway logs JSON at `info` (its chattier dependencies only warn). To diagnose, set `TQA_LOG` in `compose.env` to
+The gateway logs JSON at `info` (its chattier dependencies only warn), on standard output; its commands run by hand
+(`check`, `reset-link`, `reset-password`, `rotate-host-ca`) write theirs to standard error, so their output is only
+their answer. To diagnose, set `TQA_LOG` in `compose.env` to
 a `RUST_LOG`-style filter and recreate the gateway, for example `TQA_LOG=info,tqa_gateway::relay=debug` for the model
 relay. Unset or empty keeps the default. An invalid filter, or one over 1024 bytes, stops the gateway at start rather
 than logging at another level. Raise only the part you need, as above: a global `debug` also enables dependency

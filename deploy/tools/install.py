@@ -185,7 +185,16 @@ def parse(argv):
     add("--keys-readable-by-uid-1000", action="store_true",
         help="go on when rootful Docker hands the installation's keys to this computer's uid 1000, another account")
     add("--upgrade", action="store_true", help=argparse.SUPPRESS)
+    add("--reset-password", metavar="EMAIL",
+        help="print a one-time reset link for that account from the installation (with --install-dir when it isn't "
+             "the default), for an administrator who has forgotten their password; changes nothing else")
     args = parser.parse_args(argv)
+    if args.reset_password is not None:
+        defaults = vars(parser.parse_args([]))
+        others = sorted("--" + name.replace("_", "-") for name, value in vars(args).items()
+                        if name not in ("reset_password", "install_dir") and value != defaults[name])
+        if others:
+            parser.error("--reset-password goes with --install-dir only, not " + ", ".join(others))
     if args.no_workstation and (args.workstation or args.desktop):
         parser.error("--no-workstation can't go with --workstation or --desktop (Desktop includes Workstation)")
     given = server_options(args)
@@ -526,6 +535,8 @@ class Installer:
 
     def run(self):
         args = self.args
+        if args.reset_password is not None:
+            return self.reset_link(args.reset_password)
         if args.upgrade:
             raise Refused(UPGRADE)
         said = install_folder.unusable(self.install_dir)
@@ -557,6 +568,47 @@ class Installer:
         self.io.say("Created {}.".format(self.install_dir))
         self.name_other_workstation()
         return self.start(images)
+
+    def reset_link(self, email):
+        """--reset-password: the gateway's own `reset-link`, run in the installation's gateway container, prints a
+        one-time link for the account (ADR-0043). The link is a credential: it is printed once and goes nowhere else,
+        neither to a file nor to another line, and a failure's report never holds the command's output."""
+        email = email.strip()
+        # The gateway's own rule for an address (one @, both sides set, bounded ASCII), not the installer's stricter
+        # one for a new administrator: an account such as ops@intranet must be reachable here too.
+        if not (3 <= len(email) <= 254 and email.isascii() and re.fullmatch(r"[^@\s]+@[^@\s]+", email)):
+            raise Refused("Give an email address, such as ana@example.org.")
+        if not (self.compose_env.is_file() and (self.install_dir / "gateway.toml").is_file()):
+            raise Refused("No installation in {}: name yours with --install-dir.".format(self.install_dir))
+        for line in self.compose_env.read_text().splitlines():
+            name, _, value = line.partition("=")
+            if name in shell.SECRET_NAMES:
+                self.secrets_env[name] = value
+        command = self.compose("exec", "-T", "gateway", "/tqa-gateway", "reset-link", email, "/etc/tqa/gateway.toml")
+        try:
+            answer = self.system.run(command, env=commands_environment(), capture=True, timeout=120)
+        except subprocess.CalledProcessError as error:
+            said = error.stderr or ""
+            if "no account uses that email" in said:
+                raise Refused("No active account uses {}. Check the address in Settings › People, or ask another "
+                              "administrator.".format(email)) from None
+            if "account_disabled" in said:
+                raise Refused("The account {} is disabled. Another administrator enables it in Settings › People; "
+                              "then run this again.".format(email)) from None
+            if re.search(r'service "?gateway"? is not running', said):
+                raise Refused("The gateway isn't running. Start it with: {}, then run this again.".format(
+                    self.printed("up", "-d", "--no-build", "--wait"))) from None
+            report = text_io.StringIO()
+            shell.command_failure(command, self.secrets_env, error, file=report)
+            raise StepFailed("Making the reset link failed.\n" + report.getvalue().rstrip()) from None
+        # The gateway's tracing writes its own JSON log lines to standard output too: the link is the one line that is
+        # a reset link, and nothing else of the answer is printed.
+        links = [line.strip() for line in answer.splitlines()
+                 if re.fullmatch(r"https?://[^\s{}\"]+/reset/[^\s{}\"]+", line.strip())]
+        if len(links) != 1:
+            raise StepFailed("Making the reset link failed: the gateway printed no reset link.")
+        self.io.say(links[0])
+        return 0
 
     def warn_shared_owner(self, detected):
         """Rootful Docker: the gateway's account inside its container is uid 1000, and the installation's keys are
