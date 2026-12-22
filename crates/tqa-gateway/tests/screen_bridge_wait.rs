@@ -284,7 +284,7 @@ async fn gw_i_502_a_screen_that_never_settles_doesnt_begin_the_wait_again(
             }
         };
         let times = tokio::select! {
-            times = page => times?,
+            times = tokio::time::timeout(BRIDGE_BACK * 3, page) => times??,
             () = ending => 0,
         };
         assert!(times >= 2, "{times}");
