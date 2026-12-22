@@ -22623,6 +22623,16 @@
               "type": "string"
             },
             "default": []
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$",
+            "description": "The sender's time zone by its IANA name, such as Asia/Singapore, as a browser gives it. Kept on the person and used for the date in their tasks: the prompt's and the sandbox's (TZ, from the next sandbox start). Absent or null leaves the one kept."
           }
         },
         "required": [

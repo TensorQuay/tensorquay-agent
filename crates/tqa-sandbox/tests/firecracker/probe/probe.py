@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 
 FAILURES = []
@@ -277,6 +278,12 @@ def clock():
     print("tqa-probe: clock {:.3f}".format(time.time()), flush=True)
 
 
+def zone():
+    # What a command's `date` says in the zone the sandbox was given (TZ), or in UTC without one (SBX-F-046).
+    offset = subprocess.run(["date", "+%z"], capture_output=True, text=True, check=False).stdout.strip()
+    check("date is in the sandbox's zone", offset == os.environ["PROBE_OFFSET"], offset)
+
+
 def fill():
     # SBX-C-015: writing past the workspace image fails with ENOSPC inside the guest, and the sandbox survives.
     target = Path("/workspace/fill.bin")
@@ -320,6 +327,7 @@ SUITES = {
     "persist-read": [persist_read],
     "limits": [limits],
     "clock": [clock],
+    "zone": [zone],
     "fill": [fill],
     "egress": [egress],
     "hold": [hold],

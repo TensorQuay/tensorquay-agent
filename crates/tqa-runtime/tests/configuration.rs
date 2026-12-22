@@ -29,6 +29,7 @@ impl Fixture {
             sync_before_result: false,
             memory: false,
             memory_person: None,
+            time_zone: None,
         }
     }
 }

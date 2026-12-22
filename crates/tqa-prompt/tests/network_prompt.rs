@@ -5,14 +5,22 @@ use tqa_prompt::{WorkspaceFacts, system_prompt};
 use tqa_types::{Environment, NetworkEntry, NetworkSnapshot};
 
 fn render(network: &NetworkSnapshot) -> String {
-    system_prompt(&WorkspaceFacts {
+    // The day is the last line of every prompt (PROMPT-U-033); what these tests read ends before it.
+    let prompt = system_prompt(&WorkspaceFacts {
         root_display: "/workspace",
         os: "Linux",
         environment: &Environment::default(),
         network,
         commands: &[],
         host_keys: &[],
-    })
+        today: tqa_prompt::Today {
+            date: time::macros::date!(2026 - 12 - 22),
+            zone: "Asia/Singapore",
+        },
+    });
+    let (facts, today) = prompt.rsplit_once("Today is ").unwrap_or_default();
+    assert_eq!(today, "Tuesday, 22 December 2026 (Asia/Singapore).\n");
+    facts.to_owned()
 }
 
 fn entry(host: &str, ports: &[u16]) -> NetworkEntry {

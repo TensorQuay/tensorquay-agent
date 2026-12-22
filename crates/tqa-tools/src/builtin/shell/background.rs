@@ -24,7 +24,7 @@ impl BackgroundEnvironment {
         } else {
             &[]
         };
-        for name in ["PATH", "LANG", "TERM"].iter().chain(desktop) {
+        for name in super::BASE_VARIABLES.iter().chain(desktop) {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }

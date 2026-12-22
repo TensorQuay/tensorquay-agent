@@ -63,3 +63,43 @@ async fn sbx_c_017_runtime_image_starts_with_the_gateway_environment() -> TestRe
     })
     .await
 }
+
+// TEST: SBX-C-026
+/// The person's time zone reaches a container's commands (GW-I-571), for every zone a browser gives under a name the
+/// zone database has replaced too: the gateway hands on the current name, which the image must have.
+#[tokio::test]
+#[ignore = "needs Docker, TQA_DOCKER_TESTS=1 and a built runtime image"]
+async fn sbx_c_026_a_commands_date_is_in_the_sandboxs_time_zone() -> TestResult {
+    run(async |fixture| {
+        let selected = std::env::var("TQA_RUNTIME_TEST_IMAGE")
+            .unwrap_or_else(|_| "tqa-runtime:workstation".into());
+        let image = bounded(fixture.docker.inspect_image(&selected))
+            .await?
+            .id
+            .ok_or("runtime image ID missing")?;
+        for (name, zone, offset) in [
+            ("zone-sg", Some("Asia/Singapore"), "+0800\n"),
+            (
+                "zone-in",
+                Some(tqa_types::current_time_zone("Asia/Calcutta")),
+                "+0530\n",
+            ),
+            ("zone-none", None, "+0000\n"),
+        ] {
+            let mut spec = fixture.spec(name, true)?;
+            spec.image = ImageRef::local_id(&image)?;
+            spec.gateway_url = "http://gateway.invalid".parse()?;
+            spec.memory = ByteSize::new(512 * 1024 * 1024)?;
+            spec.pids = 256;
+            spec.env
+                .extend(zone.map(|zone| ("TZ".to_owned(), zone.to_owned())));
+            let backend = DockerBackend::connect(fixture.backend_config()?).await?;
+            let handle = backend.create(spec, CancellationToken::new()).await?;
+            let seen = fixture.exec(&handle.id, &["date", "+%z"]).await?;
+            backend.destroy(&handle).await?;
+            assert_eq!(seen, (0, offset.into()), "{zone:?}");
+        }
+        Ok(())
+    })
+    .await
+}

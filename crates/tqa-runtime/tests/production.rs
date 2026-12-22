@@ -28,6 +28,7 @@ fn dependencies(directory: &TempDir) -> Result<RuntimeDeps, Box<dyn std::error::
         sync_before_result: false,
         memory: false,
         memory_person: None,
+        time_zone: None,
     })?;
     Ok(RuntimeDeps::production(config)?)
 }

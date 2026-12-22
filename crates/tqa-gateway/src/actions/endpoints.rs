@@ -15,6 +15,9 @@ pub(crate) struct Message {
     text: String,
     #[serde(default)]
     attachments: Vec<String>,
+    /// The sender's time zone, as their browser names it; absent or null leaves the one kept (GW-I-570).
+    #[serde(default)]
+    time_zone: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +30,14 @@ pub(crate) async fn message(
     headers: HeaderMap,
     ApiJson(body): ApiJson<Message>,
 ) -> Result<Response, GatewayError> {
+    if let Some(zone) = &body.time_zone
+        && !tqa_types::valid_time_zone(zone)
+    {
+        return Err(GatewayError::Invalid {
+            field: "time_zone",
+            reason: crate::InvalidReason::ParameterInvalid,
+        });
+    }
     let route = format!("/api/v1/conversations/{id}/messages");
     let action = Action::new(
         &headers,
@@ -41,6 +52,10 @@ pub(crate) async fn message(
             host_keys: Vec::new(),
         },
     )?;
+    // Before the message is stored: the sandbox it may start reads the zone (GW-I-571).
+    if let Some(zone) = &body.time_zone {
+        crate::auth::time_zone::keep(&state, user.id, zone).await?;
+    }
     let mut copied = None;
     let response =
         super::store::dispatch_copying(&state, &user, &id, (action, Some(&mut copied))).await;

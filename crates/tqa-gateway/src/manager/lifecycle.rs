@@ -236,6 +236,35 @@ impl SandboxManager {
         .await
     }
 
+    /// The sandbox's environment: the install's own, in the time zone of the conversation's owner when it is known
+    /// (`TZ`, GW-I-571), so its agent and its commands know what day it is where that person is. In a shared workspace
+    /// that is each task's own person, never the workspace's owner.
+    async fn environment(
+        &self,
+        conversation: uuid::Uuid,
+    ) -> Result<std::collections::BTreeMap<String, String>, GatewayError> {
+        let pool = &self.services.pool;
+        let zone = self
+            .bounded(async {
+                Ok(sqlx::query_scalar!(
+                    "SELECT u.time_zone FROM users u JOIN conversations c ON c.owner_id=u.id WHERE c.id=$1",
+                    conversation
+                )
+                .fetch_optional(pool)
+                .await?
+                .flatten())
+            })
+            .await?;
+        let mut env = self.config.sandbox.env.clone();
+        // An install that sets all 64 variables a sandbox may have goes without: a start must not fail for the date.
+        if let Some(zone) = zone
+            && (env.len() < 64 || env.contains_key("TZ"))
+        {
+            env.insert("TZ".into(), zone);
+        }
+        Ok(env)
+    }
+
     /// The read-only skills tiers: the install tier and the conversation owner's own tier, never a sharer's. A
     /// microVM mounts none until it has a block image of the trees.
     async fn skills(
@@ -312,7 +341,7 @@ impl SandboxManager {
             gateway_url: url::Url::parse(&options.gateway_url)
                 .map_err(|_| GatewayError::Configuration("invalid runtime URL"))?,
             runtime_token: token,
-            env: options.env.clone(),
+            env: self.environment(uuid).await?,
             skills,
             // The shared memory and the browser's tmpfs (ADR-0039 section 10).
             desktop: binding

@@ -26,6 +26,7 @@ mod supervisor;
 mod tasks;
 mod teams;
 mod time;
+mod today;
 mod wall_clock;
 pub mod watch_protocol;
 mod watch_socket;

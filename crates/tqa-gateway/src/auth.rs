@@ -21,6 +21,7 @@ mod primitive_tests;
 mod rate;
 mod reset;
 pub use reset::{ResetLink, reset_link, reset_link_in, reset_password, reset_password_in};
+pub(crate) mod time_zone;
 pub(crate) mod token;
 
 pub(crate) use password::Passwords;

@@ -55,7 +55,7 @@ async fn offline_log(f: &Fixture) -> Result<Vec<ServerFrame>, Box<dyn std::error
     limits.io_timeout = tqa_testkit::deadline::scaled(limits.io_timeout);
     let mut session = Journal::open(JournalOptions {
         directory: f.directory.path().join("state"),
-        wall_clock: Arc::new(FixedWall),
+        wall_clock: Arc::new(FixedWall::default()),
         sleeper: Arc::new(tqa_llm::TokioSleeper),
         limits,
         workspace_sync: None,

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET time_zone = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND time_zone IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a609b9868ccab18ed5c07e0b209af42b71760496a2ec7325c58f8f927e93aa3"
+}
