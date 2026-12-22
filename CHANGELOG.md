@@ -142,8 +142,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   line and the free places. An idle sandbox is also no longer asked to go when a place has just come free.
 
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
-  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
-  WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
+  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-U-725,
+  WEB-E2E-203, WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
   closed", also when the desktop had stopped under you. The line now names the cause: the page closed or lost its
   connection, the desktop stopped unexpectedly, was replaced because the task's environment changed, or stopped; your
   access to the task changed; or the desktop's screen stopped answering. Hand-backs recorded before this release read

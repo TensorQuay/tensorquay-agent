@@ -1,7 +1,9 @@
 //! ADR-0039 section 6, amended 19 Dec 2026: a held screen's bridge that drops while the sandbox still runs.
 //! - GW-I-502: a bridge that drops while the sandbox still runs doesn't end a Take over at once: the holder waits, told
 //!   the screen is reconnecting, and a new bridge within the bound resumes the picture with control kept; another tab
-//!   opened meanwhile is told at once who holds the screen and that it is reconnecting.
+//!   opened meanwhile is told at once who holds the screen and that it is reconnecting. The page's reader begins anew on
+//!   the new bridge, as on a socket of its own: the screen's protocol keeps state for a whole connection (on the real
+//!   stack, 23 Dec 2026, the first compressed picture couldn't be read, and the Take over ended).
 #[path = "support/screen_page.rs"]
 mod screen_page;
 #[path = "support/shared_files.rs"]
@@ -13,7 +15,7 @@ mod take_over;
 
 use futures::SinkExt;
 use screen_page::{
-    KEY, Result, Socket, UPDATE, binary, bridge, closed, control, handshake, holder, viewer,
+    KEY, Result, Socket, UPDATE, binary, bridge, closed, control, handshake, holder, next, viewer,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -26,8 +28,8 @@ use uuid::Uuid;
 /// The test's bound for a bridge to come back, in place of the gateway's 60 s.
 const BRIDGE_BACK: std::time::Duration = std::time::Duration::from_secs(3);
 const SET_ENCODINGS: [u8; 8] = [2, 0, 0, 1, 0, 0, 0, 0];
-const WIDTH: [u8; 2] = [0x04, 0x00];
-const HEIGHT: [u8; 2] = [0x03, 0x00];
+/// The page's answer once its reader of the screen begins anew.
+const READY: &str = r#"{"type":"screen_ready"}"#;
 
 /// The page and the sandbox through the handshake, and the page's encodings.
 async fn picture(page: &mut Socket, sandbox: &mut Socket) -> TestResult {
@@ -38,28 +40,27 @@ async fn picture(page: &mut Socket, sandbox: &mut Socket) -> TestResult {
     Ok(())
 }
 
-/// The test plays the desktop's VNC server on a new bridge: the gateway answers its handshake for the page, then asks
-/// with the page's own encodings for the whole picture. What it sends the new bridge, in order.
-async fn served_again(bridge: &mut Socket) -> Result<Vec<Vec<u8>>> {
-    let mut heard = Vec::new();
-    bridge
+/// The runtime's next bridge, the desktop's VNC server behind it: that one speaks first.
+async fn back(f: &Fixture, task: &ConversationId) -> Result<Socket> {
+    let mut again = bridge(f, task).await?;
+    again
         .send(Message::Binary(b"RFB 003.008\n".to_vec().into()))
         .await?;
-    heard.push(binary(bridge).await?);
-    bridge.send(Message::Binary(vec![1, 1].into())).await?;
-    heard.push(binary(bridge).await?);
-    bridge
-        .send(Message::Binary(vec![0, 0, 0, 0].into()))
-        .await?;
-    heard.push(binary(bridge).await?);
-    let mut init = [WIDTH.as_slice(), HEIGHT.as_slice()].concat();
-    init.extend([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]);
-    init.extend([0, 0, 0, 4]);
-    init.extend(b"desk");
-    bridge.send(Message::Binary(init.into())).await?;
-    heard.push(binary(bridge).await?);
-    heard.push(binary(bridge).await?);
-    Ok(heard)
+    Ok(again)
+}
+
+/// The runtime's next bridge while the VNC server is still away: it closes without a word.
+async fn wordless(f: &Fixture, task: &ConversationId) -> TestResult {
+    bridge(f, task).await?.close(None).await?;
+    Ok(())
+}
+
+/// The page is told that the screen is back, before any byte of the new connection.
+async fn screen_back(page: &mut Socket) -> TestResult {
+    match next(page).await? {
+        Message::Text(text) if text.as_str() == r#"{"type":"screen_back"}"# => Ok(()),
+        other => Err(format!("expected the screen back, got {other:?}").into()),
+    }
 }
 
 /// A desktop task held by its person with a picture, watched by a second tab; both bridges then drop from the runtime's
@@ -71,7 +72,7 @@ struct Cut {
     cookie: String,
 }
 
-/// Room for the four desktops one test's ends leave running (a desktop sandbox each).
+/// Room for the desktops one test's ends leave running (a desktop sandbox each).
 const ROOMY: &str =
     "[sandbox]\nmax_live=8\n[admission]\nslots=8\nper_user=8\n[desktop]\nmax_sessions=8";
 
@@ -133,27 +134,41 @@ async fn gw_i_502_a_new_bridge_within_the_bound_resumes_the_picture_with_control
         assert_eq!(body["held"], json!(true), "{body}");
         // Keys sent now reach no bridge, and are never replayed.
         held.page.send(Message::Binary(KEY.to_vec().into())).await?;
-        // The runtime's next bridge: the holder's picture resumes on it.
-        let mut again = bridge(f, &task).await?;
-        let heard = served_again(&mut again).await?;
-        let mut full = vec![3, 0, 0, 0, 0, 0];
-        full.extend(WIDTH);
-        full.extend(HEIGHT);
-        assert_eq!(
-            heard,
-            [
-                b"RFB 003.008\n".to_vec(),
-                vec![1],
-                vec![1],
-                SET_ENCODINGS.to_vec(),
-                full
-            ],
-            "the handshake for the page, its encodings, the whole picture; no key"
-        );
+        // The runtime's next bridges find the desktop's server still away: the page isn't told of them.
+        wordless(f, &task).await?;
+        wordless(f, &task).await?;
+        // The next one reaches it: the page is told, and nothing of the new server comes before it is ready.
+        let mut again = back(f, &task).await?;
+        screen_back(&mut held.page).await?;
+        // What the old reader still sends is dropped, up to the page's answer.
+        held.page.send(Message::Binary(KEY.to_vec().into())).await?;
+        held.page.send(Message::Text(READY.into())).await?;
+        // Then both ends begin as on a socket of their own: the whole handshake, the page's encodings, the picture.
+        assert_eq!(binary(&mut held.page).await?, b"RFB 003.008\n");
         assert_eq!(
             control(&mut held.page).await?,
             json!({"type": "control", "holder": "you"})
         );
+        for (page_says, server_says) in [
+            (b"RFB 003.008\n".to_vec(), vec![1, 1]),
+            (vec![1], vec![0, 0, 0, 0]),
+            (vec![0], b"init".to_vec()),
+        ] {
+            held.page
+                .send(Message::Binary(page_says.clone().into()))
+                .await?;
+            // Shared, whatever the page asks: the filter begins anew too.
+            let heard = if page_says == [0] { vec![1] } else { page_says };
+            assert_eq!(binary(&mut again).await?, heard, "no key among it");
+            again
+                .send(Message::Binary(server_says.clone().into()))
+                .await?;
+            assert_eq!(binary(&mut held.page).await?, server_says);
+        }
+        held.page
+            .send(Message::Binary(SET_ENCODINGS.to_vec().into()))
+            .await?;
+        assert_eq!(binary(&mut again).await?, SET_ENCODINGS);
         again.send(Message::Binary(UPDATE.to_vec().into())).await?;
         assert_eq!(binary(&mut held.page).await?, UPDATE);
         // Control kept: input passes again, and no notice was written; the message still waits.
@@ -200,7 +215,10 @@ async fn gw_i_502_no_bridge_within_the_bound_ends_the_take_over_as_bridge_lost(
             control(&mut held.page).await?["reconnecting"],
             json!(true)
         );
-        let (code, reason) = take_over::closed_within(&mut held.page, BRIDGE_BACK * 3).await?;
+        // A bridge with no server behind it is none: the page isn't told, and the wait doesn't begin again.
+        tokio::time::sleep(BRIDGE_BACK / 2).await;
+        wordless(f, &task).await?;
+        let (code, reason) = take_over::closed_within(&mut held.page, BRIDGE_BACK).await?;
         assert_eq!((code, reason.as_str()), (4409, "screen_unavailable"));
         assert_eq!(
             take_over::hand_backs(f, &task).await?,
@@ -224,6 +242,32 @@ async fn gw_i_502_no_bridge_within_the_bound_ends_the_take_over_as_bridge_lost(
 }
 
 // TEST: GW-I-502
+// A page left open from an earlier release doesn't know how to begin anew: its Take over ends as the screen lost, and it
+// isn't left before a picture that never moves.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_502_a_page_that_never_begins_anew_is_told_the_screen_is_lost(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let Cut { mut held, task, .. } = cut(f).await?;
+        assert_eq!(control(&mut held.page).await?["reconnecting"], json!(true));
+        let mut again = back(f, &task).await?;
+        screen_back(&mut held.page).await?;
+        let (code, reason) = take_over::closed_within(&mut held.page, BRIDGE_BACK * 3).await?;
+        assert_eq!((code, reason.as_str()), (4409, "screen_unavailable"));
+        assert_eq!(
+            take_over::hand_backs(f, &task).await?,
+            [take_over::ended("bridge_lost", None)]
+        );
+        // The new bridge is let go too.
+        assert!(binary(&mut again).await.is_err());
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-502
 // Within the wait the other ends win as they would have, each once, never also bridge_lost.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
@@ -239,6 +283,18 @@ async fn gw_i_502_within_the_wait_the_other_ends_say_their_own_cause(pool: PgPoo
         );
         // Hand back.
         let Cut { mut held, task, .. } = cut(f).await?;
+        held.page
+            .send(Message::Text(r#"{"type":"hand_back"}"#.into()))
+            .await?;
+        assert_eq!(
+            take_over::until_hand_backs(f, &task, 1, BRIDGE_BACK).await?,
+            [take_over::ended("hand_back", None)]
+        );
+        // Hand back while the page is asked to begin anew on the bridge that came.
+        let Cut { mut held, task, .. } = cut(f).await?;
+        let _again = back(f, &task).await?;
+        assert_eq!(control(&mut held.page).await?["reconnecting"], json!(true));
+        screen_back(&mut held.page).await?;
         held.page
             .send(Message::Text(r#"{"type":"hand_back"}"#.into()))
             .await?;

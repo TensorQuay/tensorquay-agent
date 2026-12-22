@@ -540,6 +540,16 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
       "before",
     );
     checked.push("field-kept");
+    // The desktop takes the person's keys again, and its picture moves with them, on the connection that came back.
+    const canvas = picture.locator("canvas").last();
+    const seen = () =>
+      canvas.evaluate((shown) => (shown as HTMLCanvasElement).toDataURL());
+    const before = await seen();
+    await canvas.focus();
+    await page.keyboard.type(" and after", { delay: 30 });
+    await expect.poll(seen, { timeout: 15_000 }).not.toBe(before);
+    expect(await cue("read-again")).toBe("before and after");
+    checked.push("types-again");
     await expect(
       page.getByText(/ended the Take over|handed back when/),
     ).toHaveCount(0);

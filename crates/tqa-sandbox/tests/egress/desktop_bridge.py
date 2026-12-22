@@ -65,7 +65,7 @@ def field(stack, task):
 
 def phase(stack, task, result, cue, width, away):
     """Runs the spec's `bridge` phase in the background and answers its cues: `cut` (the cut, done before the answer)
-    and `read` (the field's value). Returns what the phase wrote."""
+    and `read` or `read-again` (the field's value then). Returns what the phase wrote."""
     env = dict(stack.env, TQA_STACK_URL=stack.origin, TQA_STACK_SUITE="screen", TQA_SCREEN_PHASE="bridge",
                TQA_STACK_RESULT=str(result), TQA_SCREEN_EMAIL=EMAIL, TQA_SCREEN_TASK=task, TQA_SCREEN_CUE=str(cue),
                TQA_SCREEN_WIDTH=str(width), TQA_SCREEN_AWAY=away)
@@ -85,8 +85,8 @@ def phase(stack, task, result, cue, width, away):
                 stack.in_sandbox(task, ["sh", "-c", CUT_AWAY if away == "gone" else CUT_ONCE],
                                  detach=away == "gone")
                 answer.write_text("cut\n")
-            elif word == "read":
-                answer.write_text("read\n" + field(stack, task))
+            elif word in ("read", "read-again"):
+                answer.write_text(word + "\n" + field(stack, task))
             else:
                 raise AssertionError("the spec asked for an unknown cue: {}".format(word))
         time.sleep(0.2)
@@ -109,8 +109,8 @@ def bridge(stack, directory):
         found = phase(stack, task, directory / "bridge-{}-{}.json".format(width, away),
                       directory / "bridge-cue", width, away)
         expected = ["control", "cut", "reconnecting", "message-waits"]
-        expected += ["back", "field-kept", "no-line", "handed-back"] if away == "back" else ["bridge-lost-line",
-                                                                                            "take-over-again"]
+        expected += (["back", "field-kept", "types-again", "no-line", "handed-back"] if away == "back"
+                     else ["bridge-lost-line", "take-over-again"])
         assert found.get("checked") == expected, found
         # The message sent during the wait runs once the Take over has ended, as the scripted form run.
         assert stack.order and stack.order[0] == "form", stack.order
