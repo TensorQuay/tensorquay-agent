@@ -52,8 +52,9 @@ ws.onmessage = event => {
 
 # The cut: x11vnc ended once (desktop-init's loop starts it again within a second or two), or ended again and again
 # for longer than the gateway's 60 s wait, so no bridge can come back within it.
-CUT_ONCE = "pkill -x x11vnc"
-CUT_AWAY = "end=$(($(date +%s)+75)); while [ $(date +%s) -lt $end ]; do pkill -x x11vnc; sleep 0.3; done"
+# KILL, as a crash ends it: a second TERM during its own clean-up can leave x11vnc hung, alive but silent.
+CUT_ONCE = "pkill -KILL -x x11vnc"
+CUT_AWAY = "end=$(($(date +%s)+75)); while [ $(date +%s) -lt $end ]; do pkill -KILL -x x11vnc; sleep 0.3; done"
 
 
 def field(stack, task):
