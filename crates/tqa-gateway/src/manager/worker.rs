@@ -225,9 +225,10 @@ impl SandboxManager {
                 }
                 return Ok(false);
             }
+            // Taken over since the pass looked: its person comes first, and the next pass sees it held.
+            Lifetime::RetireBusy if !self.mark_unless_held(id).await? => return Ok(false),
             Lifetime::RetireBusy => {
                 self.lifetime_reached(id, "busy");
-                self.mark_closing(id).await?;
                 let end = crate::watchers::SandboxEnd::Lifetime;
                 let watched = self.watched(id, Some(&handle.id), end).await;
                 let retired = self.retire(id, slot, super::Teardown::LifetimeBusy).await;
@@ -380,7 +381,8 @@ impl SandboxManager {
     /// Retires a sandbox whose conversation switched template. An action accepted meanwhile starts a new
     /// sandbox, built from the new template, instead of reaching the old one. Says whether it was: it may give way
     /// later ([`Self::gives_way_later`]), and one picked to make room stays when its person pinned it, or kept its
-    /// sign-in, since it was picked (GW-I-556, GW-I-557).
+    /// sign-in, since it was picked (GW-I-556, GW-I-557), and one the gateway closes on its own account stays when a
+    /// person took its screen over since (GW-I-503).
     async fn retire_switched(
         self: &Arc<Self>,
         id: &ConversationId,
@@ -394,15 +396,20 @@ impl SandboxManager {
                 .lock()
                 .map_or(super::Teardown::EnvironmentSwitch, |why| *why)
         };
-        if reason() == super::Teardown::Eviction {
-            if !self.mark_evicted(id).await? {
-                // Admission picks another; this one is no candidate any more.
-                self.admission.release_eviction(id);
-                self.nudge_admission();
-                return Ok(false);
+        let closes = match reason() {
+            super::Teardown::Eviction => self.mark_evicted(id).await?,
+            super::Teardown::HandOver => self.mark_handed_over(id).await?,
+            super::Teardown::RuntimeUpdate => self.mark_unless_held(id).await?,
+            _ => {
+                self.mark_closing(id).await?;
+                true
             }
-        } else {
-            self.mark_closing(id).await?;
+        };
+        if !closes {
+            // Admission picks another; this one is no candidate any more, or not while its screen is held.
+            self.admission.release_eviction(id);
+            self.nudge_admission();
+            return Ok(false);
         }
         // Read again: its access may have ended meanwhile.
         let why = reason();

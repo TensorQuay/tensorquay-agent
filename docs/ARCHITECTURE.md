@@ -205,7 +205,8 @@ applies on top. When a run needs a sandbox and no slot is free, in order:
 1. evict the longest-idle warm sandbox (free, it holds nothing durable);
 2. otherwise queue the run with per-user fairness; the UI shows "waiting for a slot" and the position;
 3. never evict a busy sandbox before its max lifetime, and never evict a pinned one. A pin, or a kept desktop
-   sign-in, is read again under the task's lock as an idle or evicted sandbox closes, so one set meanwhile keeps it.
+   sign-in, is read again under the task's lock as an idle or evicted sandbox closes, so one set meanwhile keeps it; so
+   is a pin as a workspace is handed over while its lease runs, and a Take over for every closing of the gateway's own.
 The UI shows slots in use. Diagnostics warn when the budget is smaller than one sandbox.
 
 **The administrator's view (Settings › Operations › Sandboxes; the Sandboxes page design note).** One listing of every
