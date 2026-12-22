@@ -513,7 +513,6 @@
     "run.queued": "En cola",
     "run.desktopSessions": "Esperando un escritorio libre: otras tareas están usando todos. Se liberará uno pronto al terminar otra tarea.",
     "run.desktopSessionsAhead": "Esperando un escritorio libre · {ahead, plural, other {# por delante}}",
-    "run.desktopSessionsShort": "Esperando…",
     "run.notSent": "No enviado",
     "run.ready": "Listo",
     "run.sending": "Enviando…",

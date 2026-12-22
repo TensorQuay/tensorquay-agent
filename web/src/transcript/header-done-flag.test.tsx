@@ -53,6 +53,7 @@ describe("WEB-U-495 Done by its flag", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Waiting for the team",
     );
-    expect(screen.getByRole("status")).not.toHaveClass("sr-only");
+    // Its word shows, and its sentence stands on the page (WEB-U-638).
+    expect(screen.getByRole("group")).toHaveAttribute("data-short", "Waiting…");
   });
 });

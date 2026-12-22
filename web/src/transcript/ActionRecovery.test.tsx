@@ -200,11 +200,15 @@ describe("WEB-U-001 accepted action failure recovery", () => {
     expect(
       screen.getByRole("button", { name: /^Environment:/ }),
     ).toHaveAttribute("aria-disabled", "true");
-    // WEB-U-161: the waiting is said once, in the header; the message itself carries no "Queued" line.
+    // WEB-U-161: the waiting is said once on the screen, above the message box (WEB-U-638); the message itself carries no "Queued" line.
     expect(
       screen.getByRole("article", { name: "Your message" }),
     ).not.toHaveTextContent("Queued");
-    expect(screen.getAllByText(/Waiting for a free slot/)).toHaveLength(1);
+    expect(
+      screen
+        .getAllByText(/Waiting for a free slot/)
+        .filter((element) => !element.classList.contains("sr-only")),
+    ).toHaveLength(1);
     expect(screen.queryByText(/queued/i)).toBeNull();
     const creating = apply(queued, {
       ...ready,

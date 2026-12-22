@@ -514,7 +514,6 @@
     "run.queued": "Dalam baris gilir",
     "run.desktopSessions": "Menunggu desktop kosong: tugasan lain menggunakannya semua. Satu akan kosong tidak lama selepas tugasan lain selesai.",
     "run.desktopSessionsAhead": "Menunggu desktop kosong · {ahead, plural, other {# di hadapan}}",
-    "run.desktopSessionsShort": "Menunggu…",
     "run.notSent": "Tidak dihantar",
     "run.ready": "Sedia",
     "run.sending": "Menghantar…",
