@@ -464,3 +464,38 @@ async fn tool_u_064_on_a_desktop_the_shell_points_screen_input_to_the_computer_t
     );
     Ok(())
 }
+
+// TEST: TOOL-U-173
+/// A command's `date` is the person's: the sandbox's time zone (`TZ`) reaches every command, and none is made up.
+#[tokio::test]
+async fn tool_u_173_a_commands_date_is_in_the_sandboxs_time_zone() -> TestResult {
+    const MARKER: &str = "TQA_TOOL_TEST_ZONE_CHILD";
+    let Some(expected) = std::env::var_os(MARKER) else {
+        for (zone, offset) in [
+            (Some("Asia/Singapore"), "+0800"),
+            (Some("Asia/Kolkata"), "+0530"),
+            (None, "unset"),
+        ] {
+            let mut child = Command::new(std::env::current_exe()?);
+            child
+                .args([
+                    "--exact",
+                    "tool_u_173_a_commands_date_is_in_the_sandboxs_time_zone",
+                ])
+                .env(MARKER, offset)
+                .env_remove("TZ");
+            child.envs(zone.map(|zone| ("TZ", zone)));
+            let output = child.output()?;
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{zone:?}: {stdout}");
+            assert!(stdout.contains("test result: ok. 1 passed;"), "{stdout}");
+        }
+        return Ok(());
+    };
+    let fixture = workspace_fixture()?;
+    let cx = support::context(&fixture);
+    let command = json!({"command": "if [ -n \"${TZ+set}\" ]; then date +%z; else echo unset; fi"});
+    let output = Shell::new().call(command, &cx).await?;
+    assert_eq!(output.text.trim(), expected.to_string_lossy());
+    Ok(())
+}

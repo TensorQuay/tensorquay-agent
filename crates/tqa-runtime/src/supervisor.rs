@@ -10,6 +10,7 @@ use crate::{
     Journal, JournalOptions, RuntimeDeps, RuntimeError, RuntimeExit, history,
     link::{Control, Link, LinkEvent},
     run_services::{Invocation, Services},
+    screen_store::LinkScreenStore,
     session::Session,
     time::Time,
 };
@@ -126,10 +127,7 @@ impl Supervisor {
             }
             .run(),
         );
-        let screen_store = Arc::new(crate::screen_store::LinkScreenStore::new(
-            controls.clone(),
-            time.clone(),
-        ));
+        let screen_store = Arc::new(LinkScreenStore::new(controls.clone(), time.clone()));
         Ok(Self {
             watching,
             workspace: crate::workspace_service::Service::new(
@@ -144,6 +142,7 @@ impl Supervisor {
                 config: deps.config,
                 limits: deps.limits,
                 time,
+                wall_clock: deps.wall_clock,
                 journal: journal.journal,
                 cleanup: deps.cleanup,
                 repository_cloner: deps.repository_cloner,

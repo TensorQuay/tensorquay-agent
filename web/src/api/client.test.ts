@@ -292,6 +292,62 @@ describe("typed JSON requests", () => {
   });
 });
 
+describe("WEB-U-720 a message says the time zone the person is in", () => {
+  const zoned = (timeZone: string | undefined) => {
+    const options = {
+      ...Intl.DateTimeFormat().resolvedOptions(),
+      timeZone,
+    } as Intl.ResolvedDateTimeFormatOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue(
+      options,
+    );
+  };
+  const sent = async (body: { text: string; attachments?: string[] }) => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        {
+          accepted: true,
+          conversation_id: conversationId,
+          message_id: "41",
+          held: false,
+        },
+        { status: 202 },
+      ),
+    );
+    await client.message(conversationId, body).execute();
+    return JSON.parse(fetch.mock.calls[0]?.[1]?.body as string) as unknown;
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(["Asia/Singapore", "America/Argentina/Buenos_Aires", "Etc/GMT+8"])(
+    "%s, with files or without",
+    async (zone) => {
+      zoned(zone);
+      expect(await sent({ text: "hi" })).toEqual({
+        text: "hi",
+        time_zone: zone,
+      });
+      expect(await sent({ text: "hi", attachments: ["uploads/a"] })).toEqual({
+        text: "hi",
+        attachments: ["uploads/a"],
+        time_zone: zone,
+      });
+    },
+  );
+
+  // A name the gateway refuses must never stop the message; an unknown one must not replace the zone it keeps.
+  it.each([undefined, "", "Etc/Unknown", "+08:00", "A/b/c/d", "A".repeat(65)])(
+    "nothing for %s",
+    async (zone) => {
+      zoned(zone);
+      expect(await sent({ text: "hi" })).toEqual({ text: "hi" });
+    },
+  );
+});
+
 describe("durable user actions", () => {
   it.each(["native", "fallback"])(
     "retries teardown 429 with the original body and %s idempotency key",
@@ -322,7 +378,9 @@ describe("durable user actions", () => {
       expect(sleep).toHaveBeenCalledWith(2000, undefined);
       const first = fetch.mock.calls[0]?.[1];
       const second = fetch.mock.calls[1]?.[1];
-      expect(first?.body).toBe('{"text":"original"}');
+      expect(JSON.parse(first?.body as string)).toMatchObject({
+        text: "original",
+      });
       expect(second?.body).toBe(first?.body);
       const key = new Headers(first?.headers).get("idempotency-key");
       expect(key).toMatch(

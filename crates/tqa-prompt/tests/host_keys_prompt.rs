@@ -10,7 +10,8 @@ const GITHUB: &str = "tqa_ph_github0000000000000000000000000000000000000";
 const API: &str = "tqa_ph_api0000000000000000000000000000000000000000";
 
 fn render(host_keys: &[HostKeyGrant]) -> String {
-    system_prompt(&WorkspaceFacts {
+    // The day is the last line of every prompt (PROMPT-U-033); what these tests read ends before it.
+    let prompt = system_prompt(&WorkspaceFacts {
         root_display: "/workspace",
         os: "Linux",
         environment: &Environment::default(),
@@ -23,7 +24,14 @@ fn render(host_keys: &[HostKeyGrant]) -> String {
         },
         commands: &[],
         host_keys,
-    })
+        today: tqa_prompt::Today {
+            date: time::macros::date!(2026 - 12 - 22),
+            zone: "Asia/Singapore",
+        },
+    });
+    let (facts, today) = prompt.rsplit_once("Today is ").unwrap_or_default();
+    assert_eq!(today, "Tuesday, 22 December 2026 (Asia/Singapore).\n");
+    facts.to_owned()
 }
 
 // TEST: PROMPT-U-019
@@ -45,7 +53,7 @@ fn prompt_u_019_the_prompt_names_each_key_and_where_it_goes_never_a_placeholder(
     ];
     let without = render(&[]);
     let with = render(&keys);
-    assert_eq!(PROMPT_VERSION, 17);
+    assert_eq!(PROMPT_VERSION, 18);
     // Without keys nothing changes; with them, the lines follow the network lines.
     assert!(with.starts_with(&without), "{with}");
     assert_eq!(

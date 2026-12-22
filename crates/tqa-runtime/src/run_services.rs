@@ -20,6 +20,8 @@ pub(crate) struct Services {
     pub config: RuntimeConfig,
     pub limits: RuntimeLimits,
     pub time: Time,
+    /// Which day it is when a run starts.
+    pub wall_clock: Arc<dyn crate::WallClock>,
     pub journal: Arc<Journal>,
     pub cleanup: Arc<dyn ProcessCleanup>,
     /// The session's MCP servers, which outlive single runs (ADR-0011).
@@ -315,6 +317,7 @@ impl Services {
         let config = self.config.clone();
         let workspace = input.session.workspace.clone();
         let cleanup = self.cleanup.clone();
+        let wall_clock = self.wall_clock.clone();
         let environment = input.session.environment.clone();
         let conversation = input.session.conversation.clone();
         let profile = input.session.profile.clone();
@@ -353,8 +356,9 @@ impl Services {
             None
         };
         let mut preparation = tokio::task::spawn_blocking(move || {
+            let today = crate::today::today(wall_clock.as_ref(), config.time_zone.as_deref())?;
             prepare(
-                &config,
+                (&config, &today),
                 (
                     &workspace,
                     &environment,
@@ -442,7 +446,7 @@ type Desktop = Option<(
 /// The run's workspace, prompt and tools; a profile narrows the built-in tools and skills and adds its instructions
 /// (ADR-0012, RT-I-028).
 fn prepare(
-    config: &RuntimeConfig,
+    (config, today): (&RuntimeConfig, &crate::today::LocalDay),
     (snapshot, environment, profile, network, desktop): (
         &WorkspaceSnapshot,
         &Environment,
@@ -466,6 +470,10 @@ fn prepare(
             network,
             commands: &commands,
             host_keys,
+            today: tqa_prompt::Today {
+                date: today.date,
+                zone: &today.zone,
+            },
         }),
         instructions,
         loaded: Some(loaded),

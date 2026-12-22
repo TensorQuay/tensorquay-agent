@@ -160,6 +160,7 @@ fn bridge(
             sync_before_result: false,
             memory: false,
             memory_person: None,
+            time_zone: None,
         },
         pace: Pace {
             dial: Duration::from_secs(5),

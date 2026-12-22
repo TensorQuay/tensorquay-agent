@@ -24,6 +24,8 @@ import { useActions } from "../transcript/use-actions";
 import { Toast } from "../ui/Toast";
 import { toastStore } from "../ui/toast-store";
 
+import { timeZone } from "./time-zone";
+
 const push = vi.fn();
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
@@ -318,10 +320,11 @@ describe("WEB-U-625 one message keeps one key until its answer is clear", () => 
 });
 
 describe("WEB-U-625 a reload or a closed tab lets a message, Stop and Send now finish", () => {
-  // The body is {"text":"…"}: 11 characters around the text.
+  // What stands around the text in the body: its own quotes, and the person's time zone (WEB-U-720).
+  const around = JSON.stringify({ text: "", time_zone: timeZone() }).length;
   it.each([
-    ["8,000 characters of body", "x".repeat(7989), true],
-    ["8,001", "x".repeat(7990), false],
+    ["8,000 characters of body", "x".repeat(8000 - around), true],
+    ["8,001", "x".repeat(8001 - around), false],
     [
       "4,000 line breaks, two characters each in the body",
       "\n".repeat(4000),

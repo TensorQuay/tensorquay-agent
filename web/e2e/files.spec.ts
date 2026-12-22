@@ -115,6 +115,8 @@ for (const width of [1024, 1440])
       expect((await sent).postDataJSON()).toEqual({
         text: "Summarise the sales files",
         attachments: ["uploads/Q3_sales.csv", "uploads/Q3_sales-2.csv"],
+        // The browser's own zone goes with it (WEB-U-720).
+        time_zone: expect.any(String) as string,
       });
       const yours = page.getByRole("article", { name: "Your message" });
       await expect(

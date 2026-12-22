@@ -34,7 +34,7 @@ async fn tool_u_166_a_watcher_gets_the_shell_s_environment_without_host_keys() -
     assert_eq!(plain.get("PATH"), std::env::var("PATH").ok().as_ref());
     for name in plain.keys() {
         assert!(
-            ["PATH", "LANG", "TERM", "HOME"].contains(&name.as_str()),
+            ["PATH", "LANG", "TERM", "TZ", "HOME"].contains(&name.as_str()),
             "{name} is the runtime's, not a watcher's"
         );
     }
@@ -73,5 +73,36 @@ async fn tool_u_166_a_watcher_gets_the_shell_s_environment_without_host_keys() -
         !full.keys().any(|name| name.starts_with("TQA_")),
         "no runtime setting, no host key"
     );
+    Ok(())
+}
+
+// TEST: TOOL-U-173
+/// A watcher's `date` is the person's too: it gets the sandbox's time zone (`TZ`), and none when there is none.
+#[tokio::test]
+async fn tool_u_173_a_watcher_gets_the_sandboxs_time_zone() -> TestResult {
+    const MARKER: &str = "TQA_TOOL_TEST_WATCHER_ZONE_CHILD";
+    if std::env::var_os(MARKER).is_some() {
+        let watcher = seen(&BackgroundEnvironment {
+            home: "/workspace/.tqa/home".into(),
+            ..BackgroundEnvironment::default()
+        })
+        .await?;
+        assert_eq!(watcher.get("TZ"), std::env::var("TZ").ok().as_ref());
+        return Ok(());
+    }
+    for zone in [Some("Asia/Singapore"), None] {
+        let mut child = std::process::Command::new(std::env::current_exe()?);
+        child
+            .args(["tool_u_173_a_watcher_gets_the_sandboxs_time_zone"])
+            .env(MARKER, "1")
+            .env_remove("TZ");
+        if let Some(zone) = zone {
+            child.env("TZ", zone);
+        }
+        let output = child.output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{zone:?}: {stdout}");
+        assert!(stdout.contains("test result: ok. 1 passed;"), "{stdout}");
+    }
     Ok(())
 }

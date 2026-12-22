@@ -77,6 +77,18 @@ async fn sbx_c_012_the_guest_clock_is_utc_and_close_to_the_host() -> TestResult 
     Ok(())
 }
 
+// TEST: SBX-F-046
+/// The person's time zone reaches a microVM's commands, as it does a container's (SBX-C-026).
+#[tokio::test]
+#[ignore = "needs KVM and host setup"]
+async fn sbx_f_046_a_guests_date_is_in_the_sandboxs_time_zone() -> TestResult {
+    let host = host(&Template::Probe).await?;
+    let singapore = [("TZ", "Asia/Singapore"), ("PROBE_OFFSET", "+0800")];
+    passed("zone", host.probe_with("zone", &singapore, |_| ()).await?)?;
+    let none = [("PROBE_OFFSET", "+0000")];
+    passed("zone", host.probe_with("zone", &none, |_| ()).await?)
+}
+
 #[tokio::test]
 #[ignore = "needs KVM and host setup"]
 async fn sbx_c_015_a_full_workspace_image_fails_with_enospc_inside_the_guest() -> TestResult {

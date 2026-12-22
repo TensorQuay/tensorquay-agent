@@ -88,6 +88,11 @@ impl Backend {
             .get(id)
             .map(|spec| (spec.workspace.clone(), spec.state.clone()))
     }
+    /// The environment variable `name` the conversation's latest sandbox was given; `None` when it has none.
+    pub fn variable(&self, id: &ConversationId, name: &str) -> Option<String> {
+        let inputs = self.inputs.lock().ok()?;
+        inputs.get(id)?.env.get(name).cloned()
+    }
     /// Whether the conversation's latest sandbox was made a Desktop's: its shared memory and its own browser tmpfs.
     pub fn desktop(&self, id: &ConversationId) -> Option<bool> {
         self.inputs.lock().ok()?.get(id).map(|spec| spec.desktop)

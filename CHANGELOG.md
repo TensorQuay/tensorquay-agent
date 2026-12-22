@@ -305,6 +305,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   was refused with "Enter a host name or address". The field now shows its host, `www.example.com`, before you save, and
   says when a path or a port is left out: a rule covers the whole site.
 
+- **The agent knows today's date, where you are (PROMPT-U-033, RT-I-090, TOOL-U-173, GW-I-570, GW-I-571, SBX-C-026,
+  SBX-F-046, WEB-U-720, WEB-E2E-226).** An agent asked to note a sale made that day could date it months earlier, since
+  nothing told it the date. Your browser now sends your time zone with each message, and every run says the day it is
+  there; the `date` a command prints is in the same zone. A task that runs over midnight keeps its date until its next
+  run. The zone is kept with your account and changes when you travel, for a task's sandbox from its next start. A
+  person whose zone isn't known yet, such as one who only uses the API, gets the date in UTC, and the agent says so.
+
+- **On a Desktop the agent is told which browser it has (PROMPT-U-035, WEB-E2E-227).** When a site refused a sign-in and
+  the person asked for Google Chrome, or insisted on it, the agent downloaded Chrome into the workspace. It is now told
+  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed.
+
 ### Upgrade notes
 
 - **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."

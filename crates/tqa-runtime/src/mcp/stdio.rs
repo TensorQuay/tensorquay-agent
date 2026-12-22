@@ -374,6 +374,8 @@ fn spawn(server: &McpServer, workspace: &Path) -> Result<Child, McpFailure> {
             std::env::var_os("LANG").unwrap_or_else(|| "C.UTF-8".into()),
         )
         .env("HOME", workspace.join(".tqa").join("home"))
+        // The person's time zone, as commands have it (TOOL-U-173).
+        .envs(std::env::var_os("TZ").map(|zone| ("TZ", zone)))
         .envs(env)
         .current_dir(workspace)
         .stdin(Stdio::piped())

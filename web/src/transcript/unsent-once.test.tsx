@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import type { Conversation, QueuedMessage } from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
+import { sentBody } from "../test/sent-body";
 import { templates } from "../test/templates";
 import { shellData } from "../test/workspaces";
 import { UNSENT_KEY, unsent } from "../unsent/boxes";
@@ -198,7 +199,7 @@ beforeEach(() => {
       if (typeof input !== "string" || !input.endsWith("/messages"))
         return Response.json({ items: [] });
       const answer = answers[Math.min(sent.length, answers.length - 1)];
-      sent.push(JSON.parse(init?.body as string) as (typeof sent)[number]);
+      sent.push(sentBody(init?.body) as (typeof sent)[number]);
       await (held ?? new Promise((resolve) => setTimeout(resolve, 10)));
       if (answer === "refused" || answer === "no engine")
         return Response.json(

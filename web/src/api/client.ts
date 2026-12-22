@@ -28,6 +28,7 @@ import { pathFor, type Endpoint, type Operation } from "./operations";
 import { queuedMessages } from "./queued-messages";
 import { runChanges } from "./run-changes";
 import { screenNotices } from "./screen-notices";
+import { timeZone } from "./time-zone";
 import {
   delay,
   Transport,
@@ -223,7 +224,8 @@ export class ApiClient {
       this.transport,
       "message",
       { id },
-      JSON.stringify(body),
+      // Read once: a message sent again is the same message, its zone too.
+      JSON.stringify({ ...body, time_zone: timeZone() }),
       messageAccepted,
     );
   }

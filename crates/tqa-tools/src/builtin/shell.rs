@@ -188,6 +188,9 @@ impl Tool for Shell {
 /// before 17.0). A nudge, not a control: the command has run.
 const SCREEN_INPUT_NOTE: &str = "\n[the desktop's screen is the computer tool's: input sent from the shell isn't \
                                  checked, counted or shown to the person]";
+/// What every command gets from the runtime's own environment; `TZ` is the person's time zone, when it is known
+/// (TOOL-U-173).
+const BASE_VARIABLES: [&str; 4] = ["PATH", "LANG", "TERM", "TZ"];
 /// What a Desktop session's commands get from the runtime's own environment (TOOL-U-141).
 const DESKTOP_VARIABLES: [&str; 2] = ["DISPLAY", "DBUS_SESSION_BUS_ADDRESS"];
 /// X input tools by name: a whole word of the command (`xdotool.md` and `xdotoolbox` aren't).
@@ -214,7 +217,7 @@ fn proxy_variables(command: &mut Command, proxy: &crate::ProxyEndpoint) {
 }
 async fn environment(command: &mut Command, cx: &ToolContext) -> Result<(), ToolError> {
     command.env_clear();
-    for name in ["PATH", "LANG", "TERM"]
+    for name in BASE_VARIABLES
         .into_iter()
         .chain(cx.env_allow.iter().map(String::as_str))
     {
