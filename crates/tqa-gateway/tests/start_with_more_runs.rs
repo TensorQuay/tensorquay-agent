@@ -167,7 +167,12 @@ async fn turn(
 
 /// `id`'s new sandbox gets its message, and the run it starts ends.
 async fn answers(f: &Fixture, id: &ConversationId) -> TestResult {
-    assert_eq!(&next_to_go_on(f, std::slice::from_ref(id)).await?, id);
+    answers_beside(f, id, 1).await
+}
+
+/// As [`answers`], where there are `places` in all.
+async fn answers_beside(f: &Fixture, id: &ConversationId, places: usize) -> TestResult {
+    assert_eq!(&next_of(f, std::slice::from_ref(id), places).await?, id);
     let mut runtime = f.runtime_of_sandbox(id).await?;
     assert_eq!(turn(&mut runtime).await?, "work");
     let started = Event::RunStarted {
@@ -608,5 +613,143 @@ async fn gw_i_478_a_message_that_waited_before_a_run_goes_before_it(pool: PgPool
         assert_eq!(next_to_go_on(f, std::slice::from_ref(&run)).await?, run);
         ends(f, &run, 1).await
     }))
+    .await
+}
+
+/// Whether `id` has a sandbox record, in any phase: it holds a place until the record goes.
+async fn recorded(f: &Fixture, id: &ConversationId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_instances WHERE conversation_id::text = $1)",
+    )
+    .bind(id.as_str())
+    .fetch_one(&f.pool)
+    .await
+}
+
+/// An administrator stops `id`'s idle sandbox, and its record goes: it ends without an admission pass.
+async fn stopped(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
+    let path = format!("/api/v1/admin/sandboxes/{id}/stop");
+    let key = format!("stop-{id}");
+    let asked = f.action(&path, cookie, Some(&key), &json!({})).await?;
+    assert_eq!(asked.status(), 202);
+    tokio::time::timeout(support::DEADLINE, async {
+        while recorded(f, id).await? || f.backend.list_conversations().await?.contains(id) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await
+    .map_err(|_| "the stopped sandbox stays")?
+}
+
+/// The next admission pass, waiting after it read the line.
+async fn pass_held(f: &Fixture) -> Result<tqa_gateway::PassHold, Box<dyn std::error::Error>> {
+    let hold = f.gateway.sandboxes().hold_next_pass();
+    tokio::time::timeout(support::DEADLINE, hold.reached())
+        .await
+        .map_err(|_| "no admission pass came")?;
+    Ok(hold)
+}
+
+// TEST: GW-I-491
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_491_a_sandbox_that_ends_while_a_pass_reads_lets_no_later_message_go_first(
+    pool: PgPool,
+) -> TestResult {
+    run_restarting_with(pool, None, FOUR, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let (other, other_cookie) = f.member("other@example.invalid").await?;
+        let mut runs = Vec::new();
+        for _ in 0..3 {
+            runs.push(open_run(f, user.id).await?.0);
+        }
+        let others = f.conversation(other.id).await?.id;
+        sandboxes_gone(f, false).await?;
+        starts(f, ONE).await?;
+        assert_eq!(next_to_go_on(f, &runs).await?, runs[0]);
+        message(f, &others, &other_cookie, "others").await?;
+        // The pass has read the line while the first run's sandbox had the one place. It ends before the pass reads on.
+        let hold = pass_held(f).await?;
+        ends(f, &runs[0], 1).await?;
+        stopped(f, &cookie, &runs[0]).await?;
+        hold.release();
+        let mut waiting = vec![runs[1].clone(), runs[2].clone(), others.clone()];
+        for run in &runs[1..] {
+            assert_eq!(
+                &next_to_go_on(f, &waiting).await?,
+                run,
+                "the oldest wait first"
+            );
+            ends(f, run, 1).await?;
+            waiting.retain(|id| id != run);
+        }
+        answers(f, &others).await
+    })
+    .await
+}
+
+/// Two places, taken by two tasks of an administrator whose runs go on, and another person's message that waits: the
+/// two tasks, the waiting one, and the administrator's cookie.
+async fn two_busy_and_one_waiting(
+    f: &mut Fixture,
+) -> Result<(Vec<ConversationId>, ConversationId, String), Box<dyn std::error::Error>> {
+    let (user, cookie) = f.admin().await?;
+    let (other, other_cookie) = f.member("other@example.invalid").await?;
+    let mut busy = Vec::new();
+    for _ in 0..2 {
+        busy.push(open_run(f, user.id).await?.0);
+    }
+    let waits = f.conversation(other.id).await?.id;
+    sandboxes_gone(f, false).await?;
+    starts(f, "[sandbox]\nmax_live=2").await?;
+    for task in &busy {
+        assert_eq!(&next_of(f, std::slice::from_ref(task), 2).await?, task);
+    }
+    message(f, &waits, &other_cookie, "waits").await?;
+    Ok((busy, waits, cookie))
+}
+
+// TEST: GW-I-492
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_492_an_idle_sandbox_stays_when_a_place_came_free_since_the_pass_looked(
+    pool: PgPool,
+) -> TestResult {
+    run_restarting_with(pool, None, FOUR, async |f| {
+        let (busy, waits, cookie) = two_busy_and_one_waiting(f).await?;
+        let hold = pass_held(f).await?;
+        // Both go idle, and one of them ends: the place it leaves is the waiting message's.
+        ends(f, &busy[0], 1).await?;
+        ends(f, &busy[1], 1).await?;
+        stopped(f, &cookie, &busy[0]).await?;
+        let destroyed = f.backend.destroys.load(Ordering::SeqCst);
+        hold.release();
+        assert_eq!(next_of(f, std::slice::from_ref(&waits), 2).await?, waits);
+        // A sandbox asked to go would be gone by the time the message has its answer.
+        answers_beside(f, &waits, 2).await?;
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), destroyed);
+        assert!(bound(f, &busy[1]).await?, "the idle sandbox stays");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-492
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_492_an_idle_sandbox_still_gives_way_when_no_place_came_free(
+    pool: PgPool,
+) -> TestResult {
+    run_restarting_with(pool, None, FOUR, async |f| {
+        let (busy, waits, _) = two_busy_and_one_waiting(f).await?;
+        let hold = pass_held(f).await?;
+        ends(f, &busy[1], 1).await?;
+        hold.release();
+        answers_beside(f, &waits, 2).await?;
+        assert!(!bound(f, &busy[1]).await?, "the idle sandbox gave way");
+        assert!(bound(f, &busy[0]).await?, "the busy one never does");
+        Ok(())
+    })
     .await
 }
