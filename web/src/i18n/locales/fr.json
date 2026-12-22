@@ -412,6 +412,7 @@
     "screen.otherTab": "Un autre de vos onglets a le contrôle. Rendez-le là-bas, ou fermez cet onglet.",
     "screen.otherTabScreenAway": "Un autre de vos onglets a le contrôle. Reconnexion à l’écran du bureau…",
     "screen.notRunning": "Le bureau ne fonctionne pas. Il démarre lorsque vous envoyez un message.",
+    "screen.stopping": "Ce bureau est en train de s’arrêter : vous ne pouvez pas en prendre le contrôle maintenant. Il redémarre lorsque vous envoyez un message.",
     "screen.tooMany": "Ce bureau est ouvert dans quatre onglets. Fermez-en un pour le surveiller ici.",
     "screen.unavailable": "L’écran n’est pas disponible. Nouvelle tentative…",
     "screen.unavailableLong": "L’écran n’est pas disponible. Nouvelle tentative en cours. Le travail de l’agent sur le bureau n’est pas affecté.",

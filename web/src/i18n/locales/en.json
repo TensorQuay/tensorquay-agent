@@ -415,6 +415,7 @@
     "screen.otherTab": "Another tab of yours has control. Hand back there, or close that tab.",
     "screen.otherTabScreenAway": "Another tab of yours has control. Reconnecting to the desktop's screen…",
     "screen.notRunning": "The desktop isn't running. It starts when you send a message.",
+    "screen.stopping": "This desktop is stopping, so you can't take it over now. It starts again when you send a message.",
     "screen.tooMany": "This desktop is open in four tabs. Close one to watch it here.",
     "screen.unavailable": "The screen isn't available. Trying again…",
     "screen.unavailableLong": "The screen isn't available. Still trying. The agent's work on the desktop isn't affected.",

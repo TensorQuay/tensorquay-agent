@@ -413,6 +413,7 @@
     "screen.otherTab": "Một tab khác của bạn đang kiểm soát. Hãy trả lại ở đó, hoặc đóng tab đó.",
     "screen.otherTabScreenAway": "Một tab khác của bạn đang kiểm soát. Đang kết nối lại với màn hình desktop…",
     "screen.notRunning": "Máy để bàn không đang chạy. Nó sẽ bắt đầu khi bạn gửi một tin nhắn.",
+    "screen.stopping": "Máy để bàn này đang dừng nên bạn không thể tiếp quản lúc này. Nó sẽ bắt đầu lại khi bạn gửi một tin nhắn.",
     "screen.tooMany": "Máy để bàn này đang mở trong bốn tab. Hãy đóng một tab để xem nó ở đây.",
     "screen.unavailable": "Màn hình không khả dụng. Đang thử lại…",
     "screen.unavailableLong": "Màn hình không khả dụng. Vẫn đang thử. Công việc của tác nhân trên máy tính để bàn không bị ảnh hưởng.",

@@ -412,6 +412,7 @@
     "screen.otherTab": "Otra pestaña tuya tiene el control. Devuelve el control allí o cierra esa pestaña.",
     "screen.otherTabScreenAway": "Otra pestaña tuya tiene el control. Reconectando con la pantalla del escritorio…",
     "screen.notRunning": "El escritorio no está en ejecución. Se inicia cuando envías un mensaje.",
+    "screen.stopping": "Este escritorio se está deteniendo, así que ahora no puedes tomar el control. Vuelve a iniciarse cuando envías un mensaje.",
     "screen.tooMany": "Este escritorio está abierto en cuatro pestañas. Cierra una para observarlo aquí.",
     "screen.unavailable": "La pantalla no está disponible. Volviendo a intentarlo…",
     "screen.unavailableLong": "La pantalla no está disponible. Siguiendo intentándolo. El trabajo del agente en el escritorio no se ve afectado.",
