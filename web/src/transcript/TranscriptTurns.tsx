@@ -21,6 +21,7 @@ import {
   type TranscriptViewProps,
 } from "./TranscriptView";
 import { fileName } from "./turn-summary";
+import { MessageTime, RunEnded, saysEnd, useToday } from "./turn-time";
 import "./turns-catalogue";
 
 // A helper's brief from its lead (ADR-0034, WEB-U-223): only a helper's first turn has one, so its card and copy load
@@ -41,6 +42,16 @@ const SentAttachments = lazy(() =>
     }),
   ),
 );
+
+/** Whether a turn's outcome is a plain "Stopped.", which its end line says too, with the time (WEB-U-652). */
+const onlyStopped = (turn: TurnView, stopped: string) =>
+  turn.status === "cancelled" &&
+  saysEnd(turn.endedAt) &&
+  turn.outcome?.reason === stopped &&
+  !turn.outcome.next &&
+  !turn.outcome.provider &&
+  !turn.outcome.engine &&
+  !turn.outcome.code;
 
 /** One empty list for every transcript without lines, so the memo holds. */
 const NO_LINES: readonly Line[] = [];
@@ -63,6 +74,7 @@ export function TranscriptTurns({
 }: TranscriptViewProps) {
   const t = useT();
   const turns = present(transcript, t, changedFiles);
+  const now = useToday();
   const { before, rest } = placeLines(
     turns.map((turn) => turn.startedAt),
     lines,
@@ -152,6 +164,20 @@ export function TranscriptTurns({
                   )}
                 </article>
               )}
+            {turn.prompt && (
+              <MessageTime
+                at={turn.prompt.at}
+                now={now}
+                side={
+                  turn.prompt.brief ||
+                  turn.prompt.wake ||
+                  turn.prompt.channelWake ||
+                  turn.prompt.origin
+                    ? "agent"
+                    : "person"
+                }
+              />
+            )}
             {(turn.activities.length > 0 ||
               turn.work.length > 0 ||
               turn.retries.length > 0 ||
@@ -171,7 +197,7 @@ export function TranscriptTurns({
                 <DeferredMarkdown text={answer.text} caret={answer.streaming} />
               </div>
             ))}
-            {turn.outcome && (
+            {turn.outcome && !onlyStopped(turn, t("summary.cancelled")) && (
               <p className="turn-outcome">
                 {/* The provider's own words lead when it gave any; the classification is then the code line. */}
                 {turn.outcome.provider ? (
@@ -210,22 +236,25 @@ export function TranscriptTurns({
                 )}
               </p>
             )}
-            {turn.summary && (
+            {(turn.summary || turn.endedAt) && (
               <div className="turn-footer">
-                <p
-                  className="turn-summary type-label muted"
-                  title={turn.summaryDetails ?? undefined}
-                >
-                  {turn.wrote ? (
-                    // The one file it wrote, by name, with Open for its preview.
-                    t("summary.wrote", {
-                      kind: turn.wroteKind,
-                      name: fileName(turn.wrote),
-                    })
-                  ) : (
-                    <RecordedSummary text={turn.summary} />
-                  )}
-                </p>
+                <RunEnded status={turn.status} at={turn.endedAt} now={now} />
+                {turn.summary && (
+                  <p
+                    className="turn-summary type-label muted"
+                    title={turn.summaryDetails ?? undefined}
+                  >
+                    {turn.wrote ? (
+                      // The one file it wrote, by name, with Open for its preview.
+                      t("summary.wrote", {
+                        kind: turn.wroteKind,
+                        name: fileName(turn.wrote),
+                      })
+                    ) : (
+                      <RecordedSummary text={turn.summary} />
+                    )}
+                  </p>
+                )}
                 {turn.summaryDetails && (
                   // The tooltip's details, for screen readers: a title alone reaches few of them (WEB-U-461).
                   <p className="sr-only">{turn.summaryDetails}</p>

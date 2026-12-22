@@ -34,8 +34,9 @@ const NOT_CHROME = [
 // The fixture task title and prompt are user content wherever they appear (names of rows and buttons); a model and an
 // environment are named by their catalogue ("Local model" is the readable form of local-model); a file format keeps
 // its name (CSV), like a language's (Python).
+// GMT and UTC: a time zone's own abbreviation in a time's full form, the same in Chinese (WEB-U-653).
 const NAMES =
-  /Workspace review|Summarize the workspace\.|TensorQuay|Agent|local-model|Local model|Workstation|Minimal|Python|Node\.js|CSV|Enter|Shift|fetch_url|shell|member@example\.invalid/g;
+  /Workspace review|Summarize the workspace\.|TensorQuay|Agent|local-model|Local model|Workstation|Minimal|Python|Node\.js|CSV|Enter|Shift|fetch_url|shell|member@example\.invalid|GMT|UTC/g;
 
 /** Latin words left in the visible chrome and its accessible names, and anything that looks like a raw key. */
 async function untranslated(page: Page) {

@@ -39,6 +39,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   password, a weak new one or the same one again is said under its field, too many attempts says when to try again,
   and a change says that every other session ended; this one stays signed in, and API tokens keep working.
 
+- **A task's page shows when (WEB-U-651 to WEB-U-654, WEB-E2E-200, WEB-E2E-201).** Nothing on the page said when you
+  asked or when the agent answered. Now each message has the time the agent got it under it, and each answer ends with
+  when and how: "Answered 10:47", "Stopped 10:45" or "Failed 10:45". Today shows the time alone, another day adds the
+  day, another year the year, in your own time zone, order and clock. The whole moment, with the weekday and the time
+  zone, shows on hover and on the keyboard's focus, and is what a screen reader reads.
+
 ### Changed
 
 - **Messages waiting for the agent are one block, with one Stop and send now (WEB-U-645 to WEB-U-650, WEB-U-563,

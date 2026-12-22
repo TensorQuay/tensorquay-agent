@@ -25,6 +25,7 @@ import {
   desktopGapsFrames,
 } from "./screen.mjs";
 import { SLOW_RUN, SLOW_TICK_MS, slowRunEvents } from "./slow-run.mjs";
+import { TIMED_TURNS, timedFrames } from "./timed-turns.mjs";
 
 /** Marks a frame a test sends outside the schema on purpose (a newer gateway's code); never serialized. */
 export const FORWARD = Symbol("forward-compatible frame");
@@ -371,6 +372,14 @@ function beginRun(conversation, text, message = null) {
       emit(conversation, { ...value, seq: offset + value.seq });
     // Its runs are run-1 to run-100: the next one is a new run.
     conversation.runs = 100;
+    return;
+  }
+  // Three turns at fixed moments, for the times beside them (WEB-E2E-200).
+  if (text === TIMED_TURNS) {
+    const offset = conversation.history.length;
+    for (const value of timedFrames(frame))
+      emit(conversation, { ...value, seq: offset + value.seq });
+    conversation.runs = 3;
     return;
   }
   // ADR-0042: the agent starts a watcher and answers; the watcher's start is journaled once that run is over, outside

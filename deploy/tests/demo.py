@@ -356,6 +356,8 @@ def main():
         keep(root, env) if args.keep else browser(env)
         if args.suite == "basic" and not args.keep:
             demo_run_ids.record(configuration, env)
+        if args.suite == "task-page" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_task_page.record(configuration, env)
     except KeyboardInterrupt as error:
         print("Stopping the owned demo stack", flush=True)
         if not args.keep:

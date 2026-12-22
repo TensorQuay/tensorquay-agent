@@ -332,6 +332,7 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
             id: `user-${frame.seq}`,
             text: event.text,
             attachments: event.attachments,
+            at: frame.ts,
             // A helper's first turn: its brief from the lead (WEB-U-223).
             ...(event.lead_brief
               ? {
