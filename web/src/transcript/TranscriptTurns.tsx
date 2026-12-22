@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Fragment, lazy, Suspense } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
@@ -9,6 +10,7 @@ import { Skeleton } from "../ui/Skeleton";
 
 import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
+import { connectorRefused } from "./connector-call";
 import { DeferredMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
 import { shownText } from "./origin-text";
@@ -348,21 +350,59 @@ function Notices({
   templateNames: Readonly<Record<string, string>>;
 }) {
   const t = useT();
-  return notices.map((notice) => (
-    <p className="transcript-notice type-small muted" key={notice.id}>
-      {notice.template
-        ? t("notice.switched", {
-            template: templateNames[notice.template] ?? notice.template,
-          })
-        : noticeText(notice.copy, t)}
-      {notice.provider && (
-        <ProviderWords
-          text={notice.provider}
-          label={t("notice.providerSaid")}
-        />
-      )}
+  // A connector's later line replaces its earlier one in the same run (WEB-U-721).
+  const last = new Map(
+    notices.map((notice) => [connectorOut(notice)?.connector, notice]),
+  );
+  return notices.map((notice) => {
+    const out = connectorOut(notice);
+    if (out)
+      return last.get(out.connector) === notice ? (
+        <ConnectorOut key={notice.id} {...out} />
+      ) : null;
+    return (
+      <p className="transcript-notice type-small muted" key={notice.id}>
+        {notice.template
+          ? t("notice.switched", {
+              template: templateNames[notice.template] ?? notice.template,
+            })
+          : noticeText(notice.copy, t)}
+        {notice.provider && (
+          <ProviderWords
+            text={notice.provider}
+            label={t("notice.providerSaid")}
+          />
+        )}
+      </p>
+    );
+  });
+}
+
+/** The connector a notice says can't be used, and its code; null for any other notice. */
+function connectorOut({ copy }: TurnView["notices"][number]) {
+  if (!("key" in copy) || copy.key !== "activity.connectorUnreachable")
+    return null;
+  const { connector, code } = copy.values ?? {};
+  return { connector: String(connector), code: String(code) };
+}
+
+/** Why the agent can't use a connector in this run, as a failed call says it; nothing for a code that isn't one's. */
+function ConnectorOut({
+  connector,
+  code,
+}: {
+  connector: string;
+  code: string;
+}) {
+  const t = useT();
+  const refusal = connectorRefused(code);
+  if (!refusal) return null;
+  const text = t(refusal.key, { connector });
+  return (
+    <p className="transcript-notice type-small muted">
+      {refusal.link ? <Link href="/settings/keys">{text}</Link> : text}
     </p>
-  ));
+  );
 }
 
 /**

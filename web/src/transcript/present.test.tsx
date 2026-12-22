@@ -46,12 +46,13 @@ const treatments: Record<Event["type"], Treatment> = {
   "model.completed": "Hidden",
   "reasoning.state": "Hidden",
   "context.loaded": "Hidden",
-  "mcp.server": "Hidden",
   decision: "Hidden",
   "screen.capture": "Hidden",
   "watcher.woke": "Hidden",
   // WEB-U-093: said once per run, as a notice.
   "decision.fallback": "Status",
+  // WEB-U-721: a connector the agent can't use, once per run.
+  "mcp.server": "Status",
 };
 const tool: ToolView = {
   id: "example",

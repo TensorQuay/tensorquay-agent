@@ -427,11 +427,20 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
     case "model.completed":
     // Only the size of opaque reasoning state reaches clients; nothing of it is kept or shown (GW-I-051).
     case "reasoning.state":
-    // An MCP server's state is for a future server panel (ADR-0011); the transcript shows nothing of it.
-    case "mcp.server":
     // A decision engine's record is for a future decisions view (ADR-0013); the transcript shows nothing of it.
     case "decision":
       return state;
+    // One that can't be used, by its code: the turns word a connector's (WEB-U-721) and leave out any other server's.
+    case "mcp.server":
+      return event.reason
+        ? notice(
+            state,
+            message("activity.connectorUnreachable", {
+              connector: event.name,
+              code: event.reason,
+            }),
+          )
+        : state;
     // A desktop action's picture (revision 14, ADR-0039 §9): kept on its call, for its card and the replay.
     case "screen.capture":
       return updateTool(state, frame, event.call_id, (tool) => ({

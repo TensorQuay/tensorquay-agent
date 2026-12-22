@@ -56,7 +56,13 @@ const LINKED: ReadonlySet<MessageKey> = new Set<MessageKey>([
 export function connectorRefusal(
   result: string | null,
 ): { key: MessageKey; link: boolean } | null {
-  const code = /^([a-z_]{1,64}): /.exec(result ?? "")?.[1];
+  return connectorRefused(/^([a-z_]{1,64}): /.exec(result ?? "")?.[1]);
+}
+
+/** The same for a code alone: a connector that couldn't be used from its run's start (WEB-U-721). */
+export function connectorRefused(
+  code: string | undefined,
+): { key: MessageKey; link: boolean } | null {
   const key =
     code && Object.hasOwn(CONNECTOR_REFUSALS, code)
       ? CONNECTOR_REFUSALS[code]
