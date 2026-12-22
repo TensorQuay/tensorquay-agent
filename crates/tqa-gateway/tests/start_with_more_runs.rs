@@ -616,6 +616,16 @@ async fn gw_i_478_a_message_that_waited_before_a_run_goes_before_it(pool: PgPool
     .await
 }
 
+/// Whether `id` has a sandbox record, in any phase: it holds a place until the record goes.
+async fn recorded(f: &Fixture, id: &ConversationId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_instances WHERE conversation_id::text = $1)",
+    )
+    .bind(id.as_str())
+    .fetch_one(&f.pool)
+    .await
+}
+
 /// An administrator stops `id`'s idle sandbox, and its record goes: it ends without an admission pass.
 async fn stopped(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
     let path = format!("/api/v1/admin/sandboxes/{id}/stop");
@@ -623,7 +633,7 @@ async fn stopped(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
     let asked = f.action(&path, cookie, Some(&key), &json!({})).await?;
     assert_eq!(asked.status(), 202);
     tokio::time::timeout(support::DEADLINE, async {
-        while bound(f, id).await? || f.backend.list_conversations().await?.contains(id) {
+        while recorded(f, id).await? || f.backend.list_conversations().await?.contains(id) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         Ok::<_, Box<dyn std::error::Error>>(())
