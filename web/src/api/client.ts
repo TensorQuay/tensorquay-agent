@@ -80,10 +80,10 @@ export class ApiClient {
   logout(signal?: AbortSignal) {
     return this.transport.request("logout", () => undefined, { signal });
   }
-  me(signal?: AbortSignal) {
+  me(signal?: AbortSignal, timeoutMs = ME_TIMEOUT_MS) {
     return this.transport.request("me", (value) => parseApi(value, "User"), {
       signal,
-      timeoutMs: ME_TIMEOUT_MS,
+      timeoutMs,
     });
   }
   /**

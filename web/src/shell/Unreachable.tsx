@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { api } from "../api/client";
 import { onReach, reachNow } from "../api/reach";
+import { REQUEST_TIMEOUT_MS } from "../api/transport";
 import { useT } from "../i18n/I18nProvider";
 import { toastStore } from "../ui/toast-store";
 
@@ -26,7 +27,8 @@ export function Unreachable() {
   );
   useQuery({
     queryKey: ["reach"],
-    queryFn: ({ signal }) => api.me(signal),
+    // Whether anything answers, not who it is: the plain limit, so the notice doesn't wait for the account answer's.
+    queryFn: ({ signal }) => api.me(signal, REQUEST_TIMEOUT_MS),
     enabled: reach !== "answers",
     refetchInterval: ASK_EVERY_MS,
     retry: false,
