@@ -734,6 +734,8 @@ async fn rt_i_088_a_version_that_is_no_version_is_never_repeated() -> TestResult
         json!(null),
         json!(7),
         json!("2025 06\r\nx: y"),
+        json!("2025-06-18, 2025-11-25"),
+        json!(""),
         json!("1".repeat(65)),
     ] {
         let (origin, seen) = proxy(answering(answered.clone())).await?;
@@ -753,5 +755,45 @@ async fn rt_i_088_a_version_that_is_no_version_is_never_repeated() -> TestResult
             "{answered}"
         );
     }
+    Ok(())
+}
+
+// TEST: RT-I-088
+#[tokio::test]
+async fn rt_i_088_a_remote_without_a_session_gets_no_delete() -> TestResult {
+    // It keeps no session and refuses a DELETE, as the specification lets it.
+    let answers = strict("2025-06-18");
+    let (origin, seen) = proxy(Arc::new(move |request: &Seen, index| {
+        if request.method == "DELETE" {
+            return json_answer(405, &json!({"error":"no DELETE here"}));
+        }
+        let mut answer = answers(request, index);
+        answer.headers.retain(|(name, _)| name != "mcp-session-id");
+        answer
+    }))
+    .await?;
+    let server = GatewayServer::connect(
+        &origin,
+        "tracker",
+        token(),
+        HANDSHAKE,
+        Duration::from_secs(5),
+    )
+    .await?;
+    assert_eq!(call(&server).await?.text, "found");
+    server.close().await;
+    let methods: Vec<_> = named_versions(&seen)?
+        .into_iter()
+        .map(|(method, _)| method)
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            "initialize",
+            "notifications/initialized",
+            "tools/list",
+            "tools/call"
+        ]
+    );
     Ok(())
 }
