@@ -299,8 +299,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   person, or retention, deleted in the same instant could be stored after the delete: an active task on a deleted
   workspace. Its request now waits for the delete and is refused with `workspace_not_ready`.
 
-- **The second of two deletes of one workspace at once says it is gone (GW-I-536).** It waited for the first, then
-  answered 204 too and wrote a second delete to the audit. It now answers 404, and the audit holds one delete.
+- **Two deletes of one workspace at once leave one delete in the audit (GW-I-536).** The second waited for the first,
+  then answered 204 too and wrote a second delete to the audit. It is now refused: the API answers 404.
 
 - **Retention no longer deletes a workspace a task was just made on (GW-I-538).** With `retention_days` set, a sweep
   that reached an unused workspace while a new task was being made on it could delete the workspace and its files
