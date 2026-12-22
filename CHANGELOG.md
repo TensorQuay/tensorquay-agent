@@ -180,6 +180,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **The installer names each image while it pulls (INST-U-056).** It said "Pulling the release's images (a few
   minutes)…" and then nothing until the last one was there. Now it says each as it starts, such as "Pulling the web app
   (3 of 5)…".
+- **The install guide says how to add Desktop later, and how to remove the images (INST-U-057, INST-U-058).** "Adding
+  Desktop or Workstation to an installation" is one place with the pull and the gateway's restart; the desktop guide
+  links to it. "Removing the images" gives a command for this product's images only, since `docker image prune` left
+  them all; it stops while an installation on the host still needs them.
 
 ## 18.5.2 (21 December 2026)
 
