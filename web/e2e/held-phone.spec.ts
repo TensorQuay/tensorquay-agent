@@ -363,6 +363,72 @@ for (const [width, height, count] of [
       .toBeInViewport({ ratio: 1 });
   });
 
+// The block's code comes on its own (WEB-U-681). On a slow line it comes after the messages it shows, and the next one
+// the person sent then stayed out of sight below (22 Dec 2026).
+test("WEB-E2E-177 a message sent after the page opened again is in view, though the block's code came last", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  const url = await createConversation(page);
+  await page.goto(url);
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill(HOLD);
+  await input.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true }),
+  ).toBeVisible();
+  const items = page.locator(".composer-held > li");
+  for (let sent = 1; sent <= 9; sent += 1) {
+    await input.fill(`Also this, number ${sent}.`);
+    await input.press("Enter");
+    await expect(items).toHaveCount(sent);
+  }
+
+  // The page opens again; the block's code alone is held until the page knows the nine messages.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = 0;
+  await page.route(/\/_next\/static\/chunks\/.*\.js/, async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.text();
+    if (/className:"composer-held"/.test(body)) {
+      held += 1;
+      await released;
+    }
+    await route.fulfill({ response: answer, body });
+  });
+  const known = page.waitForResponse((answer) =>
+    answer.url().endsWith("/messages/queued"),
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await (await known).finished();
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => held).toBe(1);
+  await expect(items).toHaveCount(0);
+  // Two frames, so the page has drawn what it knows by now.
+  await page.evaluate(
+    () =>
+      new Promise((drawn) =>
+        requestAnimationFrame(() => requestAnimationFrame(drawn)),
+      ),
+  );
+  release();
+  await expect(items).toHaveCount(9);
+  await expect(items.first()).toBeInViewport({ ratio: 1 });
+
+  await input.fill("And one more.");
+  await input.press("Enter");
+  await expect(items).toHaveCount(10);
+  await expect(items.last().getByText("And one more.")).toBeInViewport({
+    ratio: 1,
+  });
+});
+
 test.describe("by touch", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("WEB-E2E-177 a waiting message's ✕ and Stop and send now are at least 44 px high", async ({

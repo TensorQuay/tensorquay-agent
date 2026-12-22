@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
+import { Suspense, use, type Ref } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useNewestInView } from "./newest-in-view";
@@ -184,5 +185,79 @@ describe("WEB-U-613 on a short screen the place around the list scrolls", () => 
       <Around held={[...by("me", "1", "2", "3"), ...by("other", "4")]} />,
     );
     expect(around().scrollTop).toBe(0);
+  });
+});
+
+// The waiting block's code comes on its own (WEB-U-681), so an opened page may know what waits before it can draw the
+// list: seen on a slow runner on 22 Dec 2026, where the next message sent stayed out of sight below.
+describe("WEB-U-613 the list is drawn after what waits in it is known", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The block's list, whose code is still on its way until `code` resolves. */
+  function Block({
+    held,
+    list,
+    code,
+  }: {
+    held: Message[];
+    list: Ref<HTMLUListElement>;
+    code: Promise<void>;
+  }) {
+    use(code);
+    return (
+      <ul ref={list}>
+        {held.map((message) => (
+          <li key={message.id} />
+        ))}
+      </ul>
+    );
+  }
+  function Page({ held, code }: { held: Message[]; code: Promise<void> }) {
+    const list = useNewestInView(held, "me");
+    return (
+      <Suspense fallback={null}>
+        {held.length > 0 && <Block held={held} list={list} code={code} />}
+      </Suspense>
+    );
+  }
+  const settled = <T,>(work: () => T) => act(() => Promise.resolve(work()));
+  async function opened(held: Message[]) {
+    layOut();
+    let arrives = () => {};
+    const code = new Promise<void>((resolve) => {
+      arrives = resolve;
+    });
+    const page = (now: Message[]) => <Page held={now} code={code} />;
+    const { rerender } = await settled(() => render(page([])));
+    await settled(() => rerender(page(held)));
+    expect(document.querySelector("ul")).toBeNull();
+    return {
+      show: (now: Message[]) => settled(() => rerender(page(now))),
+      arrive: () => settled(arrives),
+    };
+  }
+
+  it("shows what the person sends next", async () => {
+    const { show, arrive } = await opened(by("me", "1", "2", "3"));
+    await arrive();
+    expect(top()).toBe(0);
+    await show(by("me", "1", "2", "3", "4"));
+    expect(top()).toBe(250);
+  });
+
+  it("shows what the person sent before the list was drawn", async () => {
+    const { show, arrive } = await opened(by("me", "1", "2", "3"));
+    await show(by("me", "1", "2", "3", "4"));
+    await arrive();
+    expect(top()).toBe(250);
+  });
+
+  it("leaves a person who reads further up where they are", async () => {
+    const { show, arrive } = await opened(by("me", "1", "2", "3"));
+    await arrive();
+    await show(by("me", "1", "2", "3", "4"));
+    scrollTo(0);
+    await show([...by("me", "1", "2", "3", "4"), ...by("other", "5")]);
+    expect(top()).toBe(0);
   });
 });
