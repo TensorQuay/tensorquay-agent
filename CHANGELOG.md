@@ -129,10 +129,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   the new copy fails, the helper is back on its old copy with its files as they were, and the lead is told it couldn't
   start, as before; a restart of the gateway while the copy is made ends the same way.
 
+- **A desktop you take over is never closed under you (GW-I-503, WEB-U-713).** When you pressed **Take over** just as the
+  gateway was closing the desktop, because it had been idle, had reached its longest running time, or was to make room
+  for another task, it closed all the same. It now stays, and the other task waits until you hand it back. A desktop that
+  was already stopping could also be taken over for its last moments; the page now says that it is stopping.
+
 - **Keep environment on holds when it is set at the last moment (GW-I-556, GW-I-557).** When you switched it on just as
-  the task's idle sandbox was being closed, or was about to give its place to a waiting task, the sandbox still ended
-  while the switch showed as on. It is now checked once more at the moment the sandbox closes, and so is **Keep the
-  sign-in for this task** on a desktop.
+  the task's idle sandbox was being closed, or was about to give its place or its workspace to a waiting task, the
+  sandbox still ended while the switch showed as on. It is now checked once more at the moment the sandbox closes, and
+  so is **Keep the sign-in for this task** on a desktop.
 
 - **A message caught by a restart of the gateway reaches the agent, also when the sandbox was due to be replaced
   (GW-I-555).** When the gateway stopped at the moment it handed a message to a task's sandbox, and the sandbox was past

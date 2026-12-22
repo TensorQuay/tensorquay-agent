@@ -12,7 +12,7 @@ use super::{
     SCREENS, cause,
     record::{Notice, record},
     rfb::ClientFilter,
-    viewers::{Holder, ViewerId, next_viewer},
+    viewers::{Full, Holder, ViewerId, next_viewer},
 };
 use crate::{GatewayError, app::State, auth::Authz, auth::User, auth::check_origin};
 use axum::{
@@ -401,6 +401,8 @@ enum Command {
     Done,
     /// Neither Take over nor a hand-back: the viewer is refused.
     Invalid,
+    /// A Take over of a Desktop that is being closed: the viewer is refused (GW-I-503).
+    Stopping,
     /// The viewer's socket is gone.
     Gone,
 }
@@ -415,12 +417,13 @@ async fn command(
 ) -> Command {
     match text {
         r#"{"type":"take_over"}"# => {
-            match SCREENS.with(id, |screen| screen.take_over(viewer, Instant::now())) {
+            match SCREENS.take_over(id, viewer, Instant::now()) {
                 Some(Ok(true)) => {
                     // A new Take over, on a sandbox that runs: nothing noted before it is its own.
                     cause::forget(id);
                     taken_over(state, user, id, viewer);
                 }
+                Some(Err(Full::Stopping)) => return Command::Stopping,
                 // Another tab holds it (granted, or still waiting for the reset): this one keeps its picture and is told.
                 Some(Err(_)) => {
                     let other = Message::Text(r#"{"type":"control","holder":"other"}"#.into());
@@ -483,6 +486,7 @@ async fn relay(
                 Some(Ok(Message::Text(text))) => match command(state, user, id, viewer, (&mut socket, &text)).await {
                     Command::Done => {}
                     Command::Invalid => break Relayed::Close(socket, 1008, "invalid_frame"),
+                    Command::Stopping => break Relayed::Close(socket, 4409, "sandbox_stopping"),
                     Command::Gone => break Relayed::PageGone,
                 },
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break Relayed::PageGone,
@@ -596,7 +600,8 @@ async fn wait_for_bridge(
                             .await;
                         return Waited::Ended(None, PAGE_CLOSED);
                     }
-                    Command::Gone => return Waited::Ended(None, PAGE_CLOSED),
+                    // Its own hold has begun already, so it asks for none that a closing could refuse.
+                    Command::Stopping | Command::Gone => return Waited::Ended(None, PAGE_CLOSED),
                 },
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return Waited::Ended(None, PAGE_CLOSED),
                 Some(Ok(_)) => {}

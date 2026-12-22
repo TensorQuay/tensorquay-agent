@@ -1,9 +1,14 @@
 //! A channel's wake, handed over (ADR-0014's amendment of 20 Nov 2026, reviewed on 20 Nov 2026): the wake is the
 //! gateway's tracked task, stopped by its cancel (GW-I-360); never handed to a runtime below 16 (GW-I-361), whose
-//! sandbox from before the wake it replaces instead (GW-I-382); and the run it starts is charged to it, not to whichever
-//! turn was touched last (GW-I-371). An upgraded install wakes no one for posts made before it (GW-I-383).
+//! sandbox from before the wake it replaces instead (GW-I-382); and the run it starts is charged to it, not to
+//! whichever turn was touched last (GW-I-371). A Desktop its person takes over just then isn't replaced under them
+//! (GW-I-503). An upgraded install wakes no one for posts made before it (GW-I-383).
 #[path = "support/channel_agent.rs"]
 mod channel_agent;
+#[path = "support/closing.rs"]
+mod closing;
+#[path = "support/held_desktop.rs"]
+mod held_desktop;
 #[path = "support/fixture.rs"]
 mod support;
 use channel_agent::{Agent, QUIET, WAKE, channel, notices, post, replaced, runtime_call, text};
@@ -327,6 +332,81 @@ async fn gw_i_382_a_wake_replaces_a_sandbox_too_old_to_read_it(pool: PgPool) -> 
             destroys + 1,
             "one replacement only"
         );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-503
+// That replacement is the gateway's own doing, so it asks as it closes whether a person holds the Desktop's screen: one
+// taken over since it was decided stays, and the wake waits for the hand-back.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_503_a_desktop_too_old_for_a_wake_is_not_replaced_under_its_person(
+    pool: PgPool,
+) -> TestResult {
+    use futures::SinkExt;
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let mut old = Agent::new(f, owner.id, "Old runtime").await?;
+        let task: tqa_types::ConversationId = old.id.to_string().parse()?;
+        held_desktop::desktop(f, &task).await?;
+        let id = channel(f, &cookie, "pricing", &[(&old, "member")]).await?;
+        let (status, _) = call(
+            f,
+            Method::POST,
+            &format!("/api/v1/conversations/{}/messages", old.id),
+            &cookie,
+            (Some(json!({"text": "Start."})), Some("person-1")),
+        )
+        .await?;
+        assert!(status < 300, "{status}");
+        old.next_at(f, WAKE, 15).await?.ok_or("the person's turn")?;
+        old.start(f).await?;
+        old.end(f).await?;
+        let destroys = f.backend.destroys.load(Ordering::SeqCst);
+        // Their first Take over holds the wake back; handed back, the replacement is decided, and they take over again.
+        let (mut page, _bridge) = held_desktop::taken_over(f, &task, &cookie).await?;
+        post(f, &cookie, &id, text("@old runtime please look"), None).await?;
+        tokio::time::timeout(support::liveness(), async {
+            while sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM idempotency WHERE conversation_id = $1 AND key LIKE 'channel-wake:%'",
+            )
+            .bind(old.uuid)
+            .fetch_one(&f.pool)
+            .await?
+                == 0
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, sqlx::Error>(())
+        })
+        .await
+        .map_err(|_| "no wake was queued")??;
+        let page = tokio::sync::Mutex::new(&mut page);
+        let phase = closing::while_closing(
+            f,
+            &task,
+            "UPDATE conversations SET title=title WHERE id=$1 AND $2",
+            async || {
+                page.lock().await.send(r#"{"type":"hand_back"}"#.into()).await?;
+                Ok(())
+            },
+            async || {
+                let mut page = page.lock().await;
+                held_desktop::until_holder(&mut page, "none").await?;
+                page.send(r#"{"type":"take_over"}"#.into()).await?;
+                held_desktop::until_holder(&mut page, "you").await
+            },
+        )
+        .await?;
+        let page = page.into_inner();
+        assert_eq!(phase.as_deref(), Some("live"), "closed under its person");
+        assert_eq!(f.backend.destroys.load(Ordering::SeqCst), destroys);
+        page.send(r#"{"type":"hand_back"}"#.into()).await?;
+        held_desktop::until_holder(page, "none").await?;
+        replaced(f, &mut old, destroys, tqa_types::PROTOCOL_REVISION).await?;
+        old.woken(f, &id, 0).await?;
         Ok(())
     }))
     .await

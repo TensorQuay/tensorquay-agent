@@ -423,6 +423,7 @@
     "screen.otherTab": "你的另一个标签页正在控制。请在那里交还，或关闭那个标签页。",
     "screen.otherTabScreenAway": "你的另一个标签页正在控制。正在重新连接桌面屏幕…",
     "screen.notRunning": "桌面未运行。发送消息后它会启动。",
+    "screen.stopping": "桌面正在停止，现在无法接管。发送消息后它会重新启动。",
     "screen.tooMany": "此桌面已在四个标签页中打开。关闭一个后可在此观看。",
     "screen.unavailable": "屏幕不可用。正在重试…",
     "screen.unavailableLong": "屏幕不可用。仍在重试。智能体在桌面上的工作不受影响。",

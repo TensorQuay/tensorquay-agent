@@ -337,6 +337,8 @@ impl SandboxManager {
         reason: super::Teardown,
     ) -> Result<(), GatewayError> {
         super::teardown_begun(id, reason);
+        // Whatever it ends for, no Take over begins on it now (GW-I-503).
+        crate::screen::begin_closing(id, false);
         let _permit = self
             .bounded(async {
                 slot.lifecycle

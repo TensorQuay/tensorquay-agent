@@ -69,6 +69,25 @@ nothing a pass decides is undone by a later read. The writes a pass makes (a gra
 check the store as they are made, as before; an eviction asks first whether a place freed since the view, and then
 nobody goes (GW-I-492).
 
+## Amendment: a Desktop its person takes over as it closes stays (22 Dec 2026)
+
+A retirement is decided first and made a moment later: by the worker's own pass (idle, at its lifetime) or by a pass of
+the admission that asks the worker (a hand-over, an eviction). A Take over could begin in between, and the Desktop was
+closed under the person who had just taken it over. Nor did a Take over look at a closing under way: it gave its person a
+Desktop that was already going. Both now meet in one step, under the screens' own lock, as the closing is written:
+
+- **A closing the gateway makes on its own account** (idle, at the lifetime, idle or at work, a hand-over, an eviction, a
+  runtime too old for a channel's wake) asks whether a person holds the screen. If so nothing closes: an eviction frees
+  its place, so another sandbox may go, and what waits asks again once the screen is handed back. A lease that ran out
+  changes nothing here, as a held Desktop isn't dead (GW-I-499); one nobody holds goes as before (GW-I-031).
+- **Otherwise the Desktop is marked as stopping**, and so it is by every other teardown (an administrator's Stop, a
+  changed environment, a deleted task or workspace, lost access, the quota, a failed start), which don't ask. A Take over
+  asked from then on is refused: the socket closes with `4409 sandbox_stopping`; no hold, no notice.
+- **A pin is read again in the same statement** (GW-I-556, GW-I-557): with a kept sign-in as an idle or an evicted sandbox
+  closes, and alone as a workspace is handed over, there only while its lease runs.
+- The mark goes with that sandbox, or when its closing comes to nothing (new work, a pin, a store failure). It is in
+  memory, as the hold is.
+
 ## Links
 
-- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, GW-I-491, GW-I-492, RT-I-004, TOOL-U-008; the Sandboxes page design note
+- ARCHITECTURE §4.4; ADR-0020; TEST-PLAN GW-I-010, GW-I-491, GW-I-492, GW-I-503, WEB-U-713, RT-I-004, TOOL-U-008; the Sandboxes page design note

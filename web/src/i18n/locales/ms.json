@@ -423,6 +423,7 @@
     "screen.otherTab": "Tab lain milik anda mempunyai kawalan. Serahkan balik di sana, atau tutup tab tersebut.",
     "screen.otherTabScreenAway": "Tab lain milik anda mempunyai kawalan. Menyambung semula ke skrin desktop…",
     "screen.notRunning": "Meja kerja tidak berjalan. Ia bermula apabila anda menghantar mesej.",
+    "screen.stopping": "Meja kerja ini sedang berhenti, jadi anda tidak boleh mengambil alihnya sekarang. Ia bermula semula apabila anda menghantar mesej.",
     "screen.tooMany": "Meja kerja ini dibuka dalam empat tab. Tutup satu untuk memantaunya di sini.",
     "screen.unavailable": "Skrin tidak tersedia. Mencuba semula…",
     "screen.unavailableLong": "Skrin tidak tersedia. Masih mencuba. Kerja ejen pada desktop tidak terjejas.",
