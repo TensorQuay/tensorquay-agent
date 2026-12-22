@@ -102,6 +102,11 @@ answering…", with its time too.
 The transcript follows new output while you are at the bottom. If you scroll up to read, it stays where you are, and
 **Jump to latest** takes you back.
 
+Each of your messages has the time under it when the agent got it. A message that waited shows when it went, not when
+you typed it. Each answer ends with when and how: "Answered 10:47", "Stopped 10:45" or "Failed 10:45". The times are in
+your own time zone; one from another day names the day. Point at a time, or move to it with the keyboard, for the whole
+moment.
+
 Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing); point at it for
 how long the task took, its steps, the commands it ran and the tokens it used. When it wrote one file, the line names
 it, and **Open** shows it in the files panel. When it made two files the panel can show, such as a chart and a
