@@ -15,6 +15,25 @@ use tqa_types::{ConversationId, Event, QueueReason, SandboxState, ServerFrame};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// What a real runtime does with a message before anything else, and a fake one that didn't would strand: it journals the
+/// message, then its run's start, at `seq` and after it. Unjournaled, it counts as never taken (GW-I-559).
+async fn takes(runtime: &mut support::runtime::Runtime, seq: u64, run: &str) -> TestResult {
+    let message = Event::MessageUser {
+        text: "work".into(),
+        attachments: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: None,
+    };
+    runtime.send(&lifecycle(seq, message)).await?;
+    let run_id = run.parse()?;
+    runtime
+        .send(&lifecycle(seq + 1, Event::RunStarted { run_id }))
+        .await?;
+    Ok(())
+}
+
 fn lifecycle(seq: u64, event: Event) -> ServerFrame {
     ServerFrame::Event {
         seq: seq.into(),
@@ -313,6 +332,9 @@ async fn gw_i_031_the_lease_is_renewed_by_heartbeats_and_released_with_the_sandb
         assert_eq!(message(f, &cookie, &a, "a").await?.status(), 202);
         let mut runtime_a = f.runtime_for(&a).await?;
         assert!(matches!(runtime_a.action().await?, tqa_types::ClientFrame::UserMessage { .. }));
+        // As a real runtime takes it: journaled, so it isn't taken for a message nobody had.
+        takes(&mut runtime_a, 1, "busy").await?;
+        f.until_sequence(&a, 2).await?;
         let (holder, first): (Option<uuid::Uuid>, Option<time::OffsetDateTime>) =
             sqlx::query_as("SELECT lease_conversation_id, lease_expires_at FROM workspaces WHERE id=$1").bind(workspace).fetch_one(&f.pool).await?;
         assert_eq!(holder, Some(uuid::Uuid::parse_str(a.as_str())?));
@@ -332,6 +354,9 @@ async fn gw_i_031_the_lease_is_renewed_by_heartbeats_and_released_with_the_sandb
             }
         })
         .await??;
+        let run_id = "busy".parse()?;
+        runtime_a.send(&lifecycle(3, Event::RunCompleted { run_id })).await?;
+        f.until_sequence(&a, 3).await?;
         // Released when the sandbox record goes (here: the idle window, advanced until it has passed).
         f.clock.freeze();
         tokio::time::timeout(support::liveness(), async {
@@ -685,7 +710,8 @@ async fn failed_actions(f: &Fixture, id: &ConversationId) -> Result<Vec<(String,
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool) -> TestResult {
-    support::run_restarting_with(pool, None, RESTART_CONFIG, async |f| {
+    // Boxed: serving two runtimes at every restart makes this future large (clippy::large_futures).
+    Box::pin(support::run_restarting_with(pool, None, RESTART_CONFIG, async |f| {
         let (_, cookie) = f.admin().await?;
         let mut cookie = cookie;
         for delay in [0_u64, 5, 20, 50, 100, 200] {
@@ -761,9 +787,20 @@ async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool
                     }
                 }
                 for (_, _, runtime) in &mut live {
-                    let _ = runtime
+                    let taken = runtime
                         .try_action(std::time::Duration::from_millis(10))
                         .await;
+                    if matches!(taken, Ok(Some(tqa_types::ClientFrame::UserMessage { .. }))) {
+                        // As a real runtime takes it: journaled, so it isn't taken for a message nobody had, and run to its
+                        // end, so the workspace is free for the other task.
+                        let next = runtime.config["last_stored_seq"].as_u64().unwrap_or(0) + 1;
+                        let run = format!("r-{next}");
+                        let _ = takes(runtime, next, &run).await;
+                        let run_id = run.parse()?;
+                        let _ = runtime
+                            .send(&lifecycle(next + 2, Event::RunCompleted { run_id }))
+                            .await;
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
@@ -795,6 +832,6 @@ async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool
             }
         }
         Ok(())
-    })
+    }))
     .await
 }

@@ -337,6 +337,7 @@ impl SandboxManager {
         reason: super::Teardown,
     ) -> Result<(), GatewayError> {
         super::teardown_begun(id, reason);
+        slot.ends(reason);
         // Whatever it ends for, no Take over begins on it now (GW-I-503).
         crate::screen::begin_closing(id, false);
         let _permit = self
@@ -379,8 +380,9 @@ impl SandboxManager {
         self.remove_slot(id, slot)?;
         self.overdue()?.left(id);
         crate::screen::sandbox_gone(id);
+        let reason = slot.ended_for().unwrap_or(super::Teardown::Retry);
         // Keep admission closed until the old in-memory owner is gone.
-        self.forget(id).await
+        self.forget(id, reason.ending()).await
     }
 }
 

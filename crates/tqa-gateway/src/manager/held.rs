@@ -52,6 +52,8 @@ struct TurnState {
     backoff: Option<Duration>,
     /// Since when the link has been ready without a break; `None` while it isn't.
     ready_since: Option<Instant>,
+    /// Since when it hasn't been, as the passes found it.
+    away_since: Option<Instant>,
     /// When unconfirmed messages were last looked for.
     checked: Option<Instant>,
 }
@@ -59,6 +61,13 @@ struct TurnState {
 impl Turns {
     fn lock(&self) -> std::sync::MutexGuard<'_, TurnState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The link has been down for `bound`: longer than any redial, so its runtime takes no turn any more.
+    pub(super) fn link_gone(&self, bound: Duration) -> bool {
+        self.lock()
+            .away_since
+            .is_some_and(|since| since.elapsed() >= bound)
     }
 
     /// No turn in flight: nothing sent that a busy refusal would put back.
@@ -778,8 +787,10 @@ impl SandboxManager {
             let mut state = slot.turns.lock();
             if !ready {
                 state.ready_since = None;
+                state.away_since.get_or_insert(now);
                 return Ok(());
             }
+            state.away_since = None;
             let since = *state.ready_since.get_or_insert(now);
             let recent = state
                 .checked

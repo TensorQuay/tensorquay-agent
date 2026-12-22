@@ -211,7 +211,7 @@ impl SandboxManager {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
-            Lifetime::Retire if self.turn_in_flight(id).await? => return Ok(false),
+            Lifetime::Retire if self.stays_for_a_turn(id, slot).await? => return Ok(false),
             // What waits, waits for its replacement (a message sent during a Take over, say), so it never keeps it.
             Lifetime::Retire => {
                 if self.mark_past_lifetime(id, idle).await? {
@@ -355,6 +355,16 @@ impl SandboxManager {
             .await?)
         })
         .await
+    }
+
+    /// Whether a sandbox at its lifetime stays for a turn in flight: not once its link is gone for good, as what it was
+    /// half given then goes to the next sandbox (GW-I-559).
+    async fn stays_for_a_turn(
+        &self,
+        id: &ConversationId,
+        slot: &Slot,
+    ) -> Result<bool, GatewayError> {
+        Ok(!slot.turns.link_gone(self.config.io_timeout() * 3) && self.turn_in_flight(id).await?)
     }
 
     /// Whether `id` has a turn in flight that its sandbox must stay for (`lease::turn_in_flight`).
@@ -648,7 +658,7 @@ impl SandboxManager {
     }
 
     /// Shows the task's streams the message a failure dropped (GW-I-322); a failure to tell them is logged.
-    async fn publish_dropped(&self, id: &ConversationId) {
+    pub(super) async fn publish_dropped(&self, id: &ConversationId) {
         let told =
             crate::actions::held::publish(&self.services.pool, &self.services.events, id, None)
                 .await;
