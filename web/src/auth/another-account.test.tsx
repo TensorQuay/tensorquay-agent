@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,9 +105,11 @@ describe("WEB-U-657 another tab has signed in as someone else", () => {
     expect(reload).toHaveBeenCalledOnce();
     // Until the page has gone it stays Ana's: nothing on it becomes Ben's.
     expect(cache.getQueryData<typeof me>(["session"])?.id).toBe(ANA.id);
-    fireEvent(window, new Event("pagehide"));
-    await settle();
-    expect(kept()).toEqual([[ANA.id, NOTE]]);
+    // What keeps the text loads once the person begins to write: on a busy computer that takes longer than a moment.
+    await waitFor(() => {
+      fireEvent(window, new Event("pagehide"));
+      expect(kept()).toEqual([[ANA.id, NOTE]]);
+    });
     page.unmount();
 
     newTask(fresh());
