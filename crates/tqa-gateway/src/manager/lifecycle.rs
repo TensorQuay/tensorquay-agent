@@ -380,7 +380,8 @@ impl SandboxManager {
         self.remove_slot(id, slot)?;
         self.overdue()?.left(id);
         crate::screen::sandbox_gone(id);
-        let reason = slot.ended_for().unwrap_or(super::Teardown::Retry);
+        // Only read: when the store fails here, the next try settles by the same reason.
+        let reason = slot.ends_for().unwrap_or(super::Teardown::Retry);
         // Keep admission closed until the old in-memory owner is gone.
         self.forget(id, reason.ending()).await
     }

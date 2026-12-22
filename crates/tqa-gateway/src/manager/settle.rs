@@ -87,8 +87,8 @@ impl Teardown {
 pub(super) struct Settled {
     /// A message is in the journal and unanswered: the task needs a sandbox, though nothing is queued.
     pub unanswered: bool,
-    /// A message failed: its person is told.
-    pub failed: bool,
+    /// What the page lists of the task's messages changed: one waits again, wasn't sent, or was stopped.
+    pub changed: bool,
     /// The routes of messages that failed for want of a second try: nobody else says why.
     pub given_up: Vec<String>,
     /// The messages put back.
@@ -146,8 +146,10 @@ pub(super) async fn settle(
         let turn: Turn = (row.key, row.user_id);
         match (row.message, ending) {
             (true, Ending::Over) => {}
+            // In the transcript, and answered by the next runtime, whenever its person has one again: told as not sent, with
+            // Send again beside it, it would be answered twice.
+            (true, _) if row.taken => taken.push(turn),
             (true, Ending::Fails) => failed.push(turn),
-            (true, Ending::GoesOn) if row.taken => taken.push(turn),
             // Its person stopped it before anyone took it.
             (true, Ending::GoesOn) if last_stop.is_some_and(|stop| stop > row.ordinal) => {
                 ended.push(turn);
@@ -166,7 +168,7 @@ pub(super) async fn settle(
     }
     let settled = Settled {
         unanswered: unanswered && ending == Ending::GoesOn,
-        failed: !failed.is_empty(),
+        changed: !(again.is_empty() && failed.is_empty() && ended.is_empty()),
         given_up,
         put_back,
     };

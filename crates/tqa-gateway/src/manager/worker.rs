@@ -658,7 +658,7 @@ impl SandboxManager {
     }
 
     /// Shows the task's streams the message a failure dropped (GW-I-322); a failure to tell them is logged.
-    pub(super) async fn publish_dropped(&self, id: &ConversationId) {
+    async fn publish_dropped(&self, id: &ConversationId) {
         let told =
             crate::actions::held::publish(&self.services.pool, &self.services.events, id, None)
                 .await;

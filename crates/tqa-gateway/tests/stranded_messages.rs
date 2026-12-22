@@ -29,12 +29,16 @@ fn config(ready_seconds: u8) -> String {
 }
 
 async fn posted(f: &Fixture, cookie: &str, id: &ConversationId) -> TestResult {
+    says(f, cookie, id, TEXT).await
+}
+
+async fn says(f: &Fixture, cookie: &str, id: &ConversationId, text: &str) -> TestResult {
     let sent = f
         .action(
             &format!("/api/v1/conversations/{id}/messages"),
             cookie,
             Some(&Uuid::now_v7().to_string()),
-            &serde_json::json!({"text": TEXT, "attachments": []}),
+            &serde_json::json!({"text": text, "attachments": []}),
         )
         .await?;
     assert_eq!(sent.status(), 202);
@@ -75,6 +79,29 @@ async fn until(step: &str, within: Duration, done: impl Fn() -> bool) -> TestRes
     .await
     .map_err(|_| format!("never happened: {step}"))?;
     Ok(())
+}
+
+/// The page hears that `held` messages wait and `dropped` weren't sent.
+async fn queue_told(
+    stream: &mut support::stream::Stream,
+    held: usize,
+    dropped: usize,
+) -> TestResult {
+    tokio::time::timeout(SHORT_IO * 3 + liveness(), async {
+        loop {
+            if let ServerFrame::MessageQueue {
+                held: waiting,
+                dropped: unsent,
+                ..
+            } = stream.next().await?.1
+                && (waiting.len(), unsent.len()) == (held, dropped)
+            {
+                return Ok(());
+            }
+        }
+    })
+    .await
+    .map_err(|_| format!("the page never heard: {held} waiting, {dropped} not sent"))?
 }
 
 /// The message failed: its cause.
@@ -202,9 +229,12 @@ async fn link_gone(f: &Fixture, past: Duration) -> TestResult {
     // The worker has seen the message: its idle time counts from there.
     f.clock.observed().await?;
     f.clock.observed().await?;
+    let mut stream = f.stream(&task.id, &cookie, 0).await?;
     f.clock.advance(past);
     let gone = || f.backend.destroys.load(Ordering::SeqCst) == 1;
     until("the sandbox was retired", SHORT_IO * 3 + liveness(), gone).await?;
+    // It waits again, maybe for long: the page shows it so, not as on its way.
+    queue_told(&mut stream, 1, 0).await?;
     let mut next = replacement(f, &task.id, 2).await?;
     assert_eq!(
         support::runtime::expected_turn(&mut next).await.as_deref(),
@@ -318,6 +348,27 @@ async fn gw_i_559_an_old_task_never_answered_starts_nothing(pool: PgPool) -> Tes
     .await
 }
 
+/// The task's sandbox lost and replaced four times: the runtime of the fifth, whose loss is the last (GW-I-114).
+async fn lost_four_times(f: &Fixture, task: &tqa_gateway::Conversation) -> Result<Runtime> {
+    let mut runtime = f.runtime(task).await?;
+    f.clock.freeze();
+    f.clock.observed().await?;
+    // Replaced after 0, 5, 15 and 45 s: small steps, as ten minutes would forget the losses.
+    for made in 2..=5 {
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        by_seconds(f, "a lost sandbox was replaced", || {
+            f.backend.creates.load(Ordering::SeqCst) >= made
+        })
+        .await?;
+        runtime = replacement(f, &task.id, made).await?;
+        // The start is over once the worker reads the clock again: lost before that, the start itself would fail.
+        f.clock.observed().await?;
+    }
+    Ok(runtime)
+}
+
 // TEST: GW-I-558
 /// Five losses in ten minutes end the task's sandboxes until its person writes again (GW-I-114). A message being sent to
 /// the fifth isn't put back: it may be what ends them.
@@ -329,22 +380,7 @@ async fn gw_i_558_a_message_being_sent_to_a_sandbox_lost_too_often_fails_and_is_
     support::run_configured(pool, None, &config(30), async |f| {
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
-        let mut runtime = f.runtime(&task).await?;
-        f.clock.freeze();
-        f.clock.observed().await?;
-        // Four losses, each replaced after 0, 5, 15 and 45 s: small steps, as ten minutes would forget the losses.
-        for made in 2..=5 {
-            let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
-            f.backend.lose(&lost).await?;
-            drop(runtime);
-            by_seconds(f, "a lost sandbox was replaced", || {
-                f.backend.creates.load(Ordering::SeqCst) >= made
-            })
-            .await?;
-            runtime = replacement(f, &task.id, made).await?;
-            // The start is over once the worker reads the clock again: lost before that, the start itself would fail.
-            f.clock.observed().await?;
-        }
+        let runtime = lost_four_times(f, &task).await?;
         drop(runtime);
         f.until_unlinked(&task.id).await?;
         posted(f, &cookie, &task.id).await?;
@@ -524,6 +560,7 @@ async fn gw_i_558_a_message_stopped_before_it_was_taken_is_never_answered(
         stop_being_sent(f, &cookie, &task.id).await?;
         f.clock.observed().await?;
         f.clock.observed().await?;
+        let mut stream = f.stream(&task.id, &cookie, 0).await?;
         f.clock.advance(IDLE);
         let gone = || f.backend.destroys.load(Ordering::SeqCst) == 1;
         until("the sandbox was retired", SHORT_IO * 3 + liveness(), gone).await?;
@@ -536,6 +573,8 @@ async fn gw_i_558_a_message_stopped_before_it_was_taken_is_never_answered(
         .await
         .map_err(|_| "the message was never settled")??;
         assert_eq!(record(f, &task.id).await?.0, "cancelled");
+        // Neither waiting nor not sent: the page lets it go.
+        queue_told(&mut stream, 0, 0).await?;
         none_made(f, 1, "nothing is left to stop").await
     })
     .await
@@ -619,6 +658,111 @@ async fn gw_i_559_a_message_nobody_journals_is_put_back_once(pool: PgPool) -> Te
         );
         told(&mut stream).await?;
         none_made(f, 2, "put back once").await
+    })
+    .await
+}
+
+// TEST: GW-I-558
+/// The same end, but the runtime had taken the message: it stands in the transcript and the next runtime answers it.
+/// Told as not sent, with Send again beside it, it would be answered twice.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_558_a_journaled_message_is_never_told_as_not_sent(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let mut runtime = lost_four_times(f, &task).await?;
+        posted(f, &cookie, &task.id).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut runtime)
+                .await
+                .as_deref(),
+            Some(TEXT)
+        );
+        journaled(f, &mut runtime, &task.id).await?;
+        let mut stream = f.stream(&task.id, &cookie, 0).await?;
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        f.clock.advance(Duration::from_secs(1));
+        told(&mut stream).await?;
+        none_made(f, 5, "past the loss limit").await?;
+        assert_eq!(record(f, &task.id).await?, ("delivered".into(), None));
+        // The person writes again: the next runtime gets that message, and has the older one from the journal.
+        says(f, &cookie, &task.id, "And now?").await?;
+        let mut next = replacement(f, &task.id, 6).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut next).await.as_deref(),
+            Some("And now?")
+        );
+        let again = next.try_action(SHORT_IO).await?;
+        assert!(again.is_none(), "sent twice: {again:?}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-558
+/// The sandbox's removal fails twice and is retried in the background, and there the store fails as its record goes. The
+/// next try settles by why the sandbox ended, its idle time, not by being a retry: the message goes to the next one.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_558_a_store_failure_as_the_record_goes_forgets_no_reason(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let runtime = f.runtime(&task).await?;
+        f.clock.observed().await?;
+        drop(runtime);
+        f.until_unlinked(&task.id).await?;
+        posted(f, &cookie, &task.id).await?;
+        being_sent(f, &task.id).await?;
+        f.backend.fail_destroys.store(2, Ordering::SeqCst);
+        // A sequence counts the tries, as it isn't rolled back with them.
+        sqlx::raw_sql(
+            "CREATE SEQUENCE tries; \
+             CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN PERFORM nextval('tries'); RAISE EXCEPTION 'synthetic'; END $$; \
+             CREATE TRIGGER refuse BEFORE DELETE ON sandbox_instances FOR EACH ROW EXECUTE FUNCTION refuse();",
+        )
+        .execute(&f.pool)
+        .await?;
+        for _ in 0..12 {
+            f.clock.observed().await?;
+        }
+        f.clock.advance(IDLE);
+        by_seconds(f, "its removal failed twice", || {
+            f.backend.destroys.load(Ordering::SeqCst) >= 2
+        })
+        .await?;
+        // Small steps: the retries in the background have ten minutes in all.
+        tokio::time::timeout(liveness(), async {
+            while !sqlx::query_scalar::<_, bool>("SELECT is_called FROM tries")
+                .fetch_one(&f.pool)
+                .await?
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                f.clock.advance(Duration::from_secs(2));
+            }
+            Ok::<_, sqlx::Error>(())
+        })
+        .await
+        .map_err(|_| "its record's removal was never tried")??;
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst), 1, "in the background, nothing starts beside it");
+        sqlx::raw_sql("DROP TRIGGER refuse ON sandbox_instances")
+            .execute(&f.pool)
+            .await?;
+        by_seconds(f, "the task got its next sandbox", || {
+            f.backend.creates.load(Ordering::SeqCst) >= 2
+        })
+        .await?;
+        let mut next = replacement(f, &task.id, 2).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut next).await.as_deref(),
+            Some(TEXT)
+        );
+        Ok(())
     })
     .await
 }

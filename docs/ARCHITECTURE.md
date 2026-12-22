@@ -207,7 +207,8 @@ by then, so nothing is left that could still take a message. By why the sandbox 
   something to stop, and ends a message before it that nobody took.
   A message is put back once: when the next sandbox goes too without having taken it, it fails and its person is told, so
   a runtime that takes messages and journals none costs no third sandbox. Known in memory: a restart gives one more try.
-- **Nothing replaces it** (lost too often, refused, over its quota): the message fails, and its person is told.
+- **Nothing replaces it** (lost too often, refused, over its quota): the message fails, and its person is told; one the
+  runtime took is in the journal and never told as not sent: the sandbox their next message starts answers it.
 - **The work ended** (the task or workspace deleted, access lost, a person switched off, a team stopped): nothing goes on.
 
 A message in the journal waits for a place in the admission's line, in memory: a restart of the gateway in between leaves it

@@ -231,12 +231,20 @@ impl Slot {
             .get_or_insert(reason);
     }
 
-    /// The reason its sandbox began to end for, taken.
-    fn ended_for(&self) -> Option<Teardown> {
-        self.ends_for
+    /// The first reason its sandbox began to end for.
+    fn ends_for(&self) -> Option<Teardown> {
+        *self
+            .ends_for
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
+    }
+
+    /// The lost sandbox is gone and the slot serves its replacement, which hasn't begun to end.
+    fn goes_on(&self) {
+        *self
+            .ends_for
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     fn empty() -> Self {

@@ -312,8 +312,8 @@ impl SandboxManager {
                 cause: "two sandboxes ended without taking it",
             };
             self.report_failure(task, &settled.given_up, &cause).await?;
-        } else if settled.failed {
-            self.publish_dropped(task).await;
+        } else if settled.changed {
+            self.notify_queue(task, None).await;
         }
         // No sandbox has the workspace mounted now: measure it for the quota.
         crate::workspaces::measure_later(
