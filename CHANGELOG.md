@@ -61,6 +61,14 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A message sent while the database's disk fills goes out once it can write again (GW-I-550).** When a write
+  about a message's turn failed, for example on a full disk, the message could stay "being sent" for good: listed as
+  sent, it never reached the task, and the task's sandbox counted as busy, past its lifetime and across a restart, so
+  the workspace's other tasks waited too. The message now goes out once the database can write again, as long as the
+  gateway isn't restarted before then; and a turn whose outcome was lost keeps its sandbox for three `io_timeout`s at
+  most. Messages sent one after another before the agent answered the first are no longer lost: each waits for that
+  answer, then they go together.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.

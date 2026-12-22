@@ -132,9 +132,11 @@ async fn may_hand_over(
     };
     // A turn in flight is one still to deliver, or one its runtime took whose run hasn't started (delivered after the
     // holder's latest lifecycle event; a live check before 17.0, GW-U-201): handed over then, the turn is lost with the
-    // sandbox. Only a message is a turn: a Stop's cancel starts no run (GW-U-245).
+    // sandbox. One being sent counts within `taken` of its last write too: a hand-over whose outcome was never stored (a
+    // full disk, then a restart: GW-I-550) can't keep the holder for good. Only a message is a turn: a Stop's cancel starts no run (GW-U-245).
     let undelivered = sqlx::query_scalar!(
-        "SELECT EXISTS(SELECT 1 FROM idempotency h WHERE h.conversation_id=$1 AND (h.execution_status='sending' OR \
+        "SELECT EXISTS(SELECT 1 FROM idempotency h WHERE h.conversation_id=$1 AND ((h.execution_status='sending' \
+         AND h.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $3)) OR \
          (h.execution_status='delivered' AND h.route LIKE '%/messages' \
          AND h.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $3) \
          AND h.updated_at > COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.conversation_id=$1 \
@@ -159,7 +161,9 @@ async fn may_hand_over(
 /// the run from its journal within seconds; a sandbox retired in between strands the turn, which nothing sends again
 /// (a live check before 17.0: a helper handed over 70 ms after its first turn reached it, GW-U-201, GW-I-309). Past
 /// `taken` (3 x `io_timeout`) it is no longer in flight: a runtime that took a turn and never started it is
-/// `reclaim`'s, never kept forever. Only a message is a turn: a run's cancel starts nothing, and is marked delivered
+/// `reclaim`'s, never kept forever. The same bound holds for one being sent, from its last write: a hand-over writes its
+/// outcome at once, so one older than that lost its outcome (a full disk, then a restart: GW-I-550), and kept the
+/// sandbox for good before. Only a message is a turn: a run's cancel starts nothing, and is marked delivered
 /// after its runtime sent it, often after the run's `run.cancelled`; counted, it kept a stopped task's idle sandbox,
 /// and the slot a queued task waited for, 30 s past the Stop (GW-I-408, CI on 27 Nov and 5 Dec 2026).
 ///
@@ -171,7 +175,8 @@ pub(crate) async fn turn_in_flight(
     taken: std::time::Duration,
 ) -> Result<bool, GatewayError> {
     Ok(sqlx::query_scalar!(
-        "SELECT EXISTS(SELECT 1 FROM idempotency i WHERE i.conversation_id=$1 AND (i.execution_status='sending' OR \
+        "SELECT EXISTS(SELECT 1 FROM idempotency i WHERE i.conversation_id=$1 AND ((i.execution_status='sending' \
+         AND i.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $2)) OR \
          (i.execution_status='delivered' AND i.route LIKE '%/messages' \
          AND i.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $2) \
          AND i.updated_at > COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.conversation_id=$1 \
