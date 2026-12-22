@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Locator, Page } from "@playwright/test";
 
 import { capture } from "./evidence";
@@ -141,7 +143,17 @@ for (const [width, height] of [
     await resetFront(request, ["agent-teams", "thinking-levels"]);
     await page.setViewportSize({ width, height });
     await signIn(page);
-    await page.goto(await lead(page));
+    const task = await lead(page);
+    // The seeded lead's own model isn't among this scenario's; one that offers levels is, with one chosen.
+    const set = await page.request.patch(
+      `/api/v1/conversations${task.slice(2)}`,
+      {
+        headers: { "Idempotency-Key": randomUUID() },
+        data: { route: "gpt", reasoning_level: "high" },
+      },
+    );
+    expect(set.status()).toBe(200);
+    await page.goto(task);
     const header = page.getByRole("region", { name: "Task header" });
     const pick = async (picker: RegExp, option: RegExp) => {
       await header.getByRole("button", { name: picker }).click();
@@ -149,8 +161,6 @@ for (const [width, height] of [
     };
     const strip = page.getByRole("region", { name: "Helpers" });
     await expect(strip).toBeVisible();
-    await pick(/^Model: /, /^GPT/);
-    await pick(/^Thinking: /, /^High/);
     await expect(
       header.getByRole("button", { name: "Thinking: High" }),
     ).toBeVisible();

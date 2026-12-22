@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 
 import {
@@ -14,7 +13,7 @@ import {
 import { adminRoute, readinessRoute } from "./admin.mjs";
 import { channelRoute } from "./channels.mjs";
 import { userConnectorRoute } from "./connectors.mjs";
-import { contractProblem, driftLog } from "./contract.mjs";
+import { checkContract, forgetDrift } from "./contract.mjs";
 import { switchEnvironment } from "./environments.mjs";
 import { changesRoute, filesRoute, missingAttachment } from "./files.mjs";
 import { frame, models, templates, user } from "./fixtures.mjs";
@@ -940,37 +939,7 @@ async function handle(request, response) {
   error(response, 404, "not_found", "Route not found.");
 }
 
-// Every JSON response keeps the gateway's contract (contract.mjs); a drift is recorded for the e2e teardown.
-writeFileSync(driftLog(3100), "");
-function checkContract(request, response) {
-  const end = response.end.bind(response);
-  response.end = (chunk, ...rest) => {
-    // A JSON body (writeHead's headers aren't readable here, so the body says what it is); a stream or page isn't.
-    const text = chunk ? String(chunk).trimStart() : "";
-    let body;
-    if (text.startsWith("{") || text.startsWith("["))
-      try {
-        body = JSON.parse(text);
-      } catch {
-        body = undefined;
-      }
-    if (body !== undefined) {
-      const pathname = new URL(request.url ?? "/", "http://front").pathname;
-      const problem = contractProblem(
-        request.method,
-        pathname,
-        response.statusCode,
-        body,
-      );
-      if (problem) {
-        console.error(`Fake front drifted from openapi.json: ${problem}`);
-        appendFileSync(driftLog(3100), `${problem}\n`);
-      }
-    }
-    return end(chunk, ...rest);
-  };
-}
-
+forgetDrift();
 const server = http.createServer(
   { requestTimeout: 10_000, headersTimeout: 5000 },
   (request, response) => {

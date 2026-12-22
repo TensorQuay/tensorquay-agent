@@ -44,7 +44,10 @@ class TaskPageDriverTests(unittest.TestCase):
     def evidence(self, root, record):
         result = root / "result.json"
         result.write_text(json.dumps(record))
-        return {"TQA_STACK_RESULT": str(result)}
+        # The journalled times `record` reads while the stack is up; test_demo_task_page.py checks how they are judged.
+        kinds = ("message.user", "run.started", "run.cancelled", "message.user", "run.started", "run.completed")
+        return {"TQA_STACK_RESULT": str(result),
+                "TQA_TASK_CLOCKS": json.dumps([{"kind": kind, "apart": 0.0} for kind in kinds])}
 
     def test_the_evidence_is_accepted(self):
         with tempfile.TemporaryDirectory() as temporary:

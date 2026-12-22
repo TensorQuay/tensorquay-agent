@@ -200,7 +200,7 @@ async fn gw_i_562_a_level_changes_between_runs_and_reaches_the_runtime(pool: PgP
         let Some(ClientFrame::SessionUpdate {
             route,
             fallback_routes,
-        }) = runtime.try_action(support::DEADLINE).await?
+        }) = runtime.try_action(support::liveness()).await?
         else {
             return Err("a changed level must reach the live runtime as session.update".into());
         };
@@ -259,7 +259,7 @@ async fn gw_i_562_a_level_changes_between_runs_and_reaches_the_runtime(pool: PgP
         assert_eq!(status, 200, "{back}");
         assert_eq!(back["reasoning_level"], Value::Null);
         let Some(ClientFrame::SessionUpdate { route, .. }) =
-            runtime.try_action(support::DEADLINE).await?
+            runtime.try_action(support::liveness()).await?
         else {
             return Err("going back to the default must reach the live runtime".into());
         };
@@ -390,7 +390,7 @@ async fn gw_i_564_a_route_that_stops_allowing_a_level_gives_its_tasks_the_defaul
         gpt_levels(f, &cookie, &["low", "medium"]).await?;
         // The task whose level went hears the route's default; the other keeps its own.
         let Some(ClientFrame::SessionUpdate { route, .. }) =
-            live.try_action(support::DEADLINE).await?
+            live.try_action(support::liveness()).await?
         else {
             return Err("the open task must hear the changed route".into());
         };
