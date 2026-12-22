@@ -1,7 +1,7 @@
 import { english, type Translate } from "../i18n/translate";
 
 import { gatewayCode, gatewayKnown, knownFailure } from "./failure-keys";
-import { message, type Copy } from "./notice-copy";
+import { runReason, type Copy } from "./notice-copy";
 
 export { gatewayCode, knownFailure };
 type Run =
@@ -30,23 +30,24 @@ export function failureCode(run: {
   return knownFailure(run.code, run.reason ?? "") ? null : run.code;
 }
 
-/** A failed run's reason as notice copy: its plain words, never the recorded diagnostic. */
+/** A failed run as notice copy: what happened, worded when it is shown (WEB-U-723). */
 export function failureCopy(
   code: string,
   reason: string,
   provider?: string | null,
 ): Copy {
-  return message(
-    knownFailure(code, reason, provider)?.reason ?? "run.stoppedUnknown",
-  );
+  return { run: { code, reason, provider: provider ?? null } };
 }
 
 /** What happened, in the reader's language; "The run stopped" for a code without words, null with no code at all. */
 export function failureReason(run: Run, t: Translate = english): string | null {
   if (!run?.code) return null;
   return t(
-    knownFailure(run.code, run.reason ?? "", run.providerMessage)?.reason ??
-      "run.stoppedUnknown",
+    runReason({
+      code: run.code,
+      reason: run.reason ?? "",
+      provider: run.providerMessage ?? null,
+    }),
   );
 }
 

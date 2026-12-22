@@ -117,7 +117,7 @@ const CHANNEL_BUDGET: Failure = {
  */
 const REFUSED: Failure = {
   reason: "run.providerError",
-  next: "fail.againOrModelNext",
+  next: "fail.gwForbiddenNext",
 };
 
 const EMPTY_REPLY: Failure = {
