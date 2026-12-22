@@ -43,7 +43,6 @@ import {
 
 export { ApiError } from "./error";
 
-/** Browser requests stay on the gateway origin; the page server receives no credentials. */
 /**
  * The gateway bounds a sign-in by its password check plus its three store calls (60 s with the defaults), and the
  * account answer by its three store calls (30 s; long_reads.rs, GW-I-442). The web waits 2 s longer, so the gateway's
@@ -52,6 +51,7 @@ export { ApiError } from "./error";
 export const LOGIN_TIMEOUT_MS = 62_000;
 export const ME_TIMEOUT_MS = 32_000;
 
+/** Browser requests stay on the gateway origin; the page server receives no credentials. */
 export class ApiClient {
   private readonly transport: Transport;
   constructor(environment: Partial<Environment> = {}) {
