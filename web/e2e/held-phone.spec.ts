@@ -400,11 +400,17 @@ test("WEB-E2E-177 a message sent after the page opened again is in view, though 
     }
     await route.fulfill({ response: answer, body });
   });
-  const known = page.waitForResponse((answer) =>
-    answer.url().endsWith("/messages/queued"),
+  // Read to its end by the new page: the reload, or the page asking anew, may cut an answer off.
+  let reopened = false;
+  page.once("framenavigated", () => {
+    reopened = true;
+  });
+  const known = page.waitForEvent(
+    "requestfinished",
+    (request) => reopened && request.url().endsWith("/messages/queued"),
   );
   await page.reload({ waitUntil: "domcontentloaded" });
-  await (await known).finished();
+  await known;
   await expect(
     page.getByRole("button", { name: "Stop", exact: true }),
   ).toBeVisible();
