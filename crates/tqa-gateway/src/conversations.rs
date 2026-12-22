@@ -12,7 +12,7 @@ mod service;
 #[cfg(test)]
 mod tests;
 pub(crate) use endpoints::{create, delete, environment, get, latest_statuses, list, patch};
-pub(crate) use service::{authorize, create_owned, gone};
+pub(crate) use service::{authorize, create_owned, gone, level_allowed};
 
 use crate::GatewayError;
 use serde::Serialize;
@@ -60,6 +60,9 @@ pub struct Conversation {
     /// The connectors this conversation uses through the gateway's proxy, which admits no other (ADR-0031); a change
     /// applies at the next run.
     pub connectors: Vec<String>,
+    /// How much the agent thinks (ADR-0047): one of the route's allowed reasoning levels, or null for the route's
+    /// default; a change applies at the next run.
+    pub reasoning_level: Option<String>,
     /// The profile the conversation was made from, as it was then (ADR-0012 decision 5); absent without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileOrigin>,
@@ -79,8 +82,8 @@ pub struct ProfileOrigin {
     pub name: String,
     /// Its display name then, for a page to show; the name when a copy has none.
     pub display_name: String,
-    /// The conversation fields the profile sets, which a request may not change or widen: `model_route` and `template`
-    /// when the profile names them, `mcp_servers` and `connectors` always (an empty set means none).
+    /// The conversation fields the profile sets, which a request may not change or widen: `model_route`, `template` and
+    /// `reasoning_level` when the profile names them, `mcp_servers` and `connectors` always (an empty set means none).
     pub sets: Vec<&'static str>,
 }
 
@@ -101,12 +104,14 @@ pub(crate) struct Record {
     pub workspace_id: uuid::Uuid,
     pub mcp_servers: Vec<String>,
     pub connectors: Vec<String>,
+    pub reasoning_level: Option<String>,
     pub profile_id: Option<uuid::Uuid>,
     pub profile_version: Option<i64>,
     pub profile_name: Option<String>,
     pub profile_display_name: Option<String>,
     pub profile_sets_route: Option<bool>,
     pub profile_sets_template: Option<bool>,
+    pub profile_sets_reasoning: Option<bool>,
 }
 
 impl TryFrom<Record> for Conversation {
@@ -138,6 +143,7 @@ impl TryFrom<Record> for Conversation {
             last_activity_at: record.last_activity_at,
             mcp_servers: record.mcp_servers,
             connectors: record.connectors,
+            reasoning_level: record.reasoning_level,
             profile: match (
                 record.profile_id,
                 record.profile_version,
@@ -153,6 +159,10 @@ impl TryFrom<Record> for Conversation {
                         ("template", record.profile_sets_template == Some(true)),
                         ("mcp_servers", true),
                         ("connectors", true),
+                        (
+                            "reasoning_level",
+                            record.profile_sets_reasoning == Some(true),
+                        ),
                     ]
                     .into_iter()
                     .filter_map(|(field, set)| set.then_some(field))

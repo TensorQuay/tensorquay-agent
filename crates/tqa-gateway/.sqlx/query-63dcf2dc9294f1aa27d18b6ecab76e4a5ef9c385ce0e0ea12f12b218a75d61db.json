@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE conversations SET title=COALESCE($2,title),title_source=CASE WHEN $2::text IS NULL THEN title_source ELSE 'person' END,model_route=COALESCE($3,model_route),pinned=COALESCE($4,pinned),mcp_servers=COALESCE($5,mcp_servers),connectors=COALESCE($6,connectors),keep_sign_in=COALESCE($7,keep_sign_in),updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\"",
+  "query": "UPDATE conversations SET template=$2,keep_sign_in=CASE WHEN EXISTS (SELECT 1 FROM templates t WHERE t.name=$2 AND 'desktop'=ANY(t.capabilities)) THEN keep_sign_in ELSE false END,template_digest=CASE WHEN template=$2 THEN template_digest ELSE $3 END,template_version=CASE WHEN template=$2 THEN template_version ELSE NULL END,updated_at=CASE WHEN template=$2 THEN updated_at ELSE CURRENT_TIMESTAMP END WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
   "describe": {
     "columns": [
       {
@@ -181,6 +181,17 @@
       },
       {
         "ordinal": 16,
+        "name": "reasoning_level",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "reasoning_level"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
         "name": "profile_id",
         "type_info": "Uuid",
         "origin": {
@@ -191,7 +202,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "profile_version",
         "type_info": "Int8",
         "origin": {
@@ -202,26 +213,32 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "profile_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "profile_display_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "profile_sets_route?",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "profile_sets_template?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 23,
+        "name": "profile_sets_reasoning?",
         "type_info": "Bool",
         "origin": "Expression"
       }
@@ -230,11 +247,7 @@
       "Left": [
         "Uuid",
         "Text",
-        "Text",
-        "Bool",
-        "TextArray",
-        "TextArray",
-        "Bool"
+        "Text"
       ]
     },
     "nullable": [
@@ -256,11 +269,13 @@
       false,
       true,
       true,
+      true,
+      null,
       null,
       null,
       null,
       null
     ]
   },
-  "hash": "138620c6fe90d525f37529a99ebf14866ebecaa3cc74de03f35035559889a7d8"
+  "hash": "63dcf2dc9294f1aa27d18b6ecab76e4a5ef9c385ce0e0ea12f12b218a75d61db"
 }

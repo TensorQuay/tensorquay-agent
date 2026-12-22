@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
+import { levelInForce, levelName } from "../conversations/ThinkingPicker";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey, Translate } from "../i18n/translate";
 import type { User } from "../protocol/generated/api";
@@ -210,6 +211,10 @@ function ProfileForm(props: FormProps) {
   const { draft, set, problems, failure, pending, save, dirty } =
     useProfileSave(props);
   const hints = useId();
+  // The levels of the model the profile names (ADR-0047); none while the task chooses its model.
+  const reasoningOf = (route: string) =>
+    choices.routes.find((item) => item.name === route)?.reasoning;
+  const reasoning = draft.route ? reasoningOf(draft.route) : undefined;
   const creating = profile === null;
   // WEB-U-104: the ID follows the display name until someone changes it by hand, and stays fixed once created.
   const derived = useDerivedId();
@@ -325,7 +330,16 @@ function ProfileForm(props: FormProps) {
             label={t("profiles.route")}
             value={draft.route}
             disabled={locked}
-            onChange={(choice) => set({ route: choice })}
+            onChange={(choice) =>
+              set({
+                route: choice,
+                // A level the newly chosen model doesn't offer goes back to its default (ADR-0047).
+                ...(draft.level &&
+                !reasoningOf(choice)?.allowed.includes(draft.level)
+                  ? { level: "" }
+                  : {}),
+              })
+            }
             {...problem("route")}
           >
             <option value="">{t("profiles.taskChooses")}</option>
@@ -343,6 +357,30 @@ function ProfileForm(props: FormProps) {
             ))}
           </Select>
         </div>
+        {reasoning && (
+          // ADR-0047: only for a model that takes a level; the default marked, and saved as none.
+          <div className="field">
+            <Select
+              label={t("picker.thinking")}
+              value={levelInForce(reasoning, draft.level)}
+              disabled={locked}
+              onChange={(choice) =>
+                set({ level: choice === reasoning.default ? "" : choice })
+              }
+              {...problem("level")}
+            >
+              {reasoning.allowed.map((allowed) => (
+                <option key={allowed} value={allowed}>
+                  {allowed === reasoning.default
+                    ? t("picker.thinkingDefault", {
+                        level: levelName(allowed, t),
+                      })
+                    : levelName(allowed, t)}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="field">
           <Select
             label={t("profiles.template")}

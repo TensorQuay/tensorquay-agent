@@ -45,6 +45,46 @@
       "events": [{"type": "text", "text": "A long answer that uses the whole allowance"}],
       "usage": {"prompt_tokens": 120, "completion_tokens": 300},
       "finish": "length"
+    },
+    {
+      "when": "Which level reached Responses",
+      "events": [{"type": "text", "text": "Responses received {request:/reasoning/effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached Responses",
+      "events": [{"type": "text", "text": "Responses received {request:/reasoning/effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached Chat",
+      "events": [{"type": "text", "text": "Chat received {request:/reasoning_effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached Chat",
+      "events": [{"type": "text", "text": "Chat received {request:/reasoning_effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached adaptive Messages",
+      "events": [{"type": "text", "text": "Messages received {request:/output_config/effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached adaptive Messages",
+      "events": [{"type": "text", "text": "Messages received {request:/output_config/effort}."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached budgeted Messages",
+      "events": [{"type": "text", "text": "Messages thought with {request:/thinking/budget_tokens} tokens."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
+    },
+    {
+      "when": "Which level reached budgeted Messages",
+      "events": [{"type": "text", "text": "Messages thought with {request:/thinking/budget_tokens} tokens."}],
+      "usage": {"prompt_tokens": 40, "completion_tokens": 6}
     }
   ],
   "by_model": {

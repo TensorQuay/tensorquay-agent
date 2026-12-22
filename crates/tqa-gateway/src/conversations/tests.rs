@@ -22,12 +22,14 @@ fn gw_i_004_record_boundaries_reject_unknown_backends_and_malformed_identifiers(
             workspace_id: uuid::Uuid::now_v7(),
             mcp_servers: Vec::new(),
             connectors: Vec::new(),
+            reasoning_level: None,
             profile_id: None,
             profile_version: None,
             profile_name: None,
             profile_display_name: None,
             profile_sets_route: None,
             profile_sets_template: None,
+            profile_sets_reasoning: None,
         };
         let result = Conversation::try_from(record);
         if backend == "unknown" {
@@ -65,12 +67,14 @@ fn gw_i_025_a_conversation_shows_the_profile_it_was_made_from()
         workspace_id: uuid::Uuid::now_v7(),
         mcp_servers: Vec::new(),
         connectors: Vec::new(),
+        reasoning_level: None,
         profile_id: Some(profile),
         profile_version: version,
         profile_name: Some("team".into()),
         profile_display_name: Some("Team".into()),
         profile_sets_route: Some(true),
         profile_sets_template: Some(false),
+        profile_sets_reasoning: None,
     };
     let origin = Conversation::try_from(record(Some(3)))?
         .profile

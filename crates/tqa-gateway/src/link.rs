@@ -6,7 +6,7 @@ mod inbox;
 mod mcp;
 mod session;
 pub(crate) use history::history;
-pub(crate) use session::{fallback_snapshots, first_response_secs, route_snapshot};
+pub(crate) use session::{first_response_secs, snapshots_at};
 mod liveness;
 mod protocol;
 mod registry;

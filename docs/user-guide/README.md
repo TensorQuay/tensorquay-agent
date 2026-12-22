@@ -6,7 +6,7 @@ administrator allows. This guide describes the web app as it is today. Labels in
 
 | Page | Content |
 |---|---|
-| [Tasks](tasks.md) | Start a task, follow the agent's work, stop a run, change the model or the environment |
+| [Tasks](tasks.md) | Start a task, follow the agent's work, stop a run, change the model, the environment or how much the agent thinks |
 | [Files, changes and context](files-and-changes.md) | Attach files, browse the workspace, review what each run changed, and see what the agent loaded |
 | [Workspaces](workspaces.md) | Keep, reuse, copy, rename and delete the files your tasks work on |
 | [Keys for web services](keys.md) | Add a key for a service your tasks call, name it, replace or delete it, use shared keys, and read what a task says when it uses one |

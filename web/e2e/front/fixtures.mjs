@@ -126,5 +126,33 @@ onReset((scenarios) => {
           verified: true,
         },
       ]
-    : [...usual];
+    : scenarios.includes("thinking-levels")
+      ? // ADR-0047 (WEB-E2E-220): routes that offer different levels, and one that takes none.
+        [
+          {
+            ...usual[0],
+            name: "gpt",
+            model: "gpt-model",
+            display_name: "GPT",
+            reasoning: {
+              allowed: ["low", "medium", "high"],
+              default: "medium",
+            },
+          },
+          {
+            ...usual[0],
+            name: "small",
+            model: "small-model",
+            display_name: "Small",
+            reasoning: { allowed: ["minimal", "low"], default: "low" },
+          },
+          {
+            ...usual[0],
+            name: "plain",
+            model: "plain-model",
+            display_name: "Plain",
+            reasoning: null,
+          },
+        ]
+      : [...usual];
 });

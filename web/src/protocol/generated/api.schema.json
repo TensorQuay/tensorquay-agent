@@ -393,7 +393,8 @@
                   "model_route",
                   "template",
                   "mcp_servers",
-                  "connectors"
+                  "connectors",
+                  "reasoning_level"
                 ]
               }
             }
@@ -436,6 +437,18 @@
             },
             {
               "type": "null"
+            }
+          ]
+        },
+        "reasoning_level": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           ]
         }
@@ -2035,6 +2048,18 @@
             "mcp_servers",
             "connectors",
             "decision_engine"
+          ]
+        },
+        "reasoning_level": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
           ]
         }
       }
