@@ -65,8 +65,11 @@ pub async fn reset_password_in(
     tasks.close();
     crate::io::bounded(config.io_timeout(), cancel, async {
         let mut transaction = pool.begin().await?;
+        // A reset like a used link's, with no maker: the account's last reset, its notice unread again (GW-I-443).
         sqlx::query!(
-            "UPDATE users SET password_hash = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+            "UPDATE users SET password_hash = $2, updated_at = CURRENT_TIMESTAMP, \
+             reset_notice_used_at = CURRENT_TIMESTAMP, reset_notice_read = false, reset_notice_maker_email = NULL \
+             WHERE id = $1",
             account.id,
             hash
         )
