@@ -32,6 +32,9 @@ async fn gw_i_253_deleting_a_lead_with_live_helpers_leaves_nothing_behind(
             .iter()
             .map(|id| Uuid::parse_str(id.as_str()))
             .collect::<std::result::Result<_, _>>()?;
+        // A delete wakes the background purge, which could take a task's row before the states are read below (on a slow
+        // runner, 22 Dec 2026: two rows of three): held, as they are what this test looks at.
+        f.gateway.purge_hold(true);
         // The person deletes the lead with its helpers.
         let deleted = f
             .client

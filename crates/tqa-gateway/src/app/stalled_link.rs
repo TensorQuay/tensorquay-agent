@@ -1,5 +1,6 @@
-//! A runtime link that takes nothing, for tests of what waits on a stalled link (GW-I-427). Only with the `testing`
-//! feature, never in a release build (REL-U-009).
+//! A runtime link that takes nothing, for tests of what waits on a stalled link (GW-I-427), and whether a task has a
+//! link, for tests of what follows its end (GW-I-555). Only with the `testing` feature, never in a release build
+//! (REL-U-009).
 use super::Gateway;
 use crate::GatewayError;
 
@@ -32,5 +33,12 @@ impl Gateway {
             .links
             .register_at(id.clone(), sandbox, revision)
             .map(StalledLink)
+    }
+
+    /// Whether `id`'s runtime is linked, as the gateway sees it: a link that dropped counts until its end is read. Only
+    /// with the `testing` feature, never in a release build (REL-U-009).
+    #[must_use]
+    pub fn runtime_linked_for_test(&self, id: &tqa_types::ConversationId) -> bool {
+        self.state.links.connected(id)
     }
 }

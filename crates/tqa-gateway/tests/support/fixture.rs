@@ -586,6 +586,19 @@ impl Fixture {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
+    /// Waits (bounded) until the gateway has seen the end of `id`'s runtime link: until then a message posted goes out on
+    /// it, and counts as handed over.
+    pub async fn until_unlinked(&self, id: &ConversationId) -> TestResult {
+        tokio::time::timeout(liveness(), async {
+            while self.gateway.runtime_linked_for_test(id) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| "the gateway never saw the link's end")?;
+        Ok(())
+    }
+
     /// Waits (bounded) until the conversation has no sandbox instance record. A retirement (an environment switch,
     /// for one) runs in the background, and admission refuses a new start until it has released the record.
     pub async fn until_released(&self, id: &ConversationId) -> TestResult {
