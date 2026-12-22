@@ -64,6 +64,38 @@ describe("WEB-U-721 a connector the agent can't use", () => {
     else expect(link).toBeNull();
   });
 
+  // As the runtime journals it: with no run of its own, around the run's start.
+  it.each(["before", "after"])(
+    "says it in the turn it came with, %s the run's start",
+    async (when) => {
+      const start: Event = { type: "run.started", run_id: runId };
+      const reason = out("ledger", "connector_unavailable");
+      const events: Event[] = [
+        { type: "message.user", text: "Hello", attachments: [] },
+        ...(when === "before" ? [reason, start] : [start, reason]),
+        { type: "text.delta", text: "The ledger is out." },
+        { type: "run.completed", run_id: runId },
+      ];
+      render(
+        <TranscriptView
+          transcript={events.reduce(
+            (state, event, index) =>
+              apply(
+                state,
+                event === reason
+                  ? { ...frame(index + 1, event), run_id: null }
+                  : frame(index + 1, event),
+              ),
+            emptyTranscript(),
+          )}
+        />,
+      );
+      await settleLazy();
+      expect(lines()).toEqual(["ledger could not be reached"]);
+      expect(document.querySelectorAll(".conversation-turn")).toHaveLength(1);
+    },
+  );
+
   it("says nothing of a server in the sandbox, whose codes are its own, or of one that works", async () => {
     await page(out("local-tools", "handshake_timeout"), {
       type: "mcp.server",
