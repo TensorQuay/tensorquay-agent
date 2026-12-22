@@ -51,7 +51,7 @@ impl Impostor {
     /// Stops the server and waits until its port refuses connections.
     async fn stop(&self) -> TestResult {
         self.server.abort();
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        let deadline = tokio::time::Instant::now() + support::liveness();
         while tokio::net::TcpStream::connect(self.address).await.is_ok() {
             if tokio::time::Instant::now() > deadline {
                 return Err("the model server did not stop".into());

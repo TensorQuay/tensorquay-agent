@@ -234,7 +234,7 @@ async fn gw_i_183_a_purged_task_leaves_nothing_but_its_usage_and_the_audit(
             .await?;
         assert_eq!(response.status(), 201);
         f.clock.freeze();
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while count(f, "SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1", task).await? > 0 {
                 f.clock.advance(std::time::Duration::from_mins(10));
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -352,7 +352,7 @@ async fn gw_i_184_a_deleted_task_is_gone_at_once_and_a_repeat_delete_answers_as_
         let path = format!("/api/v1/conversations/{id}");
         assert_eq!(delete(f, &cookie, &path).await?, 204);
         // The open stream ends: a last, non-retryable "not found" error, then nothing.
-        let last = tokio::time::timeout(support::DEADLINE, async {
+        let last = tokio::time::timeout(support::liveness(), async {
             loop {
                 if let (
                     None,
@@ -368,7 +368,7 @@ async fn gw_i_184_a_deleted_task_is_gone_at_once_and_a_repeat_delete_answers_as_
         .await??;
         assert!(!last.0 && last.1.contains("not found"), "{last:?}");
         assert!(
-            tokio::time::timeout(support::DEADLINE, open.next())
+            tokio::time::timeout(support::liveness(), open.next())
                 .await?
                 .is_err(),
             "the stream ended"
@@ -441,10 +441,10 @@ async fn gw_i_184_a_stream_opened_across_the_delete_is_refused(pool: PgPool) -> 
                 .header("origin", f.origin());
             tokio::spawn(async move { request.send().await })
         };
-        tokio::time::timeout(support::DEADLINE, hold.reached()).await?;
+        tokio::time::timeout(support::liveness(), hold.reached()).await?;
         assert_eq!(delete(f, &cookie, &path).await?, 204);
         hold.release();
-        let response = tokio::time::timeout(support::DEADLINE, opening).await???;
+        let response = tokio::time::timeout(support::liveness(), opening).await???;
         assert_eq!(
             response.status(),
             404,
@@ -474,17 +474,17 @@ async fn gw_i_184_a_stream_that_subscribed_before_the_delete_ends(pool: PgPool) 
                 .header("origin", f.origin());
             tokio::spawn(async move { request.send().await })
         };
-        tokio::time::timeout(support::DEADLINE, hold.reached()).await?;
+        tokio::time::timeout(support::liveness(), hold.reached()).await?;
         assert_eq!(delete(f, &cookie, &path).await?, 204);
         hold.release();
-        let response = tokio::time::timeout(support::DEADLINE, opening).await???;
+        let response = tokio::time::timeout(support::liveness(), opening).await???;
         assert_eq!(
             response.status(),
             200,
             "it subscribed while the task was there"
         );
         // The stream ends by itself, its last frame a non-retryable error.
-        let body = tokio::time::timeout(support::DEADLINE, response.text()).await??;
+        let body = tokio::time::timeout(support::liveness(), response.text()).await??;
         let last: Value = body
             .lines()
             .filter_map(|line| line.strip_prefix("data:"))

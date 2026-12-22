@@ -51,7 +51,7 @@ async fn reason(
 }
 
 async fn until(condition: impl Fn() -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition() {
             tokio::task::yield_now().await;
         }
@@ -214,7 +214,7 @@ async fn gw_i_309_a_sandbox_whose_turn_was_taken_isnt_evicted_until_its_run_ends
         let started = std::time::Instant::now();
         while f.backend.created(&next.id).is_none() {
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "the next task never started"
             );
             f.gateway.sandboxes().admission_pass_now().await?;
@@ -280,7 +280,7 @@ async fn gw_i_408_a_stopped_tasks_cancel_doesnt_keep_its_slot(pool: PgPool) -> T
                 break;
             }
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "the cancel was never delivered"
             );
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -298,7 +298,7 @@ async fn gw_i_408_a_stopped_tasks_cancel_doesnt_keep_its_slot(pool: PgPool) -> T
         let started = std::time::Instant::now();
         while f.backend.created(&next.id).is_none() {
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "the queued task waited past the Stop"
             );
             f.gateway.sandboxes().admission_pass_now().await?;

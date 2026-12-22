@@ -52,7 +52,7 @@ async fn notices(
     cookie: &str,
     count: usize,
 ) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    tokio::time::timeout(support::DEADLINE * 4, async {
+    tokio::time::timeout(support::liveness_times(4), async {
         loop {
             let (_, body) = call(
                 f,

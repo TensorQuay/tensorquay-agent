@@ -68,7 +68,7 @@ async fn owned_lead(f: &Fixture) -> Result<(Uuid, String, support::runtime::Runt
 /// runtime's client does: on a loaded runner a lock wait can pass the store's `lock_timeout` (main b305bc045's CI,
 /// 16 Nov 2026: 503 for 201).
 async fn start(f: &Fixture, token: &str, key: &str, workspace: &str) -> Result<Value> {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     loop {
         let response = f
             .client
@@ -106,7 +106,7 @@ fn member_id(started: &Value) -> Result<ConversationId> {
 
 /// Waits, bounded, until `ready` holds.
 async fn until<F: AsyncFn() -> Result<bool>>(ready: F) -> TestResult {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     while !ready().await? {
         if tokio::time::Instant::now() > deadline {
             return Err("timed out".into());
@@ -253,7 +253,11 @@ async fn dial(f: &Fixture, conversation: &ConversationId, revision: u16) -> Resu
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
     headers.insert(PROTOCOL_REVISION_HEADER, revision.to_string().parse()?);
-    match tokio::time::timeout(support::DEADLINE, tokio_tungstenite::connect_async(request)).await?
+    match tokio::time::timeout(
+        support::liveness(),
+        tokio_tungstenite::connect_async(request),
+    )
+    .await?
     {
         Ok((socket, response)) => {
             drop(socket);

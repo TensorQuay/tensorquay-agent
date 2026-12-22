@@ -296,7 +296,7 @@ async fn gw_i_415_a_sandbox_whose_watcher_runs_keeps_its_slot(pool: PgPool) -> T
         let started = std::time::Instant::now();
         while f.backend.created(&next.id).is_none() {
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "the next task never started"
             );
             f.gateway.sandboxes().admission_pass_now().await?;
@@ -314,7 +314,7 @@ async fn replacement(
     destroys: usize,
     revision: u16,
 ) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == destroys {
         if tokio::time::Instant::now() > deadline {
             return Err("the old sandbox was not replaced".into());

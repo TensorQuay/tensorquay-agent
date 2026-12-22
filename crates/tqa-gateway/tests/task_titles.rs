@@ -149,7 +149,7 @@ async fn gw_i_138_the_first_completed_run_names_the_task_once(pool: PgPool) -> T
         let mut stream = f.stream(&id, &cookie, 0).await?;
         let mut runtime = f.runtime_for(&id).await?;
         run(f, &id, &mut runtime, 0..1).await?;
-        let body = settled(f, &cookie, &id, support::DEADLINE).await?;
+        let body = settled(f, &cookie, &id, support::liveness()).await?;
         assert_eq!(
             (&body["title"], &body["title_source"]),
             (&json!("Sales CSV cleanup"), &json!("model"))
@@ -236,7 +236,7 @@ async fn gw_i_138_a_markdown_answer_names_the_task_in_its_words_only(pool: PgPoo
         let (_, cookie) = f.admin().await?;
         let id = task(f, &cookie, "heading").await?;
         complete(f, &id, 1).await?;
-        let body = settled(f, &cookie, &id, support::DEADLINE).await?;
+        let body = settled(f, &cookie, &id, support::liveness()).await?;
         assert_eq!(
             (&body["title"], &body["title_source"]),
             (&json!("Long report 1"), &json!("model"))
@@ -352,7 +352,7 @@ async fn gw_i_138_a_persons_message_cancels_the_title_on_a_one_slot_route(
         let (_, cookie) = f.admin().await?;
         let id = task(f, &cookie, "busy").await?;
         complete(f, &id, 1).await?;
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        let deadline = tokio::time::Instant::now() + support::liveness();
         while server.requests().is_empty() {
             assert!(
                 tokio::time::Instant::now() < deadline,
@@ -406,7 +406,7 @@ async fn gw_i_138_a_busy_route_is_not_asked_and_the_task_keeps_its_title(
         let first = task(f, &cookie, "first").await?;
         let second = task(f, &cookie, "second").await?;
         complete(f, &first, 1).await?;
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        let deadline = tokio::time::Instant::now() + support::liveness();
         while server.requests().is_empty() {
             assert!(
                 tokio::time::Instant::now() < deadline,
@@ -416,7 +416,7 @@ async fn gw_i_138_a_busy_route_is_not_asked_and_the_task_keeps_its_title(
         }
         // The other task's first run completes while the slot is taken: its title is never asked for, not even later.
         complete(f, &second, 1).await?;
-        let named = settled(f, &cookie, &first, support::DEADLINE).await?;
+        let named = settled(f, &cookie, &first, support::liveness()).await?;
         assert_eq!(named["title_source"], "model");
         assert_eq!(server.requests().len(), 1, "no queueing behind the slot");
         let kept = read(f, &cookie, &second).await?;
@@ -447,7 +447,7 @@ async fn gw_i_138_another_tasks_request_cancels_the_title_holding_the_only_slot(
         let (owner, cookie) = f.admin().await?;
         let titled = task(f, &cookie, "titled").await?;
         complete(f, &titled, 1).await?;
-        let deadline = tokio::time::Instant::now() + support::DEADLINE;
+        let deadline = tokio::time::Instant::now() + support::liveness();
         while server.requests().is_empty() {
             assert!(tokio::time::Instant::now() < deadline, "the title call was never made");
             tokio::time::sleep(Duration::from_millis(20)).await;

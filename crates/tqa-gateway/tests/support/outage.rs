@@ -17,7 +17,7 @@ pub async fn unavailable(f: &Fixture, operation: impl Future<Output = TestResult
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     );
     let admin = tokio::time::timeout(
-        support::DEADLINE,
+        support::liveness(),
         PgPoolOptions::new()
             .max_connections(1)
             .connect_with((*f.pool.connect_options()).clone().database("postgres")),

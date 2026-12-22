@@ -22,7 +22,7 @@ use shared_files::{
 };
 use sqlx::PgPool;
 use std::time::Duration;
-use support::{DEADLINE, Fixture, TestResult, workspace_link as link};
+use support::{Fixture, TestResult, liveness, workspace_link as link};
 use tqa_types::{ClientFrame, ConversationId, Event, WorkspaceOp};
 use uuid::Uuid;
 
@@ -506,7 +506,7 @@ async fn gw_i_461_a_helper_s_first_turn_on_the_files_never_goes(pool: PgPool) ->
             .parse()?;
         let started = std::time::Instant::now();
         while waiting(f, &helper).await? == 0 {
-            assert!(started.elapsed() < DEADLINE, "its first turn never waited");
+            assert!(started.elapsed() < liveness(), "its first turn never waited");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
 
@@ -556,7 +556,7 @@ async fn gw_i_461_a_new_title_isn_t_written_into_the_files(pool: PgPool) -> Test
         rename("Oak prices").await?;
         let started = std::time::Instant::now();
         while !std::fs::read_to_string(&digest)?.starts_with("# Oak prices\n") {
-            assert!(started.elapsed() < DEADLINE, "the digest kept its title");
+            assert!(started.elapsed() < liveness(), "the digest kept its title");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
 

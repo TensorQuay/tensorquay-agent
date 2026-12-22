@@ -37,7 +37,7 @@ async fn stall_commits(pool: &PgPool) -> TestResult {
 }
 
 async fn until_a_commit_waits(pool: &PgPool) -> TestResult {
-    let deadline = Instant::now() + support::DEADLINE;
+    let deadline = Instant::now() + support::liveness();
     loop {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = 4290467 \
@@ -92,7 +92,7 @@ async fn send(
             .await?;
         assert_eq!(sender.await??.status(), 202);
     }
-    let deadline = Instant::now() + support::DEADLINE;
+    let deadline = Instant::now() + support::liveness();
     while stored(f, agent).await? == before {
         assert!(Instant::now() < deadline, "what was sent was never stored");
         tokio::time::sleep(Duration::from_millis(20)).await;

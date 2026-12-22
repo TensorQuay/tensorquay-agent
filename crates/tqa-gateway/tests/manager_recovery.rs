@@ -4,7 +4,7 @@ mod support;
 use serde_json::json;
 use sqlx::PgPool;
 use std::{sync::atomic::Ordering, time::Duration};
-use support::{DEADLINE, TestResult, run_restarting};
+use support::{TestResult, liveness, run_restarting};
 use tqa_sandbox::SandboxBackend;
 
 #[sqlx::test]
@@ -98,7 +98,7 @@ async fn gw_i_011_restart_recovers_the_original_queued_action_without_reminting(
         let stored:Vec<u8>=sqlx::query_scalar("SELECT queued_frame FROM idempotency WHERE key='restart-key'").fetch_one(&fixture.pool).await?;
         let frame:serde_json::Value=serde_json::from_slice(&stored)?;
         assert_eq!(frame,json!({"type":"user.message","text":"durable before restart","attachments":[]}));
-        tokio::time::timeout(DEADLINE,async {
+        tokio::time::timeout(liveness(),async {
             loop {
                 let live:i64=sqlx::query_scalar("SELECT count(*) FROM sandbox_instances WHERE phase='live'").fetch_one(&fixture.pool).await?;
                 if live==1 {return Ok::<(),sqlx::Error>(());}

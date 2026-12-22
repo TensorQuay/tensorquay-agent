@@ -221,7 +221,7 @@ async fn gw_i_207_the_person_stops_a_helper_then_the_team(pool: PgPool) -> TestR
         // The whole team, from the lead's task: the one stop path carries it to ended.
         let lead = format!("/api/v1/conversations/{}/team/stop", t.lead);
         assert_eq!(post(f, &lead, &t.cookie, "s3", &json!({})).await?, (202, json!({"team": {"state": "stopping"}})));
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while team_state(f, t.id).await?.0 != "ended" {
                 tokio::task::yield_now().await;
             }

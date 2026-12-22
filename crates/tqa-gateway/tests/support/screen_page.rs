@@ -4,7 +4,7 @@
     dead_code,
     reason = "each of the two test files uses its own share of these"
 )]
-use crate::support::{DEADLINE, Fixture, TestResult};
+use crate::support::{Fixture, TestResult, liveness};
 use futures::{SinkExt as _, StreamExt as _};
 use secrecy::ExposeSecret as _;
 use serde_json::Value;
@@ -59,10 +59,10 @@ pub async fn viewer(
 
 /// The next frame, past pings.
 pub async fn next(socket: &mut Socket) -> Result<Message> {
-    next_within(socket, DEADLINE).await
+    next_within(socket, liveness()).await
 }
 
-/// [`next`] with its own bound, for a frame due later than [`DEADLINE`] allows.
+/// [`next`] with its own bound, for a frame due later than [`liveness`] allows.
 pub async fn next_within(socket: &mut Socket, wait: std::time::Duration) -> Result<Message> {
     tokio::time::timeout(wait, async {
         loop {
@@ -97,7 +97,7 @@ pub async fn holder(socket: &mut Socket) -> Result<String> {
 
 /// The next control frame, whole.
 pub async fn control(socket: &mut Socket) -> Result<Value> {
-    control_within(socket, DEADLINE).await
+    control_within(socket, liveness()).await
 }
 
 /// [`control`] with its own bound.
@@ -190,11 +190,12 @@ pub async fn bridge(f: &Fixture, id: &ConversationId) -> Result<Socket> {
         "authorization",
         format!("Bearer {}", token.expose_secret()).parse()?,
     );
-    Ok(
-        tokio::time::timeout(DEADLINE * 4, tokio_tungstenite::connect_async(request))
-            .await??
-            .0,
+    Ok(tokio::time::timeout(
+        crate::support::liveness_times(4),
+        tokio_tungstenite::connect_async(request),
     )
+    .await??
+    .0)
 }
 
 /// Through the RFB 3.8 handshake on both sides of the relay.

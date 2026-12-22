@@ -1,4 +1,4 @@
-use super::{DEADLINE, Fixture};
+use super::{Fixture, liveness};
 use futures::{StreamExt, stream::BoxStream};
 use tqa_types::{ConversationId, SandboxState, Seq, ServerFrame};
 
@@ -76,7 +76,7 @@ impl Fixture {
 
 impl Stream {
     pub async fn next(&mut self) -> Result<(Option<Seq>, ServerFrame), Box<dyn std::error::Error>> {
-        tokio::time::timeout(DEADLINE, self.next_record()).await?
+        tokio::time::timeout(liveness(), self.next_record()).await?
     }
 
     async fn next_record(

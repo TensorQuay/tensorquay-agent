@@ -1,4 +1,4 @@
-use super::{DEADLINE, Fixture, TestResult};
+use super::{Fixture, TestResult, liveness};
 use futures::{SinkExt, StreamExt};
 use secrecy::ExposeSecret;
 use tokio_tungstenite::{
@@ -53,7 +53,7 @@ impl Fixture {
             .ok_or("no sandbox for the task")?;
         // The engine lists a sandbox a moment before the gateway stores its token. The real runtime dials again when
         // it is refused then; this one dials once, so it waits for the token.
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while self
                 .gateway
                 .runtime_tokens()
@@ -120,8 +120,8 @@ impl Fixture {
             format!("Bearer {}", token.expose_secret()).parse()?,
         );
         let (socket, _) =
-            tokio::time::timeout(DEADLINE, tokio_tungstenite::connect_async(request)).await??;
-        tokio::time::timeout(DEADLINE, async {
+            tokio::time::timeout(liveness(), tokio_tungstenite::connect_async(request)).await??;
+        tokio::time::timeout(liveness(), async {
             while !self.gateway.readiness().is_ready(id).await {
                 tokio::task::yield_now().await;
             }
@@ -159,7 +159,7 @@ impl Runtime {
     }
 
     pub async fn answer_ping(&mut self) -> TestResult {
-        match tokio::time::timeout(DEADLINE, self.socket.next())
+        match tokio::time::timeout(liveness(), self.socket.next())
             .await?
             .ok_or("runtime closed")??
         {
@@ -171,7 +171,7 @@ impl Runtime {
 
     pub async fn roundtrip(&mut self) -> TestResult {
         self.socket.send(Message::Ping(Vec::new().into())).await?;
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             loop {
                 match self.socket.next().await.ok_or("runtime closed")?? {
                     Message::Pong(_) => return Ok(()),
@@ -198,7 +198,7 @@ impl Runtime {
 
     pub async fn send(&mut self, frame: &ServerFrame) -> TestResult {
         tokio::time::timeout(
-            DEADLINE,
+            liveness(),
             self.socket
                 .send(Message::Text(serde_json::to_string(frame)?.into())),
         )
@@ -207,7 +207,7 @@ impl Runtime {
     }
 
     async fn text(&mut self) -> Result<String, Box<dyn std::error::Error>> {
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             loop {
                 match self.socket.next().await.ok_or("link ended")?? {
                     Message::Text(text) => return Ok(text.to_string()),
@@ -249,11 +249,11 @@ impl Runtime {
     }
     /// Closes the link from the runtime's side, as a leaving runtime does.
     pub async fn close(&mut self) -> TestResult {
-        tokio::time::timeout(DEADLINE, self.socket.close(None)).await??;
+        tokio::time::timeout(liveness(), self.socket.close(None)).await??;
         Ok(())
     }
     pub async fn closed(&mut self) -> TestResult {
-        let next = tokio::time::timeout(DEADLINE, self.socket.next()).await?;
+        let next = tokio::time::timeout(liveness(), self.socket.next()).await?;
         assert!(
             matches!(next, None | Some(Ok(Message::Close(_)))),
             "expected the gateway to close the link, received {next:?}"
@@ -262,7 +262,7 @@ impl Runtime {
     }
 }
 
-/// The turn the runtime must be given: it may take up to [`DEADLINE`] under load, and how long it took is printed, so
+/// The turn the runtime must be given: it may take up to [`liveness`] under load, and how long it took is printed, so
 /// that a real delay of the gateway shows. A cancel isn't one; the end of its link is none.
 #[allow(
     clippy::print_stderr,
@@ -271,9 +271,9 @@ impl Runtime {
 pub async fn expected_turn(runtime: &mut Runtime) -> Option<String> {
     let started = std::time::Instant::now();
     loop {
-        let left = DEADLINE.saturating_sub(started.elapsed());
+        let left = liveness().saturating_sub(started.elapsed());
         if left.is_zero() {
-            eprintln!("expected turn: none within {DEADLINE:?}");
+            eprintln!("expected turn: none within {:?}", liveness());
             return None;
         }
         match runtime.try_action(left).await {

@@ -143,7 +143,7 @@ async fn gw_i_166_a_placeholder_never_goes_over_plain_http(pool: PgPool) -> Test
         );
         socket.write_all(plain.as_bytes()).await?;
         let mut answer = Vec::new();
-        tokio::time::timeout(support::DEADLINE, socket.read_to_end(&mut answer)).await??;
+        tokio::time::timeout(support::liveness(), socket.read_to_end(&mut answer)).await??;
         assert!(
             String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 403"),
             "{}",
@@ -202,14 +202,14 @@ async fn gw_i_166_a_keyed_host_that_never_answers_is_refused_within_its_bound(
     pool: PgPool,
 ) -> TestResult {
     let hosts = hosts().await?;
-    // keyed_answer_seconds = 1: the real wait is a second, bounded by DEADLINE (a real socket, no fake clock).
+    // keyed_answer_seconds = 1: the real wait is a second, bounded by liveness (a real socket, no fake clock).
     support::run_configured(pool, None, &config(1), async |f| {
         let run = keyed_run(f, &hosts).await?;
         let mut client = keyed_client(run.proxy, HOST, run.install.clone()).await?;
         let started = std::time::Instant::now();
         let request = get(HOST, "/hang", Some(&format!("Bearer {}", run.placeholder)))?;
         let (status, _) =
-            tokio::time::timeout(support::DEADLINE, send(&mut client, request)).await??;
+            tokio::time::timeout(support::liveness(), send(&mut client, request)).await??;
         assert_eq!(status, 502);
         assert!(
             started.elapsed() < std::time::Duration::from_secs(5),

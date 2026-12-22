@@ -186,7 +186,7 @@ async fn gw_i_043_a_message_during_switch_retirement_is_queued_and_starts_the_ne
             200
         );
         // Wait until the old sandbox is retiring: its record is `destroying` and destroy has begun.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.destroys.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }
@@ -210,7 +210,7 @@ async fn gw_i_043_a_message_during_switch_retirement_is_queued_and_starts_the_ne
         drop(runtime);
         f.forget_runtime(id)?;
         // Admission starts the replacement for the queued message once the old record is released.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }

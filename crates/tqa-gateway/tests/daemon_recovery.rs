@@ -31,7 +31,7 @@ async fn sbx_d_003_missing_container_reconciles_once_and_resumes_on_the_same_wor
             let frame = stream.next().await?.1;
             assert!(matches!(frame, ServerFrame::SessionReady { sandbox, .. } if sandbox.state == expected), "expected {expected:?}, received {frame:?}");
         }
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 2 { tokio::task::yield_now().await; }
         }).await?;
         f.forget_runtime(id)?;
@@ -79,7 +79,7 @@ async fn gw_i_011_start_up_replaces_only_interrupted_runs_that_lost_their_sandbo
             .execute(&f.pool)
             .await?;
         f.restart().await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < 3 {
                 tokio::task::yield_now().await;
             }

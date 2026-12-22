@@ -193,7 +193,7 @@ async fn advance(f: &Fixture, seconds: u64) -> TestResult {
 }
 
 async fn retired(f: &Fixture) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.destroys.load(Ordering::SeqCst) == 0 {
             tokio::task::yield_now().await;
         }

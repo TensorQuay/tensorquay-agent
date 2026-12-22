@@ -150,7 +150,7 @@ async fn sec_017_a_shared_workspace_member_cannot_reach_another_conversations_hi
 
         // The second takes the idle workspace (GW-I-031) and its sandbox comes up.
         assert_eq!(message(f, &sharer_cookie, &second, "b").await?, 202);
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while f.backend.created(&second).is_none() {
                 tokio::task::yield_now().await;
             }

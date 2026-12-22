@@ -30,7 +30,7 @@ async fn next_notice(
     ),
     Box<dyn std::error::Error>,
 > {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             match stream.next().await? {
                 (

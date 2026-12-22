@@ -15,7 +15,9 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const DEADLINE: Duration = Duration::from_secs(10);
+fn liveness() -> Duration {
+    tqa_testkit::deadline::scaled(Duration::from_secs(10))
+}
 
 #[derive(Clone)]
 pub struct Recorded {
@@ -89,7 +91,7 @@ impl Upstream {
     pub async fn shutdown(mut self) -> io::Result<()> {
         self.shared.cancel.cancel();
         if let Some(task) = &mut self.task {
-            tokio::time::timeout(DEADLINE, task)
+            tokio::time::timeout(liveness(), task)
                 .await
                 .map_err(io::Error::other)?
                 .map_err(io::Error::other)??;
@@ -110,7 +112,7 @@ impl Drop for Upstream {
 
 async fn receive(State(shared): State<Arc<Shared>>, request: Request) -> Response {
     let (mut parts, body) = request.into_parts();
-    let Ok(Ok(bytes)) = tokio::time::timeout(DEADLINE, to_bytes(body, 65_536)).await else {
+    let Ok(Ok(bytes)) = tokio::time::timeout(liveness(), to_bytes(body, 65_536)).await else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let Ok(body) = serde_json::from_slice(&bytes) else {
@@ -138,7 +140,7 @@ async fn receive(State(shared): State<Arc<Shared>>, request: Request) -> Respons
         if index == 2 {
             tokio::select! {
                 () = shared.cancel.cancelled() => return None,
-                result = tokio::time::timeout(DEADLINE, shared.release.notified()) => { result.ok()?; }
+                result = tokio::time::timeout(liveness(), shared.release.notified()) => { result.ok()?; }
             }
         }
         Some((Ok::<_, io::Error>(frame), (shared, index + 1)))

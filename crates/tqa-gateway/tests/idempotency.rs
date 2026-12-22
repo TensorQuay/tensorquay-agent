@@ -74,7 +74,7 @@ async fn gw_i_005_expired_keys_accept_a_new_body_after_24_hours(pool: PgPool) ->
         runtime.action().await?;
         // The worker marks the action delivered just after the runtime receives it, and a queued action's key is never
         // forgotten; so age the record only once it has left the queue. Bounded: this observes the real worker.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             while sqlx::query_scalar::<_, bool>(
                 "SELECT execution_status='queued' FROM idempotency WHERE key='expired-key'",
             )
@@ -122,7 +122,7 @@ async fn gw_i_005_periodic_purge_removes_expired_records_only(pool: PgPool) -> T
             runtime.action().await?;
         }
         sqlx::query!("UPDATE idempotency SET created_at=CURRENT_TIMESTAMP-INTERVAL '2 hours' WHERE key='expired'").execute(&fixture.pool).await?;
-        tokio::time::timeout(support::DEADLINE,async {
+        tokio::time::timeout(support::liveness(),async {
             loop {
                 let keys=sqlx::query_scalar!("SELECT key FROM idempotency ORDER BY key").fetch_all(&fixture.pool).await?;
                 if keys==["retained"] {return Ok::<_,sqlx::Error>(());}

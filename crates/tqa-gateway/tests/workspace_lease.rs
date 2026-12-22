@@ -119,7 +119,7 @@ async fn message(
 }
 
 async fn until(f: &Fixture, condition: impl Fn(&Fixture) -> bool) -> TestResult {
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while !condition(f) {
             tokio::task::yield_now().await;
         }
@@ -322,7 +322,7 @@ async fn gw_i_031_the_lease_is_renewed_by_heartbeats_and_released_with_the_sandb
         assert!((170..=180).contains(&ttl.whole_seconds()), "{ttl}");
         sqlx::query("UPDATE workspaces SET lease_expires_at=CURRENT_TIMESTAMP+INTERVAL '5 seconds' WHERE id=$1").bind(workspace).execute(&f.pool).await?;
         runtime_a.send(&ServerFrame::Heartbeat { run_id: "busy".parse()? }).await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let expiry: Option<time::OffsetDateTime> = sqlx::query_scalar("SELECT lease_expires_at FROM workspaces WHERE id=$1").bind(workspace).fetch_one(&f.pool).await?;
                 if expiry.is_some_and(|expiry| expiry - time::OffsetDateTime::now_utc() > time::Duration::seconds(60)) {
@@ -334,7 +334,7 @@ async fn gw_i_031_the_lease_is_renewed_by_heartbeats_and_released_with_the_sandb
         .await??;
         // Released when the sandbox record goes (here: the idle window, advanced until it has passed).
         f.clock.freeze();
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances").fetch_one(&f.pool).await?;
                 if live == 0 {

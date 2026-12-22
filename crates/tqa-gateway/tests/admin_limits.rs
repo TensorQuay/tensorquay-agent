@@ -322,7 +322,7 @@ async fn gw_i_062_a_sandbox_admitted_before_the_upgrade_still_idles(pool: PgPool
         sqlx::query("UPDATE sandbox_instances SET idle_seconds=NULL,max_lifetime_seconds=NULL")
             .execute(&f.pool)
             .await?;
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let records: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
                     .fetch_one(&f.pool)

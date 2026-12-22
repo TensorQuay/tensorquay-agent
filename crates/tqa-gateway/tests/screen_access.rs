@@ -12,7 +12,7 @@ use reqwest::Method;
 use secrecy::ExposeSecret;
 use serde_json::json;
 use sqlx::PgPool;
-use support::{DEADLINE, Fixture, TestResult, call};
+use support::{Fixture, TestResult, call, liveness};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream,
     tungstenite::{Message, client::IntoClientRequest},
@@ -50,7 +50,7 @@ async fn viewer(f: &Fixture, id: &str, cookie: &str) -> Result<Socket> {
 /// The socket's first frame past pings.
 async fn first(socket: &mut Socket) -> Result<Message> {
     loop {
-        let next = tokio::time::timeout(DEADLINE, socket.next())
+        let next = tokio::time::timeout(liveness(), socket.next())
             .await
             .map_err(|_| "no frame within the deadline: the socket stayed open")?;
         match next {
@@ -208,7 +208,8 @@ async fn sec_005_a_desktop_s_screen_and_its_records_are_its_owner_s_alone(
         assert_eq!(notice_count(f, id, &cookie).await?, before);
         // The owner's socket pairs with the task's own bridge and hears who holds the screen.
         let mut socket = viewer(f, id, &cookie).await?;
-        let _bridge = tokio::time::timeout(DEADLINE, dial(f, Some(&token(f, &task.id)?))).await??;
+        let _bridge =
+            tokio::time::timeout(liveness(), dial(f, Some(&token(f, &task.id)?))).await??;
         assert!(
             matches!(first(&mut socket).await?, Message::Text(_)),
             "the owner's control frame"
@@ -234,7 +235,7 @@ async fn sec_005_a_desktop_s_screen_and_its_records_are_its_owner_s_alone(
                 ready: true,
             })
             .await?;
-        tokio::time::timeout(DEADLINE, async {
+        tokio::time::timeout(liveness(), async {
             while notice_count(f, id, &cookie).await? == before {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
@@ -283,7 +284,7 @@ async fn gw_i_220_a_dial_reaches_only_its_own_sandbox_s_viewers(pool: PgPool) ->
         );
         // This task's own runtime pairs at once.
         let mine_token = token(f, &mine.id)?;
-        let mut sandbox = tokio::time::timeout(DEADLINE, dial(f, Some(&mine_token))).await??;
+        let mut sandbox = tokio::time::timeout(liveness(), dial(f, Some(&mine_token))).await??;
         assert!(
             matches!(first(&mut page).await?, Message::Text(_)),
             "the control frame, once paired"

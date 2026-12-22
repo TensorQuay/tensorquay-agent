@@ -21,15 +21,27 @@ use tqa_gateway::{Conversation, Gateway, GatewayConfig, GatewaySecrets};
 use tqa_types::{ConversationId, Event, ServerFrame};
 
 pub type TestResult = Result<(), Box<dyn std::error::Error>>;
-pub const DEADLINE: Duration = Duration::from_secs(10);
+/// How long the harness waits for something that should happen: 10 s, times `TQA_TEST_DEADLINE_SCALE`, which slow runs
+/// such as CI set. A bound on the wait, never a statement about the product's own timing.
+pub fn liveness() -> Duration {
+    tqa_testkit::deadline::scaled(BASE)
+}
+
+/// [`liveness`] for what takes `times` as long even unhindered (a desktop's start): the longer of the two, so the scale
+/// never carries a wait past the 120 s after which nextest ends a test without its words.
+pub fn liveness_times(times: u32) -> Duration {
+    liveness().max(BASE * times)
+}
+
+const BASE: Duration = Duration::from_secs(10);
 
 /// Sends `request` again, under the same idempotency key, while the gateway answers a retryable 503 (a store busy past
-/// its lock timeout on a loaded runner), until [`DEADLINE`]; then gives the status and body as they came. A request
+/// its lock timeout on a loaded runner), until [`liveness`]; then gives the status and body as they came. A request
 /// that can't be cloned (a streamed body) is sent once.
 pub async fn send_retrying(
     request: reqwest::RequestBuilder,
 ) -> Result<(u16, serde_json::Value), Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + DEADLINE;
+    let deadline = tokio::time::Instant::now() + liveness();
     loop {
         let Some(attempt) = request.try_clone() else {
             let response = request.send().await?;
@@ -305,7 +317,7 @@ impl Fixture {
         .await?;
         let running = gateway.clone();
         let server = tokio::spawn(async move { running.serve(listener).await });
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let client = reqwest::Client::builder().timeout(liveness()).build()?;
         Ok(Self {
             client,
             stream_client: stream_client()?,
@@ -351,7 +363,7 @@ impl Fixture {
     /// Waits for the running server to end, if one is running.
     async fn stopped(&mut self) -> TestResult {
         if let Some(server) = self.server.take() {
-            tokio::time::timeout(DEADLINE, server).await???;
+            tokio::time::timeout(liveness(), server).await???;
         }
         Ok(())
     }
@@ -439,7 +451,7 @@ impl Fixture {
             .extend(replaced);
         self.stopped().await?;
         self.pool = tokio::time::timeout(
-            DEADLINE,
+            liveness(),
             sqlx::postgres::PgPoolOptions::new()
                 .max_connections(16)
                 .connect_with((*options).clone()),
@@ -551,7 +563,7 @@ impl Fixture {
         &self,
         id: &ConversationId,
     ) -> Result<SecretString, Box<dyn std::error::Error>> {
-        tokio::time::timeout(DEADLINE, self.wait_for_bound_token(id))
+        tokio::time::timeout(liveness(), self.wait_for_bound_token(id))
             .await
             .map_err(|_| "the task's sandbox never bound its token")?
     }
@@ -577,7 +589,7 @@ impl Fixture {
     /// Waits (bounded) until the conversation has no sandbox instance record. A retirement (an environment switch,
     /// for one) runs in the background, and admission refuses a new start until it has released the record.
     pub async fn until_released(&self, id: &ConversationId) -> TestResult {
-        tokio::time::timeout(DEADLINE, self.wait_for_release(id)).await?
+        tokio::time::timeout(liveness(), self.wait_for_release(id)).await?
     }
 
     async fn wait_for_release(&self, id: &ConversationId) -> TestResult {
@@ -596,7 +608,7 @@ impl Fixture {
     }
 
     pub async fn until_sequence(&self, id: &ConversationId, sequence: u64) -> TestResult {
-        tokio::time::timeout(DEADLINE, self.wait_for_sequence(id, sequence)).await?
+        tokio::time::timeout(liveness(), self.wait_for_sequence(id, sequence)).await?
     }
 
     async fn wait_for_sequence(&self, id: &ConversationId, sequence: u64) -> TestResult {
@@ -669,8 +681,8 @@ pub async fn call(
 
 pub fn stream_client() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
-        .connect_timeout(DEADLINE)
-        .read_timeout(DEADLINE)
+        .connect_timeout(liveness())
+        .read_timeout(liveness())
         .build()
 }
 

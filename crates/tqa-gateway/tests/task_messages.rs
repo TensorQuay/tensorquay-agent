@@ -782,7 +782,7 @@ async fn replacement(
     destroys: usize,
     revision: u16,
 ) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == destroys {
         if tokio::time::Instant::now() > deadline {
             return Err("the old sandbox was not replaced".into());

@@ -162,7 +162,7 @@ async fn stored(f: &Fixture, member: Uuid) -> Result<Vec<String>> {
         .config_storage_root()
         .join("handed")
         .join(member.to_string());
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         loop {
             let names: Vec<String> = match std::fs::read_dir(&root) {
                 Ok(entries) => entries

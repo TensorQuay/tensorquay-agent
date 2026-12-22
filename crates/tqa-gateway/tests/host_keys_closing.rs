@@ -67,7 +67,8 @@ async fn gw_i_180_an_answer_cut_short_by_the_host_ends_the_connection_never_look
             .await?;
         assert_eq!(response.status(), 200, "the head came whole");
         // The body never completes: reading it ends in an error, never a shorter reply that looks whole.
-        let body = tokio::time::timeout(support::DEADLINE, response.into_body().collect()).await?;
+        let body =
+            tokio::time::timeout(support::liveness(), response.into_body().collect()).await?;
         assert!(
             body.is_err(),
             "the cut answer must not look complete: {:?}",
@@ -98,7 +99,7 @@ async fn gw_i_180_after_a_host_drops_an_idle_connection_a_later_request_is_refus
         // The host dropped the connection after a whole keep-alive answer; the sandbox's stays open. Once the proxy has
         // seen the close (a test-only gate, never racing it), the next request is refused in words, and never judged,
         // audited or sent.
-        tokio::time::timeout(support::DEADLINE, f.gateway.keyed_upstream_closes(1)).await?;
+        tokio::time::timeout(support::liveness(), f.gateway.keyed_upstream_closes(1)).await?;
         let (status, words) = send(&mut client, get(OLD, "/", Some(&bearer))?).await?;
         assert_eq!(status, 502, "{words}");
         assert!(words.contains("closed this connection"), "{words}");

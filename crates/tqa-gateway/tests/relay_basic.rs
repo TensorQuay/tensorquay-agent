@@ -222,7 +222,7 @@ async fn assert_usage(
     fixture: &support::Fixture,
     conversation: &tqa_gateway::Conversation,
 ) -> TestResult {
-    let counts = tokio::time::timeout(support::DEADLINE, async {
+    let counts = tokio::time::timeout(support::liveness(), async {
         loop {
             let rows = sqlx::query!(
                 "SELECT prompt_tokens,completion_tokens,cached_tokens,reasoning_tokens FROM usage"

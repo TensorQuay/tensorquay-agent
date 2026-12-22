@@ -56,7 +56,7 @@ async fn round_trip(
 ) -> Result<String, Box<dyn std::error::Error>> {
     stream.write_all(text.as_bytes()).await?;
     let mut reply = vec![0; text.len()];
-    tokio::time::timeout(support::DEADLINE, stream.read_exact(&mut reply)).await??;
+    tokio::time::timeout(support::liveness(), stream.read_exact(&mut reply)).await??;
     Ok(String::from_utf8(reply)?)
 }
 
@@ -74,12 +74,12 @@ async fn tunnel(
     target: SocketAddr,
 ) -> Result<(String, tokio::net::TcpStream), Box<dyn std::error::Error>> {
     let mut stream =
-        tokio::time::timeout(support::DEADLINE, tokio::net::TcpStream::connect(proxy)).await??;
+        tokio::time::timeout(support::liveness(), tokio::net::TcpStream::connect(proxy)).await??;
     stream
         .write_all(format!("CONNECT {target} HTTP/1.1\r\n\r\n").as_bytes())
         .await?;
     let mut reply = vec![0; 256];
-    let read = tokio::time::timeout(support::DEADLINE, stream.read(&mut reply)).await??;
+    let read = tokio::time::timeout(support::liveness(), stream.read(&mut reply)).await??;
     let status = String::from_utf8_lossy(&reply[..read])
         .lines()
         .next()

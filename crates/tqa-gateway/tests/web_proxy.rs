@@ -4,7 +4,7 @@
 mod fixture;
 #[path = "support/web.rs"]
 mod web;
-use fixture::{DEADLINE, TestResult};
+use fixture::{TestResult, liveness};
 use futures::{SinkExt, StreamExt};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -199,7 +199,7 @@ async fn chunked_get(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let address = origin.trim_start_matches("http://");
     let mut stream =
-        tokio::time::timeout(DEADLINE, tokio::net::TcpStream::connect(address)).await??;
+        tokio::time::timeout(liveness(), tokio::net::TcpStream::connect(address)).await??;
     let mut request = format!(
         "GET /login HTTP/1.1\r\nhost: {address}\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n"
     )
@@ -210,9 +210,9 @@ async fn chunked_get(
         request.extend_from_slice(b"\r\n");
     }
     request.extend_from_slice(b"0\r\n\r\n");
-    tokio::time::timeout(DEADLINE, stream.write_all(&request)).await??;
+    tokio::time::timeout(liveness(), stream.write_all(&request)).await??;
     let mut response = Vec::new();
-    tokio::time::timeout(DEADLINE, stream.read_to_end(&mut response)).await??;
+    tokio::time::timeout(liveness(), stream.read_to_end(&mut response)).await??;
     Ok(String::from_utf8(response)?)
 }
 
@@ -254,7 +254,7 @@ async fn gw_i_041_streaming_returns_the_first_chunk_before_upstream_finishes(
     fixture::run_configured(pool, None, &upstream.config(false), async |f| {
         let response = f.get("/stream", "").await?;
         let mut stream = response.bytes_stream();
-        let chunk = tokio::time::timeout(DEADLINE, stream.next())
+        let chunk = tokio::time::timeout(liveness(), stream.next())
             .await?
             .ok_or("no chunk")??;
         assert_eq!(chunk.as_ref(), b"first chunk");
@@ -270,7 +270,7 @@ async fn gw_i_041_hot_reload_is_disabled_by_default(pool: PgPool) -> TestResult 
     fixture::run_configured(pool, None, &upstream.config(false), async |f| {
         let url = format!("{}/_next/hmr", f.origin().replacen("http", "ws", 1));
         assert!(
-            tokio::time::timeout(DEADLINE, tokio_tungstenite::connect_async(url))
+            tokio::time::timeout(liveness(), tokio_tungstenite::connect_async(url))
                 .await?
                 .is_err()
         );
@@ -286,14 +286,14 @@ async fn gw_i_041_hot_reload_can_be_enabled_explicitly(pool: PgPool) -> TestResu
     fixture::run_configured(pool, None, &upstream.config(true), async |f| {
         let url = format!("{}/_next/hmr", f.origin().replacen("http", "ws", 1));
         let (mut socket, _) =
-            tokio::time::timeout(DEADLINE, tokio_tungstenite::connect_async(url)).await??;
+            tokio::time::timeout(liveness(), tokio_tungstenite::connect_async(url)).await??;
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
                 "reload".into(),
             ))
             .await?;
         assert_eq!(
-            tokio::time::timeout(DEADLINE, socket.next())
+            tokio::time::timeout(liveness(), socket.next())
                 .await?
                 .ok_or("closed")??
                 .into_text()?,

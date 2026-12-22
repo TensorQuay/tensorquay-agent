@@ -29,7 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 use support::{
-    DEADLINE, Fixture, TestResult,
+    Fixture, TestResult, liveness,
     runtime::{Runtime, expected_turn},
 };
 use tqa_types::{ClientFrame, ConversationId, ErrorCode, Event, FinishReason, ServerFrame};
@@ -197,7 +197,7 @@ async fn has_sandbox(f: &Fixture, id: &ConversationId) -> Result<bool> {
 async fn sandbox_ends(f: &Fixture, id: &ConversationId) -> Result<bool> {
     let started = Instant::now();
     while has_sandbox(f, id).await? {
-        if started.elapsed() >= DEADLINE {
+        if started.elapsed() >= liveness() {
             return Ok(false);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -218,7 +218,7 @@ async fn passes(f: &Fixture) -> TestResult {
 async fn started_runtime(f: &Fixture, id: &ConversationId) -> Result<Runtime> {
     let started = Instant::now();
     while !has_sandbox(f, id).await? {
-        assert!(started.elapsed() < DEADLINE, "no sandbox for the task");
+        assert!(started.elapsed() < liveness(), "no sandbox for the task");
         passes(f).await?;
     }
     f.runtime_of_sandbox(id).await
@@ -269,7 +269,7 @@ async fn handed_over(f: &Fixture, w: &World, runtime: &mut Runtime) -> TestResul
     assert_eq!(expected_turn(runtime).await.as_deref(), Some(HANDED));
     let started = Instant::now();
     while states(f, &w.task).await? != ["delivered"] {
-        assert!(started.elapsed() < DEADLINE, "the turn isn't recorded");
+        assert!(started.elapsed() < liveness(), "the turn isn't recorded");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     Ok(())
@@ -361,7 +361,7 @@ async fn gw_i_444_a_turn_being_sent_is_withdrawn_too(pool: PgPool) -> TestResult
         w.message(f, HANDED).await?;
         let started = Instant::now();
         while stalled.waiting() == 0 {
-            assert!(started.elapsed() < DEADLINE, "it was never being sent");
+            assert!(started.elapsed() < liveness(), "it was never being sent");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(states(f, &w.task).await?, ["sending"]);
@@ -371,7 +371,7 @@ async fn gw_i_444_a_turn_being_sent_is_withdrawn_too(pool: PgPool) -> TestResult
         drop(stalled);
         // Whichever comes first: the failed hand-over is recorded, or the turn is withdrawn for good.
         let started = Instant::now();
-        while states(f, &w.task).await? == ["sending"] && started.elapsed() < DEADLINE {
+        while states(f, &w.task).await? == ["sending"] && started.elapsed() < liveness() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         none_went_on(&still_goes(f, &w.task, made).await?);
@@ -642,7 +642,7 @@ async fn gw_i_444_on_again_the_channel_s_next_post_wakes_their_agent(pool: PgPoo
         let next = post(f, &admin, &id, text("Who can answer this?"), None).await?;
         f.gateway.channel_wakes_now().await?;
         let started = Instant::now();
-        while !has_sandbox(f, &agent.id).await? && started.elapsed() < DEADLINE {
+        while !has_sandbox(f, &agent.id).await? && started.elapsed() < liveness() {
             passes(f).await?;
         }
         if has_sandbox(f, &agent.id).await? {
@@ -697,7 +697,7 @@ async fn a_helper_s_turn_is_due(f: &Fixture, w: &World) -> Result<(ConversationI
         .parse()?;
     let begun = Instant::now();
     while states(f, &helper).await?.is_empty() {
-        assert!(begun.elapsed() < DEADLINE, "no first turn");
+        assert!(begun.elapsed() < liveness(), "no first turn");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     for sql in [

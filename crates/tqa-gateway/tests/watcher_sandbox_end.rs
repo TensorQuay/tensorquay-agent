@@ -91,7 +91,7 @@ async fn first_end_turn(
     f: &Fixture,
     conversation: &ConversationId,
 ) -> Result<(String, Option<TurnOrigin>), Box<dyn std::error::Error>> {
-    let deadline = tokio::time::Instant::now() + support::DEADLINE;
+    let deadline = tokio::time::Instant::now() + support::liveness();
     loop {
         if let Some(turn) = end_turns(f, conversation).await?.into_iter().next() {
             return Ok(turn);
@@ -148,7 +148,7 @@ async fn past_the_lifetime(f: &Fixture) -> TestResult {
     f.clock.observed().await?;
     f.clock.observed().await?;
     f.clock.advance(LIFETIME + Duration::from_secs(1));
-    tokio::time::timeout(support::DEADLINE, async {
+    tokio::time::timeout(support::liveness(), async {
         while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == 0 {
             tokio::task::yield_now().await;
         }
@@ -363,7 +363,7 @@ async fn gw_i_428_a_deleted_task_is_told_nothing(pool: PgPool) -> TestResult {
         let begun = std::time::Instant::now();
         while f.backend.list_conversations().await?.contains(&task.id) {
             assert!(
-                begun.elapsed() < support::DEADLINE,
+                begun.elapsed() < support::liveness(),
                 "the deleted task's sandbox stayed"
             );
             f.gateway.sandboxes().admission_pass_now().await?;
@@ -692,7 +692,7 @@ async fn gw_i_541_a_watcher_journaled_before_the_replacement_ends_with_the_lost_
             f.backend.lose(&lost).await?;
             drop(runtime);
             f.forget_runtime(&task.id)?;
-            tokio::time::timeout(support::DEADLINE, async {
+            tokio::time::timeout(support::liveness(), async {
                 while destroyed() < losses {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }

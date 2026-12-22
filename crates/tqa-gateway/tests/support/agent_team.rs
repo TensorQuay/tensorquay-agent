@@ -155,7 +155,7 @@ pub(crate) async fn read_waiting(
     };
     // The read may hold for its whole wait, longer than the client's own deadline: this request's covers both, scaled.
     let deadline =
-        tqa_testkit::deadline::scaled(support::DEADLINE + Duration::from_secs(wait.into()));
+        tqa_testkit::deadline::scaled(support::liveness() + Duration::from_secs(wait.into()));
     let response = f
         .client
         .request(Method::GET, f.url(&path))

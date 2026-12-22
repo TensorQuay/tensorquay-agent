@@ -61,7 +61,7 @@ async fn gw_i_253_deleting_a_lead_with_live_helpers_leaves_nothing_behind(
                 break;
             }
             assert!(
-                started.elapsed() < support::DEADLINE,
+                started.elapsed() < support::liveness(),
                 "still live {:?} after the delete: {left:?}",
                 started.elapsed()
             );
@@ -80,7 +80,7 @@ async fn gw_i_253_deleting_a_lead_with_live_helpers_leaves_nothing_behind(
             "no sandbox was started for the queued wake"
         );
         // The gateway retired each lost sandbox for good: no record left, and none replaced.
-        tokio::time::timeout(support::DEADLINE, async {
+        tokio::time::timeout(support::liveness(), async {
             loop {
                 let records: i64 =
                     sqlx::query_scalar("SELECT count(*) FROM sandbox_instances WHERE conversation_id = ANY($1)")
