@@ -272,6 +272,19 @@ function keyUse(
   return { ...state, items };
 }
 
+/**
+ * How many items at the end say that a connector can't be used and belong to the message that comes now: a new sandbox's
+ * runtime connects its servers, and says so, before it takes the message it was started for (WEB-U-727). With a run going
+ * or a message already waiting for one, they are that one's.
+ */
+function connectorsAhead({ items, run }: Transcript): number {
+  if (run.status === "queued" || run.status === "running") return 0;
+  const last = items.findLastIndex(
+    (item) => !(item.kind === "notice" && "connector" in item.copy),
+  );
+  return items.length - 1 - last;
+}
+
 function notice(
   state: Transcript,
   copy: Copy,
@@ -320,13 +333,14 @@ function cloneNotice(
 function applyEvent(state: Transcript, frame: EventFrame): Transcript {
   const event = frame.event;
   switch (event.type) {
-    case "message.user":
+    case "message.user": {
+      const before = state.items.length - connectorsAhead(state);
       return {
         ...state,
         banner: null,
         run: { ...state.run, status: "queued" },
         items: [
-          ...state.items,
+          ...state.items.slice(0, before),
           {
             kind: "user",
             id: `user-${frame.seq}`,
@@ -352,8 +366,10 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
             // A watcher's wake or another task's message (revision 17): said whose, never the person's.
             ...(event.origin ? { origin: originView(event.origin) } : {}),
           },
+          ...state.items.slice(before),
         ],
       };
+    }
     case "run.started":
       return { ...recordRun(state, frame, "running"), banner: null };
     case "run.resumed":

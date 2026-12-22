@@ -100,6 +100,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.
 
+- **"Watching" goes with the sandbox that watched (WEB-U-726).** When a sandbox was lost and a new one took its place, an
+  open task page went on saying "Watching: 1", with Stop watchers, though nothing was running any more, until it was
+  loaded again. The page now asks again for each new sandbox.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
@@ -108,7 +112,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   doesn't answer still ends the start, as before.
 
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
-  WEB-U-721).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
+  WEB-U-721, WEB-U-727).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
   simply lacked its tools and nobody said why. It could look for another way in, or keep its own file instead. It is now
   told which connector is out and why, and says so; the task's page says it too, with a link to Keys when your key is
   what is missing. Add the key and write again: it counts in the same task.
