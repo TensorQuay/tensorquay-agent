@@ -358,8 +358,11 @@ thing.
   of one), so a client that went on couldn't read the new server: on the real stack it dropped the socket, and the Take
   over ended (WEB-E2E-204). A bridge counts as come once the server behind it has spoken: while the desktop's VNC
   server is away the runtime's bridges open and close without a word, and they neither reach the page nor begin the wait
-  again. A page that doesn't answer within 10 s, one of an earlier release left open over an upgrade, ends as
-  `bridge_lost`. If none comes
+  again; one that says nothing for 10 s is let go and the next one asked for. A screen that came back and drops again
+  within 10 s is still in the same wait, so a server that ends each time doesn't hold the task for good. The page has the
+  rest of the wait to answer, and at least 10 s; one that doesn't, as a page of an earlier release left open over an
+  upgrade, ends as `bridge_lost`. The keyboard goes back to the desktop only where it was there before, never to a
+  person who had left the desktop or is writing a message. If none comes
   within 60 s, the Take over ends with `ended: "bridge_lost"` and the page is closed with `4409 screen_unavailable`,
   which it retries as today. Why 60 s: the runtime redials a failed bridge after 1 s, doubling to a 30 s cap with
   jitter below one, so its first five redials come within about 31 s; the desktop's VNC server may take 5 s more to

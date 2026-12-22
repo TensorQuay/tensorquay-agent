@@ -555,8 +555,14 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
     ).toHaveCount(0);
     checked.push("no-line");
     await capture(page, `bridge-back-${width}`);
+    // The waiting message's run starts at the hand-back, so the panel doesn't ask for a message; an earlier phase has its line too.
+    const lines = page.getByText(
+      /^You handed back the desktop after \d+ (s|min)\.$/,
+    );
+    const earlier = await lines.count();
     await panel.getByRole("button", { name: "Hand back" }).click();
-    await expect(status).toHaveText(words("screen.handedBackIdle"));
+    await expect(lines).toHaveCount(earlier + 1);
+    await expect(status).toHaveText(words("screen.watchingIdle"));
     checked.push("handed-back");
   } else {
     await expect(

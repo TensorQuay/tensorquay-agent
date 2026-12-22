@@ -117,24 +117,44 @@ describe("WEB-U-725 the panel on a screen that came back", () => {
       ),
     );
   }
-  async function back() {
-    act(() => socket().frame(JSON.stringify({ type: "screen_back" })));
-    act(() => socket().frame(control("you")));
-    await vi.waitFor(() => expect(clients).toHaveLength(2));
+  /** The screen comes back `times` times, each with a client of its own. */
+  async function back(times = 1) {
+    for (let time = 0; time < times; time += 1) {
+      const before = clients.length;
+      act(() => socket().frame(JSON.stringify({ type: "screen_back" })));
+      act(() => socket().frame(control("you")));
+      await vi.waitFor(() => expect(clients).toHaveLength(before + 1));
+    }
   }
   const status = () => screen.getAllByRole("status")[0];
+  const picture = () => {
+    const shown = document.querySelector<HTMLElement>(".screen-picture");
+    if (!shown) throw new Error("no picture");
+    return shown;
+  };
+  /** The client's canvas, as noVNC puts it into the picture; `drawn` names its frame, and none means it drew nothing. */
+  function canvas(drawn?: string) {
+    const made = document.createElement("canvas");
+    made.tabIndex = -1;
+    made.getContext = vi.fn(() => ({
+      getImageData: () => ({ data: [0, 0, 0, drawn ? 255 : 0] }),
+    })) as unknown as typeof made.getContext;
+    made.toDataURL = () => `data:image/png;base64,${drawn ?? "clear"}`;
+    picture().replaceChildren(made);
+    return made;
+  }
 
   it("gives the new client the picture and the keys, control kept", async () => {
     await away();
+    canvas("AAAA").focus();
     FakeScreenClient.autoConnect = false;
     await back();
     expect(clients[0]?.disconnect).toHaveBeenCalledOnce();
-    // Until the new client connects: still reconnecting, control kept, and the picture's place kept.
+    // Until the new client connects: still reconnecting, control kept, and the picture as last seen.
     expect(status()).toHaveTextContent("You keep control.");
     expect(clients[1]?.viewOnly).toBe(true);
-    expect(document.querySelector(".screen-picture")).not.toHaveAttribute(
-      "data-empty",
-    );
+    expect(picture()).not.toHaveAttribute("data-empty");
+    expect(picture().style.backgroundImage).toContain("AAAA");
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
     act(() => clients[1]?.emit("connect"));
     expect(clients[1]?.viewOnly).toBe(false);
@@ -142,6 +162,24 @@ describe("WEB-U-725 the panel on a screen that came back", () => {
     expect(status()).not.toHaveTextContent("You keep control.");
     expect(screen.getByRole("button", { name: "Hand back" })).toBeVisible();
     expect(FakeSocket.opened).toHaveLength(1);
+  });
+
+  it("keeps the last picture and the keys through a client that never drew or connected", async () => {
+    await away();
+    canvas("AAAA").focus();
+    FakeScreenClient.autoConnect = false;
+    await back();
+    canvas();
+    await back();
+    expect(picture().style.backgroundImage).toContain("AAAA");
+    act(() => clients[2]?.emit("connect"));
+    expect(clients[2]?.focus).toHaveBeenCalledOnce();
+    // One that drew leaves its own picture; a new socket begins with none.
+    canvas("BBBB");
+    await back();
+    expect(picture().style.backgroundImage).toContain("BBBB");
+    act(() => socket().shut(1006));
+    expect(picture().style.backgroundImage).toBe("");
   });
 
   it("leaves the keyboard in a message the person is writing", async () => {
@@ -152,5 +190,32 @@ describe("WEB-U-725 the panel on a screen that came back", () => {
     await vi.waitFor(() => expect(clients[1]?.viewOnly).toBe(false));
     expect(clients[1]?.focus).not.toHaveBeenCalled();
     expect(message).toHaveFocus();
+  });
+
+  it("leaves it to a message begun before the new client connects", async () => {
+    await away();
+    canvas("AAAA").focus();
+    FakeScreenClient.autoConnect = false;
+    await back();
+    const message = screen.getByRole("textbox", { name: "Message" });
+    message.focus();
+    act(() => clients[1]?.emit("connect"));
+    expect(clients[1]?.viewOnly).toBe(false);
+    expect(clients[1]?.focus).not.toHaveBeenCalled();
+    expect(message).toHaveFocus();
+  });
+
+  it("doesn't take it back once the person left the desktop, until they take over again", async () => {
+    await away();
+    // Escape twice left the keyboard on the page.
+    canvas("AAAA");
+    expect(document.body).toHaveFocus();
+    await back(2);
+    await vi.waitFor(() => expect(clients[2]?.viewOnly).toBe(false));
+    expect(clients[1]?.focus).not.toHaveBeenCalled();
+    expect(clients[2]?.focus).not.toHaveBeenCalled();
+    act(() => socket().frame(control("none")));
+    act(() => socket().frame(control("you")));
+    expect(clients[2]?.focus).toHaveBeenCalledOnce();
   });
 });

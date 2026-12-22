@@ -25,8 +25,9 @@ use tqa_sandbox::SandboxBackend;
 use tqa_types::{ClientFrame, ConversationId};
 use uuid::Uuid;
 
-/// The test's bound for a bridge to come back, in place of the gateway's 60 s.
-const BRIDGE_BACK: std::time::Duration = std::time::Duration::from_secs(3);
+/// The test's bound for a bridge to come back, in place of the gateway's 60 s; the gateway gives a server's first words,
+/// and a screen that came back to settle, a sixth of it.
+const BRIDGE_BACK: std::time::Duration = std::time::Duration::from_secs(6);
 const SET_ENCODINGS: [u8; 8] = [2, 0, 0, 1, 0, 0, 0, 0];
 /// The page's answer once its reader of the screen begins anew.
 const READY: &str = r#"{"type":"screen_ready"}"#;
@@ -184,6 +185,17 @@ async fn gw_i_502_a_new_bridge_within_the_bound_resumes_the_picture_with_control
         // Past the bound, still nothing: the wait ended when the bridge came.
         tokio::time::sleep(BRIDGE_BACK).await;
         assert_eq!(take_over::hand_backs(f, &task).await?, []);
+        // Settled since: its next drop is a wait of its own, and it comes back again.
+        again.close(None).await?;
+        assert_eq!(control(&mut held.page).await?["reconnecting"], json!(true));
+        let _third = back(f, &task).await?;
+        screen_back(&mut held.page).await?;
+        held.page.send(Message::Text(READY.into())).await?;
+        assert_eq!(binary(&mut held.page).await?, b"RFB 003.008\n");
+        assert_eq!(
+            control(&mut held.page).await?,
+            json!({"type": "control", "holder": "you"})
+        );
         Ok(())
     })
     .await
@@ -216,7 +228,7 @@ async fn gw_i_502_no_bridge_within_the_bound_ends_the_take_over_as_bridge_lost(
             json!(true)
         );
         // A bridge with no server behind it is none: the page isn't told, and the wait doesn't begin again.
-        tokio::time::sleep(BRIDGE_BACK / 2).await;
+        tokio::time::sleep(BRIDGE_BACK / 3).await;
         wordless(f, &task).await?;
         let (code, reason) = take_over::closed_within(&mut held.page, BRIDGE_BACK).await?;
         assert_eq!((code, reason.as_str()), (4409, "screen_unavailable"));
@@ -236,6 +248,68 @@ async fn gw_i_502_no_bridge_within_the_bound_ends_the_take_over_as_bridge_lost(
             ClientFrame::UserMessage { text, .. } => assert_eq!(text, "after the screen is back"),
             other => return Err(format!("expected the held turn, got {other:?}").into()),
         }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-502
+// A server that greets and ends each time: the page begins anew each time, but it is one wait, so the held message goes.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_502_a_screen_that_never_settles_doesnt_begin_the_wait_again(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let Cut { mut held, task, .. } = cut(f).await?;
+        let began = std::time::Instant::now();
+        let ending = async {
+            while let Ok(mut again) = back(f, &task).await {
+                tokio::time::sleep(BRIDGE_BACK / 20).await;
+                let _ = again.close(None).await;
+            }
+            std::future::pending::<()>().await;
+        };
+        let page = async {
+            let mut times = 0;
+            loop {
+                match next(&mut held.page).await? {
+                    Message::Text(text) if text.as_str() == r#"{"type":"screen_back"}"# => {
+                        times += 1;
+                        held.page.send(Message::Text(READY.into())).await?;
+                    }
+                    Message::Close(_) => return Ok::<_, Box<dyn std::error::Error>>(times),
+                    _ => {}
+                }
+            }
+        };
+        let times = tokio::select! {
+            times = page => times?,
+            () = ending => 0,
+        };
+        assert!(times >= 2, "{times}");
+        assert!(began.elapsed() < BRIDGE_BACK * 2, "{:?}", began.elapsed());
+        assert_eq!(
+            take_over::hand_backs(f, &task).await?,
+            [take_over::ended("bridge_lost", None)]
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-502
+// A bridge that opens and says nothing doesn't use the wait up: it is let go, and the next one is asked for.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_502_a_bridge_that_says_nothing_gives_way_to_the_next(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let Cut { mut held, task, .. } = cut(f).await?;
+        assert_eq!(control(&mut held.page).await?["reconnecting"], json!(true));
+        let mut silent = bridge(f, &task).await?;
+        let _again = back(f, &task).await?;
+        screen_back(&mut held.page).await?;
+        assert!(binary(&mut silent).await.is_err(), "let go");
         Ok(())
     })
     .await
