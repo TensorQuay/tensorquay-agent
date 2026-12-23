@@ -216,7 +216,9 @@ export function PagePreview({
       {served
         ? blocked.length > 0 && (
             <p className="type-small muted">
-              {t("files.siteBlocked", { hosts: named(blocked, said.blocked?.more) })}
+              {t("files.siteBlocked", {
+                hosts: named(blocked, said.blocked?.more),
+              })}
             </p>
           )
         : site.isError &&

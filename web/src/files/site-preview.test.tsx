@@ -66,7 +66,12 @@ async function refused(hosts: string[]) {
   act(() => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        data: { type: "tqa-site-report", kind: "blocked", paths: hosts, more: 0 },
+        data: {
+          type: "tqa-site-report",
+          kind: "blocked",
+          paths: hosts,
+          more: 0,
+        },
         origin: "null",
         source: frame.contentWindow,
       }),
