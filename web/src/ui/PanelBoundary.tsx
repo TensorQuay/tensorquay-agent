@@ -1,21 +1,49 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 
+import { codeFileGone } from "../api/code-file";
 import { useT } from "../i18n/I18nProvider";
 
 import { Button } from "./Button";
 import { forgetFailedParts } from "./part";
 import { toastStore } from "./toast-store";
 
-/** The translated fallback a failed panel shows in place of its content. */
-export function PanelFailure({ onRetry }: { onRetry: () => void }) {
+/**
+ * The translated fallback a failed panel shows in place of its content. `gone`: why its code failed to load once more
+ * after a try. A page left open over an upgrade asks for files the new version no longer has, so trying again can't help:
+ * once the server says that the file is gone, the button reloads the page instead (WEB-U-744).
+ */
+export function PanelFailure({
+  onRetry,
+  gone = null,
+}: {
+  onRetry: () => void;
+  gone?: Error | null;
+}) {
   const t = useT();
+  const [reload, setReload] = useState(false);
+  useEffect(() => {
+    if (!gone) return;
+    let left = false;
+    void codeFileGone(gone).then((is) => {
+      if (!left) setReload(is);
+    });
+    return () => {
+      left = true;
+    };
+  }, [gone]);
   return (
     <div className="stack">
       <p role="alert">{t("panel.failed")}</p>
-      <Button variant="secondary" onClick={onRetry}>
-        {t("common.tryAgain")}
+      <Button
+        variant="secondary"
+        onClick={() => {
+          if (reload) window.location.reload();
+          else onRetry();
+        }}
+      >
+        {t(reload ? "error.reloadPage" : "common.tryAgain")}
       </Button>
     </div>
   );
@@ -23,32 +51,33 @@ export function PanelFailure({ onRetry }: { onRetry: () => void }) {
 
 /**
  * Isolates a rendering failure to its panel without exposing untrusted error details. A panel with its own frame gives
- * `fallback`, so its header stays around the failure (WEB-U-253); it gets the retry to offer. `onFailed` hears of the
- * failure. A part whose code couldn't load is asked for again at the next try (part.tsx, WEB-U-618).
+ * `fallback`, so its header stays around the failure (WEB-U-253); it gets the retry to offer, and why the part's code may
+ * be `gone` (PanelFailure), which `onFailed` hears with the failure too. A part whose code couldn't load is asked for again at the next try (part.tsx, WEB-U-618).
  */
 export class PanelBoundary extends Component<
   {
     children: ReactNode;
-    fallback?: (retry: () => void) => ReactNode;
-    onFailed?: () => void;
+    fallback?: (retry: () => void, gone: Error | null) => ReactNode;
+    onFailed?: (gone: Error | null) => void;
   },
-  { failed: boolean }
+  { failed: boolean; gone: Error | null }
 > {
-  override state = { failed: false };
+  override state = { failed: false, gone: null as Error | null };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  override componentDidCatch() {
-    forgetFailedParts();
-    this.props.onFailed?.();
+  override componentDidCatch(error: Error) {
+    const gone = forgetFailedParts() ? error : null;
+    this.setState({ gone });
+    this.props.onFailed?.(gone);
   }
   override render() {
     const retry = () => this.setState({ failed: false });
     if (!this.state.failed) return this.props.children;
     return this.props.fallback ? (
-      this.props.fallback(retry)
+      this.props.fallback(retry, this.state.gone)
     ) : (
-      <PanelFailure onRetry={retry} />
+      <PanelFailure onRetry={retry} gone={this.state.gone} />
     );
   }
 }
@@ -70,18 +99,26 @@ export function OpenedBoundary({
   const t = useT();
   return (
     <PanelBoundary
-      onFailed={() => {
-        const id = toastStore.push({
-          message: t("panel.failed"),
-          tone: "info",
-          action: {
-            label: t("common.tryAgain"),
-            onClick: () => {
-              toastStore.dismiss(id);
-              onRetry();
+      onFailed={(gone) => {
+        const say = (reload: boolean) => {
+          const id = toastStore.push({
+            message: t("panel.failed"),
+            tone: "info",
+            action: {
+              label: t(reload ? "error.reloadPage" : "common.tryAgain"),
+              onClick: () => {
+                if (reload) {
+                  window.location.reload();
+                  return;
+                }
+                toastStore.dismiss(id);
+                onRetry();
+              },
             },
-          },
-        });
+          });
+        };
+        if (gone) void codeFileGone(gone).then(say);
+        else say(false);
         onClose();
       }}
     >
