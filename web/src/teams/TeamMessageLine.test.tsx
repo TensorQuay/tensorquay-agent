@@ -228,7 +228,10 @@ describe("WEB-U-735 a helper that failed without a run's code says why", () => {
       "archivist failed: its sandbox stopped 5 times in a few minutes, so it was not restarted. A message to it starts it again.",
       "archivist failed: its sandbox kept stopping.",
     ],
-    ["archivist failed: something this page doesn't know.", "archivist failed."],
+    [
+      "archivist failed: something this page doesn't know.",
+      "archivist failed.",
+    ],
   ])("words %j", (text, words) => {
     expect(teamMessageWords(line(text), english)).toBe(words);
   });

@@ -14,8 +14,7 @@ const WORDS = {
     "The server's database has no disk space left. An administrator can free space; the database then starts again by itself within a minute or two.",
   newer_database:
     "The server's database belongs to a newer release. An administrator can start that release again, or restore the backup made before the upgrade.",
-  slow:
-    "The server's database is taking too long to answer. Please try again shortly.",
+  slow: "The server's database is taking too long to answer. Please try again shortly.",
 } as const;
 
 const KEYS = [
