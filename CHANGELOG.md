@@ -32,6 +32,33 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
   picture is coming…", so nothing under it moves.
 
+- **What failed while the server restarted comes back by itself (WEB-U-743, WEB-E2E-239).** Behind a proxy, Channels and
+  Settings › Models stayed on "could not be loaded" after the server was back, until you pressed **Try again**.
+
+- **A page left open over an upgrade offers its reload (WEB-U-744, WEB-E2E-236).** A panel opened for the first time after
+  the upgrade said "This panel could not be displayed.", and **Try again** could never help. After one more try it now
+  offers **Reload the page**; a message you were writing stays.
+
+- **"Watching" goes when its sandbox was lost while the server was away (WEB-U-745, WEB-E2E-240).** The page went on saying
+  it until a reload.
+
+- **The preview names only sites that were really refused (WEB-U-748, GW-U-310).** "Blocked by the network setting" also
+  named addresses that a script only mentions, for an app that loads nothing from the internet. This line and
+  those about files a page asks for in vain stand under the page now, so their coming moves nothing.
+
+- **A message waiting on a held Desktop no longer says that it goes when the agent finishes (WEB-U-749, WEB-E2E-244).**
+  For a moment after a task's page opened, longer on a slow line, the message box said so while somebody held the
+  Desktop. It now says when the message goes only once it knows.
+
+- **Deleting what another tab has already deleted is no error (WEB-U-742, WEB-U-747, WEB-E2E-238, WEB-E2E-241).** The task or
+  workspace simply goes from the list.
+
+- **The notice that the server can't be reached covers nothing any more (WEB-U-750, WEB-E2E-242).** It lay over the message
+  box and your account's name. It is a band under the task's header now, or at the top of the page, with the one
+  **Reload the page**; what you are reading stays where it is.
+
+- **A long list of people leaves no empty window after it (WEB-E2E-235).**
+
 ## 18.6.0 (24 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
