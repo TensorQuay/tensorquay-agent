@@ -379,7 +379,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **On a Desktop the agent is told which browser it has (PROMPT-U-035, WEB-E2E-227).** When a site refused a sign-in and
   the person asked for Google Chrome, or insisted on it, the agent downloaded Chrome into the workspace. It is now told
-  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed.
+  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed: after a refused
+  sign-in, or asked once for Chrome, it stays with Chromium. If you insist on Google Chrome itself, it still installs it.
 
 ### Upgrade notes
 
