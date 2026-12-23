@@ -15,7 +15,6 @@ import {
 
 import { api } from "../api/client";
 import { useSession } from "../auth/use-session";
-import { contextState } from "../context/context-state";
 import { ConversationControls } from "../conversations/ConversationControls";
 import { TaskChoices } from "../conversations/TaskChoices";
 import { useTemplates } from "../conversations/use-templates";
@@ -783,30 +782,6 @@ export function LiveConversation({
             target={panel.target}
             running={now.run.status === "running"}
             version={`${now.run.id ?? ""}:${now.run.status}`}
-            context={contextState(transcript)}
-            runs={transcript.items.flatMap((item) =>
-              item.kind === "user" && item.runId
-                ? [
-                    {
-                      id: item.runId,
-                      label: item.wake
-                        ? t("notice.wakeTeam")
-                        : item.channelWake
-                          ? t("notice.wakeChannel")
-                          : item.origin?.kind === "watcher"
-                            ? t("prompt.watcher", {
-                                watcher: item.origin.watcher,
-                              })
-                            : item.origin?.kind === "task"
-                              ? t("prompt.fromTask", {
-                                  title: item.origin.title,
-                                })
-                              : (item.text.split("\n")[0] ?? ""),
-                      startedAt: transcript.runs[item.runId]?.startedAt ?? null,
-                    },
-                  ]
-                : [],
-            )}
             tab={panel.tab}
             desktop={desktop}
             transcript={transcript}

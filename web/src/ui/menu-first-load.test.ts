@@ -107,6 +107,9 @@ describe("WEB-U-749 a Desktop's notices are off the task page's first load", () 
       "src/screen/ScreenLayer.tsx",
       "src/screen/notices.tsx",
       "src/screen/auto-open.ts",
+      // What only an open files panel shows: the runs for its Changes tab, and the Context tab's state.
+      "src/files/run-choices.ts",
+      "src/context/context-state.ts",
     ])
       expect(first.has(later), later).toBe(false);
     const { messages } = JSON.parse(
