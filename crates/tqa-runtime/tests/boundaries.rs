@@ -267,3 +267,125 @@ async fn rt_i_001_history_memory_cap_stops_before_a_partial_run_can_start() -> T
     f.gateway.shutdown().await?;
     Ok(())
 }
+
+/// The cleanup of a run's processes, which takes until the test lets it go.
+struct SlowCleanup {
+    held: tokio::sync::watch::Receiver<bool>,
+    begun: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+#[async_trait::async_trait]
+impl tqa_runtime::ProcessCleanup for SlowCleanup {
+    async fn reap(&self) -> Result<(), RuntimeError> {
+        let mut held = self.held.clone();
+        let begun = *held.borrow();
+        self.begun.store(begun, std::sync::atomic::Ordering::SeqCst);
+        let let_go = held.wait_for(|held| !held).await;
+        let_go.map(|_| ()).map_err(|_| RuntimeError::Worker)
+    }
+}
+
+/// How many messages the runtime refused as busy.
+fn refused(f: &Fixture) -> usize {
+    let frames = f.gateway.frames();
+    let busy = frames.iter().filter(|frame| {
+        matches!(
+            frame,
+            ServerFrame::Error {
+                code: ErrorCode::Busy,
+                ..
+            }
+        )
+    });
+    busy.count()
+}
+
+/// Another Stop for `run`, and proof that the runtime has taken it: the message sent after it is refused.
+async fn stopped_again(f: &Fixture, run_id: &tqa_types::RunId) -> TestResult {
+    let before = refused(f);
+    let run_id = run_id.clone();
+    f.gateway.send(ClientFrame::RunCancel { run_id }).await?;
+    f.gateway.send(user()).await?;
+    wait_for(|| refused(f) > before).await?;
+    Ok(())
+}
+
+// TEST: RT-I-099
+/// The gateway sends a Stop again while the run goes on, so one may come while the first is still being carried out:
+/// before the run's end is written, and while its processes are cleaned up after it. Neither changes anything.
+#[tokio::test]
+async fn rt_i_099_a_stop_sent_again_while_the_run_is_ending_changes_nothing() -> TestResult {
+    let slow = Script::new(vec![
+        Scripted::Text("partial".into()),
+        Scripted::Delay(Duration::from_secs(20)),
+    ]);
+    let f = Fixture::new(vec![slow, answer()]).await?;
+    f.gateway.set_bound(true);
+    let (cleaning, held) = tokio::sync::watch::channel(false);
+    let begun = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut deps = f.deps()?;
+    deps.cleanup = std::sync::Arc::new(SlowCleanup {
+        held,
+        begun: begun.clone(),
+    });
+    let append = deps.testing.before_append.clone();
+    let runtime = Runtime::new(deps)?;
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let token = shutdown.clone();
+    let task = tokio::spawn(async move { runtime.run(token).await });
+    f.gateway.wait_for_registrations(1).await?;
+    f.gateway.send(user()).await?;
+    f.wait_event("text.delta").await?;
+    let run_id = f
+        .gateway
+        .stored()
+        .iter()
+        .find_map(|frame| match frame {
+            ServerFrame::Event {
+                event: Event::RunStarted { run_id },
+                ..
+            } => Some(run_id.clone()),
+            _ => None,
+        })
+        .ok_or("missing run")?;
+    append.pause();
+    cleaning.send(true)?;
+    f.gateway
+        .send(ClientFrame::RunCancel {
+            run_id: run_id.clone(),
+        })
+        .await?;
+    append.wait_until_entered().await?;
+    stopped_again(&f, &run_id).await?;
+    append.resume();
+    f.wait_event("run.cancelled").await?;
+    wait_for(|| begun.load(std::sync::atomic::Ordering::SeqCst)).await?;
+    stopped_again(&f, &run_id).await?;
+    cleaning.send(false)?;
+    // The next turn runs to its end: no Stop of the first run is left over for it. Until the cleanup is done it is refused.
+    let runs = || -> Vec<String> {
+        let stored = f.gateway.stored();
+        let events = stored.iter().filter_map(|frame| match frame {
+            ServerFrame::Event { event, .. } => Some(event_name(event)),
+            _ => None,
+        });
+        events.filter(|name| name.starts_with("run.")).collect()
+    };
+    while runs().len() < 3 {
+        let before = refused(&f);
+        f.gateway.send(user()).await?;
+        wait_for(|| refused(&f) > before || runs().len() >= 3).await?;
+    }
+    f.wait_event("run.completed").await?;
+    assert_eq!(
+        runs(),
+        [
+            "run.started",
+            "run.cancelled",
+            "run.started",
+            "run.completed"
+        ]
+    );
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    Ok(())
+}
