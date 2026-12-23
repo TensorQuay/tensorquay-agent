@@ -6,7 +6,7 @@
 use super::{
     APPLICATION, HOLDER_READ_INTERVAL, HolderReads, LockTimeout, POOL_IDLE, POOL_LIFETIME, Queue,
     base_options, describe, held_by, idle_in_transaction_timeout, lock_timeout, pool_options,
-    pooled_options, queue, relation_of,
+    pooled_options, queue, relation_of, session_options,
 };
 use crate::{GatewayConfig, GatewayError, GatewaySecrets};
 use secrecy::SecretString;
@@ -246,6 +246,40 @@ async fn holds_for_7_s(
         sqlx::query("COMMIT").execute(&mut connection).await?;
         Ok(())
     }))
+}
+
+/// Whether the server compiled a statement of this session whose planned cost is past its bound for compiling.
+async fn compiles(session: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query("SET jit_above_cost = 0")
+        .execute(&mut *session)
+        .await?;
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN (ANALYZE, TIMING OFF) SELECT sum(n) FROM generate_series(1, 1000) n",
+    )
+    .fetch_all(session)
+    .await?;
+    Ok(plan.iter().any(|line| line.starts_with("JIT:")))
+}
+
+// TEST: GW-I-586
+/// Found by the 24 h soak of 24 Dec 2026: a costly statement made each connection load PostgreSQL's compiler and keep
+/// 21 MB for the rest of its life, and with 16 of them the database's container ran out of its 512 MB.
+#[sqlx::test(migrations = false)]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_586_no_connection_loads_the_databases_compiler(pool: PgPool) -> TestResult {
+    let base = (*pool.connect_options()).clone();
+    // The control: this server compiles such a statement when a session lets it.
+    let mut plain = PgConnection::connect_with(&base).await?;
+    assert!(
+        compiles(&mut plain).await?,
+        "this server has no compiler to load, so the case shows nothing"
+    );
+    let every = session_options(base, IO);
+    let mut migration = PgConnection::connect_with(&every).await?;
+    assert!(!compiles(&mut migration).await?, "the migration connection");
+    let mut pooled = PgConnection::connect_with(&pooled_options(every, IO)).await?;
+    assert!(!compiles(&mut pooled).await?, "a pooled connection");
+    Ok(())
 }
 
 // TEST: GW-I-317
