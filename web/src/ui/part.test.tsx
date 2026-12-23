@@ -5,6 +5,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense, useState, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { api, ApiError } from "../api/client";
+
 import { OpenedBoundary, PanelBoundary } from "./PanelBoundary";
 import { part } from "./part";
 import { Toast } from "./Toast";
@@ -19,7 +21,12 @@ function failing(times: number) {
   const load = vi.fn((): Promise<ComponentType<{ name?: string }>> => {
     if (left > 0) {
       left -= 1;
-      return Promise.reject(new Error("chunk failed"));
+      return Promise.reject(
+        // As the bundler words it.
+        new Error(
+          "Failed to load chunk /_next/static/chunks/part.js from module 1",
+        ),
+      );
     }
     return Promise.resolve(Report);
   });
@@ -136,6 +143,101 @@ describe("WEB-U-618 a part whose code couldn't load is asked for again", () => {
     expect(bad.load).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Kept")).toBe(kept);
     expect(good.load).toHaveBeenCalledTimes(1);
+  });
+});
+
+// WEB-U-744 (18.6.3): a page left open over an upgrade asks for code files the new version no longer has, so Try again
+// could never help. Once a second try has failed too and the server says that the file is gone, the page offers its reload
+// instead. A line that dropped for a moment is no upgrade: the file is there, or nothing answers, and Try again stays.
+describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
+  const reload = vi.fn();
+  const panel = (Part: ComponentType<{ name?: string }>) =>
+    render(
+      <PanelBoundary>
+        <Suspense fallback={<p>Loading</p>}>
+          <Part />
+        </Suspense>
+      </PanelBoundary>,
+    );
+  const again = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+  };
+  beforeEach(() => {
+    reload.mockClear();
+    vi.stubGlobal("location", { ...window.location, reload });
+    vi.spyOn(api, "me").mockRejectedValue(new ApiError(401, "x", "x"));
+  });
+  /** What the server says of the file that didn't load; "nothing": it doesn't answer. */
+  const file = (status: number | "nothing") => {
+    const asked = vi.fn<(url: string) => Promise<Response>>(() =>
+      status === "nothing"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(new Response(null, { status })),
+    );
+    vi.stubGlobal("fetch", asked);
+    return asked;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers it after the second failure, in the button's place, not after the first", async () => {
+    const asked = file(404);
+    const { Part } = failing(9);
+    panel(Part);
+    await settle();
+    expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
+    await again();
+    expect(asked.mock.calls.map(([url]) => url)).toEqual([
+      "/_next/static/chunks/part.js",
+    ]);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["the file is there, as after a line that dropped", 200],
+    ["nothing answers", "nothing"],
+    ["the server has trouble of its own", 502],
+  ] as const)("keeps Try again while %s", async (_, answer) => {
+    file(answer);
+    const { Part } = failing(2);
+    panel(Part);
+    await settle();
+    await again();
+    expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
+    await again();
+    expect(screen.getByText("Report")).toBeVisible();
+  });
+
+  it("offers it in the notice of what a press opened", async () => {
+    file(404);
+    const { Part } = failing(9);
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          {open && (
+            <OpenedBoundary
+              onClose={() => setOpen(false)}
+              onRetry={() => setOpen(true)}
+            >
+              <Suspense fallback={null}>
+                <Part />
+              </Suspense>
+            </OpenedBoundary>
+          )}
+          <Toast />
+        </>
+      );
+    }
+    render(<Page />);
+    await settle();
+    await again();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
+    expect(reload).toHaveBeenCalledOnce();
   });
 });
 
