@@ -90,3 +90,22 @@ async fn tk_u_059_every_other_scenario_keeps_its_script() -> TestResult {
     assert_eq!(named, ["demo.json"], "only the installed demo says it");
     Ok(())
 }
+
+// TEST: TK-U-062
+/// A name cut from a longer sentence shows that it goes on; one that is the whole of it doesn't.
+#[tokio::test]
+async fn tk_u_062_a_name_cut_from_the_first_words_says_so() -> TestResult {
+    let server = Binary::start(&scenario(&json!(true))).await?;
+    for (asked, name) in [
+        (ASKED, "Write a short Python script that…"),
+        (
+            "Plan a trip to the, sea, please",
+            "Plan a trip to the, sea…",
+        ),
+        ("Plan a trip to the sea", "Plan a trip to the sea"),
+        ("Chart the totals.", "Chart the totals."),
+    ] {
+        assert_eq!(answer(&server, NAMING, asked, json!([])).await?, name);
+    }
+    Ok(())
+}

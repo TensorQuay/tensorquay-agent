@@ -346,3 +346,19 @@ fn validated_calls(
     }
     Ok(count)
 }
+
+// TEST: TK-U-061
+/// Past the demonstration's two halves the last answer comes again and again: it must be true each time (found on 23 Dec
+/// 2026: from a task's third message on it said "Added a Usage section", over a line that said "No files changed").
+#[tokio::test]
+async fn tk_u_061_the_demonstrations_repeated_answer_claims_no_work() -> TestResult {
+    let server = Binary::start(DEMO).await?;
+    let repeated = server.complete(request(6)).await?;
+    assert_eq!(server.complete(request(30)).await?, repeated);
+    server.stop().await?;
+    assert!(repeated.contains("scripted test model"), "{repeated}");
+    for claim in ["Added", "Created", "hello/README.md", "tool_calls"] {
+        assert!(!repeated.contains(claim), "{claim}: {repeated}");
+    }
+    Ok(())
+}
