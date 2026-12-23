@@ -115,6 +115,12 @@ restarts or the database's disk is full. Six database migrations, and no runtime
   loaded again. The page now asks again for each new sandbox. When the sandbox was lost while the server itself was
   away, load the page once more.
 
+- **The database no longer runs out of memory on a busy installation (GW-I-586).** Each of the server's 16 connections
+  could load PostgreSQL's query compiler and keep about 21 MB for it, until the database's container reached its limit
+  of 512 MB. On a computer without swap the database then dropped every connection and started again. It was so since
+  18.5.0. The server's connections no longer use the compiler, and the request that called for it, made each time a
+  sandbox connects, takes 16 ms instead of 310 ms on a large installation.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox

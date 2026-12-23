@@ -60,12 +60,15 @@ fn base_options(
     Ok(session_options(options, config.io_timeout()))
 }
 
-/// The settings every connection gets: the statement bound, UTC and the gateway's application name.
+/// The settings every connection gets: the statement bound, UTC, the gateway's application name, and no query compiler.
+/// PostgreSQL compiles a statement whose planned cost is high, and a connection that did so once keeps 21 MB for the rest
+/// of its life; the gateway's statements are short, and compiling took longer than running them (GW-I-586).
 fn session_options(options: PgConnectOptions, io: Duration) -> PgConnectOptions {
     let timeout_ms = io.as_millis().to_string();
     options.application_name(APPLICATION).options([
         ("statement_timeout", timeout_ms.as_str()),
         ("timezone", "UTC"),
+        ("jit", "off"),
     ])
 }
 
