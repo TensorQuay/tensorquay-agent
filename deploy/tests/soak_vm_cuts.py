@@ -13,8 +13,22 @@ from soak_audit import require
 IDLE_SECONDS = 480
 # A quiet runtime notices a silent link by then; a shorter cut may leave its old connection alive.
 SILENCE_SECONDS = 65
+SHORTEST_CUT = 30
 # Up to here a Docker cut keeps its witnesses of old (soak.link_back); a longer one needs a finished step too.
 OLD_WITNESS_SECONDS = 60
+
+
+def length(randomizer, planned, longest):
+    """A cut's seconds, `planned` of them before it: two of three outlast the silence, as only those need a new link; the
+    third is shorter, when the old one may live on."""
+    return (randomizer.randint(SHORTEST_CUT, SILENCE_SECONDS - 1) if planned % 3 == 2
+            else randomizer.randint(SILENCE_SECONDS, longest))
+
+
+def enough(hours, rehearsal):
+    """How many quiet microVMs a run must have cut for longer than the silence: 8 in 24 h, 2 in 8 h, none in a short
+    run (SOAK-005, decided on 23 Dec 2026)."""
+    return 0 if rehearsal or hours < 8 else hours // 3
 
 
 def begin(record, now):
@@ -87,7 +101,14 @@ def summary(faults):
             "longest_quiet_seconds": max(quiet, default=0)}
 
 
-def check(faults, long_run):
-    """A long run that never cut a quiet microVM for longer than the silence hasn't tried what these cuts are for."""
-    require(not long_run or summary(faults)["quiet_past_the_silence"] >= 1,
-            "no quiet microVM's link was cut for {} s or more".format(SILENCE_SECONDS))
+def check_plan(plan, needed):
+    """Said before a long run starts, not after its 24 hours."""
+    planned = sum(fault["kind"] == "vm_link_cut" and fault["seconds"] >= SILENCE_SECONDS for fault in plan)
+    require(planned >= needed, "the plan has {} long cuts on microVMs, {} needed; pick another seed".format(planned, needed))
+
+
+def check(faults, needed):
+    """A run that cut too few quiet microVMs for longer than the silence hasn't tried what these cuts are for."""
+    done = summary(faults)["quiet_past_the_silence"]
+    require(done >= needed, "{} quiet microVMs' links were cut for {} s or more, {} needed".format(done, SILENCE_SECONDS,
+                                                                                               needed))

@@ -7,12 +7,13 @@ in which nothing else lands, so a failure can be attributed to one fault. The pa
 clear of all of them."""
 import random
 
-from soak_vm_cuts import IDLE_SECONDS
+from soak_vm_cuts import IDLE_SECONDS, length
 
 HOUR = 3600
 GLOBAL = ("gateway_kill", "db_restart", "db_outage", "db_crash", "engine_stall", "disk_full")
 KINDS = GLOBAL + ("sandbox_kill", "link_cut")
-# A microVM's own link cut (soak_vm_cuts): planned after every other kind, so a seed's other faults stay where they were.
+# A microVM's own link cut (soak_vm_cuts): planned after every other kind, so a seed's other disruptions stay where
+# they were. Its stream drops and link pauses (soak_chaos.schedule) don't: they keep clear of these cuts too.
 MICROVM_KINDS = ("vm_link_cut",)
 SLOT = ("sandbox_kill", "link_cut") + MICROVM_KINDS
 # On a microVM a link cut is not the same fault (the guest's network runs through a tap inside the VM host, and only a
@@ -117,7 +118,8 @@ def disruptions(seed, seconds, rehearsal, slots, restarts, kinds=KINDS, cut_slot
             elif kind == "link_cut":
                 fault["seconds"] = 10 if rehearsal else randomizer.randint(5, LONGEST_CUT[kind])
             elif kind == "vm_link_cut":
-                fault["seconds"] = 70 if rehearsal else randomizer.randint(30, LONGEST_CUT[kind])
+                fault["seconds"] = 70 if rehearsal else length(
+                    randomizer, sum(other["kind"] == kind for other in plan), LONGEST_CUT[kind])
                 # Early, the message goes into a link that both ends still hold; late, it waits for a new one.
                 fault["message_after"] = randomizer.randint(5, fault["seconds"] - 5)
             elif kind == "disk_full":

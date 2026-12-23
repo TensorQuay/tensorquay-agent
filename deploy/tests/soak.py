@@ -191,6 +191,8 @@ class Soak:
         self.plan = schedule(options.seed, self.seconds, options.rehearsal, slots=self.slots, restarts=restarts,
                              disruptions=planned)
         self.kinds = FAULT_KINDS if options.reconnect_only else FAULT_KINDS | frozenset(kinds)
+        if "vm_link_cut" in self.kinds:
+            soak_vm_cuts.check_plan(self.plan, soak_vm_cuts.enough(options.hours, options.rehearsal))
         if not options.rehearsal:
             for kind, count in (("client_sse", 2 * self.slots), ("runtime_link", self.slots)):
                 require({fault["target"] for fault in self.plan if fault["kind"] == kind} == set(range(count)),
@@ -794,7 +796,7 @@ class Soak:
         require(covered([set(conversation["faults"]) for conversation in conversations],
                         {kind for kind, _ in planned}), "missing fault kind")
         if "vm_link_cut" in self.kinds:
-            soak_vm_cuts.check(self.faults, long_run=self.options.hours >= 8 and not self.options.rehearsal)
+            soak_vm_cuts.check(self.faults, soak_vm_cuts.enough(self.options.hours, self.options.rehearsal))
         orphans = self.orphans({conversation["id"] for conversation in conversations})
         # M5 is judged on the 24 h run's one 12 h gateway lifetime (hours 12–24, free of restarts); the 2 h run has no
         # lifetime of 4 h and reports growth as not judged.

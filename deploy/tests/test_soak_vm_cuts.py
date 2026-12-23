@@ -39,12 +39,36 @@ class Plan(unittest.TestCase):
         with mock.patch.dict(LONGEST_CUT, link_cut=100):
             self.assertGreater(max(fault["seconds"] for fault in plan() if fault["kind"] == "link_cut"), 60)
 
-    def test_a_day_has_enough_cuts_that_outlast_the_silence_whatever_the_seed(self):
+    def test_two_of_three_cuts_outlast_the_silence_whatever_the_seed(self):
         for seed in range(700, 760):
-            cuts = self.cuts(seed=seed)
+            lengths = [cut["seconds"] for cut in self.cuts(seed=seed)]
+            long = [seconds for seconds in lengths if seconds >= soak_vm_cuts.SILENCE_SECONDS]
             with self.subTest(seed=seed):
-                self.assertGreaterEqual(len(cuts), 12)
-                self.assertGreaterEqual(sum(cut["seconds"] >= soak_vm_cuts.SILENCE_SECONDS for cut in cuts), 3)
+                self.assertGreaterEqual(len(long), 2 * (len(lengths) // 3))
+                self.assertLess(len(long), len(lengths), "a short cut, whose old link may live on, is tried too")
+                # Room for tasks that never fall quiet, up to half of them.
+                self.assertGreaterEqual(len(long), 1.5 * soak_vm_cuts.enough(24, False))
+        self.assertEqual(len(self.cuts()), 24)
+        self.assertEqual(sum(cut["seconds"] >= soak_vm_cuts.SILENCE_SECONDS for cut in self.cuts()), 16)
+
+    def test_each_cut_is_30_to_100_seconds_and_its_message_falls_into_it(self):
+        for cut in (cut for seed in range(700, 760) for cut in self.cuts(seed=seed)):
+            self.assertTrue(30 <= cut["seconds"] <= 100, cut)
+            self.assertTrue(5 <= cut["message_after"] <= cut["seconds"] - 5, cut)
+
+    def test_a_soak_whose_plan_has_too_few_long_cuts_doesnt_start(self):
+        def started(cuts, **options):
+            options = {"hours": 24, "rehearsal": False, "conversations": 8, "reconnect_only": False, "backend": "beside",
+                       "exclude": [], "seed": 731, **options}
+            with mock.patch.object(soak, "disruptions", lambda *_, **__: [
+                    {"kind": "vm_link_cut", "at": 3000 * (n + 1), "target": 1, "seconds": 70, "message_after": 9}
+                    for n in range(cuts)]):
+                return soak.Soak(types.SimpleNamespace(), types.SimpleNamespace(**options))
+        with self.assertRaisesRegex(AuditError, "7 long cuts on microVMs, 8 needed"):
+            started(7)
+        started(8)
+        started(0, rehearsal=True)
+        started(0, exclude=["vm_link_cut"])
 
     def test_the_other_faults_of_a_seed_stay_where_they_were(self):
         # No draw of the new kind comes before another kind's, so earlier runs of a seed stay comparable.
@@ -256,14 +280,17 @@ class Summary(unittest.TestCase):
     def cut(self, seconds, idle):
         return {"kind": "vm_link_cut", "target": 1, "seconds": seconds, "idle": idle}
 
-    def test_a_long_run_that_never_cut_a_quiet_microvm_for_long_proves_nothing(self):
-        faults = [self.cut(90, False), self.cut(40, True), {"kind": "link_cut", "seconds": 60}]
+    def test_a_long_run_needs_a_third_of_its_hours_in_long_cuts_of_quiet_microvms(self):
+        faults = [self.cut(90, False), self.cut(64, True), {"kind": "link_cut", "seconds": 60}]
         self.assertEqual(soak_vm_cuts.summary(faults), {"cuts": 2, "quiet": 1, "quiet_past_the_silence": 0,
-                                                        "longest_quiet_seconds": 40})
-        with self.assertRaisesRegex(AuditError, "no quiet microVM"):
-            soak_vm_cuts.check(faults, long_run=True)
-        soak_vm_cuts.check(faults, long_run=False)
-        soak_vm_cuts.check(faults + [self.cut(65, True)], long_run=True)
+                                                        "longest_quiet_seconds": 64})
+        self.assertEqual([soak_vm_cuts.enough(hours, False) for hours in (2, 4, 8, 24)], [0, 0, 2, 8])
+        self.assertEqual(soak_vm_cuts.enough(24, True), 0)
+        faults += [self.cut(65, True)] * 7
+        with self.assertRaisesRegex(AuditError, "7 quiet microVMs' links were cut for 65 s or more, 8 needed"):
+            soak_vm_cuts.check(faults, needed=8)
+        soak_vm_cuts.check(faults, needed=0)
+        soak_vm_cuts.check(faults + [self.cut(65, True)], needed=8)
 
     def test_the_soaks_own_verdict_asks_for_it(self):
         def judged(**options):
@@ -273,7 +300,7 @@ class Summary(unittest.TestCase):
             driver.finished, driver.slots, driver.plan, driver.kinds = [], 0, [], {"vm_link_cut"}
             driver.faults, driver.orphans = [self.cut(40, True)], mock.Mock(side_effect=InterruptedError)
             driver.verify()
-        with self.assertRaisesRegex(AuditError, "no quiet microVM"):
+        with self.assertRaisesRegex(AuditError, "0 quiet microVMs' links .* 8 needed"):
             judged(hours=24, rehearsal=False)
         for options in ({"hours": 24, "rehearsal": True}, {"hours": 2, "rehearsal": False}):
             with self.subTest(options), self.assertRaises(InterruptedError):
