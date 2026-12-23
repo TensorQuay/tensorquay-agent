@@ -8,7 +8,7 @@ import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
 import { NavigationButton } from "../shell/NavigationButton";
 import { TabTitle } from "../shell/TabTitle";
-import { Button } from "../ui/Button";
+import { RetryButton } from "../ui/RetryButton";
 
 /**
  * A channel that couldn't be opened, as a task that couldn't is (UI-GUIDELINES §14: a visible message with a next step):
@@ -45,9 +45,7 @@ export function ChannelMissing({
               {t("channels.goToChannels")}
             </Link>
           ) : (
-            <Button variant="secondary" onClick={retry}>
-              {t("common.tryAgain")}
-            </Button>
+            <RetryButton onRetry={retry} />
           )}
         </div>
       </div>

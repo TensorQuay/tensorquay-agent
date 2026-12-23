@@ -4,6 +4,7 @@
     "watchers.watching": "Watching: {count}",
     "watchers.stop": "Stop watchers",
     "watchers.stopping": "Stopping watchers…",
+    "watchers.notStopped": "The watchers weren’t stopped.",
     "watchers.stopFailed": "The watchers weren’t stopped. Try again."
   }
 }

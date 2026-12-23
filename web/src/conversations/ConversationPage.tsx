@@ -17,6 +17,7 @@ import { StepStateProvider } from "../transcript/step-state";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { part } from "../ui/part";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ConversationBar } from "./ConversationBar";
@@ -97,16 +98,13 @@ export function ConversationPage({ id }: { id: string }) {
             </div>
           )}
           <div hidden={gone}>
-            <Button
-              variant="secondary"
-              onClick={() => {
+            <RetryButton
+              onRetry={() =>
                 void (session.isError
                   ? session.refetch()
-                  : conversation.refetch());
-              }}
-            >
-              {t("common.tryAgain")}
-            </Button>
+                  : conversation.refetch())
+              }
+            />
           </div>
         </div>
       </section>

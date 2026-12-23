@@ -11,6 +11,7 @@ import { ErrorMessage } from "../ui/ErrorMessage";
 import { FormRefusal } from "../ui/FormRefusal";
 import { Input } from "../ui/Input";
 import { PanelFailure } from "../ui/PanelBoundary";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 import { StatusPill, type Status } from "../ui/StatusPill";
 import { Toast } from "../ui/Toast";
@@ -118,6 +119,10 @@ export const FEEDBACK: GallerySection = {
         false,
         new Error("The workspace is in use by a running task."),
       ),
+  },
+  RetryButton: {
+    // Reload the page in its place needs a server out of reach (WEB-U-729), which a gallery page doesn't have.
+    "try again": () => <RetryButton onRetry={none} />,
   },
   ErrorMessage: {
     "a sentence": () => <ErrorMessage error="The workspace name is taken." />,

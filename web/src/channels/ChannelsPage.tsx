@@ -21,6 +21,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
 import { Input } from "../ui/Input";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 import { Textarea } from "../ui/Textarea";
 
@@ -71,9 +72,7 @@ export function ChannelsPage({ api }: { api: ChannelsApi }) {
       <div className="stack">
         <ErrorMessage error={t("channels.failed")} />
         <div>
-          <Button variant="secondary" onClick={() => void list.refetch()}>
-            {t("common.tryAgain")}
-          </Button>
+          <RetryButton onRetry={() => void list.refetch()} />
         </div>
       </div>
     );

@@ -1,6 +1,7 @@
 "use client";
 
 import { ApiError, type StoreReason } from "../api/error";
+import { useOutOfReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 
@@ -28,6 +29,7 @@ const STORE: Readonly<Record<StoreReason, MessageKey>> = {
 /** Announces an actionable error once, in the reader's language, with the gateway's retry delay when supplied. */
 export function ErrorMessage({ error }: { error: Error | string | null }) {
   const t = useT();
+  const out = useOutOfReach();
   if (!error) return null;
   // The database's trouble says why, with no countdown: the wait is the database's, not a second's (D6).
   if (error instanceof ApiError && error.code === "store_unavailable")
@@ -44,7 +46,10 @@ export function ErrorMessage({ error }: { error: Error | string | null }) {
           t(
             error.status >= 500 && error.code === "invalid_response"
               ? "error.server"
-              : (COPY[error.code] ?? "error.generic"),
+              : // Trying again can't help while no request of the page gets through (WEB-U-729).
+                out && (error.code === "network" || error.code === "timeout")
+                ? "error.unreached"
+                : (COPY[error.code] ?? "error.generic"),
           )
         : error.message;
   const delay = error instanceof ApiError ? error.retryAfter : undefined;

@@ -21,6 +21,8 @@
     "account.languagePartial": "(partial)",
     "error.network": "The server could not be reached. Please try again.",
     "error.serverLost": "The server hasn’t answered for a while. If this goes on, reload the page: your browser then shows what is wrong.",
+    "error.pageCutOff": "The server is running, but this page can’t reach it any more. Its certificate may have been renewed: reload the page.",
+    "error.unreached": "The server could not be reached.",
     "error.reloadPage": "Reload the page",
     "error.timeout": "The request timed out. Please try again.",
     "error.cancelled": "The request was cancelled.",

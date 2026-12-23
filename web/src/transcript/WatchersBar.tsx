@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { api } from "../api/client";
+import { useOutOfReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
 import type { Watcher } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
@@ -27,6 +28,8 @@ export function WatchersBar({
   const [asked, setAsked] = useState<{ list: string; stop: Stop } | null>(null);
   const stop = asked?.list === running ? asked.stop : "idle";
   const setStop = (next: Stop) => setAsked({ list: running, stop: next });
+  // A stop that failed because nothing of the page gets through: only a page load helps (WEB-U-729).
+  const out = useOutOfReach() !== null && stop === "failed";
   if (watchers.length === 0) return null;
   const commands = watchers.map((watcher) => watcher.command).join(", ");
   return (
@@ -43,13 +46,17 @@ export function WatchersBar({
       </div>
       {stop === "failed" && (
         <p className="type-small" role="alert">
-          {t("watchers.stopFailed")}
+          {t(out ? "watchers.notStopped" : "watchers.stopFailed")}
         </p>
       )}
       {stop !== "stopping" && (
         <Button
           variant="ghost"
           onClick={() => {
+            if (out) {
+              window.location.reload();
+              return;
+            }
             setStop("stopping");
             api
               .stopWatchers(conversationId)
@@ -57,7 +64,7 @@ export function WatchersBar({
               .catch(() => setStop("failed"));
           }}
         >
-          {t("watchers.stop")}
+          {t(out ? "error.reloadPage" : "watchers.stop")}
         </Button>
       )}
     </div>

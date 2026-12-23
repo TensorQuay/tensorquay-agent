@@ -2,8 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { useT } from "../i18n/I18nProvider";
-import { Button } from "../ui/Button";
+import { RetryButton } from "../ui/RetryButton";
 
 /** The place that holds what loads in the failure's stead: its section, region or main, else its parent. */
 function holderOf(parent: HTMLElement | null): HTMLElement | null {
@@ -24,7 +23,6 @@ export function LoadFailure({
   message: string;
   onRetry: () => void;
 }) {
-  const t = useT();
   const own = useRef<HTMLDivElement>(null);
   const retried = useRef(false);
   useEffect(() => {
@@ -46,15 +44,12 @@ export function LoadFailure({
     <div className="stack" ref={own}>
       <p>{message}</p>
       <div>
-        <Button
-          variant="secondary"
-          onClick={() => {
+        <RetryButton
+          onRetry={() => {
             retried.current = true;
             onRetry();
           }}
-        >
-          {t("common.tryAgain")}
-        </Button>
+        />
       </div>
     </div>
   );
