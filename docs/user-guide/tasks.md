@@ -136,7 +136,7 @@ written until you send the edit, which then waits at the end of the line. If the
 message as written, and when you send the edit the page says so; send it again to make it a new message. To send
 the waiting messages without waiting, choose **Stop and send now**: the run stops, as **Stop** does, and they go out at
 once as the agent's next instruction; what the agent already did is kept. If the run fails or you stop it with
-**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or from another browser.
+**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. What you write after pressing **Stop** goes to the agent next. Everyone working in the task sees what waits, even after a reload or from another browser.
 While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
 message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
 back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.

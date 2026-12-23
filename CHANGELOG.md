@@ -32,6 +32,40 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
   picture is coming…", so nothing under it moves.
 
+- **A task whose sandbox lost its network for a while answers again by itself (RT-I-095 to RT-I-097, GW-I-576).** After a cut
+  of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
+  A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
+  whether the server is still there, and connects anew if it isn't answered. Your message goes out as soon as it is back.
+  This was a known issue of 18.6.0. A sandbox that was already running
+  before the upgrade doesn't have this yet: if it can't be reached, it is replaced after two minutes, once a message waits
+  for it (below).
+
+- **Stop works also when the connection to the sandbox had just ended (GW-I-592, WEB-U-753, RT-I-099).** The page said that it
+  was stopping, but the run went on, and pressing Stop again on the same page did nothing. Now the Stop goes out again as
+  soon as the sandbox is connected, until the run has ended. If the sandbox is lost meanwhile, the run ends as stopped
+  instead of going on in the next one.
+
+- **What you write after pressing Stop is the next message (GW-I-130, GW-I-592).** A message sent in the moment between Stop and
+  the run's end was taken for one that had been waiting, and was said not to be sent. Now only what waited before you
+  pressed Stop is left out, as the page says; what comes after it goes to the agent as the next turn.
+
+- **A sandbox that can't be reached no longer holds your message for hours (GW-I-588, GW-I-589).** When a sandbox ran but
+  couldn't connect to the server at all, a message for it waited until the sandbox's longest running time was over, 8
+  hours by default. Now it is replaced after two minutes, and the new one gets the message; the task's files are kept. A
+  sandbox with a run still going is left alone, unless you had pressed Stop. A Desktop whose screen you hold stays until
+  you hand it back.
+
+- **A message caught by a lost sandbox reaches the next one at once (GW-I-574).** It used to wait up to a minute after the new
+  sandbox had started.
+
+- **A deleted task gives its place back (GW-I-577).** If the task's sandbox had lost its connection, it ran on after you deleted
+  the task, and kept others waiting for a place until its longest running time was over.
+
+- **The model reads each tool's name before its description (LLM-U-060, GW-I-587).** We sent a tool's description first and its
+  name after it. A model server that pastes this text into the prompt as it comes showed the model a description before
+  the name it belongs to. Now the type, the name and the description go out in this order. After the upgrade, the first
+  answer of a long task may take longer once, because the model's server reads the conversation anew.
+
 ## 18.6.0 (25 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
