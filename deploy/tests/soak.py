@@ -20,10 +20,11 @@ import compose
 import demo
 from soak_audit import ReceiptLog, RunAudit, require, timestamp_seconds
 from soak_chaos import restart_times, schedule
-from soak_disruptions import GLOBAL, backend_kinds, disruptions, link_slots, slot_backend
+from soak_disruptions import GLOBAL, backend_kinds, disruptions, link_slots, slot_backend, vm_slots
 from soak_growth import verdict
 import soak_mix
 import soak_real
+import soak_vm_cuts
 from soak_orphans import findings as orphan_findings
 from soak_scenario import RESPONSES, ScenarioProgress
 from soak_stack import READY_MARGIN_SECONDS, Stack, cleanup_actions, ready_wait  # noqa: F401 (soak.ready_wait is the soak's own)
@@ -185,7 +186,8 @@ class Soak:
         kinds = planned_kinds(options.backend, options.exclude)
         planned = [] if options.reconnect_only else disruptions(options.seed, self.seconds, options.rehearsal,
                                                                   self.slots, restarts, kinds,
-                                                                  cut_slots=link_slots(options.backend, self.slots))
+                                                                  cut_slots=link_slots(options.backend, self.slots),
+                                                                  vm_cut_slots=vm_slots(options.backend, self.slots))
         self.plan = schedule(options.seed, self.seconds, options.rehearsal, slots=self.slots, restarts=restarts,
                              disruptions=planned)
         self.kinds = FAULT_KINDS if options.reconnect_only else FAULT_KINDS | frozenset(kinds)
@@ -356,7 +358,7 @@ class Soak:
         for index, audit in enumerate(self.audits):
             # A message accepted by HTTP may not yet have reached this client's journal.
             settled = audit.started == self.sent[index] and audit.active is None
-            if not settled or self.conversations[index] in self.stack.paused:
+            if not settled or self.conversations[index] in self.stack.paused or soak_vm_cuts.quiets(self.pending, index):
                 continue
             owes = audit.needs_completion() or self.owes_io_recovery(index)
             if draining:
@@ -510,6 +512,8 @@ class Soak:
             record.update(cut=self.stack.cut_link(self.conversations[target]), resume_at=time.monotonic() + fault["seconds"],
                           deadline=time.monotonic() + fault["seconds"] + WITNESS_SECONDS, restored=None)
             self.pending.append(record)
+        elif kind == "vm_link_cut":
+            self.pending.append(soak_vm_cuts.begin(record, time.monotonic()))
         else:
             require(kind in ("gateway_restart", "gateway_kill"), "unknown fault")
             self.mark_fault(kind, range(self.slots))
@@ -520,7 +524,8 @@ class Soak:
             for conversation in self.conversations:
                 self.stack.sandbox(conversation)
         self.faults.append(record)
-        self.log("fault", fault=record)
+        if kind != "vm_link_cut":  # logged when its network goes (soak_vm_cuts.advance)
+            self.log("fault", fault=record)
         if kind in STACK_WIDE_FAULTS:
             # Never pending, so no fault_witness: its recovery was checked above, where it was injected (the database
             # ready again, or the same gateway ready and every runtime unchanged). Reaching here means it passed.
@@ -583,7 +588,10 @@ class Soak:
             fault["cursor"] = max(client.receipts.last_seq for client in clients)
             fault["restored"] = self.stack.restore_link(conversation)
             fault["restored_at"] = time.time()
+            fault["steps"] = len(self.audits[fault["target"]].step_times) if soak_vm_cuts.needs_step(fault) else None
             fault["same_addresses"] = fault["restored"] == fault["cut"]["networks"]
+        if soak_vm_cuts.needs_step(fault):
+            return soak_vm_cuts.stepped(fault, self.audits[fault["target"]])
         logs = self.stack.logs(fault["cut"]["container"], fault["timestamp"])
         return "runtime link disconnected; durable frames await replay" in logs or \
             sum(client.snapshots for client in clients) > fault["snapshots"] or \
@@ -703,6 +711,8 @@ class Soak:
                     fault["replacement"] = replacement
             elif fault["kind"] == "link_cut":
                 ready = self.link_back(fault)
+            elif fault["kind"] == "vm_link_cut":
+                ready = soak_vm_cuts.advance(self, fault, WITNESS_SECONDS)
             else:
                 ready = self.resumed_link(fault)
             require(ready or time.monotonic() < fault["deadline"], "injected fault has no reconnect/replay witness")
@@ -753,7 +763,8 @@ class Soak:
             self.mix.check()
             now = time.monotonic()
             elapsed = now - self.started
-            if next_fault < len(self.plan) and elapsed >= self.plan[next_fault]["at"]:
+            if next_fault < len(self.plan) and elapsed >= self.plan[next_fault]["at"] and \
+                    not soak_vm_cuts.holds_others(self.pending, self.options.rehearsal):
                 self.inject(self.plan[next_fault])
                 next_fault += 1
                 self.poll()
@@ -782,6 +793,8 @@ class Soak:
         require(planned <= {(fault["kind"], fault["target"]) for fault in self.faults}, "a planned fault never ran")
         require(covered([set(conversation["faults"]) for conversation in conversations],
                         {kind for kind, _ in planned}), "missing fault kind")
+        if "vm_link_cut" in self.kinds:
+            soak_vm_cuts.check(self.faults, long_run=self.options.hours >= 8 and not self.options.rehearsal)
         orphans = self.orphans({conversation["id"] for conversation in conversations})
         # M5 is judged on the 24 h run's one 12 h gateway lifetime (hours 12–24, free of restarts); the 2 h run has no
         # lifetime of 4 h and reports growth as not judged.
@@ -808,6 +821,7 @@ class Soak:
                     "notices": len(self.store_recovered),
                     "events": len(store_events(when for _, when in self.store_recovered)),
                     "note": "gateway store timed out outside every database fault; each conversation recovered"},
+                **({"vm_link_cuts": soak_vm_cuts.summary(self.faults)} if "vm_link_cut" in self.kinds else {}),
                 "excluded_kinds": sorted(self.options.exclude),
                 "hours": self.options.hours, "conversation_slots": self.slots, "generations": len(conversations),
                 "chaos_seconds": self.seconds, "elapsed_seconds": self.ended - self.started,
