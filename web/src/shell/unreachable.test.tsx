@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
+import { live } from "../api/reach";
 import { LIMITS } from "../test/user";
 import { Toast } from "../ui/Toast";
 import { toastStore } from "../ui/toast-store";
@@ -197,5 +198,82 @@ describe("WEB-U-629 a server that no longer answers", () => {
     await asks();
     await seconds(120);
     expect(fetched).toHaveBeenCalledTimes(1);
+  });
+});
+
+// WEB-U-728 (the Product Owner's screen of 23 Dec 2026): a page left open overnight went on showing a watcher's output,
+// while Stop watchers and the sidebar failed. Its live stream is open, so the server runs: the browser refuses the
+// page's new requests, as after a renewed certificate, and only a page load helps.
+describe("WEB-U-728 a page the browser cut off while its stream goes on", () => {
+  const CUT_OFF =
+    "The server is running, but this page can’t reach it any more. Its certificate may have been renewed: reload the page.";
+  /** A live stream as the page holds one; `readyState` 1 is open, 0 connecting again, 2 closed. */
+  let stream: { readyState: number };
+  beforeEach(() => {
+    stream = { readyState: 1 };
+    live(stream);
+  });
+  afterEach(() => {
+    stream.readyState = 2;
+  });
+
+  it("says so within seconds, in words of its own, and offers the reload", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(2);
+    expect(notices()).toHaveLength(0);
+    await seconds(2);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toHaveTextContent(CUT_OFF);
+    screen.getByRole("button", { name: "Reload the page" }).click();
+    expect(reload).toHaveBeenCalledOnce();
+    // It stands as long as it is true, once, and goes with the first answer.
+    await seconds(30);
+    expect(notices()).toHaveLength(1);
+    answer = 200;
+    await seconds(3);
+    expect(notices()).toHaveLength(0);
+  });
+
+  it("says nothing when one request is cut and the next is answered", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    answer = 200;
+    await seconds(30);
+    expect(notices()).toHaveLength(0);
+  });
+
+  it("keeps to the plain notice and its 8 seconds once the stream isn't open", async () => {
+    stream.readyState = 0;
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(5);
+    expect(notices()).toHaveLength(0);
+    await seconds(5);
+    expect(notices()[0]).toHaveTextContent(SAID);
+  });
+
+  it("turns to the plain notice when the stream ends too", async () => {
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(4);
+    expect(notices()[0]).toHaveTextContent(CUT_OFF);
+    stream.readyState = 0;
+    await seconds(6);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toHaveTextContent(SAID);
+  });
+
+  it("takes silence for a lost server, not for a browser that refuses", async () => {
+    open();
+    answer = "silence";
+    void asks();
+    await seconds(70);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toHaveTextContent(SAID);
   });
 });

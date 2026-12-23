@@ -132,7 +132,7 @@ export class Transport {
     } catch (error) {
       this.sessionRedirect.failed(name);
       if (error instanceof ApiError) throw error;
-      if (timedOut || !options.signal?.aborted) unanswered();
+      if (timedOut || !options.signal?.aborted) unanswered(timedOut);
       if (timedOut)
         throw new ApiError(
           0,

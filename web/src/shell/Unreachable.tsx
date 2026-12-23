@@ -1,11 +1,12 @@
 "use client";
 
-import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { api } from "../api/client";
 import { onReach, reachNow } from "../api/reach";
 import { REQUEST_TIMEOUT_MS } from "../api/transport";
+import { useOutOfReach, useReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
 import { toastStore } from "../ui/toast-store";
 
@@ -14,9 +15,9 @@ const ASK_EVERY_MS = 3_000;
 
 /**
  * Says once, for the whole app, that the server hasn't answered for a while, and offers a reload (WEB-U-629): only a
- * page load lets the browser show what is wrong, such as a certificate it doesn't trust. Not while the browser itself
- * is offline, when a reload would lose the page for nothing. Once the server answers, what a cut left unread is read
- * again by itself (WEB-U-711).
+ * page load lets the browser show what is wrong, such as a certificate it doesn't trust. A page the browser cut off while
+ * its stream goes on is told so, sooner and in words of its own (WEB-U-728). Once the server answers, what a cut left
+ * unread is read again by itself (WEB-U-711).
  */
 export function Unreachable() {
   const t = useT();
@@ -41,12 +42,8 @@ export function Unreachable() {
       stop?.();
     };
   }, [client]);
-  const reach = useSyncExternalStore(onReach, reachNow, () => "answers");
-  const online = useSyncExternalStore(
-    (listener) => onlineManager.subscribe(listener),
-    () => onlineManager.isOnline(),
-    () => true,
-  );
+  const reach = useReach();
+  const out = useOutOfReach();
   useQuery({
     queryKey: ["reach"],
     // Whether anything answers, not who it is: the plain limit, so the notice doesn't wait for the account answer's.
@@ -57,18 +54,17 @@ export function Unreachable() {
     staleTime: 0,
     gcTime: 0,
   });
-  const said = reach === "lost" && online;
   useEffect(() => {
-    if (!said) return;
+    if (!out) return;
     const id = toastStore.push({
       tone: "error",
-      message: t("error.serverLost"),
+      message: t(out === "cutOff" ? "error.pageCutOff" : "error.serverLost"),
       action: {
         label: t("error.reloadPage"),
         onClick: () => window.location.reload(),
       },
     });
     return () => toastStore.dismiss(id);
-  }, [said, t]);
+  }, [out, t]);
   return null;
 }

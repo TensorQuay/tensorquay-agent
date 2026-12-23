@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import { api } from "../api/client";
 import { useT } from "../i18n/I18nProvider";
 import { sentenceGap } from "../i18n/sentences";
-import { Button } from "../ui/Button";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import { teamView } from "./binding";
@@ -61,9 +61,7 @@ export function SidebarHelpers({
       <p className="task-helpers-note type-small muted">
         {t("list.helpersFailed")}
         {sentenceGap(t.locale)}
-        <Button variant="ghost" onClick={() => void team.refetch()}>
-          {t("common.tryAgain")}
-        </Button>
+        <RetryButton variant="ghost" onRetry={() => void team.refetch()} />
       </p>
     );
   const helpers = teamView(team.data).helpers;

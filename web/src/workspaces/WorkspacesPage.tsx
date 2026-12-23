@@ -20,6 +20,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { useFocusAfterRemoval } from "../ui/focus-after-removal";
 import { Icon } from "../ui/Icon";
+import { RetryButton } from "../ui/RetryButton";
 import { toastStore } from "../ui/toast-store";
 
 import { DeleteWorkspace } from "./DeleteWorkspace";
@@ -285,14 +286,7 @@ export function WorkspacesPage() {
       ) : list.isError ? (
         <div className="stack">
           <ErrorMessage error={t("workspaces.loadFailed")} />
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void list.refetch();
-            }}
-          >
-            {t("common.tryAgain")}
-          </Button>
+          <RetryButton onRetry={() => void list.refetch()} />
         </div>
       ) : empty ? (
         <EmptyState

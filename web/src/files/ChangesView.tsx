@@ -9,8 +9,8 @@ import { RelativeTime } from "../conversations/RelativeTime";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import type { FileChange } from "../protocol/generated/api";
-import { Button } from "../ui/Button";
 import { MenuButton } from "../ui/MenuButton";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ChangeRow } from "./ChangeRow";
@@ -157,9 +157,7 @@ function ChangeList({
       <div className="files-state stack">
         <p className="type-small muted">{t(key ?? "changes.failed")}</p>
         {(!key || mayLoadLater(key)) && (
-          <Button variant="secondary" onClick={() => void changes.refetch()}>
-            {t("common.tryAgain")}
-          </Button>
+          <RetryButton onRetry={() => void changes.refetch()} />
         )}
       </div>
     );
