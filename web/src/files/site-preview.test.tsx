@@ -197,6 +197,48 @@ describe("WEB-U-470 a web page is previewed with its folder's files", () => {
     expect(screen.queryByText(/Blocked by the network setting/)).toBeNull();
   });
 
+  it("WEB-U-748 stands under the page, so its coming moves nothing of it", async () => {
+    files["app/index.html"] = page("app/index.html", "<p>x</p>");
+    show("app/index.html");
+    await refused(["fonts.example.org"]);
+    const line = await screen.findByText(/^Blocked by the network setting:/);
+    expect(
+      screen.getByTitle(/^Preview of /).compareDocumentPosition(line) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("WEB-U-748 stays while scripts are stopped, and a new run starts with nothing said", async () => {
+    files["app/index.html"] = page(
+      "app/index.html",
+      "<script>fetch('https://api.example.org')</script>",
+    );
+    show("app/index.html");
+    await refused(["api.example.org"]);
+    const said = () => screen.queryByText(/^Blocked by the network setting:/);
+    expect(said()).not.toBeNull();
+    // Its refused pictures and styles are still missing, and nothing can say so any more.
+    fireEvent.click(screen.getByRole("button", { name: "Stop scripts" }));
+    expect(said()?.textContent).toBe(
+      "Blocked by the network setting: api.example.org",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(said()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run scripts" }));
+    expect(said()).toBeNull();
+  });
+
+  it("WEB-U-748 names a host once and whole: without its last dot, and never one cut short", async () => {
+    files["app/index.html"] = page("app/index.html", "<p>x</p>");
+    show("app/index.html");
+    // Cut at 120 characters it would read as another host, a well-formed one.
+    const long = `${"a".repeat(60)}.${"b".repeat(62)}.example.org`;
+    await refused(["example.org.", long, "b.example.org", "b.example.org."]);
+    expect(
+      (await screen.findByText(/^Blocked by the network setting:/)).textContent,
+    ).toBe("Blocked by the network setting: example.org and b.example.org");
+  });
+
   it("says nothing of hosts when the network setting reaches any host", async () => {
     pass.body = {
       ...(pass.body as SitePass),

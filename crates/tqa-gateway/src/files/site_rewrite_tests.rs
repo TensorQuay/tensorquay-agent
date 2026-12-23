@@ -219,10 +219,16 @@ fn gw_u_310_the_reporter_names_the_refused_sites() {
     let script = reporter(ROOT, "https://agent.example.org");
     // A load the policy refused on another site: its host alone, once, at most fifty of them.
     assert!(
-        script.contains("H.length<50&&!H.includes(u.hostname)){H.push(u.hostname)"),
+        script.contains("H.length<50&&!H.includes(u.hostname)){H.push(u.hostname);setTimeout(N,50)}"),
         "{script}"
     );
-    // Sent once the page has loaded, and again for a site first asked for later; ten names, the rest counted.
+    // Sent at once, as a refusal is certain at once: only an empty page is judged 2 s after the load.
+    let judged = script
+        .split_once(r#"addEventListener("load""#)
+        .map(|(_, rest)| rest)
+        .unwrap_or_default();
+    assert!(!judged.is_empty() && !judged.contains("N()"), "{judged}");
+    // Again for a site first asked for later; ten names, the rest counted.
     assert!(
         script.contains(r#"kind:"blocked",paths:H.slice(0,10),more:Math.max(0,H.length-10)}"#),
         "{script}"
