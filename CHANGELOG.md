@@ -108,6 +108,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   in a quiet stretch counted from the reload ("Thinking… · 1 s" after minutes), until the next word came. It now counts
   from the start, also after a dropped line.
 
+- **A limit's range is said once (WEB-U-733).** After a value outside it, Settings › Limits said the allowed range in the
+  message and again in the line below. Now the message alone says it.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
