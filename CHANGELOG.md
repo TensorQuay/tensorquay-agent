@@ -104,6 +104,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   open task page went on saying "Watching: 1", with Stop watchers, though nothing was running any more, until it was
   loaded again. The page now asks again for each new sandbox.
 
+- **The time a task has worked goes on when its page is loaded again (WEB-U-732).** With a slow model, a page loaded again
+  in a quiet stretch counted from the reload ("Thinking… · 1 s" after minutes), until the next word came. It now counts
+  from the start, also after a dropped line.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox

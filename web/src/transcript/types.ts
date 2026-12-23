@@ -200,6 +200,8 @@ export type Transcript = {
    * any stamped frame has arrived.
    */
   clockOffset: number | null;
+  /** That difference is only from history, no live frame yet: the first live frame's replaces it (WEB-U-732). */
+  clockReplayed: boolean;
   /** The runs whose decision engine already fell back: each says so once (WEB-U-093). */
   fellBack: readonly string[];
   /** Stored key uses refused while no run was going, each once (ADR-0037; absent when none). */
