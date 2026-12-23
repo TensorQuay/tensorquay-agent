@@ -1,0 +1,69 @@
+import { expect, type Page } from "@playwright/test";
+
+import { capture } from "./evidence";
+
+// WEB-E2E-229: text typed while the page's scripts are still on their way stays once the page is live, and is sent.
+// The scripts are held back as a slow line would; the server's HTML with its fields is there from the start.
+
+const EMAIL = "early@example.invalid";
+const PASSWORD = "synthetic-early-password";
+const TOKEN = "synthetic-early-token";
+
+/** Holds every script file of the page until the returned call. */
+async function holdScripts(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+/** Types into `path`'s form before the page is live, lets it go live, then presses the button. */
+export async function typedEarly(
+  page: Page,
+  engine: "chromium" | "webkit",
+  path: "/login" | "/setup",
+) {
+  expect(page.context().browser()?.browserType().name()).toBe(engine);
+  const setup = path === "/setup";
+  const release = await holdScripts(page);
+  // The answer is never waited for: what the press sends is what this case is about.
+  const sent: unknown[] = [];
+  await page.route(
+    setup ? "**/api/v1/auth/bootstrap" : "**/api/v1/auth/login",
+    async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.abort();
+    },
+  );
+  await page.goto(path, { waitUntil: "commit" });
+  const email = page.getByLabel("Email", { exact: true });
+  const password = page.getByLabel("Password", { exact: true });
+  const token = page.getByLabel("Setup token");
+  const button = page.getByRole("button", {
+    name: setup ? "Create administrator" : "Sign in",
+    exact: true,
+  });
+  await email.pressSequentially(EMAIL);
+  await password.pressSequentially(PASSWORD);
+  if (setup) await token.pressSequentially(TOKEN);
+  await expect(button, "typed before the page is live").toBeDisabled();
+
+  release();
+  await expect(button).toBeEnabled();
+  await expect(email).toHaveValue(EMAIL);
+  await expect(password).toHaveValue(PASSWORD);
+  if (setup) await expect(token).toHaveValue(TOKEN);
+  await capture(page, `typed-early-${path.slice(1)}-${engine}`);
+
+  await button.click();
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      { email: EMAIL, password: PASSWORD, ...(setup ? { token: TOKEN } : {}) },
+    ]);
+}
