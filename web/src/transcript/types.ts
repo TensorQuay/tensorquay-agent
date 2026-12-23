@@ -195,13 +195,16 @@ export type Transcript = {
   /** When each blocked destination's line was last shown (live only, pruned after a minute). */
   egress: Readonly<Record<string, number>>;
   /**
-   * The reader's clock minus the frames' stamps, in ms, the smallest seen on arrival (WEB-U-122): the runtime stamps
+   * The reader's clock minus the frames' stamps, in ms, the smallest lately seen on arrival (WEB-U-122): the runtime stamps
    * frames on its own clock, which may run ahead of or behind the reader's; live counts add it to a stamp. Null before
    * any stamped frame has arrived.
    */
   clockOffset: number | null;
-  /** That difference is only from history, no live frame yet: the first live frame's replaces it (WEB-U-732). */
-  clockReplayed: boolean;
+  /**
+   * The latest live frames' differences, whose smallest that is (WEB-U-734). Empty while it is only from history: the
+   * first live frame's then replaces it (WEB-U-732).
+   */
+  clockArrivals: readonly number[];
   /** The runs whose decision engine already fell back: each says so once (WEB-U-093). */
   fellBack: readonly string[];
   /** Stored key uses refused while no run was going, each once (ADR-0037; absent when none). */

@@ -1,3 +1,4 @@
+import { withArrival } from "../api/server-clock";
 import type {
   BudgetKind,
   Event,
@@ -48,7 +49,7 @@ export function emptyTranscript(): Transcript {
     egress: {},
     fellBack: [],
     clockOffset: null,
-    clockReplayed: false,
+    clockArrivals: [],
   };
 }
 
@@ -190,24 +191,19 @@ export function applyAt(
   const stamp = frame.type === "event" ? Date.parse(frame.ts) : Number.NaN;
   // The newest frame of a quiet run is as old as the silence, so while history comes the server's time counts as
   // an arrival too (WEB-U-732). It isn't the runtime's own clock: the first live frame's difference takes its place.
-  const replaying = server !== undefined;
-  if (replaying && (next.clockReplayed || next.clockOffset === null)) {
+  // Once a live frame has come, history says nothing about the clocks.
+  if (server !== undefined) {
+    if (next.clockArrivals.length > 0) return next;
     const soonest = Math.min(
       Number.isFinite(stamp) ? nowMs - stamp : Infinity,
       server ?? Infinity,
       next.clockOffset ?? Infinity,
     );
-    return soonest === Infinity
-      ? next
-      : { ...next, clockOffset: soonest, clockReplayed: true };
+    return soonest === Infinity ? next : { ...next, clockOffset: soonest };
   }
   if (!Number.isFinite(stamp)) return next;
-  const offset = nowMs - stamp;
-  if (next.clockReplayed)
-    return { ...next, clockOffset: offset, clockReplayed: false };
-  return next.clockOffset === null || offset < next.clockOffset
-    ? { ...next, clockOffset: offset }
-    : next;
+  const clockArrivals = withArrival(next.clockArrivals, nowMs - stamp);
+  return { ...next, clockArrivals, clockOffset: Math.min(...clockArrivals) };
 }
 
 function applyLive(

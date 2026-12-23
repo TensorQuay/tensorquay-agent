@@ -114,6 +114,59 @@ describe("WEB-U-732 a run's time goes on over a reload", () => {
   });
 });
 
+// A reader's clock that was a minute behind is set right while the page is open: the smallest difference of the page's
+// whole life would stay a minute wrong.
+describe("WEB-U-734 the reader's clock is set right while a task is open", () => {
+  /** An open task whose sandbox's clock is the server's; each live frame comes 100 ms after its stamp. */
+  function open(server: { now: number }, behind: { by: number }) {
+    const { source, elapsed } = load(
+      () => server.now - behind.by,
+      () => 0,
+    );
+    for (const item of [ready, started, step, ready]) source.send(item);
+    let seq = 2;
+    const live = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        server.now += 100;
+        source.send({
+          ...frame(++seq, { type: "reasoning.delta", text: "Hm." }),
+          ts: new Date(server.now - 100).toISOString(),
+        });
+      }
+    };
+    const reads = () => elapsed(server.now - behind.by);
+    return { source, live, reads };
+  }
+
+  it("counts right again once twenty live events have come after it", () => {
+    const server = { now: stamp + 60_000 };
+    const behind = { by: 60_000 };
+    const { live, reads } = open(server, behind);
+    live(30);
+    expect(reads()).toBe("1 min 3 s");
+    behind.by = 0;
+    live(20);
+    expect(reads()).toBe("1 min 5 s");
+  });
+
+  it("doesn't forget the live events' difference for old events that come late", () => {
+    const server = { now: stamp + 60_000 };
+    const { source, live, reads } = open(server, { by: 0 });
+    live(3);
+    source.dispatchEvent(new Event("error"));
+    const dropped = server.now;
+    server.now += 90_000;
+    source.send(ready);
+    for (let i = 0; i < 25; i++)
+      source.send({
+        ...frame(6 + i, { type: "reasoning.delta", text: "Hm." }),
+        ts: new Date(dropped + i).toISOString(),
+      });
+    source.send(ready);
+    expect(reads()).toBe("2 min 30 s");
+  });
+});
+
 describe("WEB-U-732 the server's time, from its ordinary answers", () => {
   const dated = (at: number) =>
     new Headers({
@@ -129,6 +182,17 @@ describe("WEB-U-732 the server's time, from its ordinary answers", () => {
     clock.hear(dated(at + 1_000), at + 1_020);
     clock.hear(dated(at + 2_000), at + 2_700);
     expect(clock.offset()).toBe(20);
+  });
+
+  it("follows the reader's clock when it is set right: only the last twenty answers count (WEB-U-734)", () => {
+    const clock = createServerClock();
+    const at = Date.UTC(2026, 11, 23, 12, 0, 0);
+    // A minute behind at first, then right.
+    clock.hear(dated(at), at - 60_000 + 30);
+    for (let i = 1; i < 20; i++) clock.hear(dated(at), at + 100 + i);
+    expect(clock.offset()).toBe(-59_970);
+    clock.hear(dated(at), at + 50);
+    expect(clock.offset()).toBe(50);
   });
 
   it("isn't guessed from an answer without a time, or with one that can't be read", () => {
