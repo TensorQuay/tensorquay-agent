@@ -40,8 +40,6 @@ for (const [width, height] of [
     ).toBe(0);
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, 20_000);
-    await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBe(0);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await capture(page, `people-long-list-${width}`);
   });
