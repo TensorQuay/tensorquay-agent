@@ -48,12 +48,7 @@ impl SandboxManager {
         &self,
         id: &ConversationId,
     ) -> Result<(), GatewayError> {
-        let conversation = crate::conversations::uuid(id)?;
-        let latest = self.latest_lifecycle(conversation).await?;
-        let Some(run) = latest.as_ref().and_then(Latest::open) else {
-            return Ok(());
-        };
-        if !self.stop_on_record(id, run).await? {
+        if self.open_run_stopped(id).await? != Some(true) {
             return Ok(());
         }
         self.services.events.end_run(id).await?;
@@ -96,6 +91,22 @@ impl SandboxManager {
             self.notify_queue(id, None).await;
         }
         Ok(())
+    }
+
+    /// Whether the person of the run left open had stopped it; `None` when no run is open.
+    ///
+    /// # Errors
+    /// Storage failure.
+    pub(in crate::manager) async fn open_run_stopped(
+        &self,
+        id: &ConversationId,
+    ) -> Result<Option<bool>, GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
+        let latest = self.latest_lifecycle(conversation).await?;
+        match latest.as_ref().and_then(Latest::open) {
+            Some(run) => Ok(Some(self.stop_on_record(id, run).await?)),
+            None => Ok(None),
+        }
     }
 
     /// Whether a person pressed Stop (or Send now) for `run`, whatever became of the press.

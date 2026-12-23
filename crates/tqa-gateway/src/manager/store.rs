@@ -30,6 +30,32 @@ impl SandboxManager {
         }).await
     }
 
+    /// The record is for the replacement now, and what its lost sandbox had been handed is settled as at any sandbox's end
+    /// (`settle`): its token is revoked and its removal confirmed, so nothing is left that could still take a message, and
+    /// one that never reached the journal is the replacement's first turn (GW-I-574). Each replacement gets it: how often a
+    /// task's sandbox may be lost is the limit there is (`losses`), so none counts as put back here.
+    pub(super) async fn starts_anew(&self, task: &ConversationId) -> Result<(), GatewayError> {
+        let id = crate::conversations::uuid(task)?;
+        let settled = self
+            .bounded(async {
+                let mut transaction = self.services.pool.begin().await?;
+                // As append takes it: what the sandbox journaled is stored, and nothing more comes.
+                sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id)
+                    .fetch_optional(&mut *transaction)
+                    .await?;
+                let ending = super::settle::Ending::GoesOn;
+                let settled = super::settle::settle(&mut transaction, id, ending, &[]).await?;
+                transaction.commit().await?;
+                Ok(settled)
+            })
+            .await?;
+        self.reset_record(id).await?;
+        if settled.changed {
+            self.notify_queue(task, None).await;
+        }
+        Ok(())
+    }
+
     /// Admits accepted work for a conversation. While its sandbox is retiring the work is accepted and queued:
     /// the row lock keeps the retiring worker from deleting the record before this transaction commits, and that
     /// worker schedules a new sandbox for queued work once retirement ends.

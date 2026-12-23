@@ -76,6 +76,11 @@ impl Turns {
             .is_some_and(|since| since.elapsed() >= bound)
     }
 
+    /// The sandbox is gone, and what it was handed is settled: no turn of its is waited for, nor its link.
+    pub(super) fn forget(&self) {
+        *self.lock() = TurnState::default();
+    }
+
     /// The next try waits a backoff that doubles up to 4 s.
     fn back_off(&self) {
         let mut state = self.lock();

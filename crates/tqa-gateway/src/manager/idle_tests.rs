@@ -215,3 +215,34 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     assert_eq!(busy.lifetime(cap), Lifetime::Within, "a replacement is new");
     Ok(())
 }
+
+// TEST: GW-I-588
+/// A sandbox without a link may stand for hours with nothing waiting or a run open, and a pass comes four times a second:
+/// the database is asked at two minutes, then every 5 s.
+#[tokio::test(start_paused = true)]
+async fn gw_i_588_whether_work_waits_is_asked_every_five_seconds() {
+    let (pass, wait, every) = (
+        Duration::from_millis(250),
+        Duration::from_mins(2),
+        Duration::from_secs(5),
+    );
+    let mut idle = fresh();
+    let mut asked = Vec::new();
+    for at in 0..(10 * 60 * 4) {
+        if idle.asks_if_work_waits(wait, every, false) {
+            asked.push(pass * at);
+        }
+        tokio::time::advance(pass).await;
+    }
+    assert_eq!(asked.first(), Some(&wait), "at once when the time is over");
+    assert_eq!(asked.len(), (10 - 2) * 60 / 5, "{asked:?}");
+    // Held by a person, never; at the hand-back at once.
+    for _ in 0..40 {
+        assert!(!idle.asks_if_work_waits(wait, every, true));
+        tokio::time::advance(pass).await;
+    }
+    assert!(idle.asks_if_work_waits(wait, every, false));
+    // A replacement's time starts anew, though its link goes before the first pass that looks.
+    idle.started_now();
+    assert!(!idle.asks_if_work_waits(wait, every, false));
+}

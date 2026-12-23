@@ -24,6 +24,16 @@ pub(super) enum Lifetime {
     RetireBusy,
 }
 
+/// A running sandbox without a link, by the manager clock.
+#[derive(Clone, Copy)]
+struct Unlinked {
+    since: std::time::Duration,
+    /// When a pass last found it so.
+    last: std::time::Duration,
+    /// When a pass last asked whether work waits.
+    asked: Option<std::time::Duration>,
+}
+
 pub(super) struct Idle {
     pub sequence: Seq,
     pub action: Option<time::OffsetDateTime>,
@@ -39,6 +49,8 @@ pub(super) struct Idle {
     pub losses: super::losses::Losses,
     /// When a pass first saw the sandbox run without an address on its network, until one sees it back.
     off_network: Option<std::time::Duration>,
+    /// How long the passes have found the running sandbox without a link.
+    unlinked: Option<Unlinked>,
     /// The sandbox's watchers that started and haven't ended (ADR-0042), each with its start's place in the journal:
     /// while one runs, the sandbox isn't idle.
     watching: std::collections::BTreeMap<String, Seq>,
@@ -67,6 +79,7 @@ impl Idle {
             cap: None,
             losses: super::losses::Losses::default(),
             off_network: None,
+            unlinked: None,
             watching: std::collections::BTreeMap::new(),
             held: false,
             renewed: None,
@@ -89,6 +102,40 @@ impl Idle {
     /// The sandbox has its address (again).
     pub fn on_network(&mut self) {
         self.off_network = None;
+    }
+
+    /// The running sandbox has no link now. Whether this pass asks if work waits for it: once passes at most `every` apart
+    /// have found it so for `wait`, and no person holds the screen; the first such pass does, then one in `every`.
+    pub fn asks_if_work_waits(
+        &mut self,
+        wait: std::time::Duration,
+        every: std::time::Duration,
+        held: bool,
+    ) -> bool {
+        let now = self.now();
+        let (since, mut asked) = match self.unlinked {
+            Some(Unlinked { since, last, asked }) if now.saturating_sub(last) <= every => {
+                (since, asked)
+            }
+            _ => (now, None),
+        };
+        let asks = !held
+            && now.saturating_sub(since) >= wait
+            && asked.is_none_or(|asked| now.saturating_sub(asked) >= every);
+        if asks {
+            asked = Some(now);
+        }
+        self.unlinked = Some(Unlinked {
+            since,
+            last: now,
+            asked,
+        });
+        asks
+    }
+
+    /// The sandbox's runtime is linked.
+    pub fn linked(&mut self) {
+        self.unlinked = None;
     }
 
     /// The manager clock's current reading.
@@ -195,6 +242,8 @@ impl Idle {
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.
     pub fn started_now(&mut self) {
         self.started = self.clock.now();
+        // The lost one's link says nothing about the new one's.
+        self.linked();
         self.before = std::time::Duration::ZERO;
         self.cap = None;
         self.watching.clear();
