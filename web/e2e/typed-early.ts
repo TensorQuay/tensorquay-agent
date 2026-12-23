@@ -94,3 +94,40 @@ export async function messageTypedEarly(
   await expect(page).toHaveURL(/\/c\//);
   await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
 }
+
+/** A kept message comes back in front of what was typed before the page was live; Send sends both. */
+export async function keptAndTypedEarly(
+  page: Page,
+  engine: "chromium" | "webkit",
+) {
+  expect(page.context().browser()?.browserType().name()).toBe(engine);
+  const kept = "Order 12 oak chairs.\nDeliver before Friday.";
+  const both = `${kept}\n\nWri`;
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/");
+  const box = page.getByLabel("Message", { exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await box.fill(kept);
+  await expect(send).toBeEnabled();
+  // What keeps the text loads as the person begins to write; the page then goes with the message in it.
+  await page.waitForLoadState("networkidle");
+  const release = await holdScripts(page);
+  await page.reload({ waitUntil: "commit" });
+  await expect(box, "the box looks empty until the page is live").toHaveValue(
+    "",
+  );
+  await box.pressSequentially("Wri");
+  await expect(send, "typed before the page is live").toBeDisabled();
+
+  release();
+  await expect(box).toHaveValue(both);
+  await capture(page, `typed-early-kept-${engine}`);
+
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/messages"),
+  );
+  await send.click();
+  expect((await sent).postDataJSON()).toMatchObject({ text: both });
+}

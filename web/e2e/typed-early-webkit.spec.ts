@@ -1,7 +1,11 @@
 // TEST: WEB-E2E-229
 // In WebKit; typed-early.spec.ts runs the same cases in Chromium. The steps are in typed-early.ts.
 import { test } from "./test";
-import { messageTypedEarly, typedEarly } from "./typed-early";
+import {
+  keptAndTypedEarly,
+  messageTypedEarly,
+  typedEarly,
+} from "./typed-early";
 
 test.use({ browserName: "webkit" });
 
@@ -16,4 +20,10 @@ test("WEB-E2E-229 a message typed on New task before the page was live stays and
   page,
 }) => {
   await messageTypedEarly(page, "webkit");
+});
+
+test("WEB-E2E-229 a kept message and one typed on New task before the page was live both stay, in webkit", async ({
+  page,
+}) => {
+  await keptAndTypedEarly(page, "webkit");
 });
