@@ -243,6 +243,8 @@ async fn gw_i_588_whether_work_waits_is_asked_every_five_seconds() {
     }
     assert!(idle.asks_if_work_waits(wait, every, false));
     // A replacement's time starts anew, though its link goes before the first pass that looks.
+    // The next question is due.
+    tokio::time::advance(every).await;
     idle.started_now();
     assert!(!idle.asks_if_work_waits(wait, every, false));
 }
