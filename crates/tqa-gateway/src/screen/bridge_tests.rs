@@ -77,3 +77,21 @@ fn gw_u_150_a_bridge_whose_viewer_left_frees_its_count_and_a_paired_one_keeps_it
     );
     Ok(())
 }
+
+// TEST: GW-U-305
+/// The bridge reached the viewer's end in the very moment its wait was over: nobody will ever read it there.
+#[test]
+fn gw_u_305_a_bridge_handed_over_and_never_read_frees_its_count()
+-> Result<(), Box<dyn std::error::Error>> {
+    let conversation = task(3)?;
+    let mut granted = four_granted(&conversation)?;
+    let (grant, paired) = granted.pop().ok_or("a grant")?;
+    grant.hand_over(9);
+    assert!(full(&conversation)?, "still on its way, so still counted");
+    drop(paired);
+    assert!(
+        !full(&conversation)?,
+        "four such moments would refuse this task's screen until the gateway's next start"
+    );
+    Ok(())
+}
