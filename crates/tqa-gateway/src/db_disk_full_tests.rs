@@ -104,3 +104,29 @@ async fn gw_u_281_a_newer_database_and_an_unreachable_one_say_so() -> Result<(),
     );
     Ok(())
 }
+
+// TEST: GW-U-306
+/// The database ended a statement that took too long, or waited too long for a row: it runs, and answers late.
+#[tokio::test]
+async fn gw_u_306_a_database_that_answers_late_isnt_called_unreachable()
+-> Result<(), Box<dyn Error>> {
+    for code in ["55P03", "57014"] {
+        let late = answered(GatewayError::from(sqlx::Error::Database(Box::new(
+            Refused(code),
+        ))))
+        .await?;
+        assert_eq!(late["code"], "store_unavailable");
+        assert_eq!(late["reason"], "slow", "{code}");
+        assert!(!late.to_string().contains("f63-made-up"), "{late}");
+    }
+    // The pool has no connection left meanwhile: the same trouble.
+    let waited = answered(GatewayError::from(sqlx::Error::PoolTimedOut)).await?;
+    assert_eq!(waited["reason"], "slow");
+    // Then its connection breaks: now it can't be reached.
+    let gone = sqlx::Error::Io(std::io::ErrorKind::ConnectionRefused.into());
+    assert_eq!(
+        answered(GatewayError::from(gone)).await?["reason"],
+        "unreachable"
+    );
+    Ok(())
+}
