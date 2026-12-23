@@ -778,6 +778,22 @@ async function handle(request, response) {
       });
     return;
   }
+  // A sandbox lost while the server was away: no watcher's notice, only the watcher's own message (WEB-E2E-240).
+  if (suffix === "/_fixture/watcher-lost" && method === "POST") {
+    conversation.watchers = [];
+    const event = {
+      type: "message.user",
+      text: "Ended: its sandbox is gone.",
+      attachments: [],
+      origin: { kind: "watcher", watcher: "w1" },
+    };
+    emit(conversation, {
+      ...frame(conversation.history.length + 1, event),
+      run_id: null,
+    });
+    response.writeHead(204).end();
+    return;
+  }
   // ADR-0037: the task's stored key uses, newest first, a page at a time.
   if (suffix === "/key-uses" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);
