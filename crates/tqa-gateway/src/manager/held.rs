@@ -2,6 +2,7 @@
 //! and go out as one turn when it ends; a run that fails or is stopped drops them. A turn the runtime refuses as busy
 //! (it journals a run's end just before its run task has finished, or a message arrives before the run it started is
 //! journaled) is put back and waits for the run's end and a short backoff, never retried in a tight loop.
+mod linked;
 use super::{SandboxManager, Slot};
 use crate::{GatewayError, actions::held};
 use std::{
@@ -54,6 +55,8 @@ struct TurnState {
     ready_since: Option<Instant>,
     /// Since when it hasn't been, as the passes found it.
     away_since: Option<Instant>,
+    /// It was logged that something waits for it; said once for each time it is away.
+    away_said: bool,
     /// When unconfirmed messages were last looked for.
     checked: Option<Instant>,
     /// A hand-over's outcome whose write failed (a full disk, GW-I-550): its rows and their state, written first on the
@@ -242,6 +245,7 @@ impl SandboxManager {
             let Some(queued) = queued else {
                 return Ok(delivered);
             };
+            self.linked(id, slot).await?;
             let hand = if queued.route == messages {
                 self.withhold_wake(
                     id,
@@ -888,6 +892,7 @@ impl SandboxManager {
                 return Ok(());
             }
             state.away_since = None;
+            state.away_said = false;
             let since = *state.ready_since.get_or_insert(now);
             let recent = state
                 .checked

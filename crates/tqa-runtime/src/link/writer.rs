@@ -1,5 +1,5 @@
 //! Ordered durable replay and ephemeral control frames share exactly one socket owner.
-use super::{Link, Socket};
+use super::{Link, Socket, probing::Probing};
 use crate::{RuntimeError, history::sequence};
 use futures::{SinkExt as _, stream::SplitSink};
 use tokio_tungstenite::tungstenite::Message;
@@ -81,6 +81,17 @@ impl Link {
             return Err(RuntimeError::Frame);
         }
         self.write_message(write, Message::Text(text.into())).await
+    }
+    /// Asks the gateway whether it is still there; `probing` waits for its pong.
+    pub(super) async fn ping(
+        &mut self,
+        write: &mut Writer,
+        probing: &mut Probing<'_>,
+    ) -> Result<(), RuntimeError> {
+        self.write_message(write, Message::Ping(Vec::new().into()))
+            .await?;
+        probing.sent();
+        Ok(())
     }
     pub(super) async fn write_message(
         &mut self,
