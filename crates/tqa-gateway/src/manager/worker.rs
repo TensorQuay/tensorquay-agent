@@ -189,10 +189,12 @@ impl SandboxManager {
         self.take_age(id, slot, idle).await?;
         // Past the lifetime too, so a message sent but never taken can't keep the sandbox from its retirement.
         self.take_back_held(id, slot).await?;
-        // A sandbox past its lifetime takes no new work: queued actions wait for its replacement.
-        if !idle.past_lifetime() {
-            // Boxed: holding and joining make this future large (clippy::large_futures).
-            Box::pin(self.deliver_held(id, slot)).await?;
+        // A sandbox past its lifetime takes no new work: queued actions wait for its replacement. Boxed: holding and joining
+        // make this future large (clippy::large_futures).
+        if !idle.past_lifetime() && Box::pin(self.deliver_held(id, slot)).await? {
+            // Its runtime may never hear of the delete, so the sandbox isn't left to end itself (GW-I-577).
+            self.retire(id, slot, super::Teardown::TaskDeleted).await?;
+            return Ok(true);
         }
         let activity = self.observe_activity(id, idle).await?;
         // Asked each pass, so a stop that got lost heals itself (GW-I-461).
