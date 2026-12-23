@@ -52,6 +52,7 @@ export function WatchersBar({
       {stop !== "stopping" && (
         <Button
           variant="ghost"
+          className={out ? "reload-own" : ""}
           onClick={() => {
             if (out) {
               window.location.reload();

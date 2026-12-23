@@ -902,6 +902,60 @@ textarea.form-control {
     white-space: normal;
   }
 }
+/* The lasting notice that nothing gets through (WEB-U-750): a band in the page's flow, under a task's header or as a row of
+   its own above the main area. */
+.lost-band {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-6);
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-block: var(--border-width) solid var(--line);
+}
+.lost-band[hidden] {
+  display: none;
+}
+.lost-band > svg {
+  flex-shrink: 0;
+}
+.lost-band-message {
+  flex: 1;
+  min-width: 0;
+}
+/* In a task, as wide as the header and its hairline. */
+.conversation-page > .lost-band {
+  padding-inline: 0;
+  background: none;
+}
+.app-shell > .lost-band {
+  grid-area: 1 / -2 / 2 / -1;
+  border-top: 0;
+}
+.app-shell:has(> .lost-band) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell:has(> .lost-band) > .app-sidebar {
+  grid-area: 1 / 1 / -1 / 2;
+}
+.app-shell:has(> .lost-band) > main {
+  grid-area: 2 / -2 / 3 / -1;
+}
+/* What failed is said where it failed; the one Reload is the band's. A dialog lies over the band and keeps its own. */
+.app-shell:has(.lost-band:not([hidden])) .reload-own:not(dialog *) {
+  display: none;
+}
+@media (max-width: 767px) {
+  .lost-band {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-inline: var(--space-4);
+  }
+  .lost-band-message {
+    flex-basis: 12rem;
+  }
+}
 .toast-preview {
   position: static;
   max-width: 100%;
