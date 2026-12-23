@@ -206,6 +206,61 @@ async fn tk_u_028_a_cut_path_fails_requests_cuts_streams_silences_the_link_and_c
     Ok(())
 }
 
+// TEST: TK-U-060 (the fake's own ping, and a link that goes silent for good)
+#[tokio::test]
+async fn tk_u_060_the_fake_pings_when_asked_and_a_silent_link_stays_open_beside_its_successor()
+-> TestResult {
+    use std::time::Duration;
+    let gateway = FakeGateway::start(FakeGatewayOptions {
+        token: "test-runtime-credential".into(),
+        session: session()?,
+        history: vec![],
+        scripts: vec![],
+        sleeper: Arc::new(FakeSleeper::new(FakeClock::new())),
+    })
+    .await?;
+    gateway.set_bound(true);
+    let dial = || -> Result<_, Box<dyn std::error::Error>> {
+        let mut request = gateway.link_url().into_client_request()?;
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer test-runtime-credential".parse()?);
+        Ok(request)
+    };
+    let nothing = Duration::from_millis(300);
+    let (mut link, _) = tokio_tungstenite::connect_async(dial()?).await?;
+    link.next().await.ok_or("closed")??;
+    gateway.ping().await?;
+    let asked = link.next().await.ok_or("closed")??;
+    assert!(matches!(asked, Message::Ping(_)), "{asked:?}");
+    link.send(Message::Ping(b"mine".to_vec().into())).await?;
+    let answered = link.next().await.ok_or("closed")??;
+    assert!(matches!(answered, Message::Pong(_)), "{answered:?}");
+    assert_eq!(gateway.pings(), 1);
+
+    gateway.go_silent();
+    link.send(Message::Ping(b"again".to_vec().into())).await?;
+    // Nothing more comes, no close either (a second pong to the first ping may still be on its way).
+    while let Ok(next) = tokio::time::timeout(nothing, link.next()).await {
+        let next = next.ok_or("closed")??;
+        assert!(matches!(next, Message::Pong(_)), "{next:?}");
+    }
+    assert_eq!(gateway.pings(), 1, "a silent link isn't read");
+    // A redial registers and works; the silent one still says nothing.
+    let (mut again, _) = tokio_tungstenite::connect_async(dial()?).await?;
+    again.next().await.ok_or("closed")??;
+    gateway.wait_for_registrations(2).await?;
+    gateway.ping().await?;
+    assert!(matches!(
+        again.next().await.ok_or("closed")??,
+        Message::Ping(_)
+    ));
+    assert!(tokio::time::timeout(nothing, link.next()).await.is_err());
+    again.close(None).await?;
+    gateway.shutdown().await?;
+    Ok(())
+}
+
 // TEST: RT-I-033 (the fake's store stall: a malformed frame still ends the link)
 #[tokio::test]
 async fn rt_i_033_a_malformed_frame_ends_the_link_while_the_store_is_stalled() -> TestResult {
@@ -234,6 +289,41 @@ async fn rt_i_033_a_malformed_frame_ends_the_link_while_the_store_is_stalled() -
     assert!(result.is_none_or(|value| value.is_err() || matches!(value, Ok(Message::Close(_)))));
     gateway.set_store_stalled(false);
     assert!(gateway.frames().is_empty(), "nothing was held to record");
+    gateway.shutdown().await?;
+    Ok(())
+}
+
+// TEST: TK-U-063 (a link whose pings get no pong while frames still come)
+#[tokio::test]
+async fn tk_u_063_a_deaf_link_gives_no_pong_and_still_gets_frames() -> TestResult {
+    let gateway = FakeGateway::start(FakeGatewayOptions {
+        token: "test-runtime-credential".into(),
+        session: session()?,
+        history: vec![],
+        scripts: vec![],
+        sleeper: Arc::new(FakeSleeper::new(FakeClock::new())),
+    })
+    .await?;
+    gateway.set_bound(true);
+    let mut request = gateway.link_url().into_client_request()?;
+    request
+        .headers_mut()
+        .insert("authorization", "Bearer test-runtime-credential".parse()?);
+    let (mut link, _) = tokio_tungstenite::connect_async(request).await?;
+    link.next().await.ok_or("closed")??;
+    gateway.go_deaf();
+    link.send(Message::Ping(b"mine".to_vec().into())).await?;
+    // Long enough for a pong to come, if one did.
+    let nothing = tokio::time::timeout(std::time::Duration::from_millis(300), link.next()).await;
+    assert!(nothing.is_err(), "{nothing:?}");
+    assert_eq!(gateway.pings(), 0, "a deaf link isn't read");
+    gateway
+        .send(tqa_types::ClientFrame::RunCancel {
+            run_id: "any-run".parse()?,
+        })
+        .await?;
+    let next = link.next().await.ok_or("closed")??;
+    assert!(matches!(next, Message::Text(_)), "{next:?}");
     gateway.shutdown().await?;
     Ok(())
 }

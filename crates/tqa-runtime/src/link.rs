@@ -35,6 +35,8 @@ pub(crate) type LinkProbe = oneshot::Sender<bool>;
 /// The name of a probe's wait for its pong, so a test's fake clock can tell it from the `io_timeout` bounds of real
 /// I/O, which last as long (RT-I-033).
 pub const PROBE_WAIT: &str = "link.probe";
+/// The name of the wait for anything at all from the gateway (RT-I-095).
+pub const SILENCE_WAIT: &str = "link.silence";
 pub(crate) struct Control {
     pub frame: ServerFrame,
     pub sent: Option<oneshot::Sender<Result<(), RuntimeError>>>,

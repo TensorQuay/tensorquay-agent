@@ -1,7 +1,7 @@
 //! Non-default test seams. This module and its call sites are absent from production builds.
 pub use crate::channels::GatewayChannels;
 pub use crate::decision_relay::{RelayDecisionEngine, RelayEngineConfig};
-pub use crate::link::{PROBE_WAIT, SETTLE_WAIT};
+pub use crate::link::{PROBE_WAIT, SETTLE_WAIT, SILENCE_WAIT};
 pub use crate::mcp::{
     CallOutput, ListedTool, McpCallError, McpFailure, StdioServer,
     gateway::{CallFailure, GatewayServer, NOTICE_BOUND as MCP_NOTICE_BOUND},

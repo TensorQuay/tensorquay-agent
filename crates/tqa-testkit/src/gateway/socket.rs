@@ -11,6 +11,7 @@ use axum::{
 use futures::StreamExt as _;
 use std::sync::{Arc, PoisonError};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tqa_types::{ClientFrame, Seq, ServerFrame};
 
 pub(super) async fn upgrade(
@@ -38,28 +39,36 @@ pub(super) async fn upgrade(
         })
         .into_response()
 }
+/// The connection is the registered one now, its predecessor ends; answers its first frame.
+fn registered(
+    shared: &Shared,
+    send: mpsc::Sender<Message>,
+    [cancel, quiet, deaf]: [&CancellationToken; 3],
+) -> Option<String> {
+    let mut data = shared.data.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(previous) = data.connection.replace(cancel.clone()) {
+        previous.cancel();
+    }
+    data.actions = Some(send);
+    (data.quiet, data.deaf) = (quiet.clone(), deaf.clone());
+    data.registrations += 1;
+    let mut session = data.session.clone();
+    if let ClientFrame::SessionConfig {
+        last_stored_seq, ..
+    } = &mut session
+    {
+        *last_stored_seq = data.stored.last().and_then(seq).unwrap_or(Seq::ZERO);
+    }
+    data.first
+        .pop_front()
+        .or_else(|| serde_json::to_string(&session).ok())
+}
 async fn connection(shared: Arc<Shared>, mut socket: WebSocket) {
     let (send, mut actions) = mpsc::channel(64);
     let cancel = shared.cancel.child_token();
     let path = super::path::current(&shared);
-    let first = {
-        let mut data = shared.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(previous) = data.connection.replace(cancel.clone()) {
-            previous.cancel();
-        }
-        data.actions = Some(send);
-        data.registrations += 1;
-        let mut session = data.session.clone();
-        if let ClientFrame::SessionConfig {
-            last_stored_seq, ..
-        } = &mut session
-        {
-            *last_stored_seq = data.stored.last().and_then(seq).unwrap_or(Seq::ZERO);
-        }
-        data.first
-            .pop_front()
-            .or_else(|| serde_json::to_string(&session).ok())
-    };
+    let (quiet, deaf) = (CancellationToken::new(), CancellationToken::new());
+    let first = registered(&shared, send, [&cancel, &quiet, &deaf]);
     shared.changed.notify_waiters();
     let Some(first) = first else {
         return;
@@ -67,19 +76,29 @@ async fn connection(shared: Arc<Shared>, mut socket: WebSocket) {
     if !write(&mut socket, Message::Text(first.into())).await {
         return;
     }
-    let mut silenced = false;
+    let (mut silenced, mut reads) = (false, true);
     loop {
         tokio::select! {biased;
             ()=cancel.cancelled()=>break,
+            ()=quiet.cancelled()=>{
+                // Kept open and unread; a later registration doesn't end it either.
+                shared.cancel.cancelled().await;
+                return;
+            }
             ()=path.cancelled()=>{silenced = true; break;}
             action=actions.recv()=>{
-                let Some(text)=action else {break;};
-                if !write(&mut socket,Message::Text(text.into())).await {break;}
+                let Some(message)=action else {break;};
+                if !write(&mut socket,message).await {break;}
             }
-            message=socket.next()=>match message {
+            ()=deaf.cancelled(), if reads=>reads = false,
+            message=socket.next(), if reads=>match message {
                 Some(Ok(Message::Text(text)))=>{if !receive(&shared,text.as_bytes()) {break;}},
                 Some(Ok(Message::Binary(bytes)))=>{if !receive(&shared,&bytes) {break;}},
-                Some(Ok(Message::Ping(bytes)))=>{if !write(&mut socket,Message::Pong(bytes)).await {break;}},
+                Some(Ok(Message::Ping(bytes)))=>{
+                    shared.data.lock().unwrap_or_else(PoisonError::into_inner).pings += 1;
+                    shared.changed.notify_waiters();
+                    if !write(&mut socket,Message::Pong(bytes)).await {break;}
+                }
                 Some(Ok(Message::Pong(_)))=>{},
                 Some(Ok(Message::Close(_)))=>{
                     shared.data.lock().unwrap_or_else(PoisonError::into_inner).closes += 1;

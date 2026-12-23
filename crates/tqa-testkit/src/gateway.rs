@@ -5,6 +5,7 @@ mod socket;
 use crate::{FakeModelServer, RecordedRequest, Script};
 use axum::{
     Router,
+    extract::ws::Message,
     middleware::from_fn_with_state,
     routing::{get, post},
 };
@@ -88,9 +89,14 @@ struct Data {
     first: VecDeque<String>,
     registrations: usize,
     closes: usize,
-    /// Serialized actions for the current socket, sent verbatim.
-    actions: Option<mpsc::Sender<String>>,
+    /// What goes to the current socket, sent verbatim: serialized actions, and pings.
+    actions: Option<mpsc::Sender<Message>>,
     connection: Option<CancellationToken>,
+    /// Cancelled when the current socket goes silent for good (`go_silent`).
+    quiet: CancellationToken,
+    deaf: CancellationToken,
+    /// The runtime's own pings read so far.
+    pings: usize,
     bytes: usize,
     persist: bool,
     /// The conversation's channel memberships, or `None` for a gateway without the channel routes (404).
@@ -171,6 +177,9 @@ impl FakeGateway {
                 closes: 0,
                 actions: None,
                 connection: None,
+                quiet: CancellationToken::new(),
+                deaf: CancellationToken::new(),
+                pings: 0,
                 bytes,
                 persist: true,
                 channels: None,
@@ -311,6 +320,36 @@ impl FakeGateway {
         }
         self.shared.changed.notify_waiters();
     }
+    /// The current registered socket goes silent for good, the way a connection does whose other end went without a word:
+    /// it is neither read nor written nor closed until the gateway stops, and nothing tells the runtime. The path stays
+    /// up, so requests work and a redial registers (TK-U-060).
+    pub fn go_silent(&self) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .quiet
+            .cancel();
+    }
+    /// The current registered socket is read no more: the runtime's pings get no pong, while frames still go to it
+    /// (TK-U-063).
+    pub fn go_deaf(&self) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .deaf
+            .cancel();
+    }
+    /// Returns the count of the runtime's own pings read, on all its sockets; a silent socket's aren't read.
+    #[must_use]
+    pub fn pings(&self) -> usize {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pings
+    }
     /// Holds or releases the gateway's store, the way a slow journal does on the real gateway (RT-I-033, GW-I-127):
     /// while it is held the link still reads the socket and answers pings, but the runtime's frames wait unrecorded,
     /// in order (neither `frames` nor `stored` shows them); releasing it records them in the order they came.
@@ -439,6 +478,17 @@ impl FakeGateway {
         if text.len() > tqa_types::MAX_FRAME_BYTES {
             return Err(io::Error::other("fake frame limit"));
         }
+        self.pass(Message::Text(text.into())).await
+    }
+    /// Pings the runtime over the current registered socket, as the real gateway does every 30 s; the fake sends none by
+    /// itself (TK-U-060).
+    ///
+    /// # Errors
+    /// Fails when disconnected, stopped or backpressured beyond the control deadline.
+    pub async fn ping(&self) -> io::Result<()> {
+        self.pass(Message::Ping(Vec::new().into())).await
+    }
+    async fn pass(&self, message: Message) -> io::Result<()> {
         let sender = self
             .shared
             .data
@@ -447,7 +497,7 @@ impl FakeGateway {
             .actions
             .clone()
             .ok_or_else(|| io::Error::other("no runtime link"))?;
-        tokio::time::timeout(deadline(), sender.send(text))
+        tokio::time::timeout(deadline(), sender.send(message))
             .await
             .map_err(io::Error::other)?
             .map_err(|_| io::Error::other("runtime link closed"))
