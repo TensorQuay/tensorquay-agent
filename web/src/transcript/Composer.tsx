@@ -542,7 +542,7 @@ export function Composer({
               labelHidden
               rows={lines}
               maxLength={maximumCharacters}
-              // Back in the browser would put a text here as it was left, also for the next person signed in (WEB-U-731);
+              // The browser puts no text back itself after Back or a reload, as far as it listens (shell/typed-early.ts);
               // what a person left comes back by itself, to them alone (unsent/boxes.ts).
               autoComplete="off"
               placeholder={
