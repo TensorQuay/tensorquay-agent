@@ -262,7 +262,7 @@ async fn compiles(session: &mut PgConnection) -> Result<bool, sqlx::Error> {
 }
 
 // TEST: GW-I-586
-/// Found by the 24 h soak of 24 Dec 2026: a costly statement made each connection load PostgreSQL's compiler and keep
+/// Found by the 24 h soak of 24 Dec 2026: a costly statement made each connection load the database's compiler and keep
 /// 21 MB for the rest of its life, and with 16 of them the database's container ran out of its 512 MB.
 #[sqlx::test(migrations = false)]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
