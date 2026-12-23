@@ -16,8 +16,13 @@ pub(super) fn recognise(body: &Value) -> Option<Answer> {
         return None;
     }
     let asked = super::first_user_text(body);
-    let words: Vec<&str> = asked.split_whitespace().take(WORDS).collect();
-    Some(Answer::Text(words.join(" ")))
+    let mut words = asked.split_whitespace();
+    let kept: Vec<&str> = words.by_ref().take(WORDS).collect();
+    let mut name = kept.join(" ");
+    if words.next().is_some() {
+        name = format!("{}…", name.trim_end_matches([',', '.', ':', ';']));
+    }
+    Some(Answer::Text(name))
 }
 
 /// The request's instruction: `instructions` or a system or developer item on the Responses wire, `system` on Messages,

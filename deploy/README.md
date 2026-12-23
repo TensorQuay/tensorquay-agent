@@ -804,7 +804,8 @@ and after a restart of the computer (when Docker itself starts with it); a stop 
 `down`, and also `docker stop` or `docker kill`) is for good, until the guide's `up`. Each keeps at most 50 MB of log.
 While the database is gone, a page that can't go on without it says so in the words of the gateway's answer, a `503
 store_unavailable` whose `"reason"` is `unreachable` (the gateway can't reach it), `disk_full` (it said its disk is full
-in the last 10 minutes) or `newer_database` (a newer release migrated it). A page says it after about 5 seconds, the
+in the last 10 minutes), `newer_database` (a newer release migrated it) or `slow` (it runs, but ended a statement in the
+last 10 seconds because it took too long). A page says it after about 5 seconds, the
 pool's wait (`io_timeout`); plain `/readyz` answers 503 within 1 second. The gateway's log has one warning when it
 began, at most one every 10 minutes after that, and one line when it works again; never the database's own text.
 

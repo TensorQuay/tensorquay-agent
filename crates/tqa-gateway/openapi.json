@@ -21876,9 +21876,10 @@
                 "enum": [
                   "unreachable",
                   "disk_full",
-                  "newer_database"
+                  "newer_database",
+                  "slow"
                 ],
-                "description": "Present on 503 `store_unavailable`: what kind of trouble it is, so a page that can't reach the database can say why, with no sign-in. `unreachable`: no connection to the database could be made or kept. `disk_full`: the database said in the last ten minutes that its disk is full. `newer_database`: a newer release has opened the database. Never the database's own text."
+                "description": "Present on 503 `store_unavailable`: what kind of trouble it is, so a page that can't reach the database can say why, with no sign-in. `unreachable`: no connection to the database could be made or kept. `disk_full`: the database said in the last ten minutes that its disk is full. `newer_database`: a newer release has opened the database. `slow`: the database runs, and ended a statement in the last ten seconds because it took or waited too long. Never the database's own text."
               },
               "supported": {
                 "type": "array",

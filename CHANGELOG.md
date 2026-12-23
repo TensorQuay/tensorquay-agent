@@ -59,7 +59,26 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **A long list of people leaves no empty window after it (WEB-E2E-235).**
 
-## 18.6.0 (24 December 2026)
+- **A Desktop's screen that froze comes back (SBX-U-030).** The program that sends the picture could hang without ending, and the
+  screen then stood still for good. Now it is noticed within about 40 seconds and started again; what runs on the Desktop
+  goes on. This needs the new Desktop environment image.
+
+- **A Desktop's screen no longer runs out of places (GW-U-305, RT-I-098).** A view that ended in an unlucky moment, or whose
+  network was cut while the picture moved, kept one of a task's four places. With all four gone the screen could not be
+  opened again, at worst until the server was restarted.
+
+- **A slow database is called slow (GW-U-306, WEB-U-672).** When the database was running but took too long to answer, the page
+  said that the server can't reach it. It now says that it takes too long, and to try again shortly.
+
+- **An agent team says the right thing about its helpers (GW-I-590, GW-I-591, WEB-U-735).** A helper that joined in a later round
+  was told that its earlier work stands. One that had never started was said to have stopped before it reported. And when
+  a helper failed, its page often said only "failed." Now each is said as it was, with the reason.
+
+- **The built-in demonstration claims no work it didn't do (TK-U-061, TK-U-062).** Without a model of your own, each message
+  after the demonstration's end was answered as if a file had been changed again. The answer now says that the
+  demonstration is over. A task named after the first words of a longer message ends in "…".
+
+## 18.6.0 (25 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
 administrator can give someone who forgot theirs a one-time link. A task's page says when each message and answer
@@ -169,12 +188,19 @@ restarts or the database's disk is full. Six database migrations, and no runtime
   loaded again. The page now asks again for each new sandbox. When the sandbox was lost while the server itself was
   away, load the page once more.
 
+- **The database no longer runs out of memory on a busy installation (GW-I-586).** Each of the server's 16 connections
+  could load PostgreSQL's query compiler and keep about 21 MB for it, until the database's container reached its limit
+  of 512 MB. On a computer without swap the database then dropped every connection and started again. It was so since
+  18.5.0. The server's connections no longer use the compiler, and the request that called for it, made each time a
+  sandbox connects, takes 16 ms instead of 310 ms on a large installation.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
   now counts as lost: it is removed, its task gets a new one with its files, and an open run goes on. A running
-  gateway gives it two minutes to come back, with everything that runs in it, before it does the same. An engine that
-  doesn't answer still ends the start, as before.
+  gateway gives it two minutes to come back, with everything that runs in it, before it does the same; one that is back
+  only after more than about a minute may need a restart of the server (Known issues). An engine that doesn't answer
+  still ends the start, as before.
 
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
   WEB-U-721, WEB-U-727).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
@@ -448,19 +474,19 @@ restarts or the database's disk is full. Six database migrations, and no runtime
 
 ### Known issues
 
-- **On microVMs, a task whose sandbox lost its network for more than about a minute can stay at "Starting…" after the
-  network is back.** The sandbox doesn't notice that its connection ended, and a message sent meanwhile waits. It was so
-  before this release. Restart the server, then send the message again: the task gets a new sandbox, and its files are
-  kept. Without a restart it goes on by itself, message included, when its sandbox reaches its lifetime limit (8 hours
-  by default). On Docker such a sandbox goes on.
+- **A task whose sandbox lost its network for more than about a minute can stay without an answer after the network is
+  back, on Docker and on microVMs.** The sandbox doesn't notice that its connection ended, and a message sent
+  meanwhile waits. It was so before this release. Restart the server, then send the message again: the task gets a new
+  sandbox, and its files are kept. Without a restart the message waits until the sandbox reaches its lifetime limit (8
+  hours by default).
 
 - **Our disk speed check of a task's folder missed its limits in some runs (PERF-012).** On our test computer, writing
   one large file in a Docker task reached 74 %, 74 % and 84 % of the computer's own speed in three runs (the limit is
   80 %); small writes in a microVM reached 73 %, 72 % and 71 % (the limit is 70 %), and 65 % and 26 % in two more
   runs that followed, or ran beside, other heavy work on the same disk. Nothing in this release touches a task's disk:
   Docker's settings for it are the same as in 18.5.2, and so are the microVM's programs, file for file. Measured
-  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in the next
-  fix release.
+  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in a
+  coming fix release.
 
 ### Upgrade notes
 

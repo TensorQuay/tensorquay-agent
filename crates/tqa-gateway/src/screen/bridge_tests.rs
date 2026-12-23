@@ -1,13 +1,13 @@
 //! GW-U-150: a granted bridge frees its count on every path that never pairs (ADR-0039 section 5).
-use super::Granted;
+use super::{Granted, Lent};
 use crate::screen::viewers::{Full, MAX_VIEWERS, Screen, Screens};
 use std::sync::LazyLock;
 use tqa_types::ConversationId;
 
-static GRANTED: LazyLock<Screens<u8>> = LazyLock::new(Screens::default);
+static GRANTED: LazyLock<Screens<Lent<u8>>> = LazyLock::new(Screens::default);
 
 /// A grant, and the viewer's end it would reach.
-type Grant = (Granted<u8>, tokio::sync::oneshot::Receiver<u8>);
+type Grant = (Granted<u8>, tokio::sync::oneshot::Receiver<Lent<u8>>);
 
 fn task(last: u8) -> Result<ConversationId, Box<dyn std::error::Error>> {
     Ok(format!("0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a{last:02x}").parse()?)
@@ -65,7 +65,7 @@ fn gw_u_150_a_bridge_whose_viewer_left_frees_its_count_and_a_paired_one_keeps_it
     // Paired: the socket reaches its viewer, and the bridge stays counted until the relay ends it.
     let (grant, mut paired) = granted.pop().ok_or("a grant")?;
     grant.hand_over(7);
-    assert_eq!(paired.try_recv()?, 7);
+    assert_eq!(paired.try_recv()?.accept(), Some(7));
     assert!(full(&conversation)?, "a paired bridge stays counted");
     // The viewer left in between: the socket has nobody to reach, and the count is freed.
     let (grant, paired) = granted.pop().ok_or("a grant")?;
@@ -74,6 +74,24 @@ fn gw_u_150_a_bridge_whose_viewer_left_frees_its_count_and_a_paired_one_keeps_it
     assert!(
         !full(&conversation)?,
         "the unpaired grant's count is free again"
+    );
+    Ok(())
+}
+
+// TEST: GW-U-305
+/// The bridge reached the viewer's end in the very moment its wait was over: nobody will ever read it there.
+#[test]
+fn gw_u_305_a_bridge_handed_over_and_never_read_frees_its_count()
+-> Result<(), Box<dyn std::error::Error>> {
+    let conversation = task(3)?;
+    let mut granted = four_granted(&conversation)?;
+    let (grant, paired) = granted.pop().ok_or("a grant")?;
+    grant.hand_over(9);
+    assert!(full(&conversation)?, "still on its way, so still counted");
+    drop(paired);
+    assert!(
+        !full(&conversation)?,
+        "four such moments would refuse this task's screen until the gateway's next start"
     );
     Ok(())
 }

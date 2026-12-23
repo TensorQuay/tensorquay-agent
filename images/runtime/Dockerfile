@@ -225,6 +225,7 @@ RUN apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::htt
 # xdotool is the computer tool's, off the sandbox user's PATH: screen input from the shell skips the tool's action cap,
 # settle check and step pictures (TOOL-U-064). dpkg-divert keeps it xdotool's file for dpkg and the SBOM.
 COPY --chmod=0755 images/runtime/desktop-init.sh /usr/local/bin/tqa-desktop-init
+COPY --chmod=0644 images/runtime/desktop-vnc-watch.py /usr/local/lib/tqa/desktop-vnc-watch.py
 # Every headed browser started by hand on the desktop uses the runtime's profile (ADR-0039 section 6).
 COPY --chmod=0644 images/runtime/chromium-desktop-profile.sh /etc/chromium.d/tqa-desktop-profile
 USER 1000:1000

@@ -902,3 +902,66 @@ async fn gw_i_338_a_rounds_end_note_counts_only_that_rounds_reports_members_and_
     })
     .await
 }
+
+/// The text of `task`'s turn in round 2, as it was handed over or waits, once its files are copied.
+async fn round_turn(f: &Fixture, task: &str) -> Result<String> {
+    let task = Uuid::parse_str(task)?;
+    let frame: Vec<u8> = tokio::time::timeout(support::liveness(), async {
+        loop {
+            let stored = sqlx::query_scalar(
+                "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'team-round:%:2'",
+            )
+            .bind(task)
+            .fetch_optional(&f.pool)
+            .await?;
+            if let Some(frame) = stored {
+                return Ok::<_, Box<dyn std::error::Error>>(frame);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "no turn in round 2")??;
+    let frame: Value = serde_json::from_slice(&frame)?;
+    Ok(frame["text"].as_str().ok_or("no text")?.to_owned())
+}
+
+// TEST: GW-I-590
+/// Found on 22 Dec 2026: a helper that was new in round 2 read "You are still fact-checker. Your earlier work stands."
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_590_only_a_helper_that_worked_before_is_told_that_its_work_stands(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, ENABLED, async |f| {
+        let t = team(f).await?;
+        let ran: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM events WHERE conversation_id = $1::uuid AND lifecycle = 'run.started'",
+        )
+        .bind(t.researcher.0.as_str())
+        .fetch_one(&f.pool)
+        .await?;
+        assert!(ran > 0, "the researcher worked in round 1");
+        between_rounds(f, &t).await?;
+        let mut said = Vec::new();
+        for (key, role) in [("r-5:c-1", "researcher"), ("r-5:c-2", "fact checker")] {
+            let body = json!({"role": role, "workspace": "own_copy", "brief": brief()});
+            let (status, body) = start_with(f, &t, key, body).await?;
+            assert_eq!(status, 201, "{body}");
+            let member = &body["member"];
+            let task = member["conversation"].as_str().ok_or("conversation")?;
+            said.push((member["name"].clone(), round_turn(f, task).await?));
+        }
+        let [(old, back), (new, first)] = said.as_slice() else {
+            return Err("two turns".into());
+        };
+        let old = old.as_str().ok_or("name")?;
+        assert!(back.contains(&format!("You are still {old}")), "{back}");
+        assert!(back.contains("Your earlier work stands."), "{back}");
+        let new = new.as_str().ok_or("name")?;
+        assert!(first.starts_with(&format!("You are {new}, a helper of")), "{first}");
+        assert!(!first.contains("still") && !first.contains("earlier work"), "{first}");
+        Ok(())
+    })
+    .await
+}

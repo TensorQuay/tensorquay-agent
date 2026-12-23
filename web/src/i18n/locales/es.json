@@ -70,6 +70,7 @@
     "store.unreachable": "El servidor no puede conectar con su base de datos. Un administrador puede comprobar que esté en marcha; la parte «When the database stops» de la guía de instalación explica cómo.",
     "store.diskFull": "La base de datos del servidor se ha quedado sin espacio en disco. Un administrador puede liberar espacio; después, la base de datos vuelve a arrancar sola en uno o dos minutos.",
     "store.newerDatabase": "La base de datos del servidor pertenece a una versión más reciente. Un administrador puede volver a iniciar esa versión o restaurar la copia de seguridad hecha antes de la actualización.",
+    "store.slow": "La base de datos del servidor tarda demasiado en responder. Inténtalo de nuevo dentro de un momento.",
     "error.retryAfter": "Inténtalo de nuevo en {seconds} s.",
     "controls.modelBlocked": "{reason, select, queued {Espera a que haya un hueco libre} creating {Espera a que se inicie el entorno} other {Detén la ejecución actual}} antes de cambiar el modelo.",
     "controls.choices": "Modelo y entorno",

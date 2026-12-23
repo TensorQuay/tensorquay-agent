@@ -70,6 +70,7 @@
     "store.unreachable": "Pelayan tidak dapat mencapai pangkalan datanya. Pentadbir boleh menyemak bahawa ia sedang berjalan; bahagian “When the database stops” dalam panduan pemasangan menerangkan caranya.",
     "store.diskFull": "Pangkalan data pelayan sudah kehabisan ruang cakera. Pentadbir boleh mengosongkan ruang; pangkalan data kemudian bermula semula dengan sendirinya dalam satu atau dua minit.",
     "store.newerDatabase": "Pangkalan data pelayan milik keluaran yang lebih baharu. Pentadbir boleh memulakan semula keluaran itu, atau memulihkan sandaran yang dibuat sebelum naik taraf.",
+    "store.slow": "Pangkalan data pelayan mengambil masa terlalu lama untuk menjawab. Cuba lagi sebentar lagi.",
     "error.retryAfter": "Cuba lagi dalam {seconds} s.",
     "controls.modelBlocked": "{reason, select, queued {Tunggu slot kosong} creating {Tunggu persekitaran bermula} other {Hentikan larian semasa}} sebelum menukar model.",
     "controls.choices": "Model dan persekitaran",

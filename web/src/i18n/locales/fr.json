@@ -70,6 +70,7 @@
     "store.unreachable": "Le serveur n’arrive pas à joindre sa base de données. Un administrateur peut vérifier qu’elle fonctionne\u202f; la partie «\u00a0When the database stops\u00a0» du guide d’installation explique comment.",
     "store.diskFull": "La base de données du serveur n’a plus d’espace disque. Un administrateur peut libérer de l’espace\u202f; la base de données redémarre ensuite d’elle-même en une ou deux minutes.",
     "store.newerDatabase": "La base de données du serveur appartient à une version plus récente. Un administrateur peut relancer cette version ou restaurer la sauvegarde faite avant la mise à jour.",
+    "store.slow": "La base de données du serveur met trop de temps à répondre. Réessayez dans un instant.",
     "error.retryAfter": "Réessayez dans {seconds} s.",
     "controls.modelBlocked": "{reason, select, queued {Attendez un emplacement libre} creating {Attendez le démarrage de l’environnement} other {Arrêtez l’exécution en cours}} avant de changer de modèle.",
     "controls.choices": "Modèle et environnement",

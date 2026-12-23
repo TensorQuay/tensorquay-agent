@@ -148,6 +148,16 @@ warmed() {
     done
 }
 
+# One that hangs never exits, so nothing would start it again: this ends it (SBX-U-030). After the warm-up, whose viewer
+# the server must have to itself. Not through `keep`, which drops what a part says: this one says why the picture went.
+(
+    warmed
+    while :; do
+        python3 -I /usr/local/lib/tqa/desktop-vnc-watch.py || true
+        sleep 15
+    done
+) &
+
 # The probe image runs RT-I-046's probe on this display instead of the runtime, once the warm-up is over (as before).
 if [ "${1:-}" = "--exec" ]; then
     shift
