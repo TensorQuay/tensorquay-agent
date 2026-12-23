@@ -32,7 +32,8 @@
 @container conversation-layout (max-width: 899px) {
   .files-panel {
     position: absolute;
-    top: var(--bar-offset, var(--bar-height));
+    /* Below the lasting notice too, while it shows (WEB-U-750). */
+    top: var(--band-end, var(--bar-offset, var(--bar-height)));
     /* Ends above the composer (use-task-layout). */
     bottom: var(--composer-offset, var(--space-4));
     left: 0;

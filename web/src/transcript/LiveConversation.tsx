@@ -42,6 +42,7 @@ import {
 } from "../screen/notices";
 import { ScreenToggle } from "../screen/ScreenToggle";
 import { useKeepSignIn } from "../screen/use-keep-sign-in";
+import { LostBand } from "../shell/LostBand";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { PanelBoundary } from "../ui/PanelBoundary";
@@ -558,6 +559,7 @@ export function LiveConversation({
           }
         />
         <div className="choices-row" ref={setChoicesRow} />
+        <LostBand under="header" />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
         {watchers.length > 0 && (
