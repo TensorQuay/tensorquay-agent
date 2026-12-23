@@ -110,6 +110,8 @@ describe("WEB-U-749 a Desktop's notices are off the task page's first load", () 
       // What only an open files panel shows: the runs for its Changes tab, and the Context tab's state.
       "src/files/run-choices.ts",
       "src/context/context-state.ts",
+      // Where a task's stored key uses go: most tasks have none.
+      "src/transcript/stored-key-uses.ts",
     ])
       expect(first.has(later), later).toBe(false);
     const { messages } = JSON.parse(
