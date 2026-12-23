@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { onReach, reachNow } from "../api/reach";
 import { REQUEST_TIMEOUT_MS } from "../api/transport";
 import { useOutOfReach, useReach } from "../api/use-reach";
@@ -27,7 +27,7 @@ export function Unreachable() {
   useEffect(() => {
     let stop: (() => void) | undefined;
     let left = false;
-    const stopReach = onReach(() => {
+    const ask = () => {
       if (reachNow() !== "answers" || stop) return;
       void import("../api/ask-again").then(
         ({ askAgain }) => {
@@ -35,10 +35,18 @@ export function Unreachable() {
         },
         () => undefined,
       );
+    };
+    const stopReach = onReach(ask);
+    // A server that is away behind its proxy answers all the same, so nothing returns: its 502 to 504 is the sign
+    // (WEB-U-743).
+    const stopCache = client.getQueryCache().subscribe(({ query }) => {
+      const error: unknown = query.state.error;
+      if (error instanceof ApiError && error.status >= 502) ask();
     });
     return () => {
       left = true;
       stopReach();
+      stopCache();
       stop?.();
     };
   }, [client]);
