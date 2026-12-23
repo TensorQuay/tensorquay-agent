@@ -381,9 +381,16 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
    files are removed, even if it finished later. To be sure, once no copy is going, stop the gateway and the web app for
    the backup with the first line of the first command under **To go back**.
-2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
-   `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
-   (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
+2. **Check out the release and get its images.** First the checkout:
+
+   ```sh
+   git fetch --tags && git checkout v<version> && git describe --tags
+   ```
+
+   Go on only when the last line names the new release. If the fetch failed, the checkout is still the earlier
+   release's, and the steps below would end well and change nothing. Then run `deploy/pull-images.sh <version>` (or
+   `deploy/build-images.sh`) with the options the installation was made with (`--workstation`, `--desktop`,
+   `--fake-model`), which prints the three `export` lines. An installation that
    `deploy/install.sh` made from 18.4.1 on has Workstation without the option (unless it was made with
    `--no-workstation`, or as a second installation without `--workstation`): give `--workstation`. Without them, the
    Workstation, the Desktop and the test model keep the earlier release's images, which lack what the new
@@ -485,7 +492,9 @@ release made it":
      rm -rf /install/storage/runtime-state-before-restore
    ```
 
-5. From the earlier release's checkout (`git checkout v<earlier version>`), start it with the upgrade's step 4 lines.
+5. From the earlier release's checkout (`git checkout v<earlier version>`), get its images again as in the upgrade's
+   step 2, with the same options: the Workstation, the Desktop and the test model are found by a name that still means
+   the newer release's images. The three `export` lines aren't needed here. Start it with the upgrade's step 4 lines.
    Then step 0's last line shows the images that run: both must be the earlier release's. If the `up` fails,
    `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway` says
    why; "a newer release made it" there means the database wasn't restored: go back to step 3.
