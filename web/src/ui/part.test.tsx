@@ -6,6 +6,7 @@ import { Suspense, useState, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, ApiError } from "../api/client";
+import { codeFileGone } from "../api/code-file";
 
 import { OpenedBoundary, PanelBoundary } from "./PanelBoundary";
 import { part } from "./part";
@@ -209,6 +210,32 @@ describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
     expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
     await again();
     expect(screen.getByText("Report")).toBeVisible();
+  });
+
+  // Browsers and bundlers put the file's address in brackets, in quotes or before a full stop.
+  it.each([
+    "Loading chunk 123 failed.\n(error: https://example.org/_next/static/chunks/123.js)",
+    "Failed to load chunk '/_next/static/chunks/123.js' from module 1",
+    'Importing "https://example.org/_next/static/chunks/123.js" failed',
+    "Failed to fetch /_next/static/chunks/123.js.",
+    "Failed to fetch /_next/static/chunks/123.js?dpl=7, twice",
+  ])(
+    "asks for the file itself, whatever stands around its name: %s",
+    async (message) => {
+      const asked = file(200);
+      expect(await codeFileGone(new Error(message))).toBe(false);
+      expect(asked.mock.calls.map(([url]) => url)).toEqual([
+        "/_next/static/chunks/123.js",
+      ]);
+    },
+  );
+
+  it("asks nothing for a message that names no file", async () => {
+    const asked = file(404);
+    expect(
+      await codeFileGone(new Error("Failed to load /_next/static/chunks/")),
+    ).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("offers it in the notice of what a press opened", async () => {
