@@ -407,7 +407,8 @@ export function Composer({
             editing === null &&
             message.author.id === held.me,
           editing,
-          untilHandBack: Boolean(held.untilHandBack),
+          untilHandBack:
+            held.untilHandBack === undefined ? false : held.untilHandBack,
           line: held.line ?? null,
           stop: offerStop
             ? { cancelling, onPress: () => void stopAndSend() }

@@ -33,9 +33,10 @@ import {
   actingOnDesktop,
   screenOffered,
 } from "../screen/on-desktop";
-import { NO_SCREEN } from "../screen/outputs";
+import { NO_SCREEN, UNREAD_SCREEN } from "../screen/outputs";
 import { ScreenToggle } from "../screen/ScreenToggle";
 import { useKeepSignIn } from "../screen/use-keep-sign-in";
+import { AskAgain } from "../ui/AskAgain";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { PanelBoundary } from "../ui/PanelBoundary";
@@ -268,7 +269,7 @@ export function LiveConversation({
   );
   // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6), from a lazily loaded layer:
   // no other task loads its code or its words (WEB-U-749).
-  const [screenOutputs, setScreenOutputs] = useState(NO_SCREEN);
+  const [screenOutputs, setScreenOutputs] = useState(UNREAD_SCREEN);
   const hasScreen =
     desktop ||
     conversation.screen_notices === true ||
@@ -553,7 +554,7 @@ export function LiveConversation({
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
         {hasScreen && (
-          <PanelBoundary>
+          <PanelBoundary fallback={(retry) => <AskAgain retry={retry} />}>
             <Suspense fallback={null}>
               <ScreenLayer
                 conversationId={conversation.id}

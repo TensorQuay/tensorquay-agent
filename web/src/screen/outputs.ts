@@ -4,18 +4,21 @@ import type { TimedLine } from "../teams/TeamOnPage";
 export type ScreenOutputs = {
   /** Its notices as quiet lines among the turns, in time order. */
   lines: readonly TimedLine[];
-  /** The person has it now: the gateway holds every message until the hand-back. */
-  takenOver: boolean;
+  /** Somebody has it now: the gateway holds every message until the hand-back. Null until the notices have been read. */
+  takenOver: boolean | null;
   /** Its browser may still hold a sign-in. */
   signInMayRemain: boolean;
   /** Handed back, and nothing has run since. */
   handedBack: boolean;
 };
 
-/** Before the layer has read anything, and on every task without a Desktop: a sign-in may remain, as it can't tell. */
+/** On a task without a Desktop. */
 export const NO_SCREEN: ScreenOutputs = {
   lines: [],
   takenOver: false,
   signInMayRemain: true,
   handedBack: false,
 };
+
+/** Before the layer has read anything, or while it can't load: it can't tell who has the desktop. */
+export const UNREAD_SCREEN: ScreenOutputs = { ...NO_SCREEN, takenOver: null };
