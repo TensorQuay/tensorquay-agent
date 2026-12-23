@@ -5,7 +5,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
-## 18.6.0 (24 December 2026)
+## 18.6.0 (25 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
 administrator can give someone who forgot theirs a one-time link. A task's page says when each message and answer
