@@ -903,14 +903,25 @@ async fn gw_i_338_a_rounds_end_note_counts_only_that_rounds_reports_members_and_
     .await
 }
 
-/// The text of `task`'s turn in round 2, as it was handed over or waits.
+/// The text of `task`'s turn in round 2, as it was handed over or waits, once its files are copied.
 async fn round_turn(f: &Fixture, task: &str) -> Result<String> {
-    let frame: Vec<u8> = sqlx::query_scalar(
-        "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'team-round:%:2'",
-    )
-    .bind(Uuid::parse_str(task)?)
-    .fetch_one(&f.pool)
-    .await?;
+    let task = Uuid::parse_str(task)?;
+    let frame: Vec<u8> = tokio::time::timeout(support::liveness(), async {
+        loop {
+            let stored = sqlx::query_scalar(
+                "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'team-round:%:2'",
+            )
+            .bind(task)
+            .fetch_optional(&f.pool)
+            .await?;
+            if let Some(frame) = stored {
+                return Ok::<_, Box<dyn std::error::Error>>(frame);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "no turn in round 2")??;
     let frame: Value = serde_json::from_slice(&frame)?;
     Ok(frame["text"].as_str().ok_or("no text")?.to_owned())
 }

@@ -309,7 +309,12 @@ async fn gw_i_311_a_helper_on_the_leads_files_has_nothing_to_attach(pool: PgPool
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_591_a_helper_that_never_started_is_said_not_to_have(pool: PgPool) -> TestResult {
-    support::run_configured(pool, None, CONFIG, async |f| {
+    // Room for two more helpers than the team has.
+    let config = format!(
+        "{}[sandbox]\nmax_live = 16\n[admission]\nslots = 16\nper_user = 16\n",
+        CONFIG.replace("enabled=true\n", "enabled=true\nmax_members=4\n")
+    );
+    support::run_configured(pool, None, &config, async |f| {
         let t = team(f).await?;
         let mut late = Vec::new();
         for (key, role, workspace) in [
