@@ -152,6 +152,28 @@ describe("WEB-U-645 messages waiting for the agent are one block, said once", ()
     ).toBeNull();
   });
 
+  it("WEB-U-749 says nothing of when they go while who holds the desktop isn't known, and keeps the sentence's room", () => {
+    const at = (untilHandBack: boolean | null) => (
+      <Composer
+        {...defaults}
+        run={idle}
+        held={holding({
+          held: [waiting("1", "I've signed in; carry on.")],
+          untilHandBack,
+        })}
+      />
+    );
+    const goes = () => block().querySelector(".waiting-goes");
+    const { rerender } = render(at(null));
+    expect(goes()).toHaveAttribute("aria-hidden", "true");
+    rerender(at(true));
+    expect(goes()).not.toHaveAttribute("aria-hidden");
+    expect(goes()).toHaveTextContent("when you hand back the desktop");
+    rerender(at(false));
+    expect(goes()).not.toHaveAttribute("aria-hidden");
+    expect(goes()).toHaveTextContent("when it finishes");
+  });
+
   it("keeps a team lead's own words for a held message (WEB-U-402)", () => {
     render(
       <Composer
