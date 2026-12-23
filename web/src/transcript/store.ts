@@ -48,6 +48,8 @@ type Dependencies = {
   onBack?: () => void;
   /** Wall-clock milliseconds for live-only limits; defaults to Date.now. */
   now?: () => number;
+  /** The reader's clock minus the server's, null while no answer gave it (WEB-U-732). */
+  serverOffset?: () => number | null;
   /** Runs `run` after `ms` (a timer); defaults to the browser's. */
   wait?: (run: () => void, ms: number) => number;
   stopWaiting?: (handle: number) => void;
@@ -112,6 +114,8 @@ export class TranscriptStore {
   private opening: Transcript | undefined;
   /** How many frames the current stream has brought: its first is a session frame, and the next of those closes its replay. */
   private frames = 0;
+  /** The stream was opened again, and what it missed hasn't all come: those frames are old, not live (WEB-U-732). */
+  private missed = false;
   /** What the stream said of the latest message as it opened, before the history that clears those words (WEB-U-611). */
   private said: Pick<Transcript, "banner" | "bannerEndsOnReconnect"> | null =
     null;
@@ -414,6 +418,7 @@ export class TranscriptStore {
     const source = this.dependencies.open(url);
     this.source = source;
     this.frames = 0;
+    this.missed = resume;
     this.said = null;
     const message = (event: Event) => {
       if (
@@ -447,6 +452,7 @@ export class TranscriptStore {
       this.release();
       // The browser opens the same source again, and that stream begins anew.
       this.frames = 0;
+      this.missed = true;
       this.said = null;
       this.update({ ...this.snapshot, connection: "reconnecting" });
       if (source.readyState !== 2) return;
@@ -534,6 +540,9 @@ export class TranscriptStore {
         previous,
         frame,
         (this.dependencies.now ?? Date.now)(),
+        this.replaying || this.reading || this.missed
+          ? (this.dependencies.serverOffset?.() ?? null)
+          : undefined,
       );
       this.frames += 1;
       // The gateway says why the latest message failed right after the stream's first frame, and the runs replayed
@@ -562,7 +571,10 @@ export class TranscriptStore {
       // A held replay ends with the task's current state, the stream's second session frame (WEB-U-580). An error frame
       // doesn't end it: the gateway says that the latest message failed before it replays the history, and an error
       // that ends the stream closes it, which does.
-      if (frame.type === "session.ready" && this.frames > 1) this.release();
+      if (frame.type === "session.ready" && this.frames > 1) {
+        this.missed = false;
+        this.release();
+      }
       if (transcript.run.status !== "running") this.stopCatchUp();
       if (!this.reading) {
         this.silences = 0;

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api } from "../api/client";
+import { serverClock } from "../api/server-clock";
 import { openEventStream } from "../api/stream";
 
 import { REPLAY_HOLD_MAX_MS, TranscriptStore } from "./store";
@@ -23,6 +24,7 @@ export function useTranscript(
         open: openEventStream,
         schedule: (callback) => requestAnimationFrame(callback),
         cancel: (handle) => cancelAnimationFrame(handle),
+        serverOffset: serverClock.offset,
         onClosed: () => {
           void query.invalidateQueries({ queryKey: ["session"] });
           void query.invalidateQueries({ queryKey: ["conversation", id] });

@@ -5,6 +5,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Fixed
+
+- **The time a task has worked goes on when its page is loaded again (WEB-U-732, WEB-U-734).** With a slow model, a page
+  loaded again in a quiet stretch counted from the reload ("Thinking… · 1 s" after minutes), until the next word came. It
+  now counts from the start, also after a dropped line. When your computer's clock is set right while a task is open, the
+  time follows after a few more words from the agent.
+
+- **A limit's range is said once (WEB-U-733).** After a value outside it, Settings › Limits said the allowed range in the
+  message and again in the line below. Now the message alone says it.
+
 ## 18.6.0 (24 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an

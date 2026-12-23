@@ -1,3 +1,4 @@
+import { withArrival } from "../api/server-clock";
 import type {
   BudgetKind,
   Event,
@@ -48,6 +49,7 @@ export function emptyTranscript(): Transcript {
     egress: {},
     fellBack: [],
     clockOffset: null,
+    clockArrivals: [],
   };
 }
 
@@ -174,20 +176,34 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
   }
 }
 
-/** Applies a live frame received at `nowMs`; blocked network attempts become one quiet line per destination per minute. */
+/**
+ * Applies a live frame received at `nowMs`; blocked network attempts become one quiet line per destination per minute.
+ * `server` is given only while history comes, not live frames: the reader's clock minus the server's, null when unknown.
+ */
 export function applyAt(
   state: Transcript,
   frame: ParsedFrame,
   nowMs: number,
+  server?: number | null,
 ): Transcript {
   const next = applyLive(state, frame, nowMs);
   // The soonest arrival is closest to the clocks' own difference; a replayed frame arrives late and says less.
   const stamp = frame.type === "event" ? Date.parse(frame.ts) : Number.NaN;
+  // The newest frame of a quiet run is as old as the silence, so while history comes the server's time counts as
+  // an arrival too (WEB-U-732). It isn't the runtime's own clock: the first live frame's difference takes its place.
+  // Once a live frame has come, history says nothing about the clocks.
+  if (server !== undefined) {
+    if (next.clockArrivals.length > 0) return next;
+    const soonest = Math.min(
+      Number.isFinite(stamp) ? nowMs - stamp : Infinity,
+      server ?? Infinity,
+      next.clockOffset ?? Infinity,
+    );
+    return soonest === Infinity ? next : { ...next, clockOffset: soonest };
+  }
   if (!Number.isFinite(stamp)) return next;
-  const offset = nowMs - stamp;
-  return next.clockOffset === null || offset < next.clockOffset
-    ? { ...next, clockOffset: offset }
-    : next;
+  const clockArrivals = withArrival(next.clockArrivals, nowMs - stamp);
+  return { ...next, clockArrivals, clockOffset: Math.min(...clockArrivals) };
 }
 
 function applyLive(

@@ -26,6 +26,14 @@ import {
   source,
 } from "./limit-copy";
 
+/** The problems that state the allowed range themselves: the line below the field doesn't say it again (WEB-U-733). */
+const RANGE_PROBLEMS: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "limits.number",
+  "limits.numberFrom",
+  "limits.wholeNumber",
+  "limits.wholeNumberFrom",
+]);
+
 type FormProps = {
   item: Limit;
   api: LimitsApi;
@@ -151,6 +159,7 @@ export function LimitForm(props: FormProps) {
   const form = useLimitSave(props);
   const ceiling = form.max !== Infinity;
   const range = { min: String(form.min), max: String(form.max) };
+  const rangeSaid = form.problem !== null && RANGE_PROBLEMS.has(form.problem);
   const applies = APPLIES[item.key];
   return (
     <Dialog
@@ -177,7 +186,7 @@ export function LimitForm(props: FormProps) {
             step={form.decimals ? "any" : 1}
             value={form.text}
             onChange={(event) => form.setText(event.target.value)}
-            aria-describedby="limit-range"
+            aria-describedby={rangeSaid ? undefined : "limit-range"}
             {...(form.problem ? { error: t(form.problem, range) } : {})}
           />
           {/* A unit change converts the number, and the range below follows it (WEB-U-041). */}
@@ -195,9 +204,11 @@ export function LimitForm(props: FormProps) {
             </Select>
           )}
         </div>
-        <p id="limit-range" className="type-small muted">
-          {t(ceiling ? "limits.rangeHint" : "limits.rangeHintFrom", range)}
-        </p>
+        {!rangeSaid && (
+          <p id="limit-range" className="type-small muted">
+            {t(ceiling ? "limits.rangeHint" : "limits.rangeHintFrom", range)}
+          </p>
+        )}
         {/* What its list row says of the value, whole here: the list keeps it to two lines (17.3). */}
         <LimitNotes item={item} />
         {props.note && (
