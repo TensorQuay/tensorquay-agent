@@ -355,6 +355,10 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
         ...state,
         banner: null,
         run: { ...state.run, status: "queued" },
+        // A watcher lost with its sandbox while the server was away ends without a notice: its own message is the only
+        // sign, so the list is read again for it (WEB-U-745).
+        watcherEvents:
+          state.watcherEvents + (event.origin?.kind === "watcher" ? 1 : 0),
         items: [
           ...state.items.slice(0, before),
           {
