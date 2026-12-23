@@ -4,6 +4,7 @@ import { test } from "./test";
 import {
   keptAndTypedEarly,
   messageTypedEarly,
+  nothingFromTheLastPerson,
   typedEarly,
 } from "./typed-early";
 
@@ -24,4 +25,10 @@ test("WEB-E2E-229 a kept message and one typed on New task before the page was l
   page,
 }) => {
   await keptAndTypedEarly(page, "chromium");
+});
+
+test("WEB-E2E-229 Back never shows a message to the next person signed in, in chromium", async ({
+  page,
+}) => {
+  await nothingFromTheLastPerson(page, "chromium");
 });

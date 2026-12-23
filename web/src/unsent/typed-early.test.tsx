@@ -193,6 +193,19 @@ describe("WEB-U-731 a kept message and text typed before the page is live", () =
     expect(stored()).toContain("にほんの椅子");
   });
 
+  it("on a page reached with Back, text the browser put in goes, and the person's own kept message is back", async () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { type: "back_forward" } as unknown as PerformanceEntry,
+    ]);
+    live("Somebody else's words");
+    await settled();
+    expect(box()).toHaveValue("");
+    act(() => root?.unmount());
+    keep();
+    live("Somebody else's words");
+    await waitFor(() => expect(box()).toHaveValue(KEPT));
+  });
+
   // Back in the browser fills a form as it was left, also for the next person who signed in on this computer.
   it("the browser is told not to put a text back itself", () => {
     expect(renderToString(<Page />)).toMatch(

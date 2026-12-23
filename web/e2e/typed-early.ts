@@ -131,3 +131,36 @@ export async function keptAndTypedEarly(
   await send.click();
   expect((await sent).postDataJSON()).toMatchObject({ text: both });
 }
+
+/** Back fills a form as it was left, in some browsers whatever the page asks: never for the next person signed in. */
+export async function nothingFromTheLastPerson(
+  page: Page,
+  engine: "chromium" | "webkit",
+) {
+  expect(page.context().browser()?.browserType().name()).toBe(engine);
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/");
+  const box = page.getByLabel("Message", { exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await box.fill("Offer Ana the job.");
+  await expect(send).toBeEnabled();
+  await page.waitForLoadState("networkidle");
+  // The session runs out, and somebody else signs in on this computer.
+  await page.goto("/login");
+  await page.context().clearCookies();
+  const response = await page.request.post("/api/v1/auth/login", {
+    data: {
+      email: "colleague@example.invalid",
+      password: "synthetic-browser-password",
+    },
+  });
+  expect(response.status()).toBe(200);
+
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+  await expect(box).toBeEnabled();
+  await page.waitForLoadState("networkidle");
+  await expect(box).toHaveValue("");
+  await expect(send).toBeDisabled();
+}
