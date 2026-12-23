@@ -20,6 +20,7 @@ import { usePaste } from "../files/use-paste";
 import { useT } from "../i18n/I18nProvider";
 import type { QueuedMessage } from "../protocol/generated/api";
 import type { SandboxState } from "../protocol/generated/protocol";
+import { useTypedEarly } from "../shell/typed-early";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
@@ -208,6 +209,8 @@ export function Composer({
   // One row at rest; two lines while New task's placeholder carries the keyboard hint, so it shows whole (§7 Composer).
   const lines = keyHint && hint ? 2 : 1;
   const input = useComposerSize(draft, initial, lines);
+  // A message typed before the page was live; text the box already has (put back from before) is the state's own.
+  useTypedEarly(() => [[draft ? null : input.current, setDraft]]);
   const submitting = useRef(false);
   const helpId = useId();
   const noticeId = useId();
