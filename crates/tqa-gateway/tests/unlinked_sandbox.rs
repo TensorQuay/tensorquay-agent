@@ -224,3 +224,29 @@ async fn gw_i_576_a_message_written_into_a_silent_link_goes_out_again_after_the_
     })
     .await
 }
+
+// TEST: GW-I-576
+/// An ordinary redial takes seconds and is no news, however many passes find the link away meanwhile. Here the log would
+/// speak after 10 s, and the runtime is back after 2.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_576_a_redial_within_the_bound_is_not_logged(pool: PgPool) -> TestResult {
+    let logs = capture_logs()?;
+    let config = "[limits]\nio_timeout=10\n";
+    support::run_configured(pool, None, config, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let task = f.conversation(owner.id).await?;
+        let runtime = f.runtime(&task).await?;
+        f.clock.observed().await?;
+        drop(runtime);
+        f.until_unlinked(&task.id).await?;
+        says(f, &cookie, &task.id, "Are you there?").await?;
+        tokio::time::sleep(SHORT_IO * 2).await;
+        let mut runtime = f.runtime_for(&task.id).await?;
+        let (message, _) = turn(&mut runtime).await?;
+        assert_eq!(text(&message), "Are you there?");
+        assert_eq!(said(&logs, &task.id, WAITS)?, 0);
+        Ok(())
+    })
+    .await
+}
