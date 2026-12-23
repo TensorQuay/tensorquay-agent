@@ -2,6 +2,7 @@
 //! and go out as one turn when it ends; a run that fails or is stopped drops them. A turn the runtime refuses as busy
 //! (it journals a run's end just before its run task has finished, or a message arrives before the run it started is
 //! journaled) is put back and waits for the run's end and a short backoff, never retried in a tight loop.
+mod stops;
 use super::{SandboxManager, Slot};
 use crate::{GatewayError, actions::held};
 use std::{
@@ -54,6 +55,8 @@ struct TurnState {
     ready_since: Option<Instant>,
     /// Since when it hasn't been, as the passes found it.
     away_since: Option<Instant>,
+    /// The link the last pass found, by its registration: whatever was written into an earlier one may not have been read.
+    link: Option<uuid::Uuid>,
     /// When unconfirmed messages were last looked for.
     checked: Option<Instant>,
     /// A hand-over's outcome whose write failed (a full disk, GW-I-550): its rows and their state, written first on the
@@ -153,6 +156,15 @@ struct Latest {
     kind: String,
     at: time::OffsetDateTime,
     run: Option<String>,
+}
+
+impl Latest {
+    /// The run it leaves open.
+    fn open(&self) -> Option<&str> {
+        matches!(self.kind.as_str(), "run.started" | "run.resumed")
+            .then_some(self.run.as_deref())
+            .flatten()
+    }
 }
 
 impl SandboxManager {
@@ -875,16 +887,19 @@ impl SandboxManager {
     /// before the runtime started a run on them, or the runtime's busy refusal went with a dead link, so the turn in
     /// flight (kept in memory) is gone. A runtime that did take them starts a run within seconds, and a link that was
     /// down replays that `run.started` from the runtime's log first; so this waits until the link has been ready, and
-    /// the messages sent, for three `io_timeout`s, with no run in progress. Looked for at most once per that bound.
+    /// the messages sent, for three `io_timeout`s, with no run in progress. Looked for at most once per that bound. While a
+    /// run goes, a Stop of it goes out again instead: on a link the last pass didn't know at once, else after that bound.
     async fn reclaim(&self, id: &ConversationId, slot: &Slot) -> Result<(), GatewayError> {
         let bound = self.config.io_timeout() * 3;
         let now = Instant::now();
         let ready = self.services.links.is_ready(id).await;
-        {
+        let link = self.services.links.link(id).ok().map(|(link, _)| link);
+        let (new, due) = {
             let mut state = slot.turns.lock();
             if !ready {
                 state.ready_since = None;
                 state.away_since.get_or_insert(now);
+                state.link = None;
                 return Ok(());
             }
             state.away_since = None;
@@ -892,10 +907,15 @@ impl SandboxManager {
             let recent = state
                 .checked
                 .is_some_and(|at| now.saturating_duration_since(at) < bound);
-            if now.saturating_duration_since(since) < bound || recent {
-                return Ok(());
+            let due = now.saturating_duration_since(since) >= bound && !recent;
+            if due {
+                state.checked = Some(now);
             }
-            state.checked = Some(now);
+            let new = std::mem::replace(&mut state.link, link) != link;
+            (new, due)
+        };
+        if !new && !due {
+            return Ok(());
         }
         let conversation = crate::conversations::uuid(id)?;
         let latest = self.latest_lifecycle(conversation).await?;
@@ -903,6 +923,13 @@ impl SandboxManager {
             .as_ref()
             .is_some_and(|latest| matches!(latest.kind.as_str(), "run.started" | "run.resumed"))
         {
+            let Some(run) = latest.as_ref().and_then(Latest::open) else {
+                return Ok(());
+            };
+            let ago = if new { Duration::ZERO } else { bound };
+            return self.stop_again(id, run, ago).await;
+        }
+        if !due {
             return Ok(());
         }
         let after = latest.map(|latest| latest.at);
@@ -913,36 +940,6 @@ impl SandboxManager {
         if !reclaimed.is_empty() {
             slot.turns.lock().turn = None;
             tracing::warn!(conversation_id = %id, count = reclaimed.len(), "messages sent but never taken go out again");
-            self.notify_queue(id, None).await;
-        }
-        Ok(())
-    }
-
-    /// A run that failed or was stopped drops the messages held behind it (stored before its end); later ones stay. A
-    /// run someone pressed Send now on drops none: they go out as the next turn.
-    async fn drop_after(
-        &self,
-        id: &ConversationId,
-        conversation: uuid::Uuid,
-        messages: &str,
-        latest: &Latest,
-    ) -> Result<(), GatewayError> {
-        let reason = match latest.kind.as_str() {
-            "run.failed" => "run_failed",
-            "run.cancelled" => "run_cancelled",
-            _ => return Ok(()),
-        };
-        // No run, no Send now: the empty route matches no row (a route is never empty).
-        let sent_now = latest
-            .run
-            .as_deref()
-            .map_or_else(String::new, |run| held::send_now_route(id, run));
-        let dropped = self.bounded(async {
-            Ok(sqlx::query_scalar!("UPDATE idempotency SET execution_status='failed',execution_error=$4,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND route=$2 AND held AND execution_status='queued' AND created_at<$3 AND NOT EXISTS (SELECT 1 FROM idempotency s WHERE s.conversation_id=$1 AND s.route=$5) RETURNING ordinal", conversation, messages, latest.at, reason, sent_now)
-                .fetch_all(&self.services.pool).await?)
-        }).await?;
-        if !dropped.is_empty() {
-            tracing::info!(conversation_id = %id, count = dropped.len(), reason, "held messages dropped with their run");
             self.notify_queue(id, None).await;
         }
         Ok(())

@@ -67,6 +67,8 @@ impl SandboxManager {
     ) -> Result<SandboxHandle, GatewayError> {
         // Whichever path asks for it, a restart's or a lost sandbox's too: none for a task that may not run (GW-I-461).
         self.refuse_unless_may_run(id).await?;
+        // Nor one that would go on with a run its person had stopped in the sandbox before it.
+        self.end_stopped_run(id).await?;
         tracing::info!(conversation_id = %id, reason = reason.as_str(), "sandbox create begun");
         let (reservation, token) = self.services.tokens.reserve(id).await?;
         let result = async {

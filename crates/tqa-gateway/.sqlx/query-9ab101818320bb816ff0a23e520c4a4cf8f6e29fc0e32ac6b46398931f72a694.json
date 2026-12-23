@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status='failed',execution_error=$4,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND route=$2 AND held AND execution_status='queued' AND COALESCE(ordinal<(SELECT MIN(p.ordinal) FROM idempotency p WHERE p.conversation_id=$1 AND p.route=$6),created_at<$3) AND NOT EXISTS (SELECT 1 FROM idempotency s WHERE s.conversation_id=$1 AND s.route=$5) RETURNING ordinal",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ordinal",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "ordinal"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ab101818320bb816ff0a23e520c4a4cf8f6e29fc0e32ac6b46398931f72a694"
+}
