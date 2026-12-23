@@ -23,6 +23,7 @@ const STORE: Readonly<Record<StoreReason, MessageKey>> = {
   unreachable: "store.unreachable",
   disk_full: "store.diskFull",
   newer_database: "store.newerDatabase",
+  slow: "store.slow",
 };
 
 /** Announces an actionable error once, in the reader's language, with the gateway's retry delay when supplied. */

@@ -23,7 +23,8 @@
               "enum": [
                 "unreachable",
                 "disk_full",
-                "newer_database"
+                "newer_database",
+                "slow"
               ]
             },
             "supported": {

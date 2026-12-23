@@ -34,6 +34,7 @@
     "store.unreachable": "The server can't reach its database. An administrator can check that it is running; the install guide's part “When the database stops” says how.",
     "store.diskFull": "The server's database has no disk space left. An administrator can free space; the database then starts again by itself within a minute or two.",
     "store.newerDatabase": "The server's database belongs to a newer release. An administrator can start that release again, or restore the backup made before the upgrade.",
+    "store.slow": "The server's database is taking too long to answer. Please try again shortly.",
     "error.retryAfter": "Try again in {seconds} s.",
     "controls.modelBlocked": "{reason, select, queued {Wait for a free slot} creating {Wait for the environment to start} other {Stop the current run}} before changing the model.",
     "controls.choices": "Model and environment",
