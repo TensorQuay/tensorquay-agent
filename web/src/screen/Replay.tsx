@@ -13,6 +13,7 @@ import { MenuButton } from "../ui/MenuButton";
 
 import { stepPicture, type ReplayStep } from "./replay-steps";
 import "./catalogue";
+import "../i18n/deferred-catalogue";
 
 /**
  * A run's desktop actions, replayed (ADR-0039 §5; WEB-U-247): the latest run first, with a picker for the others; one
