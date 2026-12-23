@@ -304,6 +304,47 @@ async fn gw_i_311_a_helper_on_the_leads_files_has_nothing_to_attach(pool: PgPool
     .await
 }
 
+// TEST: GW-I-591
+/// Found on 22 Dec 2026: of a helper that had never begun the page said that it "stopped before it reported".
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_591_a_helper_that_never_started_is_said_not_to_have(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, CONFIG, async |f| {
+        let t = team(f).await?;
+        let mut late = Vec::new();
+        for (key, role, workspace) in [
+            ("r-1:c-7", "checker", "own_copy"),
+            ("r-1:c-8", "editor", "my_files"),
+        ] {
+            let request = f
+                .client
+                .post(f.url("/runtime/teams/members"))
+                .bearer_auth(&t.lead.1)
+                .header("idempotency-key", key)
+                .header("x-tqa-run-id", "r-1")
+                .json(&json!({"role": role, "workspace": workspace,
+                    "brief": {"objective": "Check the totals.", "output": "A table.", "boundaries": "Read only."}}));
+            let (status, body) = support::send_retrying(request).await?;
+            assert_eq!(status, 201, "{body}");
+            let task = body["member"]["conversation"].as_str().ok_or("conversation")?;
+            late.push((role, task.parse()?));
+        }
+        let (status, answer) = done(f, &t.lead.1, "r-1:c-9", &json!({"summary": "Done."})).await?;
+        assert_eq!(status, 200, "{answer}");
+        until_ended(f, t.id).await?;
+        for (role, task) in &late {
+            let (_, body) = until_handed_back(f, t.id, task).await?;
+            assert_eq!(
+                body["text"],
+                format!("{role} hadn't started its work (the lead finished the team). It changed nothing."),
+            );
+            assert!(names(&body).is_empty());
+        }
+        Ok(())
+    })
+    .await
+}
+
 fn registry(server: &FakeModelServer) -> Result<tqa_llm::Registry> {
     Ok(tqa_llm::Registry::from_toml(&format!(
         "[[routes]]\nname='local'\nprotocol='openai_chat'\nbase_url='{}'\nmodel='pinned-model'\nauth={{kind='bearer'}}\nkey_ref='secrets/local'\nstream_usage=true",

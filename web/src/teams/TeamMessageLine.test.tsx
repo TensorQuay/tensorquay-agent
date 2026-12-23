@@ -206,3 +206,42 @@ describe("WEB-U-512 a helper's failed run on the lead's page", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 });
+
+// WEB-U-735 (found on 22 Dec 2026: "archivist failed." and no word of why): three failures come without a code, in the
+// gateway's own sentence only. The page says each in the reader's language.
+describe("WEB-U-735 a helper that failed without a run's code says why", () => {
+  const line = (text: string) =>
+    message("notice", { kind: "gateway" }, lead, text, {
+      notice: { kind: "member_failed", member: "archivist" },
+    });
+
+  it.each([
+    [
+      "Helper archivist couldn't start: the copy of the lead task's files couldn't be made.",
+      "archivist couldn't start: its copy of your files couldn't be made.",
+    ],
+    [
+      "Helper archivist couldn't start: its brief couldn't reach it within 10 minutes.",
+      "archivist couldn't start within 10 minutes.",
+    ],
+    [
+      "archivist failed: its sandbox stopped 5 times in a few minutes, so it was not restarted. A message to it starts it again.",
+      "archivist failed: its sandbox kept stopping.",
+    ],
+    ["archivist failed: something this page doesn't know.", "archivist failed."],
+  ])("words %j", (text, words) => {
+    expect(teamMessageWords(line(text), english)).toBe(words);
+  });
+
+  it("says it only while the helper hasn't started again", () => {
+    expect(
+      teamMessageWords(
+        line(
+          "Helper archivist couldn't start: the copy of the lead task's files couldn't be made.",
+        ),
+        english,
+        "failed",
+      ),
+    ).toMatch(/couldn't be made/);
+  });
+});
