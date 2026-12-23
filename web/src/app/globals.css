@@ -1267,7 +1267,10 @@ textarea.form-control {
 .nav-item svg {
   flex-shrink: 0;
 }
+/* What is placed inside it (hidden words, an empty refusal line) belongs to it and scrolls with it: placed against the page,
+   it made the page itself longer than the window (WEB-E2E-235). */
 .app-content {
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: auto;
