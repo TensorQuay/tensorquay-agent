@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,6 +58,21 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetch);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+/** What the page's reporter says once the browser has refused loads on `hosts` (GW-U-310). */
+async function refused(hosts: string[]) {
+  const frame = await screen.findByTitle<HTMLIFrameElement>(/^Preview of /);
+  await waitFor(() => expect(frame.getAttribute("src")).toContain("/site/"));
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "tqa-site-report", kind: "blocked", paths: hosts, more: 0 },
+        origin: "null",
+        source: frame.contentWindow,
+      }),
+    );
+  });
+}
 
 function show(path: string) {
   const client = new QueryClient({
@@ -139,12 +160,36 @@ describe("WEB-U-470 a web page is previewed with its folder's files", () => {
       weather,
     );
     show("sg-weather-map/index.html");
+    await refused(["api.data.gov.sg", "unpkg.com"]);
     const line = await screen.findByText(/^Blocked by the network setting:/);
     expect(line.textContent).toBe(
       "Blocked by the network setting: api.data.gov.sg",
     );
     expect(line.textContent).not.toContain("unpkg.com");
     expect(line.querySelector("a")).toBeNull();
+  });
+
+  // WEB-U-748 (18.6.3; a real case of 22 Dec 2026): the line named every address a script held, React's error texts and
+  // licences among them, for an app that loads nothing. It names what the browser refused, as the page's reporter says.
+  it("WEB-U-748 names no site that a script only holds, and each one that was refused, a later one too", async () => {
+    files["app/index.html"] = page(
+      "app/index.html",
+      '<div id="root"></div><script>const docs = "https://react.dev/errors/"; // "https://github.com/x"</script>',
+    );
+    show("app/index.html");
+    await refused([]);
+    expect(screen.queryByText(/Blocked by the network setting/)).toBeNull();
+    await refused(["fonts.example.org"]);
+    const line = await screen.findByText(/^Blocked by the network setting:/);
+    expect(line.textContent).toBe(
+      "Blocked by the network setting: fonts.example.org",
+    );
+    await refused(["fonts.example.org", "api.example.org"]);
+    expect(line.textContent).toBe(
+      "Blocked by the network setting: fonts.example.org and api.example.org",
+    );
+    await refused(["<b>x</b>", "a site of theirs"]);
+    expect(screen.queryByText(/Blocked by the network setting/)).toBeNull();
   });
 
   it("says nothing of hosts when the network setting reaches any host", async () => {
