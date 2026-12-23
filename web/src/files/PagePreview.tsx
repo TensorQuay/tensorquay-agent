@@ -114,8 +114,6 @@ export function PagePreview({
   const served = site.data;
   // In the site, a link to another of its pages is followed in the frame; only the single-page view is left blank.
   const left = !served && loads.frame === frame && loads.count > 1;
-  const blocked =
-    served?.network && hosts ? blockedHosts(hosts, served.network) : [];
   const named = (list: readonly string[], beyond = 0) => {
     const more = Math.max(0, list.length - NAMED_HOSTS) + beyond;
     return new Intl.ListFormat(t.locale, { type: "conjunction" }).format([
@@ -146,6 +144,11 @@ export function PagePreview({
   }, [served, frame]);
   const said: SiteReport = served && report.frame === frame ? report : {};
   const line = siteReportLine(said);
+  // What the browser refused, not every address a script holds: React's error texts name sites it never asks (WEB-U-748).
+  const blocked =
+    served?.network && said.blocked
+      ? blockedHosts(said.blocked.paths, served.network)
+      : [];
   const src = served
     ? `${served.url}${path
         .slice(slash + 1)
@@ -213,7 +216,7 @@ export function PagePreview({
       {served
         ? blocked.length > 0 && (
             <p className="type-small muted">
-              {t("files.siteBlocked", { hosts: named(blocked) })}
+              {t("files.siteBlocked", { hosts: named(blocked, said.blocked?.more) })}
             </p>
           )
         : site.isError &&

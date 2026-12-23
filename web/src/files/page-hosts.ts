@@ -44,7 +44,7 @@ function baseOf(document: Document, fallback: string) {
 const PAGE = "https://page.invalid/";
 const NETWORK = new Set(["http:", "https:", "ws:", "wss:"]);
 /** A host as the URL parser writes it: lower-case labels (punycode; an underscore as some servers have), an IPv4 address, or a bracketed IPv6 one. */
-const PLAIN_HOST = /^(?:[a-z0-9_-]+\.)*[a-z0-9_-]+$|^\[[0-9a-f:.]+\]$/;
+export const PLAIN_HOST = /^(?:[a-z0-9_-]+\.)*[a-z0-9_-]+$|^\[[0-9a-f:.]+\]$/;
 /** The markup namespaces scripts name (createElementNS): identifiers, never loaded. */
 const NAMESPACE =
   /^http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xhtml|1999\/xlink|1998\/Math\/MathML|XML\/1998\/namespace|2000\/xmlns\/)/;
@@ -142,8 +142,8 @@ function collect(root: ParentNode, hosts: Set<string>, base: string) {
 }
 
 /**
- * The hosts a page loads from that the install's network setting doesn't let it reach (WEB-U-470): none when it reaches
- * any host; else those matching neither an exact entry nor a `*.domain` one (the domain itself and its subdomains).
+ * Of the hosts a page's reporter says were refused, those the install's network setting doesn't let it reach (WEB-U-470,
+ * WEB-U-748), so a page can't have an allowed one named: none when it reaches any host; else those matching neither an exact entry nor a `*.domain` one (the domain itself and its subdomains).
  */
 export function blockedHosts(
   hosts: readonly string[],

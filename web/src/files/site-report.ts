@@ -1,6 +1,8 @@
+import { PLAIN_HOST } from "./page-hosts";
+
 /**
  * What a previewed page reports it couldn't load (18.1, built web apps preview as they are). The gateway puts a small
- * reporter first in each page served under a site pass; it posts at most one message per kind to the panel:
+ * reporter first in each page served under a site pass; it posts one message per kind (more for refused sites) to the panel:
  * `{type: "tqa-site-report", kind, paths, more}`. The page could forge one, so a report is read as text about the page
  * itself and nothing more: known kinds only, at most ten paths of 120 characters, rendered as text.
  */
@@ -9,6 +11,8 @@ export type SiteReport = {
   root?: { paths: string[]; more: number };
   /** Files under the page's folder that failed to load. */
   missing?: { paths: string[]; more: number };
+  /** The sites whose loads the policy refused: hosts alone, only well-formed ones (GW-U-310). */
+  blocked?: { paths: string[]; more: number };
   /** The app's `#root` or `#app` stayed empty, with nothing failing (often a browser-history router). */
   empty?: true;
 };
@@ -22,12 +26,21 @@ export function siteReportPart(data: unknown): SiteReport | null {
   const message = data as Record<string, unknown>;
   if (message.type !== "tqa-site-report") return null;
   if (message.kind === "empty") return { empty: true };
-  if (message.kind !== "root" && message.kind !== "missing") return null;
+  if (
+    message.kind !== "root" &&
+    message.kind !== "missing" &&
+    message.kind !== "blocked"
+  )
+    return null;
   const paths = Array.isArray(message.paths)
     ? message.paths
         .filter((path): path is string => typeof path === "string")
         .map((path) => path.slice(0, LENGTH))
-        .filter((path) => path.length > 0)
+        .filter(
+          (path) =>
+            path.length > 0 &&
+            (message.kind !== "blocked" || PLAIN_HOST.test(path)),
+        )
         .slice(0, PATHS)
     : [];
   const more =

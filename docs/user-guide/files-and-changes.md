@@ -77,9 +77,9 @@ served as a small site, so all of that loads as the page expects:
   busy or won't stay still; the line then reads "Scripts are stopped", and **Run scripts** brings them back.
 - What the page loads from the internet follows the installation's network setting: the sites tasks may reach, which
   your administrator sets under Settings › Internet access. The browser refuses any other request before it leaves. When
-  the page names such sites, a line says so, "Blocked by the network setting: …", naming up to three of them and how
-  many more. What a script asks for only while it runs is refused the same way, though the line can't name it. When
-  the open web is allowed, nothing is blocked and there is no line.
+  that happens, a line says so, "Blocked by the network setting: …", naming up to three of those sites and how many
+  more, also one a script asks for later. An address the page only mentions isn't named. While its scripts are stopped,
+  the page can't say what was refused, and there is no line. When the open web is allowed, nothing is blocked.
 - The folder is served under a pass minted when the preview opens: for one folder of one task, read-only, and only for
   someone who can open the task. The pass is in the preview's address and is sent without your session, so a copied
   address works on its own until the pass expires: don't share it. It lasts 15 minutes from its last use, the preview
