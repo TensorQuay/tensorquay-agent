@@ -65,13 +65,12 @@ import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
 import { isWorking, recordedRun, runEnded } from "./run-status";
 import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
-import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
 import { TranscriptView } from "./TranscriptView";
 import { useActions } from "./use-actions";
 import { useFollow } from "./use-follow";
 import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
-import { useKeyUses } from "./use-key-uses";
+import { useKeyUses, withKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
 
@@ -107,7 +106,7 @@ export function LiveConversation({
   // ADR-0037: the task's stored key uses, on their steps or once for their run (a page opened later).
   const keyUses = useKeyUses(conversation.id);
   const placed = useMemo(
-    () => placeKeyUses(transcript, keyUses),
+    () => withKeyUses(transcript, keyUses),
     [transcript, keyUses],
   );
   const cache = useQueryClient();
