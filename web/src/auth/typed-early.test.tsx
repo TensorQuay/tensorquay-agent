@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { JoinForm } from "../join/JoinForm";
 import { ResetForm } from "../reset/ResetForm";
+import { Composer } from "../transcript/Composer";
 
 import { AuthForm } from "./AuthForm";
 
@@ -120,6 +121,39 @@ describe("WEB-U-730 what was typed before the page is live stays", () => {
     expect(await screen.findByText("Enter your password.")).toBeVisible();
     expect(screen.queryByText("Enter your email.")).toBeNull();
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it("the message box: a message keeps its text, and Send sends it", async () => {
+    const onSend = vi.fn(() => Promise.resolve(true));
+    const composer = (
+      <Composer
+        run={{ id: null, status: "idle" }}
+        sandbox="ready"
+        sending={false}
+        cancelling={false}
+        onSend={onSend}
+        onStop={vi.fn(() => Promise.resolve())}
+        initial
+      />
+    );
+    box.innerHTML = renderToString(composer);
+    const early = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Message",
+    });
+    early.value = "Write the monthly report";
+    await act(async () => {
+      root = hydrateRoot(box, composer);
+      await Promise.resolve();
+    });
+    expect(early).toHaveValue("Write the monthly report");
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledExactlyOnceWith(
+        "Write the monthly report",
+      ),
+    );
   });
 
   it.each([

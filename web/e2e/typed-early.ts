@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import { capture } from "./evidence";
+import { signIn } from "./session";
 
 // WEB-E2E-229: text typed while the page's scripts are still on their way stays once the page is live, and is sent.
 // The scripts are held back as a slow line would; the server's HTML with its fields is there from the start.
@@ -66,4 +67,30 @@ export async function typedEarly(
     .toEqual([
       { email: EMAIL, password: PASSWORD, ...(setup ? { token: TOKEN } : {}) },
     ]);
+}
+
+/** Types a message into New task before the page is live: it stays, and Send sends it. */
+export async function messageTypedEarly(
+  page: Page,
+  engine: "chromium" | "webkit",
+) {
+  expect(page.context().browser()?.browserType().name()).toBe(engine);
+  const text = "Write the monthly report";
+  await page.goto("/login");
+  await signIn(page);
+  const release = await holdScripts(page);
+  await page.goto("/", { waitUntil: "commit" });
+  const box = page.getByLabel("Message", { exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await box.pressSequentially(text);
+  await expect(send, "typed before the page is live").toBeDisabled();
+
+  release();
+  await expect(send).toBeEnabled();
+  await expect(box).toHaveValue(text);
+  await capture(page, `typed-early-new-task-${engine}`);
+
+  await send.click();
+  await expect(page).toHaveURL(/\/c\//);
+  await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
 }
