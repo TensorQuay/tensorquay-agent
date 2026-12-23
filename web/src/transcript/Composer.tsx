@@ -20,12 +20,14 @@ import { usePaste } from "../files/use-paste";
 import { useT } from "../i18n/I18nProvider";
 import type { QueuedMessage } from "../protocol/generated/api";
 import type { SandboxState } from "../protocol/generated/protocol";
+import { useTypedEarly } from "../shell/typed-early";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
+import { unsent } from "../unsent/boxes";
 
 import { focusFree } from "./carried-focus";
 import { ComposerHandoff } from "./composer-handoff";
@@ -208,6 +210,16 @@ export function Composer({
   // One row at rest; two lines while New task's placeholder carries the keyboard hint, so it shows whole (§7 Composer).
   const lines = keyHint && hint ? 2 : 1;
   const input = useComposerSize(draft, initial, lines);
+  // A message typed before the page was live; text the box already has (put back from before) is the state's own.
+  useTypedEarly(() => [
+    [
+      draft ? null : input.current,
+      (text) => {
+        unsent.early = text;
+        setDraft(text);
+      },
+    ],
+  ]);
   const submitting = useRef(false);
   const helpId = useId();
   const noticeId = useId();
@@ -530,6 +542,9 @@ export function Composer({
               labelHidden
               rows={lines}
               maxLength={maximumCharacters}
+              // The browser puts no text back itself after Back or a reload, as far as it listens (shell/typed-early.ts);
+              // what a person left comes back by itself, to them alone (unsent/boxes.ts).
+              autoComplete="off"
               placeholder={
                 t(
                   initial
