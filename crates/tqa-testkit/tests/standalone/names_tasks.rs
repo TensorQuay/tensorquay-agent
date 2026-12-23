@@ -52,7 +52,7 @@ async fn tk_u_059_the_switch_names_a_task_by_its_first_words() -> TestResult {
     let server = Binary::start(&scenario(&json!(true))).await?;
     assert_eq!(
         answer(&server, NAMING, ASKED, json!([])).await?,
-        "Write a short Python script that"
+        "Write a short Python script that…"
     );
     // A task's own turn, whatever it says, keeps the script.
     let tool = json!([{"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}}]);

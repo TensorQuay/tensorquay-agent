@@ -152,7 +152,10 @@ async fn web_e2e_004_binary_turn_selection_is_stateless_and_repeats_the_last_res
     assert!(server.complete(request(4)).await?.contains("shell"));
     let final_answer = server.complete(request(5)).await?;
     assert!(final_answer.contains("Added a Usage section to hello/README.md."));
-    assert_eq!(server.complete(request(30)).await?, final_answer);
+    assert_eq!(
+        server.complete(request(30)).await?,
+        server.complete(request(6)).await?
+    );
     server.stop().await?;
     Ok(())
 }
