@@ -27,6 +27,7 @@ import { IconAction } from "../ui/IconAction";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
+import { unsent } from "../unsent/boxes";
 
 import { focusFree } from "./carried-focus";
 import { ComposerHandoff } from "./composer-handoff";
@@ -210,7 +211,15 @@ export function Composer({
   const lines = keyHint && hint ? 2 : 1;
   const input = useComposerSize(draft, initial, lines);
   // A message typed before the page was live; text the box already has (put back from before) is the state's own.
-  useTypedEarly(() => [[draft ? null : input.current, setDraft]]);
+  useTypedEarly(() => [
+    [
+      draft ? null : input.current,
+      (text) => {
+        unsent.early = text;
+        setDraft(text);
+      },
+    ],
+  ]);
   const submitting = useRef(false);
   const helpId = useId();
   const noticeId = useId();
@@ -533,6 +542,9 @@ export function Composer({
               labelHidden
               rows={lines}
               maxLength={maximumCharacters}
+              // Back in the browser would put a text here as it was left, also for the next person signed in (WEB-U-731);
+              // what a person left comes back by itself, to them alone (unsent/boxes.ts).
+              autoComplete="off"
               placeholder={
                 t(
                   initial
