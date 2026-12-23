@@ -212,3 +212,35 @@ fn gw_u_224_the_reporter_names_the_pass_and_the_panel_origin() {
     // A pass root can't close the script early.
     assert!(!reporter("/x</script>/", "https://a").contains("x</script>/"));
 }
+
+// TEST: GW-U-310
+#[test]
+fn gw_u_310_the_reporter_names_the_refused_sites() {
+    let script = reporter(ROOT, "https://agent.example.org");
+    // A load the policy refused on another site: its host alone, once, at most fifty of them.
+    assert!(
+        script.contains("H.length<50&&!H.includes(u.hostname)){H.push(u.hostname);setTimeout(N,50)}"),
+        "{script}"
+    );
+    // Sent at once, as a refusal is certain at once: only an empty page is judged 2 s after the load.
+    let judged = script
+        .split_once(r#"addEventListener("load""#)
+        .map(|(_, rest)| rest)
+        .unwrap_or_default();
+    assert!(!judged.is_empty() && !judged.contains("N()"), "{judged}");
+    // Again for a site first asked for later; ten names, the rest counted.
+    assert!(
+        script.contains(r#"kind:"blocked",paths:H.slice(0,10),more:Math.max(0,H.length-10)}"#),
+        "{script}"
+    );
+    // A page that only asked for other sites still gets the advice for one that drew nothing: no failure is counted.
+    let listener = script
+        .split_once(r#"addEventListener("securitypolicyviolation""#)
+        .and_then(|(_, rest)| rest.split_once("},true);"))
+        .map(|(listener, _)| listener)
+        .unwrap_or_default();
+    assert!(
+        listener.contains("H.push(") && !listener.contains("F=1"),
+        "{listener}"
+    );
+}

@@ -23,7 +23,7 @@ WITNESS = "http://192.0.2.10:40123"
 class PreviewFilesTests(unittest.TestCase):
     def test_every_file_is_what_its_name_says(self):
         files = demo_previews.fixtures(WITNESS)
-        self.assertEqual(set(files), {"report.html", "weather.html", "notes.html", "brief.pdf", "long.pdf",
+        self.assertEqual(set(files), {"report.html", "weather.html", "notes.html", "holds.html", "later.html", "brief.pdf", "long.pdf",
                                       "broken.pdf", "sales.xlsx", "plan.ods", "bomb.xlsx", "damaged.xlsx"})
         with zipfile.ZipFile(io.BytesIO(files["sales.xlsx"])) as book:
             self.assertIn("xl/workbook.xml", book.namelist())

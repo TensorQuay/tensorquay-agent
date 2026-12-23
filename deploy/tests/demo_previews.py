@@ -210,6 +210,19 @@ def bomb():
             data[at + offset:at + offset + 4] = claimed
             at = data.find(signature, at + 4)
     return bytes(data)
+# A page whose script only holds addresses, as React's error texts do, and asks for none: no line (WEB-U-748).
+HOLDS = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Holds</title></head><body><p id="held"></p>
+<script>const help = "https://react.dev/errors/", licence = "https://github.com/facebook/react";
+document.getElementById("held").textContent = "Holds " + [help, licence].length + " addresses";</script></body></html>
+"""
+
+# A page that asks another site only some seconds after it has loaded: the line names that one too (GW-U-310).
+LATER = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Later</title></head><body><p id="asked">Not yet</p>
+<script>setTimeout(() => { fetch("https://late.example.org/data").catch(() => undefined);
+document.getElementById("asked").textContent = "Asked"; }, 4000);</script></body></html>
+"""
 
 
 def fixtures(witness):
@@ -218,6 +231,8 @@ def fixtures(witness):
         "report.html": report(witness).encode(),
         "weather.html": WEATHER.encode(),
         "notes.html": NOTES.encode(),
+        "holds.html": HOLDS.encode(),
+        "later.html": LATER.encode(),
         "brief.pdf": pdf(1, script=True),
         "long.pdf": pdf(25),
         "broken.pdf": b"%PDF-1.7\nthis is not a PDF body\n%%EOF\n",
