@@ -145,9 +145,16 @@ export function PagePreview({
   const said: SiteReport = served && report.frame === frame ? report : {};
   const line = siteReportLine(said);
   // What the browser refused, not every address a script holds: React's error texts name sites it never asks (WEB-U-748).
+  // With scripts stopped the last run's report stays: its refused pictures and styles are still missing, and nothing can
+  // say so any more. A link followed to another page of the site keeps the first page's names too.
+  const refused = scripts
+    ? said.blocked
+    : served && report.frame.startsWith(`${etag}-`)
+      ? report.blocked
+      : undefined;
   const blocked =
-    served?.network && said.blocked
-      ? blockedHosts(said.blocked.paths, served.network)
+    served?.network && refused
+      ? blockedHosts(refused.paths, served.network)
       : [];
   const src = served
     ? `${served.url}${path
@@ -213,35 +220,9 @@ export function PagePreview({
           </div>
         </div>
       )}
-      {served
-        ? blocked.length > 0 && (
-            <p className="type-small muted">
-              {t("files.siteBlocked", {
-                hosts: named(blocked, said.blocked?.more),
-              })}
-            </p>
-          )
-        : site.isError &&
-          hosts &&
-          hosts.length > 0 && (
-            <p className="type-small muted">
-              {t("files.pageOffline", { hosts: named(hosts) })}
-            </p>
-          )}
-      {line === "root" && said.root && (
-        <p className="type-small muted" role="status">
-          {said.root.paths.length > 0
-            ? t("files.siteRootPaths", {
-                paths: named(said.root.paths, said.root.more),
-              })
-            : t("files.siteRootPathsUnnamed")}
-        </p>
-      )}
-      {line === "missing" && said.missing && (
-        <p className="type-small muted" role="status">
-          {t("files.siteMissing", {
-            paths: named(said.missing.paths, said.missing.more),
-          })}
+      {!served && site.isError && hosts && hosts.length > 0 && (
+        <p className="type-small muted">
+          {t("files.pageOffline", { hosts: named(hosts) })}
         </p>
       )}
       {line === "empty" && (
@@ -271,6 +252,29 @@ export function PagePreview({
             }))
           }
         />
+      )}
+      {/* Under the page: these come while the person looks at it, and must not push it down; the frame gives them their
+          room (WEB-E2E-243). A page that drew nothing is told above it: nothing there can jump. */}
+      {blocked.length > 0 && (
+        <p className="type-small muted">
+          {t("files.siteBlocked", { hosts: named(blocked, refused?.more) })}
+        </p>
+      )}
+      {line === "root" && said.root && (
+        <p className="type-small muted" role="status">
+          {said.root.paths.length > 0
+            ? t("files.siteRootPaths", {
+                paths: named(said.root.paths, said.root.more),
+              })
+            : t("files.siteRootPathsUnnamed")}
+        </p>
+      )}
+      {line === "missing" && said.missing && (
+        <p className="type-small muted" role="status">
+          {t("files.siteMissing", {
+            paths: named(said.missing.paths, said.missing.more),
+          })}
+        </p>
       )}
     </div>
   );

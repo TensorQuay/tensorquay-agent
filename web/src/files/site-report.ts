@@ -35,11 +35,19 @@ export function siteReportPart(data: unknown): SiteReport | null {
   const paths = Array.isArray(message.paths)
     ? message.paths
         .filter((path): path is string => typeof path === "string")
-        .map((path) => path.slice(0, LENGTH))
+        // A host cut short is another host, so one too long is left out; a root's last dot says nothing more.
+        .map((path) =>
+          message.kind === "blocked"
+            ? path.replace(/\.$/, "")
+            : path.slice(0, LENGTH),
+        )
         .filter(
-          (path) =>
+          (path, at, all) =>
             path.length > 0 &&
-            (message.kind !== "blocked" || PLAIN_HOST.test(path)),
+            (message.kind !== "blocked" ||
+              (path.length <= LENGTH &&
+                PLAIN_HOST.test(path) &&
+                all.indexOf(path) === at)),
         )
         .slice(0, PATHS)
     : [];

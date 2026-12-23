@@ -225,8 +225,8 @@ fn is_name(byte: u8) -> bool {
 /// for and couldn't have. Root paths: a load the policy blocked on this gateway, outside the pass; missing files: a
 /// load under the pass that failed; drew nothing: 2 s after load, `#root` or `#app` with no element and nothing
 /// failed and no script stopped on an error (that page needs no router advice); refused sites: the hosts of loads the
-/// policy blocked elsewhere, so the panel names what was asked for and not every address a script holds. At most one
-/// message per kind (one more for each site first asked for later, fifty at most), ten paths of 120 characters each; it
+/// policy blocked elsewhere, said at once, as a refusal is certain at once, so the panel names what was asked for and not
+/// every address a script holds. At most one message per kind (for refused sites one for each new site, fifty at most), ten paths of 120 characters each; it
 /// reads nothing else, sends nothing else. Before anything else it gives the page an
 /// in-memory `localStorage` and `sessionStorage` where the preview's sandbox refuses the real ones (it runs without
 /// same-origin access, so reading them throws and an app that keeps its data there stopped before drawing): the page
@@ -251,10 +251,10 @@ const P=k=>{{if(S[k])return;S[k]=1;try{{parent.postMessage({{type:\"tqa-site-rep
 const A=(k,p)=>{{F=1;const l=L[k];if(p&&!l.includes(p))l.push(p);if(R)setTimeout(()=>P(k),500)}};\
 const U=s=>{{try{{return new URL(s,location.href)}}catch(_){{return null}}}};\
 const H=[],V=(U(O)||{{}}).host;let G=0;const N=()=>{{if(H.length===G)return;G=H.length;try{{parent.postMessage({{type:\"tqa-site-report\",kind:\"blocked\",paths:H.slice(0,10),more:Math.max(0,H.length-10)}},O)}}catch(_){{}}}};\
-document.addEventListener(\"securitypolicyviolation\",e=>{{const u=U(e.blockedURI);if(u&&u.origin===O&&!u.pathname.startsWith(B))A(\"root\",u.pathname===\"/\"?\"\":u.pathname);else if(u&&u.host!==V&&/^(http|ws)s?:$/.test(u.protocol)&&H.length<50&&!H.includes(u.hostname)){{H.push(u.hostname);if(R)setTimeout(N,500)}}}},true);\
+document.addEventListener(\"securitypolicyviolation\",e=>{{const u=U(e.blockedURI);if(u&&u.origin===O&&!u.pathname.startsWith(B))A(\"root\",u.pathname===\"/\"?\"\":u.pathname);else if(u&&u.host!==V&&/^(http|ws)s?:$/.test(u.protocol)&&H.length<50&&!H.includes(u.hostname)){{H.push(u.hostname);setTimeout(N,50)}}}},true);\
 addEventListener(\"unhandledrejection\",()=>{{E=1}});\
 addEventListener(\"error\",e=>{{const t=e.target;if(!t||t===window){{E=1;return}}const u=U(t.src||t.href||\"\");if(u&&u.origin===O&&u.pathname.startsWith(B))A(\"missing\",decodeURIComponent(u.pathname.slice(B.length)))}},true);\
-addEventListener(\"load\",()=>setTimeout(()=>{{R=1;N();if(L.root.length||F&&!L.missing.length)P(\"root\");if(L.missing.length)P(\"missing\");\
+addEventListener(\"load\",()=>setTimeout(()=>{{R=1;if(L.root.length||F&&!L.missing.length)P(\"root\");if(L.missing.length)P(\"missing\");\
 const r=document.getElementById(\"root\")||document.getElementById(\"app\");if(r&&!r.firstElementChild&&!F&&!E)P(\"empty\")}},2000))}})()</script>"
     )
 }
