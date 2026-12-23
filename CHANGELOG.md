@@ -36,9 +36,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
   A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
   whether the server is still there, and connects anew if it isn't answered. Your message goes out as soon as it is back.
-  This was a known issue of 18.6.0. A sandbox that was already running
-  before the upgrade doesn't have this yet: if it can't be reached, it is replaced after two minutes, once a message waits
-  for it (below).
+  This was a known issue of 18.6.0. A sandbox that was already running before the upgrade doesn't have this yet: if it
+  can't be reached, it is replaced after two minutes, once a message waits for it (below).
 
 - **Stop works also when the connection to the sandbox had just ended (GW-I-592, WEB-U-753, RT-I-099).** The page said that it
   was stopping, but the run went on, and pressing Stop again on the same page did nothing. Now the Stop goes out again as
