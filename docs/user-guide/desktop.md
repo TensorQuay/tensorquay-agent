@@ -57,12 +57,12 @@ browser has been reset, the line changes to the usual one, and a sign-in lasts. 
 didn't go through. Try again." If the desktop couldn't clear the browser when the last run ended, the panel adds
 "Earlier sign-ins may still be in this browser. Clear them before you sign in.", with **Clear sign-ins** beside it (also in the ⋯ menu); clear them first. Keys go to the desktop while the screen has focus. Press Escape twice to move focus out of the screen again.
 
-While you have control, the agent doesn't work. A message you send waits until you hand back, as a message waits
-behind a run, and you can **Cancel** it until then; it reads "Sends when you hand back the desktop". When you're done,
-choose **Hand back**. Handing back doesn't start the agent by itself: your next message does (or the one waiting), and
-the agent sees the screen as you left it. Until then the panel says "You handed back the desktop. Send a message to let
-the agent carry on." The transcript notes each change, for example "You took over
-the desktop." and how long you had control before you handed it back. It never records what you typed. Only one tab
+While you have control, the agent doesn't work. A message you send waits in the **Waiting to send** block until you
+hand back, as a message waits behind a run. The block says "goes as one message when you hand back the desktop", and
+you can remove the message with its ✕ until then. When you're done, choose **Hand back**. Handing back doesn't start
+the agent by itself: your next message does (or the one waiting), and the agent sees the screen as you left it. Until
+then the panel says "You handed back the desktop. Send a message to let the agent carry on." The transcript notes each
+change, for example "You took over the desktop." and how long you had control before you handed it back. It never records what you typed. Only one tab
 has control at a time; the others say "Another tab of yours has control. Hand back there, or close that tab."
 
 Control is yours for as long as you need it: it lasts until you hand back or close the page with the desktop's screen.
