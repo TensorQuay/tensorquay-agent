@@ -160,7 +160,7 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
         }
     }
     let bridge = tokio::time::timeout(BRIDGE_WAIT, paired).await;
-    let Ok(Ok(bridge)) = bridge else {
+    let Ok(Ok(Some(bridge))) = bridge.map(|paired| paired.map(super::bridge::Lent::accept)) else {
         leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
         return close(socket, 4409, unavailable(&state, &id).await).await;
     };
@@ -697,7 +697,7 @@ async fn next_bridge(id: &ConversationId, viewer: ViewerId) -> Option<(Coming<'_
     loop {
         let paired = SCREENS.with(id, |screen| screen.ask(viewer))?;
         // A dial that was taken but never became a bridge is none.
-        if let Ok(bridge) = paired.await {
+        if let Ok(Some(bridge)) = paired.await.map(super::bridge::Lent::accept) {
             let mut coming = Coming(Some(bridge), id);
             if let Ok(Some(words)) = tokio::time::timeout(settling(), coming.words()).await {
                 return Some((coming, words));

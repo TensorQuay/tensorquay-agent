@@ -17,16 +17,16 @@ use std::{sync::Arc, time::Duration};
 /// the upgrade's callback, and this with it, is dropped unrun), or the viewer gone before the socket reached it. Once
 /// paired, the relay frees it when the bridge ends.
 pub(super) struct Granted<T: 'static> {
-    screens: &'static super::viewers::Screens<T>,
+    screens: &'static super::viewers::Screens<Lent<T>>,
     conversation: tqa_types::ConversationId,
-    viewer: Option<tokio::sync::oneshot::Sender<T>>,
+    viewer: Option<tokio::sync::oneshot::Sender<Lent<T>>>,
 }
 
 impl<T> Granted<T> {
     pub(super) const fn new(
-        screens: &'static super::viewers::Screens<T>,
+        screens: &'static super::viewers::Screens<Lent<T>>,
         conversation: tqa_types::ConversationId,
-        viewer: tokio::sync::oneshot::Sender<T>,
+        viewer: tokio::sync::oneshot::Sender<Lent<T>>,
     ) -> Self {
         Self {
             screens,
@@ -35,12 +35,15 @@ impl<T> Granted<T> {
         }
     }
 
-    /// Gives the bridge's socket to its viewer; a viewer that left in between frees the bridge it would have had.
+    /// Gives the bridge's socket to its viewer, and the count with it: a viewer that left in between, or never reads what
+    /// reached it, frees the bridge it would have had.
     pub(super) fn hand_over(mut self, socket: T) {
-        if let Some(viewer) = self.viewer.take()
-            && viewer.send(socket).is_err()
-        {
-            self.free();
+        if let Some(viewer) = self.viewer.take() {
+            let _ = viewer.send(Lent {
+                screens: self.screens,
+                conversation: self.conversation.clone(),
+                socket: Some(socket),
+            });
         }
     }
 
@@ -54,6 +57,30 @@ impl<T> Drop for Granted<T> {
     fn drop(&mut self) {
         if self.viewer.take().is_some() {
             self.free();
+        }
+    }
+}
+
+/// A bridge's socket on its way to its viewer, with its count: dropped before the viewer accepted it, it frees it
+/// (GW-U-305). The wait for a bridge can end in the moment one arrives.
+pub(super) struct Lent<T: 'static> {
+    screens: &'static super::viewers::Screens<Self>,
+    conversation: tqa_types::ConversationId,
+    socket: Option<T>,
+}
+
+impl<T> Lent<T> {
+    /// The socket is the viewer's now, and so is freeing its count.
+    pub(super) fn accept(mut self) -> Option<T> {
+        self.socket.take()
+    }
+}
+
+impl<T> Drop for Lent<T> {
+    fn drop(&mut self) {
+        if self.socket.take().is_some() {
+            self.screens
+                .with(&self.conversation, super::viewers::Screen::bridge_closed);
         }
     }
 }
