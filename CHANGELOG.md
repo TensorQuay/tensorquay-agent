@@ -7,6 +7,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A page your browser cut off from the server says so, and offers the reload where you need it (WEB-U-728, WEB-U-729,
+  WEB-E2E-228).** When the server's self-made certificate was renewed, a task page left open went on showing what its
+  watcher printed, while **Stop watchers** only said "The watchers weren't stopped. Try again."; the notice that offers a
+  reload came late and stood at the page's far end. Now the page says within seconds that it can't reach the server any
+  more, and **Reload the page** stands in the place of **Try again** and **Stop watchers** until the server answers. An
+  error message is also read whole on a wide page, no longer cut to one line.
+
+- **What you type before a page is ready stays (WEB-U-730, WEB-U-731, WEB-E2E-229).** On a slow connection, an email and a
+  password typed or filled in early on the sign-in or setup page disappeared, and the button then asked for the email. The
+  same happened to a message typed early on **New task**. Now the text stays and is sent. A message you had begun there
+  before comes back too, with the new text below it.
+
 - **The time a task has worked goes on when its page is loaded again (WEB-U-732, WEB-U-734).** With a slow model, a page
   loaded again in a quiet stretch counted from the reload ("Thinking… · 1 s" after minutes), until the next word came. It
   now counts from the start, also after a dropped line. When your computer's clock is set right while a task is open, the

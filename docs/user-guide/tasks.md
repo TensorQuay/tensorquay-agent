@@ -186,6 +186,11 @@ If the server gives no answer at all for 8 seconds, a notice says so and offers 
 the server answers again. If it stays, reload: your browser then shows what is wrong, for example that it doesn't trust the
 server's certificate any more, which an open page can't show. A message you haven't sent yet is still there afterwards.
 
+A page left open can also be cut off while the server runs, for example when the server's certificate was renewed: new
+output still arrives, but nothing you press gets through. After about 3 seconds the page says "The server is running, but
+this page can’t reach it any more.", and **Reload the page** stands where **Try again** or **Stop watchers** was. Reload
+it, and accept the certificate again if your browser asks.
+
 ## Running without a GPU
 A local model on a computer without a suitable GPU works, slowly: the model server runs it on the processor. Measured on
 a CPU-only Linux computer with the install's default small model (qwen3:4b on Ollama), each step of a task, one model
