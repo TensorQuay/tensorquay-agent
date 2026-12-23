@@ -189,7 +189,7 @@ impl SandboxManager {
 
     /// Delivers what waits: every queued action in order, except that messages wait while the run is in progress (or
     /// a turn just sent hasn't started one yet, or a busy backoff runs), and then go out together as one turn.
-    /// Returns whether anything was delivered.
+    /// Returns whether the task is gone, deleted or purged: then nothing is delivered, and its sandbox goes too.
     pub(super) async fn deliver_held(
         &self,
         id: &ConversationId,
@@ -197,13 +197,14 @@ impl SandboxManager {
     ) -> Result<bool, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
-        // The common pass has nothing queued: one indexed lookup, as before holding existed.
-        let waiting = self.bounded(async {
-            Ok(sqlx::query_scalar!("SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued')", conversation)
-                .fetch_one(&self.services.pool).await?.unwrap_or(false))
+        // The common pass has nothing queued: two indexed lookups in one statement. A deleted task is asked for here,
+        // before a hand-over that may fail on every pass: a runtime whose connection died never hears of the delete.
+        let now = self.bounded(async {
+            Ok(sqlx::query!("SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='queued') AS \"waiting!\", NOT EXISTS(SELECT 1 FROM conversations WHERE id=$1 AND state='active') AS \"gone!\"", conversation)
+                .fetch_one(&self.services.pool).await?)
         }).await?;
-        if !waiting {
-            return Ok(false);
+        if now.gone || !now.waiting {
+            return Ok(now.gone);
         }
         let latest = self.latest_lifecycle(conversation).await?;
         if let Some(latest) = &latest {
@@ -233,14 +234,13 @@ impl SandboxManager {
             hold = true;
             self.nudge_admission();
         }
-        let mut delivered = false;
         loop {
             let queued = self.bounded(async {
                 Ok(sqlx::query!("SELECT key,user_id,route,queued_frame FROM idempotency WHERE conversation_id=$1 AND execution_status='queued' AND (NOT $2 OR route<>$3) ORDER BY ordinal LIMIT 1", conversation, hold, messages)
                     .fetch_optional(&self.services.pool).await?)
             }).await?;
             let Some(queued) = queued else {
-                return Ok(delivered);
+                return Ok(false);
             };
             let hand = if queued.route == messages {
                 self.withhold_wake(
@@ -257,7 +257,7 @@ impl SandboxManager {
                 Hand::Over => {}
                 Hand::Withdrawn => continue,
                 // The sandbox is on its way out: the wake stays queued for the one that replaces it.
-                Hand::Replacing => return Ok(delivered),
+                Hand::Replacing => return Ok(false),
             }
             if queued.route == messages {
                 let lifecycle = latest.as_ref().map_or(0, |latest| latest.seq);
@@ -271,7 +271,6 @@ impl SandboxManager {
                 self.deliver_one(id, frame, (&queued.key, queued.user_id))
                     .await?;
             }
-            delivered = true;
         }
     }
 
