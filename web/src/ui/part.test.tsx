@@ -167,6 +167,7 @@ const PARTS: Record<
   "shell/Shell.tsx NavigationDrawer": "notice",
   "transcript/ActivityLine.tsx LazyToolCard": "in its place",
   "transcript/DeferredMarkdown.tsx Markdown": "transcript",
+  "transcript/LiveConversation.tsx ScreenLayer": "in its place",
   "transcript/TranscriptTurns.tsx BriefCard": "in its place",
   "transcript/TranscriptView.tsx LazyTurns": "transcript",
   "transcript/team-slot.tsx TeamLayer": "in its place",

@@ -19,6 +19,7 @@ import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 import type { MenuChoice } from "./MenuButton";
 import { Popover } from "./Popover";
+import "../i18n/deferred-catalogue";
 
 /**
  * What draws an open menu, loaded when a menu is about to open (`lazy-menus`), never with a page (WEB-U-014's budget):

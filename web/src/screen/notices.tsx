@@ -9,6 +9,7 @@ import { formatDuration } from "../i18n/message";
 import type { MessageKey, Translate } from "../i18n/translate";
 import type { TimedLine } from "../teams/TeamOnPage";
 import type { RunRecord, ScreenNoticeView } from "../transcript/types";
+import "./catalogue";
 
 /**
  * The words of one screen notice (ADR-0039 §6): who took over and for how long, never what was typed; the browser's

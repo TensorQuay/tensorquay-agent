@@ -5,12 +5,8 @@ import { PanelTabs, type PanelTab } from "../files/PanelTabs";
 import { frame, runId } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
 
-import {
-  actedOnDesktop,
-  actingOnDesktop,
-  screenOffered,
-  useScreenAutoOpen,
-} from "./auto-open";
+import { useScreenAutoOpen } from "./auto-open";
+import { actedOnDesktop, actingOnDesktop, screenOffered } from "./on-desktop";
 import { ScreenToggle } from "./ScreenToggle";
 
 const started = [
