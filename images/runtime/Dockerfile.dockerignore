@@ -11,6 +11,7 @@
 !images/runtime/go-shim.sh
 !images/runtime/desktop-spike-init.sh
 !images/runtime/desktop-init.sh
+!images/runtime/desktop-vnc-watch.py
 !images/runtime/desktop-probe-run.sh
 !images/runtime/chromium-policy.json
 !images/runtime/chromium-quiet-flags.sh

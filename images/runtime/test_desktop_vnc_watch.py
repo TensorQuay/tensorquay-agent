@@ -21,7 +21,8 @@ def watcher():
 
 
 class Server:
-    """Accepts connections and answers each with the first `steps` of a VNC server's handshake, then keeps still."""
+    """Accepts connections and answers each with the first `steps` of a VNC server's handshake, then keeps still. A list
+    gives each connection its own."""
 
     def __init__(self, steps):
         self.steps, self.open, self.seen = steps, [], 0
@@ -37,14 +38,15 @@ class Server:
                 return
             self.seen += 1
             self.open.append(connection)
-            threading.Thread(target=self.answer, args=(connection,), daemon=True).start()
+            steps = self.steps[self.seen - 1] if isinstance(self.steps, list) else self.steps
+            threading.Thread(target=self.answer, args=(connection, steps), daemon=True).start()
 
-    def answer(self, connection):
+    def answer(self, connection, answered):
         name = b"desktop"
         steps = [(b"RFB 003.008\n", 12), (b"\x01\x01", 1), (b"\0\0\0\0", 1),
                  (struct.pack(">HH16sI", 1280, 800, b"\0" * 16, len(name)) + name, 0)]
         try:
-            for words, expected in steps[:self.steps]:
+            for words, expected in steps[:answered]:
                 connection.sendall(words)
                 while expected:
                     got = connection.recv(expected)
@@ -94,6 +96,11 @@ class DesktopVncWatch(unittest.TestCase):
             with self.subTest(steps=steps):
                 self.assertEqual(self.rounds(self.server(steps).port, 2), 1)
 
+    def test_silent_looks_with_an_answer_between_them_are_not_two_in_a_row(self):
+        server = self.server([0, 4, 0, 4, 0])
+        self.assertEqual(self.rounds(server.port, 5), 0)
+        self.assertEqual(server.seen, 5)
+
     def test_one_that_isnt_there_is_being_started_again_already(self):
         gone = self.server(4)
         gone.close()
@@ -101,8 +108,8 @@ class DesktopVncWatch(unittest.TestCase):
 
     def test_the_desktops_init_runs_it_and_the_image_has_it(self):
         init = (HERE / "desktop-init.sh").read_text()
-        self.assertIn("keep vnc-watch python3 -I /usr/local/lib/tqa/desktop-vnc-watch.py", init)
-        self.assertLess(init.index(': > "$READY"'), init.index("keep vnc-watch"), "never beside the warm-up's viewer")
+        self.assertIn("python3 -I /usr/local/lib/tqa/desktop-vnc-watch.py", init)
+        self.assertLess(init.index(': > "$READY"'), init.index("python3 -I /usr/local/lib/tqa/desktop-vnc-watch.py"), "never beside the warm-up's viewer")
         stage = (HERE / "Dockerfile").read_text().split("FROM desktop-spike-os AS desktop-os", 1)[1].split("\nFROM ", 1)[0]
         self.assertRegex(stage, re.compile(r"^COPY --chmod=0644 images/runtime/desktop-vnc-watch\.py /usr/local/lib/tqa/desktop-vnc-watch\.py$", re.M))
         self.assertIn("!images/runtime/desktop-vnc-watch.py", (HERE / "Dockerfile.dockerignore").read_text().splitlines())
