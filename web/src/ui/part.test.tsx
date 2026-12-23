@@ -272,11 +272,11 @@ describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
  * Every part, and what the person sees where its code can't load:
  * "notice": it closes, a notice offers Try again, and the page stays; "in its place": the failure and Try again stand
  * where the part would; "panel" and "transcript": they stand in the files panel or in the transcript;
- * "page": they are all of the page.
+ * "page": they are all of the page; "nothing": the part draws nothing itself, and is asked for again (AskAgain).
  */
 const PARTS: Record<
   string,
-  "notice" | "in its place" | "page" | "panel" | "transcript"
+  "notice" | "in its place" | "nothing" | "page" | "panel" | "transcript"
 > = {
   "app/providers.tsx NotFoundPage": "in its place",
   "auth/AccountMenu.tsx AccountActions": "in its place",
@@ -296,6 +296,7 @@ const PARTS: Record<
   "shell/Shell.tsx NavigationDrawer": "notice",
   "transcript/ActivityLine.tsx LazyToolCard": "in its place",
   "transcript/DeferredMarkdown.tsx Markdown": "transcript",
+  "transcript/LiveConversation.tsx ScreenLayer": "nothing",
   "transcript/TranscriptTurns.tsx BriefCard": "in its place",
   "transcript/TranscriptView.tsx LazyTurns": "transcript",
   "transcript/team-slot.tsx TeamLayer": "in its place",
@@ -338,7 +339,7 @@ describe("WEB-U-618 every part that loads later", () => {
     expect(open).toEqual(
       shows === "notice"
         ? ["OpenedBoundary"]
-        : shows === "in its place"
+        : shows === "in its place" || shows === "nothing"
           ? ["PanelBoundary"]
           : [],
     );

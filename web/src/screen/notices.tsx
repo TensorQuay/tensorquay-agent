@@ -9,6 +9,7 @@ import { formatDuration } from "../i18n/message";
 import type { MessageKey, Translate } from "../i18n/translate";
 import type { TimedLine } from "../teams/TeamOnPage";
 import type { RunRecord, ScreenNoticeView } from "../transcript/types";
+import "./catalogue";
 
 /**
  * The words of one screen notice (ADR-0039 §6): who took over and for how long, never what was typed; the browser's
@@ -184,6 +185,11 @@ export function takenOver(notices: readonly ScreenNoticeView[]): boolean {
   return last?.kind === "screen.taken_over";
 }
 
+const saysWho = (notices: readonly ScreenNoticeView[]) =>
+  notices.some(
+    ({ kind }) => kind === "screen.taken_over" || kind === "screen.handed_back",
+  );
+
 /**
  * A desktop task's screen notices as quiet lines among its turns, placed by time as the team's are (WEB-U-245): the
  * stored ones, read when the page opens and again after the stream comes back, and the live ones as they arrive
@@ -205,7 +211,8 @@ export function useScreenLines({
   connection: string;
 }): {
   lines: TimedLine[];
-  takenOver: boolean;
+  /** Null until the stored notices are read, unless a live one says it. */
+  takenOver: boolean | null;
   /** Every notice, stored and live, oldest first; null until the stored ones are read. */
   notices: readonly ScreenNoticeView[] | null;
 } {
@@ -236,7 +243,7 @@ export function useScreenLines({
       (a, b) => Date.parse(a.at) - Date.parse(b.at),
     );
     return {
-      takenOver: takenOver(notices),
+      takenOver: read || saysWho(live) ? takenOver(notices) : null,
       notices: read ? notices : null,
       lines: notices.map((notice) => ({
         key: `screen-${key(notice)}`,

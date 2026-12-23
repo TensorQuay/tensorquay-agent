@@ -898,6 +898,10 @@ textarea.composer-input {
 .waiting-title {
   color: var(--ink);
 }
+/* Not known yet when they go, on a Desktop's task: nothing is said, and the sentence's room is kept (WEB-E2E-244). */
+.waiting-goes[aria-hidden] {
+  visibility: hidden;
+}
 .waiting-stop {
   grid-area: stop;
 }

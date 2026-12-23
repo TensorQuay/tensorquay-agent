@@ -16,7 +16,7 @@ import {
 } from "react";
 
 import { useSession } from "../auth/use-session";
-import type { ContextState } from "../context/context-state";
+import { contextState, type ContextState } from "../context/context-state";
 import { useT } from "../i18n/I18nProvider";
 import { desktopSteps } from "../screen/replay-steps";
 import type { KeepSignIn } from "../screen/use-keep-sign-in";
@@ -36,6 +36,7 @@ import type { RunChoice } from "./ChangesView";
 import { FileList } from "./FileList";
 import { FilePath } from "./FilePath";
 import { PanelTabs, type PanelTab } from "./PanelTabs";
+import { runChoices } from "./run-choices";
 import {
   clampShare,
   DEFAULT_SHARE,
@@ -72,8 +73,8 @@ export function FilesPanel({
   conversationId,
   running,
   version,
-  runs,
-  context,
+  runs: givenRuns,
+  context: givenContext,
   tab = "files",
   onTab,
   onClose,
@@ -90,10 +91,10 @@ export function FilesPanel({
   conversationId: string;
   running: boolean;
   version: string;
-  /** The task's runs in order, for the Changes tab. */
-  runs: readonly RunChoice[];
-  /** What the latest run loaded, for the Context tab (FR-11). */
-  context: ContextState;
+  /** The task's runs in order, for the Changes tab; read from the transcript when not given. */
+  runs?: readonly RunChoice[];
+  /** What the latest run loaded, for the Context tab (FR-11); read from the transcript when not given. */
+  context?: ContextState;
   tab?: PanelTab;
   onTab?: (tab: PanelTab) => void;
   onClose: () => void;
@@ -119,6 +120,11 @@ export function FilesPanel({
    */
   docks?: boolean;
 }) {
+  const t = useT();
+  // Worked out here, not on the page: only an open panel shows them, so its code loads with it (WEB-U-749).
+  const context: ContextState =
+    givenContext ?? (transcript ? contextState(transcript) : { kind: "none" });
+  const runs = givenRuns ?? (transcript ? runChoices(transcript, t) : []);
   const [localTab, setLocalTab] = useState(tab);
   // The Context tab is there only when the run loaded something; a view it was on falls back to Files.
   const available: readonly PanelTab[] = [
@@ -157,7 +163,6 @@ export function FilesPanel({
     if (moved.current) body.current?.focus();
     moved.current = true;
   }, [folder, file]);
-  const t = useT();
   // The split view (WEB-U-494): a preview opened wide beside the chat, its file's share remembered for this user.
   const user = useSession(false).data?.id ?? "";
   const [mode, setMode] = useState<SplitMode>("panel");

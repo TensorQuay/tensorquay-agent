@@ -8,6 +8,7 @@ import type { MessageKey } from "../i18n/translate";
 import { useDesktopSwitch } from "../transcript/desktop-switch";
 import type { CaptureView, ToolView } from "../transcript/types";
 import { Dialog } from "../ui/Dialog";
+import "../i18n/deferred-catalogue";
 
 const PHASES = ["before", "after", "screenshot"] as const;
 /** One picture place on the card: its capture, or null where one wasn't kept. */
