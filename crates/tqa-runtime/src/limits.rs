@@ -37,6 +37,10 @@ pub struct RuntimeLimits {
     /// The most one step of a run waits for this link to come back after a model attempt failed while it was down
     /// (CORE-U-062); the run's own wall clock bounds it too.
     pub link_wait: Duration,
+    /// How long the registered link may receive nothing at all before the runtime asks with a ping of its own, which must
+    /// be answered within `io_timeout` (RT-I-095). Twice the gateway's ping interval: its pings alone keep a good link
+    /// from ever being asked.
+    pub link_silence: Duration,
 }
 
 /// The default [`RuntimeLimits::workspace_sync_timeout`]. Well above `io_timeout`, because a flush after a large tool
@@ -60,6 +64,7 @@ impl RuntimeLimits {
         reap_timeout: Duration::from_secs(1),
         max_children: 4096,
         link_wait: Duration::from_mins(2),
+        link_silence: Duration::from_mins(1),
         workspace_sync_timeout: WORKSPACE_SYNC_TIMEOUT,
     };
     /// Rejects zero or internally inconsistent process bounds.
@@ -86,6 +91,7 @@ impl RuntimeLimits {
                 self.reap_timeout,
                 self.workspace_sync_timeout,
                 self.link_wait,
+                self.link_silence,
             ]
             .iter()
             .any(Duration::is_zero)

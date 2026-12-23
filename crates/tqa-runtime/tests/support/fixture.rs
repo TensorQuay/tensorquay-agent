@@ -170,7 +170,12 @@ impl Fixture {
         })?;
         Ok(RuntimeDeps {
             config,
-            limits: RuntimeLimits::RECOMMENDED,
+            // The fake gateway sends no pings of its own: a test that moves the clock far would see the link asked, and lost
+            // where nothing lets the pong in. `link_silence.rs` takes the real bound.
+            limits: RuntimeLimits {
+                link_silence: Duration::from_hours(24 * 365),
+                ..RuntimeLimits::RECOMMENDED
+            },
             clock: Arc::new(self.clock.clone()),
             sleeper: self.sleeper.clone(),
             wall_clock: Arc::new(self.wall.clone()),

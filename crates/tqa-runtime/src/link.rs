@@ -1,6 +1,7 @@
 //! An outbound-only WebSocket driver; its single task owns all socket writes.
 mod gateway_link;
 pub(crate) mod history;
+mod probing;
 mod registration;
 mod writer;
 use crate::{Journal, RuntimeConfig, RuntimeError, RuntimeLimits, session::Session, time::Time};
@@ -23,6 +24,9 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub(crate) use gateway_link::LinkHandle;
 #[cfg(feature = "testing")]
 pub use gateway_link::SETTLE_WAIT;
+use probing::{Due, Next, Probing};
+#[cfg(feature = "testing")]
+pub use probing::{PROBE_WAIT, SILENCE_WAIT};
 /// The link as the runner's `GatewayLink` sees it (CORE-U-062): whether it is registered now, and how many times it
 /// has registered, so a wait can tell a new registration from the one it started with.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -32,9 +36,6 @@ pub(crate) struct LinkState {
 }
 /// A request to prove the registered link with a ping; answered `true` on its pong within `io_timeout`.
 pub(crate) type LinkProbe = oneshot::Sender<bool>;
-/// The name of a probe's wait for its pong, so a test's fake clock can tell it from the `io_timeout` bounds of real
-/// I/O, which last as long (RT-I-033).
-pub const PROBE_WAIT: &str = "link.probe";
 pub(crate) struct Control {
     pub frame: ServerFrame,
     pub sent: Option<oneshot::Sender<Result<(), RuntimeError>>>,
@@ -218,9 +219,12 @@ impl Link {
         });
         let (mut write, mut read) = socket.split();
         let mut cursor = watermark;
-        // A probe in flight: its reply, and the deadline for the pong (CORE-U-062).
         let sleeper = self.time.sleeper.clone();
-        let (mut probing, mut deadline): (Option<LinkProbe>, Option<Pending<'_>>) = (None, None);
+        let mut probing = Probing::new(
+            sleeper.as_ref(),
+            self.limits.link_silence,
+            self.limits.io_timeout,
+        );
         let mut probes_closed = false;
         self.replay(&mut write, &mut cursor)
             .await
@@ -259,45 +263,28 @@ impl Link {
                     if let Some(sent)=control.sent {let _=sent.send(result.clone());}
                     result.map_err(|e|(true,e))?;
                 }
-                probe=self.probes.recv(), if probing.is_none() && !probes_closed=>{
+                probe=self.probes.recv(), if !probes_closed=>{
                     // No handle left (the runtime is stopping): nothing asks again, so the branch stays off.
-                    let Some(reply)=probe else {probes_closed=true; continue;};
-                    self.write_message(&mut write,Message::Ping(Vec::new().into())).await.map_err(|e|(true,e))?;
-                    probing=Some(reply);
-                    deadline=Some(sleeper.sleep_named(self.limits.io_timeout,PROBE_WAIT));
+                    let Some(asker)=probe else {probes_closed=true; continue;};
+                    if probing.asked(asker) {self.ping(&mut write,&mut probing).await.map_err(|e|(true,e))?;}
                 }
-                ()=expiry(&mut deadline)=>{
-                    // No pong in time: the path is gone although no read failed yet. The link redials.
-                    if let Some(reply)=probing.take() {let _=reply.send(false);}
-                    return Err((true,RuntimeError::Link));
-                }
-                message=read.next()=>match message {
-                    Some(Ok(Message::Ping(bytes)))=>{self.write_message(&mut write,Message::Pong(bytes)).await.map_err(|e|(true,e))?;},
-                    Some(Ok(Message::Pong(_)))=>{
-                        if let Some(reply)=probing.take() {let _=reply.send(true);}
-                        deadline=None;
-                    },
-                    Some(Ok(Message::Text(text)))=>{
+                next=probing.next(&mut read)=>match next {
+                    Next::Received(Some(Ok(Message::Ping(bytes))))=>{self.write_message(&mut write,Message::Pong(bytes)).await.map_err(|e|(true,e))?;},
+                    Next::Received(Some(Ok(Message::Pong(_))))=>probing.answered(true),
+                    Next::Received(Some(Ok(Message::Text(text))))=>{
                         let frame=ClientFrame::parse(text.as_bytes()).map_err(|_|(true,RuntimeError::Frame))?;
                         self.time.wait(self.limits.io_timeout,&self.shutdown,self.actions.send(LinkEvent::Action(frame))).await
                             .map_err(|e|(true,e))?.map_err(|_|(true,RuntimeError::Worker))?;
                         #[cfg(feature = "testing")]
                         self.testing.after_action.checkpoint(&CancellationToken::new()).await;
                     }
-                    _=>return Err((true,RuntimeError::Link)),
+                    Next::Received(_)=>return Err((true,RuntimeError::Link)),
+                    Next::Due(Due::Silent)=>self.ping(&mut write,&mut probing).await.map_err(|e|(true,e))?,
+                    // The link redials.
+                    Next::Due(Due::Unanswered)=>{probing.answered(false); return Err((true,RuntimeError::Link));}
                 }
             }
         }
-    }
-}
-
-type Pending<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
-
-/// A probe's pong deadline, or never when no probe is in flight.
-async fn expiry(deadline: &mut Option<Pending<'_>>) {
-    match deadline {
-        Some(deadline) => deadline.await,
-        None => std::future::pending().await,
     }
 }
 

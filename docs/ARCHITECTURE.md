@@ -177,6 +177,13 @@ creating ──► ready ──► busy ◄──► idle (warm) ──► destr
   applies (attended or detached).
 - Lost terminal events cannot strand a sandbox: events are journaled before they are sent, so a runtime that redials
   re-sends them; a runtime that dies stops heartbeating and the dead-agent rule takes over.
+- The link's two ends each notice when the other is gone without a close (a cut network). The gateway pings every 30 s
+  and gives a link up after 90 s without a pong; the runtime sends a ping of its own after 60 s without anything
+  received, and redials when that isn't answered within its `io_timeout`. Either way the sandbox, its processes and its
+  run stay; the redial replays what the gateway hasn't stored (RT-I-095, RT-I-096).
+- A running sandbox whose runtime has had no link for two minutes while work waits counts as lost and is replaced. One with
+  an open run is left to it, unless its person stopped the run; one whose screen a person holds stays (GW-I-588,
+  GW-I-589). A run that was stopped gets its end before another sandbox starts on it (GW-I-592).
 
 **Run states:** `running`, `waiting_channel`, terminal. No run waits for a person: there are no approvals
 (ADR-0035). A run waiting on a channel keeps its sandbox busy in v1.0; parking such a run comes later (ADR-0014).
