@@ -26,3 +26,13 @@ overrides:
   # cheerio (^6.0.1, ^6.1.0): the build parses only the site's own selectors. 8.1.0 is ESM only; Node from 22.12
   # loads it with require().
   "css-what@<8.1.0": "8.1.0"
+  # GHSA-42h4-gpjh-8xhf (high, 22 Dec 2026): domutils before 4.1.0, picking elements out of many nested ones takes time
+  # that grows with their square; GHSA-67qx-9g9r-35qr (high): a feed whose items are nested in one another fills the
+  # memory; and four moderate ones. Through cheerio and css-select 4 and 5 in @docusaurus, svgo, renderkid and
+  # check-links.mjs (^2.5.2 to ^3.2.2): the build reads only the site's own pages. The pin needs the patch below.
+  "domutils@<4.1.2": "4.1.2"
+patchedDependencies:
+  # domutils 4 no longer passes on domhandler's six node checks (isTag and the like), which cheerio, css-select and
+  # renderkid call on it; the patch is that one export line, as domutils 3 had it. It goes once cheerio and renderkid
+  # take domutils 4 themselves.
+  domutils@4.1.2: patches/domutils@4.1.2.patch

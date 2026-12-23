@@ -32,7 +32,7 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
   picture is coming…", so nothing under it moves.
 
-## 18.6.0 (24 December 2026)
+## 18.6.0 (25 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
 administrator can give someone who forgot theirs a one-time link. A task's page says when each message and answer
@@ -142,12 +142,19 @@ restarts or the database's disk is full. Six database migrations, and no runtime
   loaded again. The page now asks again for each new sandbox. When the sandbox was lost while the server itself was
   away, load the page once more.
 
+- **The database no longer runs out of memory on a busy installation (GW-I-586).** Each of the server's 16 connections
+  could load PostgreSQL's query compiler and keep about 21 MB for it, until the database's container reached its limit
+  of 512 MB. On a computer without swap the database then dropped every connection and started again. It was so since
+  18.5.0. The server's connections no longer use the compiler, and the request that called for it, made each time a
+  sandbox connects, takes 16 ms instead of 310 ms on a large installation.
+
 - **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
   now counts as lost: it is removed, its task gets a new one with its files, and an open run goes on. A running
-  gateway gives it two minutes to come back, with everything that runs in it, before it does the same. An engine that
-  doesn't answer still ends the start, as before.
+  gateway gives it two minutes to come back, with everything that runs in it, before it does the same; one that is back
+  only after more than about a minute may need a restart of the server (Known issues). An engine that doesn't answer
+  still ends the start, as before.
 
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
   WEB-U-721, WEB-U-727).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
@@ -421,19 +428,19 @@ restarts or the database's disk is full. Six database migrations, and no runtime
 
 ### Known issues
 
-- **On microVMs, a task whose sandbox lost its network for more than about a minute can stay at "Starting…" after the
-  network is back.** The sandbox doesn't notice that its connection ended, and a message sent meanwhile waits. It was so
-  before this release. Restart the server, then send the message again: the task gets a new sandbox, and its files are
-  kept. Without a restart it goes on by itself, message included, when its sandbox reaches its lifetime limit (8 hours
-  by default). On Docker such a sandbox goes on.
+- **A task whose sandbox lost its network for more than about a minute can stay without an answer after the network is
+  back, on Docker and on microVMs.** The sandbox doesn't notice that its connection ended, and a message sent
+  meanwhile waits. It was so before this release. Restart the server, then send the message again: the task gets a new
+  sandbox, and its files are kept. Without a restart the message waits until the sandbox reaches its lifetime limit (8
+  hours by default).
 
 - **Our disk speed check of a task's folder missed its limits in some runs (PERF-012).** On our test computer, writing
   one large file in a Docker task reached 74 %, 74 % and 84 % of the computer's own speed in three runs (the limit is
   80 %); small writes in a microVM reached 73 %, 72 % and 71 % (the limit is 70 %), and 65 % and 26 % in two more
   runs that followed, or ran beside, other heavy work on the same disk. Nothing in this release touches a task's disk:
   Docker's settings for it are the same as in 18.5.2, and so are the microVM's programs, file for file. Measured
-  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in the next
-  fix release.
+  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in a
+  coming fix release.
 
 ### Upgrade notes
 

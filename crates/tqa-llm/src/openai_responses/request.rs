@@ -83,7 +83,7 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
         body["metadata"] = json!(request.metadata);
     }
     merge_absent(&mut body, &route.extra_body);
-    serde_json::to_vec(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
+    crate::encode_body(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
 }
 
 /// The input items of the messages after the leading system ones. A later system message (a notice) goes as user text,

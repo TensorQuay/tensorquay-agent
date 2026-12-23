@@ -170,7 +170,7 @@ fn llm_u_019_chat_request_bytes_are_unchanged_by_the_deep_merge()
     let encoded = String::from_utf8(encode(route, &request)?)?;
     assert_eq!(
         encoded,
-        r#"{"chat_template_kwargs":{"enable_thinking":true},"max_tokens":64,"messages":[{"content":"Be brief.","role":"system"},{"content":"Reading.","name":"agent","role":"assistant","tool_calls":[{"function":{"arguments":"{\"path\":\"a\"}","name":"read_file"},"id":"call_1","type":"function"}]},{"content":"body","name":"read_file","role":"tool","tool_call_id":"call_1"}],"metadata":{"run":"r1"},"model":"m","parallel_tool_calls":true,"reasoning_effort":"high","stop":["END"],"stream":true,"stream_options":{"include_usage":true},"temperature":0.25,"tools":[{"function":{"description":"Read","name":"read_file","parameters":{"type":"object"},"strict":false},"type":"function"}],"top_k":20}"#
+        r#"{"chat_template_kwargs":{"enable_thinking":true},"max_tokens":64,"messages":[{"content":"Be brief.","role":"system"},{"content":"Reading.","name":"agent","role":"assistant","tool_calls":[{"function":{"arguments":"{\"path\":\"a\"}","name":"read_file"},"id":"call_1","type":"function"}]},{"content":"body","name":"read_file","role":"tool","tool_call_id":"call_1"}],"metadata":{"run":"r1"},"model":"m","parallel_tool_calls":true,"reasoning_effort":"high","stop":["END"],"stream":true,"stream_options":{"include_usage":true},"temperature":0.25,"tools":[{"type":"function","function":{"name":"read_file","description":"Read","parameters":{"type":"object"},"strict":false}}],"top_k":20}"#
     );
     Ok(())
 }
