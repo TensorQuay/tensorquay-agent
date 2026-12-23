@@ -5,6 +5,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.6.0 (24 December 2026)
+
+A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
+administrator can give someone who forgot theirs a one-time link. A task's page says when each message and answer
+happened, and messages that wait for the agent stand in one block, with one **Stop and send now**. The agent knows
+today's date where you are, says when a connector can't be used, and when a model provider refuses a task, the page
+says why. A Desktop you take over is never closed under you, and no message is lost when a sandbox ends, the server
+restarts or the database's disk is full. Six database migrations, and no runtime protocol change (revision 17, as in
+18.5.0).
+
 ### Added
 
 - **You choose how much the agent thinks, per task (ADR-0047; GW-U-300 to GW-U-302, GW-I-560 to GW-I-566, WEB-U-700 to
@@ -382,11 +392,39 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed: after a refused
   sign-in, or asked once for Chrome, it stays with Chromium. If you insist on Google Chrome itself, it still installs it.
 
+### Known issues
+
+- **On microVMs, a task whose sandbox lost its network for more than about a minute can stay at "Starting…" after the
+  network is back.** The sandbox doesn't notice that its connection ended, and a message sent meanwhile waits. It was so
+  before this release. Restart the server, then send the message again: the task gets a new sandbox, and its files are
+  kept. Without a restart it goes on by itself, message included, when its sandbox reaches its lifetime limit (8 hours
+  by default). On Docker such a sandbox goes on.
+
+- **Our disk speed check of a task's folder missed its limits in some runs (PERF-012).** On our test computer, writing
+  one large file in a Docker task reached 74 %, 74 % and 84 % of the computer's own speed in three runs (the limit is
+  80 %); small writes in a microVM reached 73 %, 72 % and 71 % (the limit is 70 %), and 65 % and 26 % in two more
+  runs that followed, or ran beside, other heavy work on the same disk. Nothing in this release touches a task's disk:
+  Docker's settings for it are the same as in 18.5.2, and so are the microVM's programs, file for file. Measured
+  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in the next
+  fix release.
+
 ### Upgrade notes
 
-- **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."
-  once, when a Take over on it ends.** The older page doesn't know the new ways a Take over can end. Reloading the page
-  is enough, and nothing is lost.
+- **Gateway, web and runtime move together.** Follow [Upgrading to a new
+  release](deploy/README.md#upgrading-to-a-new-release): pull this release's images with your installation's options
+  (`deploy/pull-images.sh --workstation --desktop` where they are used), point `compose.env` and `gateway.toml` at
+  them, and start it again. A sandbox that is running at the upgrade goes on with its earlier runtime until it ends;
+  each task gets the new runtime, and with it today's date and the thinking level, with its next sandbox. Nothing new
+  to set in `gateway.toml`.
+- **Six database migrations (0114 to 0119).** Each adds a table or a column, or lets a column hold one more word;
+  none rewrites a table. Back up the database
+  first: an earlier release refuses a database with migrations it doesn't know, so going back means restoring the backup.
+- **With microVMs**, the gateway builds each environment's root filesystem for the new runtime image as it starts. The
+  VM host image's files are unchanged since 18.4.0: leave `[firecracker] vmm_image` as it is.
+- **Reload pages that were open during the upgrade.** A task page of the earlier release goes on working, but a panel it
+  hasn't opened yet may say "This panel could not be displayed", and when a Take over on it ends it may say "The
+  transcript contains an invalid event. Reload to retry." once. Its code is the earlier release's. Reloading the page is
+  enough, and nothing is lost.
 
 ## 18.5.2 (21 December 2026)
 
