@@ -434,6 +434,7 @@
     "screen.noDesktop": "このタスクの環境にはデスクトップがありません。",
     "screen.notFound": "このタスクの画面を開けません。",
     "screen.picture": "エージェントのデスクトップ（ライブ）",
+    "screen.pictureComing": "画面を読み込み中…",
     "screen.pictureControl": "エージェントのデスクトップ（ライブ、操作可能）",
     "screen.takeOver": "操作を奪取",
     "screen.takeOverStops": "操作を奪取するとエージェントが停止します。操作を返却した後、メッセージを送信して続行させます。",

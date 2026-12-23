@@ -433,6 +433,7 @@
     "screen.noDesktop": "L’environnement de cette tâche n’a pas de bureau.",
     "screen.notFound": "L’écran de cette tâche ne peut pas être ouvert.",
     "screen.picture": "Le bureau de l’agent, en direct",
+    "screen.pictureComing": "L’image arrive…",
     "screen.pictureControl": "Le bureau de l’agent, en direct, vous avez le contrôle",
     "screen.takeOver": "Prendre le contrôle",
     "screen.takeOverStops": "Prendre le contrôle arrête l’agent. Après avoir rendu le contrôle, envoyez un message pour qu’il continue.",

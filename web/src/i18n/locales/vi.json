@@ -434,6 +434,7 @@
     "screen.noDesktop": "Môi trường của tác vụ này không có máy tính để bàn.",
     "screen.notFound": "Không thể mở màn hình của tác vụ này.",
     "screen.picture": "Máy tính để bàn của tác nhân, trực tiếp",
+    "screen.pictureComing": "Đang tải hình ảnh…",
     "screen.pictureControl": "Máy tính để bàn của tác nhân, trực tiếp, bạn có quyền kiểm soát",
     "screen.takeOver": "Tiếp quản",
     "screen.takeOverStops": "Việc tiếp quản sẽ dừng tác nhân. Sau khi bạn trả lại, hãy gửi một tin nhắn để nó tiếp tục.",

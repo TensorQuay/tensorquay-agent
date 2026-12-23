@@ -434,6 +434,7 @@
     "screen.noDesktop": "此任务的环境没有桌面。",
     "screen.notFound": "无法打开此任务的屏幕。",
     "screen.picture": "智能体的桌面，实时",
+    "screen.pictureComing": "画面即将显示…",
     "screen.pictureControl": "智能体的桌面，实时，由你控制",
     "screen.takeOver": "接管",
     "screen.takeOverStops": "接管会停止智能体。交还后，请发送一条消息让它继续。",

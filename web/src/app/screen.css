@@ -39,7 +39,7 @@
   flex-shrink: 0;
   margin-top: calc(var(--space-1) / 2);
 }
-/* No picture drawn (not connected yet, or dropped): no empty box (WEB-U-334). */
+/* No picture drawn (not connected yet, or dropped): no empty box; its slot says that it is coming (WEB-U-334). */
 .screen-picture[data-empty] {
   display: none;
 }
@@ -55,8 +55,25 @@
 }
 /* Where the picture is shown: the panel, the same slot when expanded, up to the desktop's own width (ADR-0039 §1). */
 .screen-slot {
+  position: relative;
   width: 100%;
   min-width: 0;
+}
+/* The picture's room, kept from the moment Take over is offered: nothing under it moves when it comes (WEB-E2E-234). */
+.screen-slot[data-room] {
+  aspect-ratio: 16 / 10;
+}
+.screen-coming {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  outline: var(--border-width) solid var(--line);
+  text-align: center;
 }
 /* Expanded (the split or the full width, as a file opens; WEB-U-565), the picture's width is also held to the height
    left for it at 16:10, so the status, Hand back, ⋯ and the lines stay in view at a laptop's height (a pass over the

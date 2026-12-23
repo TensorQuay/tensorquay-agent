@@ -433,6 +433,7 @@
     "screen.noDesktop": "El entorno de esta tarea no tiene escritorio.",
     "screen.notFound": "No se puede abrir la pantalla de esta tarea.",
     "screen.picture": "El escritorio del agente, en vivo",
+    "screen.pictureComing": "La imagen está en camino…",
     "screen.pictureControl": "El escritorio del agente, en vivo, tienes el control",
     "screen.takeOver": "Tomar el control",
     "screen.takeOverStops": "Tomar el control detiene al agente. Después de devolver el control, envía un mensaje para que continúe.",

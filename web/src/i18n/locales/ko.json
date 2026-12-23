@@ -434,6 +434,7 @@
     "screen.noDesktop": "이 작업의 환경에는 데스크톱이 없습니다.",
     "screen.notFound": "이 작업의 화면을 열 수 없습니다.",
     "screen.picture": "에이전트의 데스크톱, 실시간",
+    "screen.pictureComing": "화면을 불러오는 중…",
     "screen.pictureControl": "에이전트의 데스크톱, 실시간, 제어 권한 있음",
     "screen.takeOver": "제어권 가져오기",
     "screen.takeOverStops": "제어권을 가져오면 에이전트가 중지됩니다. 제어권을 넘겨준 후 메시지를 보내면 작업을 계속합니다.",

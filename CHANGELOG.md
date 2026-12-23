@@ -27,6 +27,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A limit's range is said once (WEB-U-733).** After a value outside it, Settings › Limits said the allowed range in the
   message and again in the line below. Now the message alone says it.
 
+- **Take over no longer jumps away as you press it (WEB-U-334, WEB-E2E-234).** When you opened a Desktop's screen, the
+  buttons stood where the picture was about to appear and dropped by its height when it came. A press on **Take over** in
+  that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
+  picture is coming…", so nothing under it moves.
+
 ## 18.6.0 (24 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
