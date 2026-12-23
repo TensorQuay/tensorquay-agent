@@ -67,9 +67,14 @@ export function DeleteWorkspace({
     );
   const withTasks = plan.kind === "withTasks";
   async function remove() {
-    const result = await request.run(() =>
-      api.deleteWorkspace(workspace.id, withTasks),
-    );
+    const result = await request.run(async () => {
+      try {
+        await api.deleteWorkspace(workspace.id, withTasks);
+      } catch (error) {
+        // Gone already, deleted in another tab or by its owner: that is what was asked for (WEB-U-742).
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
+    });
     if (!result.ok) return;
     if (taskFilter.current()?.id === workspace.id) taskFilter.clear();
     cache.setQueryData<{ items: Workspace[] }>(["workspaces"], (current) =>
