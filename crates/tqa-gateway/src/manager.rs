@@ -11,6 +11,7 @@ mod idle;
 pub(crate) mod lease;
 mod lifecycle;
 mod line;
+mod link_away;
 mod live_quota;
 mod live_usage;
 mod losses;

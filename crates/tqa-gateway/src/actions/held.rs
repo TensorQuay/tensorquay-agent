@@ -36,6 +36,16 @@ pub(crate) fn send_now_route(id: &ConversationId, run: &str) -> String {
     format!("/api/v1/conversations/{id}/runs/{run}/send-now")
 }
 
+/// The route a run's Stop is recorded under.
+pub(crate) fn stop_route(id: &ConversationId, run: &str) -> String {
+    format!("/api/v1/conversations/{id}/runs/{run}/cancel")
+}
+
+/// The routes of everything a person stops a run with.
+pub(crate) fn stop_routes(id: &ConversationId, run: &str) -> Vec<String> {
+    vec![stop_route(id, run), send_now_route(id, run)]
+}
+
 /// One held message's part of a turn.
 #[derive(Clone)]
 pub(crate) struct Part {

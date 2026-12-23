@@ -102,7 +102,10 @@ impl SandboxManager {
         {
             Ok(_) => {
                 idle.on_network();
-                return Ok(Recovery::Present);
+                if !self.link_lost(id, idle).await? {
+                    return Ok(Recovery::Present);
+                }
+                false
             }
             Err(SandboxError::NotFound) => false,
             Err(SandboxError::OffNetwork) => Self::may_come_back(id, idle),
@@ -287,7 +290,11 @@ impl SandboxManager {
             .watched(id, None, crate::watchers::SandboxEnd::Lost)
             .await;
         self.tell_watched(watched);
-        self.reset_record(crate::conversations::uuid(id)?).await?;
+        self.starts_anew(id).await?;
+        // Else the message settled just now waited out the lost sandbox's answer first, for three `io_timeout`s.
+        let slot = self.slot(id)?;
+        slot.busy.store(false, std::sync::atomic::Ordering::Release);
+        slot.turns.forget();
         self.recovery_notice(
             id,
             SandboxState::Creating,
@@ -581,7 +588,7 @@ impl SandboxManager {
                     Err(GatewayError::Busy) => return self.give_up_record(&id).await,
                     slot => slot?,
                 };
-                self.reset_record(record.conversation_id).await?;
+                self.starts_anew(&id).await?;
                 (slot, None)
             }
         };

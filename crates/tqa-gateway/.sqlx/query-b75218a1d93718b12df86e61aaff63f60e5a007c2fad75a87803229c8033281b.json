@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status='queued',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status IN ('sending','delivered') AND updated_at<CURRENT_TIMESTAMP-make_interval(secs=>$3) AND ordinal=(SELECT MAX(s.ordinal) FROM idempotency s WHERE s.conversation_id=$1 AND s.route=ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b75218a1d93718b12df86e61aaff63f60e5a007c2fad75a87803229c8033281b"
+}
