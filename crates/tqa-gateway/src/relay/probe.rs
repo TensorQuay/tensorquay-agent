@@ -861,7 +861,7 @@ async fn exchange_as(
         Protocol::AnthropicMessages => Operation::Messages,
         _ => Operation::Chat,
     };
-    let bytes = serde_json::to_vec(&body).map_err(|_| fail("protocol_error"))?;
+    let bytes = tqa_llm::encode_body(&body).map_err(|_| fail("protocol_error"))?;
     let builder = request::build(probe.client, route, operation, probe.secret.as_ref())
         .map_err(|_| fail("configuration"))?
         .header(reqwest::header::CONTENT_TYPE, "application/json")

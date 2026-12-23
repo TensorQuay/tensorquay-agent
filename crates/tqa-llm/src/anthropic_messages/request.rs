@@ -89,7 +89,7 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
         body["temperature"] = json!(temperature);
     }
     merge_absent(&mut body, &route.extra_body);
-    serde_json::to_vec(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
+    crate::encode_body(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
 }
 
 /// Marks the latest message's last block for caching, unless it is a thinking block (which the
