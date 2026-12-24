@@ -181,10 +181,16 @@ in for you to save.
 first answer (5 to 900). Left empty, it is 300 for a model on this computer (no key, or an address on this computer or
 the container host), which may read a long prompt for minutes on CPU, and 60 otherwise; while a task waits past 10
 seconds, the page says "Waiting for the model to start answering…". **Capabilities** are **Tool calls**, **Parallel tool calls**,
-**Image input**, **Ask the server for token usage** and **Caching** (**None**, **Prefix** or **Cache control blocks**).
+**Image input**, **This model can hear**, **Ask the server for token usage** and **Caching** (**None**, **Prefix** or **Cache control blocks**).
 **Ask the server for token usage** is on by default: tasks ask the model server to report the tokens each reply used, which budgets and the
 usage pages count. Turn it off only for a server that refuses the request: the route's check then fails and offers to
 turn it off for you.
+**This model can hear** is off until you turn it on. Then a sound file a person attaches, or the agent opens, goes to the
+model itself, to nobody else; no transcription service is involved. Over **Responses** the model gets WAV, MP3, OGG (a
+Telegram voice message) and M4A files, over **Chat Completions** WAV and MP3; **Messages** can't carry sound. A server may
+drop pictures or sound without saying so. So **Check** sends a small picture when **Image input** is on, and a few beeps
+when this setting is on, and fails if the model didn't see or hear them. Text still works on such a route: turn the
+setting off, or try another protocol or model.
 **Fallbacks, in order** are up to three other routes the gateway switches to when this one is unavailable, shown and
 chosen by their display names; **Up**, **Down** and **Remove** reorder them. **Reasoning**, when **This route accepts a reasoning level** is on, sets the
 **Request field**, the **Allowed levels**, the **Default level** and optional **Token budgets** per level. Tasks start at

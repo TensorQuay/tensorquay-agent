@@ -59,9 +59,13 @@ function Route({ api, name }: { api: RoutesApi; name: string | null }) {
   } as const;
   const secrets = useQuery(secretsQuery);
   // How the list asked this page to open, if it did: taken once.
-  const [opening] = useState(() => {
+  const [opening] = useState((): RouteOpening | null => {
     const asked = cache.getQueryData<RouteOpening>(ROUTE_OPEN_KEY);
-    return asked && asked.name === name ? asked : null;
+    if (asked && asked.name === name) return asked;
+    // A message with a sound file leads to the switch it needs, in a tab of its own (WEB-U-771).
+    return name !== null && window.location.hash === "#hearing"
+      ? { name, preset: { field: "hearing", value: "" } }
+      : null;
   });
   useEffect(() => {
     cache.removeQueries({ queryKey: ROUTE_OPEN_KEY, exact: true });

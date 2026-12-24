@@ -28,6 +28,8 @@ export type Draft = {
   native_tools: boolean;
   parallel_tools: boolean;
   vision: boolean;
+  /** Whether the model hears sound itself; kept while Messages is chosen, which has none, but not sent then. */
+  hearing: boolean;
   stream_usage: boolean;
   cache_hint: CacheHint;
   reasoning: boolean;
@@ -110,6 +112,7 @@ export function toDraft(name: string, fields: RouteFields): Draft {
     native_tools: fields.native_tools,
     parallel_tools: fields.parallel_tools,
     vision: fields.vision,
+    hearing: fields.hearing ?? false,
     stream_usage: fields.stream_usage,
     cache_hint: fields.cache_hint,
     reasoning: reasoning !== null,
@@ -244,6 +247,9 @@ export function fromDraft(
     native_tools: draft.native_tools,
     parallel_tools: draft.parallel_tools,
     vision: draft.vision,
+    ...(draft.hearing && draft.protocol !== "anthropic_messages"
+      ? { hearing: true }
+      : {}),
     reasoning: reasoningOf(draft, problems),
     cache_hint: draft.cache_hint,
     stream_usage: draft.stream_usage,

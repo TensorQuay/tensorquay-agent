@@ -18,6 +18,10 @@ tasks on the same
 workspace. If you attach images and the task's model accepts images, the agent sees up to four of them with your message; with
 a model that does not, the agent gets only their paths in the workspace.
 
+If you attach a sound file, such as a voice message, and the task's model can hear, the model hears the sound itself. If it
+can't, a line over the message box says so before you send, and names the models that can. An administrator gets a link
+to the model's setting there. You can still send the file: the agent gets it, but not what is in it.
+
 If an upload is refused, the chip says why:
 
 | Message | What to do |

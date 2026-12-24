@@ -306,6 +306,7 @@ export function NewConversation({
           initial={!shown}
           keyHint={noTasksYet}
           attachments={attachments}
+          route={route}
           filesLost={filesLost}
           value={draft}
           onChange={setDraft}

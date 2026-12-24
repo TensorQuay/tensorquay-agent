@@ -5,6 +5,17 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+### Added
+
+- **The agent hears your voice messages, with a model that can hear (WEB-U-768 to WEB-U-772, WEB-E2E-252, GW-I-603).** Attach a
+  sound file, or let the agent open one, and it goes to the task's own model; no transcription service is needed. An
+  administrator turns on **This model can hear** in the model's settings. Responses takes WAV, MP3, OGG and M4A, Chat
+  Completions WAV and MP3; Messages can't carry sound. If the model can't hear a file, the page says so before you send
+  the message, and what to do.
+- **Check says when a model's server drops pictures or sound (GW-U-314, WEB-U-769).** Some servers leave them out without an
+  error, and the model then answers as if nothing had been sent. The check now sends a small picture, and a few beeps,
+  where the model is set to take them.
+
 ### Fixed
 
 - **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312).** Such a model could be saved, and its

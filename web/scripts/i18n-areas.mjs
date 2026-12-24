@@ -36,6 +36,8 @@ export const AREAS = [
   { name: "waiting", registration: "src/transcript/waiting-catalogue.ts" },
   // The line over a message box whose files weren't kept (WEB-E2E-173), loaded only to show it (WEB-U-014).
   { name: "unsent", registration: "src/unsent/catalogue.ts" },
+  // The line over a message box with a sound file the model can't hear (WEB-U-770), loaded only to show it.
+  { name: "sound", registration: "src/files/sound-catalogue.ts" },
   // The Screen panel, its replay and its sign-out dialog, which the files panel imports lazily (WEB-U-014).
   { name: "screen", registration: "src/screen/catalogue.ts" },
   // The turns' renderers (the presenter, the activity group and lines, the summaries), which the transcript view

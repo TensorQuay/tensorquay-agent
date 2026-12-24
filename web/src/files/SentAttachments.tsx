@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { FileText } from "lucide-react";
+import { AudioLines, FileText } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -16,6 +16,7 @@ import { Icon } from "../ui/Icon";
 import { filesRetry } from "./file-errors";
 import { extension, IMAGE_TYPES } from "./file-kind";
 import { MAX_IMAGE_BYTES, useImageBytes } from "./image-bytes";
+import { isSound } from "./sound";
 import "./changes-catalogue";
 
 /** The image types a sent message shows as pictures (WEB-U-464), as the model's image input accepts them. */
@@ -162,7 +163,7 @@ export function SentAttachments({
         .map((path) => {
           const label = (
             <>
-              <Icon glyph={FileText} size={16} />
+              <Icon glyph={isSound(path) ? AudioLines : FileText} size={16} />
               <span className="attachment-name" title={name(path)}>
                 {name(path)}
               </span>

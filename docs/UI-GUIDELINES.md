@@ -390,6 +390,9 @@ drawings except the brand mark.
 - Counts in copy agree in number: "1 match", "2 matches", "1 file", "1 command".
 - Assistant text renders as Markdown (headings, lists, emphasis, inline code, fenced code with a copy button, tables,
   links) in the transcript's type scale; raw HTML from the model is shown as text.
+- An attached sound file the task's model can't hear (decided on 25 Dec 2026, WEB-U-770): one line over the text, before the
+  message goes, with what the agent gets, the models that hear this file, and for an administrator a link to the model's
+  own switch in a new tab, so that the text and the file stay in the box. Send is never blocked.
 - Motion: 150 ms ease-out for hover and focus, 200 ms for panels and dialogs, no bounce, no parallax. Everything
   respects `prefers-reduced-motion` by rendering end states.
 - Live activity: while a run works, the open activity group's last line names the step it is on, from the call that

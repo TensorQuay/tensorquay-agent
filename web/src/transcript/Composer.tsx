@@ -2,6 +2,8 @@
 
 import { ArrowUp, Square } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -14,6 +16,7 @@ import {
 
 import { AttachButton } from "../files/AttachButton";
 import { AttachmentChips } from "../files/AttachmentChips";
+import { isSound } from "../files/sound";
 import { MAX_ATTACHMENTS, type Attachments } from "../files/use-attachments";
 import { useDrop } from "../files/use-drop";
 import { usePaste } from "../files/use-paste";
@@ -41,6 +44,14 @@ import type { RemoveOutcome } from "./use-held";
 import { warmWaiting } from "./waiting-loader";
 import { StopAndSendNowPart, WaitingBlockPart } from "./waiting-part";
 import { turnsOf, WaitingText } from "./waiting-text";
+
+// Only a box with a sound file loads what is said about it (WEB-U-770); where that can't load, the file goes all the same.
+const SoundLine = lazy(() =>
+  import("../files/SoundLine").then(
+    ({ SoundLine }) => ({ default: SoundLine }),
+    () => ({ default: () => null }),
+  ),
+);
 
 type Props = {
   /**
@@ -71,6 +82,8 @@ type Props = {
   canSend?: boolean;
   /** Files for the next message; absent where there is no task to upload into yet. */
   attachments?: Attachments;
+  /** The model the next message goes to, by its route: whether it hears an attached sound file is said over the text. */
+  route?: string | undefined;
   /** What else "+" offers (New task's Workspace… and Agent profile…). */
   more?: readonly MenuAction[] | undefined;
   /** Chips above the text for what "+" added (a workspace, a profile), each with its ×. */
@@ -177,6 +190,7 @@ export function Composer({
   onArrived,
   canSend = true,
   attachments,
+  route,
   more,
   chips,
   held,
@@ -225,6 +239,9 @@ export function Composer({
   const helpId = useId();
   const noticeId = useId();
   const t = useT();
+  const sounds = (attachments?.items ?? [])
+    .filter((item) => item.status !== "failed" && isSound(item.name))
+    .map((item) => item.name);
   const active = !sending && run.status === "running" && !ended;
   // With held messages, a working agent doesn't lock the box: the gateway holds a message until the run ends.
   const holds = Boolean(held) && active;
@@ -456,6 +473,11 @@ export function Composer({
               onGone={handToBox}
               limit={attachments.limit}
             />
+          )}
+          {route && sounds.length > 0 && (
+            <Suspense fallback={null}>
+              <SoundLine names={sounds} route={route} />
+            </Suspense>
           )}
           {/* Off the first load, and one element from its first showing on (waiting-part.tsx, WEB-U-681). */}
           {block && <WaitingBlockPart {...block} />}

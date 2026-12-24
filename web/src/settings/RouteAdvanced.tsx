@@ -179,7 +179,12 @@ export function Check({
 }: {
   section: Section;
   name:
-    "native_tools" | "parallel_tools" | "vision" | "stream_usage" | "reasoning";
+    | "native_tools"
+    | "parallel_tools"
+    | "vision"
+    | "hearing"
+    | "stream_usage"
+    | "reasoning";
   labelKey: MessageKey;
   /** A line under the box, read with it. */
   hintKey?: MessageKey;
@@ -215,13 +220,20 @@ export function Capabilities({
   // A check's suggestion to stop asking for usage: said beside the box, which takes the focus once (P2 #8).
   const suggested = preset?.field === "stream_usage";
   const usageId = useId();
+  // The way here from a message with a sound file (WEB-U-771).
+  const hearingId = useId();
+  const focused = suggested
+    ? usageId
+    : preset?.field === "hearing"
+      ? hearingId
+      : null;
   useEffect(() => {
-    if (!suggested) return;
+    if (!focused) return;
     const frame = requestAnimationFrame(() =>
-      document.getElementById(usageId)?.focus(),
+      document.getElementById(focused)?.focus(),
     );
     return () => cancelAnimationFrame(frame);
-  }, [suggested, usageId]);
+  }, [focused]);
   return (
     <Group legend="models.capabilities">
       <Check
@@ -235,6 +247,21 @@ export function Capabilities({
         labelKey="models.parallelTools"
       />
       <Check section={section} name="vision" labelKey="models.vision" />
+      {section.draft.protocol === "anthropic_messages" ? (
+        <p className="type-small muted">{t("models.hearingMessages")}</p>
+      ) : (
+        <Check
+          section={section}
+          name="hearing"
+          labelKey="models.hearing"
+          hintKey={
+            section.draft.protocol === "openai_chat"
+              ? "models.hearingHintChat"
+              : "models.hearingHintResponses"
+          }
+          id={hearingId}
+        />
+      )}
       {suggested && (
         <p className="type-small" role="status">
           {t("models.presetStreamUsageOff")}
@@ -437,7 +464,9 @@ const ROLE_COPY: Readonly<
   developer: "models.roleDeveloper",
   top_level: "models.roleTopLevel",
 };
-const PRESET_COPY: Readonly<Record<Preset["field"], MessageKey>> = {
+const PRESET_COPY: Readonly<
+  Record<Exclude<Preset["field"], "hearing">, MessageKey>
+> = {
   strict: "models.presetStrict",
   schema_keywords: "models.presetKeywords",
   max_output: "models.presetMaxOutput",
@@ -546,7 +575,8 @@ export function Advanced({
           section.preset.field !== "max_output" &&
           section.preset.field !== "context_window" &&
           section.preset.field !== "stream_usage" &&
-          section.preset.field !== "base_url" && (
+          section.preset.field !== "base_url" &&
+          section.preset.field !== "hearing" && (
             <p className="type-small" role="status">
               {t(PRESET_COPY[section.preset.field])}
             </p>

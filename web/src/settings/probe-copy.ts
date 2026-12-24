@@ -34,6 +34,8 @@ export const FAILURES: Readonly<Record<FailureCode, MessageKey>> = {
   upstream_error: "models.failUpstreamError",
   context_too_small: "models.failContextTooSmall",
   usage_refused: "models.failUsageRefused",
+  pictures_not_seen: "models.failPicturesNotSeen",
+  sound_not_heard: "models.failSoundNotHeard",
 };
 
 export const WARNINGS: Readonly<

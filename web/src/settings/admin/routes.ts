@@ -97,6 +97,8 @@ export const NEW_ROUTE: RouteFields = {
 const OPTIONAL = [
   "instructions_role",
   "first_response_secs",
+  // Left out while it is off (GW-I-603).
+  "hearing",
 ] as const satisfies readonly (keyof RouteFields)[];
 
 /** The editable fields of a listed route: every field a save writes, so saving one change keeps the rest. */

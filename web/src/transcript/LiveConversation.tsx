@@ -735,6 +735,7 @@ export function LiveConversation({
             value={actions.draft}
             onChange={actions.setDraft}
             attachments={attachments}
+            route={conversation.model_route}
             filesLost={cards.length > 0 ? null : filesLost}
             filesAlone={!team.outputs.asked}
             held={{
