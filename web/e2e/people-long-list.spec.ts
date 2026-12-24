@@ -2,7 +2,7 @@ import { capture } from "./evidence";
 import { signIn } from "./session";
 import { expect, test } from "./test";
 
-// WEB-E2E-235 (18.6.3): Settings › People with many people ends where its list ends. The invite form's empty refusal
+// WEB-E2E-235 (18.6.2): Settings › People with many people ends where its list ends. The invite form's empty refusal
 // line was placed against the page, not the scrolling area, so the page itself grew by the length of the list and
 // scrolled on into an empty window after the last person.
 for (const [width, height] of [

@@ -1,4 +1,4 @@
-"""SBX-U-030: a VNC server that hangs is ended, so desktop-init starts it again (18.6.3; seen on 23 Dec 2026: x11vnc, asked
+"""SBX-U-030: a VNC server that hangs is ended, so desktop-init starts it again (18.6.2; seen on 23 Dec 2026: x11vnc, asked
 to stop again and again, stayed alive and silent, and a person's screen froze for good). Fixture servers on loopback stand
 in for it; `kill` only notes that it was called."""
 import importlib.util

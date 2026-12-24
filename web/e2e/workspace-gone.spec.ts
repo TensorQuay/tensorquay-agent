@@ -19,7 +19,7 @@ async function ask(page: Page) {
   return page.getByRole("dialog", { name: "Delete workspace" });
 }
 
-// WEB-E2E-238 (backs WEB-U-742, 18.6.3): the same workspace is deleted in two tabs. The second press finds it gone,
+// WEB-E2E-238 (backs WEB-U-742, 18.6.2): the same workspace is deleted in two tabs. The second press finds it gone,
 // which is what was asked for: its question closes and the row goes, with no error.
 test("WEB-E2E-238 a workspace deleted in another tab is taken as deleted", async ({
   page,
@@ -47,7 +47,7 @@ test("WEB-E2E-238 a workspace deleted in another tab is taken as deleted", async
   );
 });
 
-// WEB-E2E-241 (backs WEB-U-747, 18.6.3): the same with a task, deleted from the sidebar in two tabs.
+// WEB-E2E-241 (backs WEB-U-747, 18.6.2): the same with a task, deleted from the sidebar in two tabs.
 test("WEB-E2E-241 a task deleted in another tab is taken as deleted", async ({
   page,
   context,

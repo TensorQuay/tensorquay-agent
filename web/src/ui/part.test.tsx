@@ -147,7 +147,7 @@ describe("WEB-U-618 a part whose code couldn't load is asked for again", () => {
   });
 });
 
-// WEB-U-744 (18.6.3): a page left open over an upgrade asks for code files the new version no longer has, so Try again
+// WEB-U-744 (18.6.2): a page left open over an upgrade asks for code files the new version no longer has, so Try again
 // could never help. Once a second try has failed too and the server says that the file is gone, the page offers its reload
 // instead. A line that dropped for a moment is no upgrade: the file is there, or nothing answers, and Try again stays.
 describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {

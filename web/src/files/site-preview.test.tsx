@@ -174,7 +174,7 @@ describe("WEB-U-470 a web page is previewed with its folder's files", () => {
     expect(line.querySelector("a")).toBeNull();
   });
 
-  // WEB-U-748 (18.6.3; a real case of 22 Dec 2026): the line named every address a script held, React's error texts and
+  // WEB-U-748 (18.6.2; a real case of 22 Dec 2026): the line named every address a script held, React's error texts and
   // licences among them, for an app that loads nothing. It names what the browser refused, as the page's reporter says.
   it("WEB-U-748 names no site that a script only holds, and each one that was refused, a later one too", async () => {
     files["app/index.html"] = page(

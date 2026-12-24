@@ -6,7 +6,7 @@ test.beforeEach(async ({ request }) => {
   await resetFront(request, ["channels"]);
 });
 
-// WEB-E2E-239 (backs WEB-U-743, 18.6.3): while the server restarts, the proxy before it answers 502. A list asked for
+// WEB-E2E-239 (backs WEB-U-743, 18.6.2): while the server restarts, the proxy before it answers 502. A list asked for
 // then comes by itself once the server is back, with no press on Try again.
 for (const [what, path, api, shows] of [
   ["Channels", "/channels", "/api/v1/channels", "New channel"],
