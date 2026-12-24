@@ -17,6 +17,7 @@ mod probe_api;
 #[cfg(test)]
 mod probe_api_tests;
 mod probe_context;
+mod probe_failure;
 #[cfg(test)]
 mod probe_fake_model_tests;
 #[cfg(test)]

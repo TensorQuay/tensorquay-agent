@@ -224,13 +224,12 @@ fn refusal(error: &LlmError) -> bool {
 }
 
 /// Whether a server's words are about the length of the conversation: `context_length_exceeded`, "maximum context
-/// length", "prompt is too long: 210000 tokens".
+/// length", "exceeds the available context size", "prompt is too long: 210000 tokens".
 fn too_long(words: &str) -> bool {
     let words = words.to_ascii_lowercase();
-    words.contains("context_length")
-        || words.contains("context length")
-        || words.contains("context window")
-        || words.contains("too long") && words.contains("token")
+    ["length", "size", "window"].iter().any(|what| {
+        words.contains(&format!("context_{what}")) || words.contains(&format!("context {what}"))
+    }) || words.contains("too long") && words.contains("token")
 }
 
 /// The server failed over the request: some answer so to a file they can't decode. A limit, an overload with its own
@@ -241,7 +240,8 @@ const fn server_failed(error: &LlmError) -> bool {
         LlmError::Http {
             status: 500 | 502 | 503 | 504,
             ..
-        } | LlmError::StreamCut { .. }
+        } | LlmError::ServerFailed
+            | LlmError::StreamCut { .. }
             | LlmError::Timeout(tqa_llm::TimeoutKind::FirstByte | tqa_llm::TimeoutKind::Idle)
     )
 }

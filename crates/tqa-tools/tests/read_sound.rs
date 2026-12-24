@@ -83,6 +83,22 @@ async fn tool_u_174_a_sound_reads_as_a_sound_with_its_length() -> TestResult {
     );
     assert_eq!(sound_seconds(&named), None);
     assert_eq!(read("memo.bin").await?, "[binary file, 10 bytes]");
+    for name in ["voice.weba", "voice.mka", "voice.mpga"] {
+        fs::write(fixture.root().join(name), other)?;
+        assert!(
+            read(name).await?.starts_with("[unrecognised sound"),
+            "{name}"
+        );
+    }
+    // A long recording that calls itself a general MPEG-4 file is too large, not damaged; a film stays a file.
+    let mut long = mpeg4(&[b"soun"]);
+    long.resize(MAX_SOUND_BYTES + 1, 0);
+    fs::write(fixture.root().join("long.m4a"), &long)?;
+    fs::write(fixture.root().join("long.mp4"), &long)?;
+    let said = read("long.m4a").await?;
+    assert!(said.starts_with("[sound file, audio/mp4, "), "{said}");
+    assert_eq!(sound_seconds(&said), None);
+    assert!(read("long.mp4").await?.starts_with("[binary file"));
     // Too large to be sent: still a sound, without a length.
     let large = read("large.ogg").await?;
     assert!(large.starts_with(SOUND_SUMMARY), "{large}");
@@ -109,6 +125,10 @@ fn tool_u_174_a_sound_is_read_whole_within_its_bounds_and_nothing_leads_out() ->
     let mut large = voice(3);
     large.resize(MAX_SOUND_BYTES + 1, 0);
     fs::write(root.join("large.ogg"), large)?;
+    let mut recording = b"\0\0\0\x18ftypmp42\0\0\0\0".to_vec();
+    recording.resize(MAX_SOUND_BYTES + 1, 0);
+    fs::write(root.join("memo.m4a"), &recording)?;
+    fs::write(root.join("holiday.mp4"), &recording)?;
     fs::write(outside.path().join("other.ogg"), voice(5))?;
     symlink(outside.path(), root.join("out"))?;
     symlink(outside.path().join("other.ogg"), root.join("link.ogg"))?;
@@ -125,6 +145,8 @@ fn tool_u_174_a_sound_is_read_whole_within_its_bounds_and_nothing_leads_out() ->
         ("film.mp4", SoundError::NotSound),
         ("long.ogg", SoundError::TooLong),
         ("large.ogg", SoundError::TooLarge),
+        ("memo.m4a", SoundError::TooLarge),
+        ("holiday.mp4", SoundError::NotSound),
         ("missing.ogg", SoundError::Unreadable),
         ("uploads", SoundError::Unreadable),
         ("link.ogg", SoundError::Unreadable),

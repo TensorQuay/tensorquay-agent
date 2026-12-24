@@ -214,8 +214,10 @@ fn unread(
         None
     };
     let tracks = || tqa_types::AudioMediaType::from_tracks(bytes.as_deref()?);
-    let Some(kind) = known.or_else(tracks) else {
-        if crate::named_as_sound(path) {
+    let named = crate::named_as_sound(path);
+    let large = || (!small && named && input.mpeg4()).then_some(tqa_types::AudioMediaType::M4a);
+    let Some(kind) = known.or_else(tracks).or_else(large) else {
+        if named {
             return Ok(ToolOutput::text(crate::sound::unrecognised(size)));
         }
         return Ok(binary_summary(size, ignored));

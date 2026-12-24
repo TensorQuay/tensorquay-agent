@@ -9,13 +9,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **A model that hears gets your voice files (PROTO-U-054, LLM-C-033, CORE-U-101, TOOL-U-174, GW-I-603, GW-U-314,
   RT-I-104, WEB-U-768, WEB-U-770 to WEB-U-772, WEB-E2E-252).** Attach a voice message or another sound file, or let the
-  agent read one from its workspace, and a model that hears listens to it itself: WAV, MP3, M4A and OGG, as messaging apps
-  save voice messages, up to 20 minutes and 10 MiB each. No transcription service is involved, and the sound goes only to
-  the task's own model. An administrator switches on "This model can hear" in Settings > Models and then runs Check route.
-  On a server that speaks Chat Completions, WAV and MP3 are taken; for another format the agent is told to convert the
-  file first. A model that can't hear says so and what you can do, where the agent used to see only "binary file". The
-  page says it too, before you send the message. An environment built before this version hears nothing until it is
-  updated.
+  agent read one from its workspace, and a model that hears listens to it itself: WAV, MP3, M4A and OGG, as messaging
+  apps save voice messages, up to 20 minutes and 10 MiB each. A recording whose file doesn't say how long it is goes to
+  the model's server, which then decides. No transcription service is involved, and the sound goes only to the task's
+  own model. An administrator switches on "This model can hear" in Settings > Models and then runs Check route. On a
+  server that speaks Chat Completions, WAV and MP3 are taken; for another format the agent is told to convert the file
+  first. A model that can't hear says so and what you can do, where the agent used to see only "binary file". The page
+  says it too, before you send the message. An environment built before this version hears nothing until it is updated.
 
 - **Check route now proves that a model sees and hears (GW-U-314, WEB-U-769).** Some servers accept pictures or sound and
   leave them out without a word. For a model that is set to see, the check now sends a small picture and asks for its

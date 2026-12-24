@@ -5,7 +5,8 @@
 //! The journal keeps the path only; the bytes are read again for each request and never journaled or logged.
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_tools::{
-    SOUND_SUMMARY, SoundData, SoundError, named_as_sound, read_workspace_sound, sound_seconds,
+    SOUND_SUMMARY, SoundData, SoundError, named_as_sound, read_workspace_sound, sound_kind,
+    sound_seconds,
 };
 use tqa_types::{MAX_SOUNDS_PER_MESSAGE, SOUND_TOKENS_PER_SECOND, ServerFrame};
 
@@ -257,6 +258,7 @@ impl Execution<'_> {
             return Ok(0);
         }
         let attached = self.attached_sound_tokens(&self.frames).await?;
+        let protocol = self.provider().route().protocol;
         let projected = tqa_context::project(&self.frames)?;
         let read = projected
             .iter()
@@ -264,6 +266,9 @@ impl Execution<'_> {
             .filter(|message| message.role == tqa_context::Role::Tool)
             .filter(|message| message.text.starts_with(SOUND_SUMMARY))
             .take(SENT_SOUNDS)
+            .filter(|message| {
+                sound_kind(&message.text).is_some_and(|kind| protocol.takes_sound(kind))
+            })
             .filter_map(|message| sound_seconds(&message.text))
             .fold(0_u64, |sum, seconds| sum.saturating_add(tokens(seconds)));
         Ok(read.min(self.sound_room().saturating_sub(attached)))

@@ -31,10 +31,8 @@ const DAMAGED: u8 = 0xEE;
 /// How a server fails over a damaged file: with an HTTP status, or with an error inside the stream it began.
 enum Failure {
     Status(u16),
-    InStream {
-        code: String,
-        message: Option<String>,
-    },
+    /// The errors of its next answers, as this app's own reader makes them.
+    InStream(Mutex<Vec<LlmError>>),
 }
 
 impl From<u16> for Failure {
@@ -105,12 +103,10 @@ impl ModelProvider for Server {
                     status: *status,
                     body_excerpt: "upstream stream ended without a final response".into(),
                 }),
-                Failure::InStream { code, message } => {
-                    let refusal = Err(LlmError::Model {
-                        code: code.clone(),
-                        message: message.clone(),
-                    });
-                    Ok(Box::pin(futures::stream::iter([refusal])))
+                Failure::InStream(errors) => {
+                    let error = errors.lock().unwrap_or_else(PoisonError::into_inner).pop();
+                    let error = error.ok_or(LlmError::Cancelled)?;
+                    Ok(Box::pin(futures::stream::iter([Err(error)])))
                 }
             };
         }
@@ -275,9 +271,9 @@ const REFUSED_PICTURE: &str = concat!(
     "\n\n"
 );
 
-/// What this app's own reader makes of the event.
+/// What this app's own reader makes of the event, for each of a step's tries.
 async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
-    let server = sse_server::SseServer::start(vec![vec![event.to_owned()]]).await?;
+    let server = sse_server::SseServer::start(vec![vec![event.to_owned()]; 3]).await?;
     let routes = tqa_llm::Registry::from_toml(&format!(
         "[[routes]]\nname='test'\nprotocol='openai_responses'\nbase_url='{}'\nmodel='m'\nauth={{kind='none'}}\n",
         server.base_url
@@ -300,11 +296,48 @@ async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
         }],
         ..CompletionRequest::default()
     };
-    let mut stream = provider.complete(request, CancellationToken::new()).await?;
-    match futures::StreamExt::next(&mut stream).await {
-        Some(Err(LlmError::Model { code, message })) => Ok(Failure::InStream { code, message }),
-        other => Err(format!("not a refusal: {other:?}").into()),
+    let mut errors = Vec::new();
+    for _ in 0..3 {
+        let mut stream = provider
+            .complete(request.clone(), CancellationToken::new())
+            .await?;
+        match futures::StreamExt::next(&mut stream).await {
+            Some(Err(error)) => errors.push(error),
+            other => return Err(format!("not a failure: {other:?}").into()),
+        }
     }
+    Ok(Failure::InStream(Mutex::new(errors)))
+}
+
+// TEST: CORE-U-102
+/// A server that fails inside its stream over the file fails as one that answers 502; one that says it is overloaded
+/// says nothing about the file, which then stays.
+#[tokio::test]
+async fn core_u_102_a_failure_inside_the_stream_counts_as_the_servers() -> TestResult {
+    let event =
+        |error: &str| format!("event: error\ndata: {{\"type\":\"error\",\"error\":{error}}}\n\n");
+    for error in [
+        r#"{"message":"internal","type":"server_error","code":null}"#,
+        r#"{"message":"bad gateway","code":502}"#,
+    ] {
+        let script = vec![read("uploads/damaged.png"), answer()];
+        let failure = refused_in_the_stream(&event(error)).await?;
+        let (outcome, _, server) = message((failure, script), &[], says("look", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{error}");
+        assert_eq!(
+            server.asked(),
+            [vec![], vec![DAMAGED], vec![DAMAGED], vec![]],
+            "{error}"
+        );
+    }
+    let failure =
+        refused_in_the_stream(&event(r#"{"message":"busy","code":"overloaded"}"#)).await?;
+    let script = vec![read("uploads/damaged.png"), answer()];
+    let (outcome, _, server) = message((failure, script), &[], says("look", &[])).await?;
+    assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+    let with = || vec![DAMAGED];
+    assert_eq!(server.asked(), [vec![], with(), with(), with()]);
+    Ok(())
 }
 
 // TEST: CORE-U-102
@@ -393,18 +426,24 @@ async fn core_u_102_a_converted_copy_goes_out_in_the_same_run() -> TestResult {
 // TEST: CORE-U-102
 #[tokio::test]
 async fn core_u_102_a_conversation_too_long_keeps_its_own_words() -> TestResult {
-    let long = ProviderReply {
-        delay: std::time::Duration::ZERO,
-        result: Err(LlmError::Http {
-            status: 400,
-            body_excerpt: r#"{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192 tokens"}}"#.into(),
-        }),
-    };
-    let turn = says("what is this?", &["uploads/good.png"]);
-    let (outcome, history, server) = message((400, vec![long]), &[], turn).await?;
-    assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
-    assert_eq!(server.asked(), [vec![GOOD]]);
-    assert!(retries(&history).is_empty());
+    for body in [
+        r#"{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192 tokens"}}"#,
+        // A local server's words.
+        r#"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}"#,
+    ] {
+        let long = ProviderReply {
+            delay: std::time::Duration::ZERO,
+            result: Err(LlmError::Http {
+                status: 400,
+                body_excerpt: body.into(),
+            }),
+        };
+        let turn = says("what is this?", &["uploads/good.png"]);
+        let (outcome, history, server) = message((400, vec![long]), &[], turn).await?;
+        assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+        assert_eq!(server.asked(), [vec![GOOD]]);
+        assert!(retries(&history).is_empty());
+    }
     Ok(())
 }
 

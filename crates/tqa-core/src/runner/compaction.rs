@@ -59,7 +59,8 @@ impl Execution<'_> {
             };
             let after = request::measure_after(self, &plan)
                 .await?
-                .saturating_add(self.image_tokens().await?);
+                .saturating_add(self.image_tokens().await?)
+                .saturating_add(self.read_sound_tokens().await?);
             let roomy = after.saturating_mul(100)
                 <= u64::from(capacity).saturating_mul(COMPACT_LOW_WATER_PERCENT);
             chosen = Some((plan, after));

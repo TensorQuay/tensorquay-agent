@@ -131,6 +131,28 @@ async fn gw_u_314_a_server_that_leaves_the_picture_or_the_sound_out_is_never_ver
 }
 
 // TEST: GW-U-314
+/// Right answers in more words than were asked for.
+#[tokio::test]
+async fn gw_u_314_a_right_answer_in_a_sentence_passes() -> TestResult {
+    let ((left, right), count) = (colours(seed()), beep_count(seed()));
+    let (left, right) = (left.0, right.0);
+    let answers = vec![
+        says(&format!(
+            "The left half is {left} and the right half is {right}: {left}, {right}."
+        )),
+        says(&format!("There are {count} beeps in the one sound.")),
+    ];
+    let (observed, _) = check("openai_responses", "vision=true\nhearing=true\n", answers).await?;
+    assert!(observed.ok, "{observed:?}");
+    // The pair and then another way round is a guess.
+    let guess = says(&format!("{left} and {right}, or {right} and {left}"));
+    let (observed, _) = check("openai_responses", "vision=true\n", vec![guess]).await?;
+    assert_eq!(code(&observed), Some("pictures_not_seen"));
+    assert_eq!(counted("one"), None);
+    Ok(())
+}
+
+// TEST: GW-U-314
 #[tokio::test]
 async fn gw_u_314_a_server_that_refuses_the_sound_says_so_in_its_own_words() -> TestResult {
     let refused = Script::new(vec![Scripted::Status {
@@ -152,6 +174,37 @@ async fn gw_u_314_a_server_that_refuses_the_sound_says_so_in_its_own_words() -> 
         "{failure:?}"
     );
     assert_eq!(observed.senses.sound, Some(Check::Failed));
+    Ok(())
+}
+
+// TEST: GW-U-314
+/// Some servers begin the answer and refuse inside it: word for word what a hosted model sent on 25 Dec 2026 for a picture
+/// it couldn't read. The administrator reads the server's words as for a refusal with a status.
+#[tokio::test]
+async fn gw_u_314_a_refusal_inside_the_stream_says_so_in_the_servers_own_words() -> TestResult {
+    let event = r#"{"type":"error","error":{"message":"input_image image_url could not parse image: unexpected end of file","type":"invalid_request_error","param":null,"code":null}}"#;
+    let refused = Script::new(vec![Scripted::RawJson(event.into())]);
+    let (observed, _) = check("openai_responses", "vision=true\n", vec![refused]).await?;
+    let failure = observed.failure.as_ref().ok_or("failure")?;
+    assert_eq!((failure.code, failure.status), ("upstream_error", None));
+    assert_eq!(
+        failure.excerpt.as_deref(),
+        Some("input_image image_url could not parse image: unexpected end of file")
+    );
+    assert_eq!(
+        failure.detail.as_deref(),
+        Some("protocol error: model error: invalid_request_error")
+    );
+    assert_eq!(observed.senses.pictures, Some(Check::Failed));
+    // Without words of its own it is still the server's refusal, not an answer the check couldn't read.
+    let event = r#"{"type":"error","error":{"type":"invalid_request_error"}}"#;
+    let refused = Script::new(vec![Scripted::RawJson(event.into())]);
+    let (observed, _) = check("openai_responses", "vision=true\n", vec![refused]).await?;
+    let failure = observed.failure.as_ref().ok_or("failure")?;
+    assert_eq!(
+        (failure.code, failure.excerpt.as_deref()),
+        ("upstream_error", None)
+    );
     Ok(())
 }
 

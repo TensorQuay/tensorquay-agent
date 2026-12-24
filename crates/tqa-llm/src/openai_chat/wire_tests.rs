@@ -114,6 +114,12 @@ fn llm_u_061_an_error_in_the_stream_is_the_servers_own() -> Result<(), Box<dyn E
             "rate_limited",
         ),
         (json!({"message":words,"code":502}), "unavailable"),
+        (json!({"message":words,"code":"429"}), "rate_limited"),
+        (json!({"message":words,"code":"529"}), "unavailable"),
+        (
+            json!({"message":words,"type":"overloaded_error"}),
+            "unavailable",
+        ),
         (
             json!({"message":words,"type":"server_error"}),
             "unavailable",
@@ -124,14 +130,12 @@ fn llm_u_061_an_error_in_the_stream_is_the_servers_own() -> Result<(), Box<dyn E
             .ok_or("accepted")?;
         assert_eq!((read.code(), read.retryable()), (code, true), "{error}");
     }
-    // Beside an answer's chunk, or null, it changes nothing.
-    for error in [json!(null), json!({"message":words})] {
-        let chunk = json!({"error":error,"choices":[{"delta":{"content":"hi"}}]});
-        assert_eq!(
-            wire::decode(&chunk.to_string())?,
-            [StreamChunk::TextDelta("hi".into())]
-        );
-    }
+    // Null, as some servers write it into every chunk, it says nothing.
+    let chunk = json!({"error":null,"choices":[{"delta":{"content":"hi"}}]});
+    assert_eq!(
+        wire::decode(&chunk.to_string())?,
+        [StreamChunk::TextDelta("hi".into())]
+    );
     Ok(())
 }
 

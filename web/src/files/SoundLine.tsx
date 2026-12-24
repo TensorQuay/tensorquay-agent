@@ -14,7 +14,12 @@ import { extension } from "./file-kind";
 import { isSound } from "./sound";
 
 /** The format behind an ending, where it has another name. */
-const FORMATS: Record<string, string> = { oga: "ogg", opus: "ogg", m4b: "m4a" };
+const FORMATS: Record<string, string> = {
+  oga: "ogg",
+  opus: "ogg",
+  m4b: "m4a",
+  mpga: "mp3",
+};
 function format(name: string): string {
   const ending = extension(name);
   return FORMATS[ending] ?? ending;

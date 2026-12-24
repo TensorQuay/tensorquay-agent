@@ -11,7 +11,7 @@ use tqa_core::{RouteProvider, RunOutcome, Runner, UserTurn};
 use tqa_llm::{CompletionRequest, ContentPart, LlmError, Registry, Role};
 use tqa_testkit::{FakeProvider, ProviderReply};
 use tqa_tools::{ToolRegistry, builtin::ReadFile};
-use tqa_types::{AudioMediaType, ServerFrame, WireProtocol};
+use tqa_types::{AudioMediaType, Event, ServerFrame, WireProtocol};
 
 const DEAF: &str = "this model isn't set to hear, so you don't hear it.";
 const NO_SOUND_HERE: &str = "this model's server takes no sound, so you don't hear it.";
@@ -376,4 +376,72 @@ fn limited() -> ProviderReply {
             retry_after: Some(std::time::Duration::from_mins(2)),
         }),
     }
+}
+
+// TEST: CORE-U-101
+/// A sound the agent read takes room in the window, so older turns are folded for it before the next request; one that
+/// this server isn't sent takes none.
+#[tokio::test]
+async fn core_u_101_only_a_sound_that_is_sent_makes_older_turns_fold() -> TestResult {
+    let mut events = Vec::new();
+    for index in 1..=6_u64 {
+        let run_id: tqa_types::RunId = format!("r-{}", events.len() + 1).parse()?;
+        events.extend([
+            Event::MessageUser {
+                lead_brief: None,
+                team_wake: None,
+                channel_wake: None,
+                origin: None,
+                text: format!("request {index}"),
+                attachments: vec![],
+            },
+            Event::RunStarted {
+                run_id: run_id.clone(),
+            },
+            Event::StepStarted {
+                step: 1,
+                attempt: 1,
+            },
+            Event::TextDelta {
+                text: format!("answer {index}. {}", "x".repeat(3_200)),
+            },
+            Event::ModelCompleted {
+                step: 1,
+                attempt: 1,
+                finish_reason: tqa_types::FinishReason::Stop,
+            },
+            Event::StepCompleted {
+                step: 1,
+                duration_ms: 0,
+            },
+            Event::RunCompleted { run_id },
+        ]);
+    }
+    let history = history(events)?;
+    for (protocol, folds) in [("openai_responses", true), ("openai_chat", false)] {
+        let mut script = reads(&["uploads/a.ogg"]);
+        script.extend([answer(), answer()]);
+        let mut h = harness(protocol, true, script)?;
+        h.deps.route.context_window = Some(16_384);
+        h.deps.route.max_output = Some(1024);
+        // 250 s take 8,000 tokens; the history takes about 5,500 of the 13,000 at which turns are folded.
+        upload(&h, "a.ogg", &voice(250, 1))?;
+        h.sink_with(MemorySink::new(&history));
+        let sink = h.sink.clone();
+        let outcome = Runner::new(h.deps)?
+            .run(
+                &history,
+                Some(turn(&[])),
+                CancellationToken::new(),
+                CancellationToken::new(),
+            )
+            .await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{protocol}");
+        let folded = sink
+            .events()
+            .iter()
+            .any(|event| matches!(event, Event::Compaction { .. }));
+        assert_eq!(folded, folds, "{protocol}");
+    }
+    Ok(())
 }

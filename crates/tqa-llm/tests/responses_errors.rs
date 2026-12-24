@@ -450,6 +450,14 @@ async fn llm_u_061_a_nested_error_event_keeps_its_code_and_words() -> TestResult
             json!({"code":null,"type":"server_error","message":"try again"}),
             "unavailable",
         ),
+        (json!({"code":"429","message":"slow down"}), "rate_limited"),
+        (json!({"code":"503","message":"try again"}), "unavailable"),
+        (json!({"type":"overloaded_error"}), "unavailable"),
+        (json!({"code":"service_unavailable"}), "unavailable"),
+        (
+            json!({"code":"engine_gone","type":"server_error"}),
+            "unavailable",
+        ),
     ] {
         let data = json!({"type":"error","error":error});
         let (_, error) = run(event(&data), StreamLimits::RECOMMENDED).await?;

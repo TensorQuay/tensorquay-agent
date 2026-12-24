@@ -97,6 +97,9 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     // Formats no model is sent: the agent gets a file it can't hear all the same.
     "memo.AMR",
     "a.aac",
+    "voice.weba",
+    "a.mka",
+    "a.mpga",
   ])("says that the model isn't set to hear %s", async (name) => {
     await show([model("a")], [name]);
     await said();
@@ -152,6 +155,8 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     ["openai_responses", "voice.flac", "FLAC"],
     ["openai_responses", "memo.amr", "AMR"],
     ["openai_responses", "voice.aac", "AAC"],
+    ["openai_responses", "voice.weba", "WEBA"],
+    ["openai_responses", "a.mka", "MKA"],
     ["openai_chat", "book.m4b", "M4A"],
   ] as const)(
     "a model that hears on %s doesn't take %s as it is",
@@ -167,6 +172,8 @@ describe("WEB-U-770 a sound file and the task's model", () => {
   it.each([
     ["openai_chat", "voice.wav"],
     ["openai_chat", "voice.MP3"],
+    ["openai_chat", "a.mpga"],
+    ["openai_responses", "a.mpga"],
     ["openai_responses", "voice.ogg"],
     ["openai_responses", "voice.m4a"],
     ["openai_responses", "voice.opus"],

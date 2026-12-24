@@ -21,8 +21,8 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 use tqa_llm::{
-    Completion, CompletionRequest, ContentPart, FinishReason, HttpConfig, LlmError, Message,
-    Protocol, Role, Route, RouteLimiter, StreamLimits, ToolCall, ToolSpec,
+    Completion, CompletionRequest, ContentPart, FinishReason, HttpConfig, Message, Protocol, Role,
+    Route, RouteLimiter, StreamLimits, ToolCall, ToolSpec,
 };
 
 /// Below this output speed a local route's check passes with [`SLOW_ANSWERS`]: a task's step takes minutes there.
@@ -532,7 +532,7 @@ async fn strict_strings(
         ),
         // The decoder refused the answer: a call cut off or not JSON (bad_tool_call), as a strict endpoint that ends the
         // string at the line break was seen to send, or another refusal. What strict mode lost, not a broken route.
-        Err(failure) if matches!(failure.code, "protocol_error" | "bad_tool_call") => (
+        Err(failure) if super::probe_failure::after_it_began(&failure) => (
             Lines::Lost,
             failure
                 .detail
@@ -905,19 +905,7 @@ async fn exchange_as(
     );
     let completion = tqa_llm::collect(stream, StreamLimits::RECOMMENDED)
         .await
-        .map_err(|error| match error {
-            LlmError::Timeout(_) => fail("timeout"),
-            // Arguments the stream can't assemble into JSON (broken, or cut off at the output limit) are the model's
-            // tool call, not the server's protocol: a local model writing broken JSON reads as such.
-            LlmError::ToolArgsInvalid { .. } | LlmError::ToolArgsCut { .. } => Failure {
-                detail: Some(bounded(&error.to_string(), probe.secret.as_ref())),
-                ..fail("bad_tool_call")
-            },
-            other => Failure {
-                detail: Some(bounded(&other.to_string(), probe.secret.as_ref())),
-                ..fail("protocol_error")
-            },
-        })?;
+        .map_err(|error| super::probe_failure::unread(&error, probe.secret.as_ref()))?;
     observed.streamed_ms += millis(streaming.elapsed());
     if let Some(usage) = &completion.usage {
         observed.usage.reported = true;
