@@ -83,11 +83,13 @@ describe("WEB-U-039 the routes admin client", () => {
       ...route("qwen"),
       instructions_role: "developer" as const,
       first_response_secs: 77,
+      hearing: true,
     };
     const fields = fieldsOf(stored);
     expect(fields).toMatchObject({
       instructions_role: "developer",
       first_response_secs: 77,
+      hearing: true,
     });
     // Every field the write takes, but the version the page adds itself: one added later can't be forgotten here.
     const written = Object.keys(
@@ -102,6 +104,7 @@ describe("WEB-U-039 the routes admin client", () => {
     const plain = fieldsOf(route("plain"));
     expect("instructions_role" in plain).toBe(false);
     expect("first_response_secs" in plain).toBe(false);
+    expect("hearing" in plain).toBe(false);
   });
 
   it("creates without a version and replaces with the version read", async () => {

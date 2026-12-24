@@ -1,4 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { showModels } from "../test/models-app";
@@ -105,6 +111,10 @@ describe("WEB-U-771 a link to the switch", () => {
       "a",
     );
     await waitFor(() => expect(box()).toHaveFocus());
+    // A click made together with the focus would show only once the page has drawn again.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     expect(box()).not.toBeChecked();
     expect(box().closest("details")).toHaveAttribute("open");
   });

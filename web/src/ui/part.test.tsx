@@ -301,8 +301,12 @@ const PARTS: Record<
   "transcript/TranscriptView.tsx LazyTurns": "transcript",
   "transcript/team-slot.tsx TeamLayer": "in its place",
 };
-/** Two stay away without a word, on purpose (the reason is beside each): the watchers' bar, and a message's files. */
+/**
+ * Three stay away without a word, on purpose (the reason is beside each): the line about a sound file, the watchers'
+ * bar, and a message's files.
+ */
 const QUIET = [
+  "transcript/Composer.tsx SoundLine",
   "transcript/LiveConversation.tsx WatchersBar",
   "transcript/TranscriptTurns.tsx SentAttachments",
 ];
