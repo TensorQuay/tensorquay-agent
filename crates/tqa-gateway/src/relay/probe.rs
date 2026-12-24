@@ -346,19 +346,8 @@ pub(super) async fn run_until(
         server_context: None,
         usage_refusal: None,
     };
-    // A route no task could start on fails here too, whatever its server answers (GW-I-599).
-    let (mut outcome, reached_deadline) = if let Err(rule) = crate::link::task_rules(route) {
-        let detail = Some(format!("{}: {}", rule.path, rule.detail));
-        (
-            Err(Failure {
-                detail,
-                ..fail("configuration")
-            }),
-            false,
-        )
-    } else {
-        steps_until(route, &probe, &mut observed, cancel, until).await
-    };
+    let (mut outcome, reached_deadline) =
+        steps_until(route, &probe, &mut observed, cancel, until).await;
     let out_of_time = super::probe_slow::out_of_time_after_round_trip(
         route,
         reached_deadline,

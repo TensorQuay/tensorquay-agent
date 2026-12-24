@@ -53,6 +53,15 @@ pub(super) async fn steps_until(
     cancel: &CancellationToken,
     until: Duration,
 ) -> (Result<(), Failure>, bool) {
+    // A route no task could start on fails here too, whatever its server answers (GW-I-599).
+    if let Err(rule) = crate::link::task_rules(route) {
+        let detail = Some(format!("{}: {}", rule.path, rule.detail));
+        let failure = Failure {
+            detail,
+            ..fail("configuration")
+        };
+        return (Err(failure), false);
+    }
     tokio::select! {biased;
         () = cancel.cancelled() => (Err(fail("cancelled")), false),
         result = tokio::time::timeout(until, steps(route, probe, observed)) => match result {
