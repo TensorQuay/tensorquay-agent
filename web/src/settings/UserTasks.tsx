@@ -16,6 +16,7 @@ import { TableScroll } from "../ui/TableScroll";
 
 import { DateLabel } from "./DateLabel";
 import { allTasks } from "./team-queries";
+import "../i18n/deferred-catalogue";
 
 /** One person's tasks for an administrator: metadata rows only, each opening the private view. */
 export function UserTasks({ me, id }: { me: User; id: string }) {

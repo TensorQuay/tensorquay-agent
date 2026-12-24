@@ -41,6 +41,12 @@
         {"type": "text", "text": "Added a Usage section to hello/README.md.\n\nThis answer comes from the scripted test model: every task runs this same short demonstration, whatever you ask. For real answers, an administrator can add a model server under Settings › Models."}
       ],
       "usage": {"prompt_tokens": 190, "completion_tokens": 11}
+    },
+    {
+      "events": [
+        {"type": "text", "text": "The demonstration is over, so nothing was done this time.\n\nThis answer comes from the scripted test model: every task runs this same short demonstration, whatever you ask. For real answers, an administrator can add a model server under Settings › Models."}
+      ],
+      "usage": {"prompt_tokens": 210, "completion_tokens": 12}
     }
   ],
   "ollama": {"ollama-small": 4096, "ollama-roomy": 32768},

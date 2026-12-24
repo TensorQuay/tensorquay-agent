@@ -55,6 +55,31 @@ describe("WEB-U-570 the watchers bar", () => {
     expect(state.watcherEvents).toBe(2);
   });
 
+  // WEB-U-745 (18.6.3): a sandbox lost while the server was away takes its watchers without a notice, and the page comes
+  // back to a sandbox as ready as the last. What it does get is the watcher's own last message, its end told: the list
+  // is read again for it, or the page went on saying "Watching" until a reload.
+  it("WEB-U-745 counts a watcher's message as a reason to read the list again, not a person's", () => {
+    const started = apply(
+      emptyTranscript(),
+      frame(1, { type: "watcher.started", watcher: "w1", command: "watch" }),
+    );
+    const told = apply(
+      started,
+      frame(2, {
+        type: "message.user",
+        text: "Ended: its sandbox is gone.",
+        attachments: [],
+        origin: { kind: "watcher", watcher: "w1" },
+      }),
+    );
+    expect(told.watcherEvents).toBe(started.watcherEvents + 1);
+    const typed = apply(
+      told,
+      frame(3, { type: "message.user", text: "Thanks", attachments: [] }),
+    );
+    expect(typed.watcherEvents).toBe(told.watcherEvents);
+  });
+
   it("shows nothing while no watcher runs", () => {
     const { container } = render(
       <WatchersBar conversationId={TASK} watchers={[]} />,

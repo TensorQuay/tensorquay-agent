@@ -23,8 +23,8 @@ type Props = {
   canEdit: (message: QueuedMessage) => boolean;
   /** The message in the box being edited, which still waits (WEB-U-647). */
   editing: string | null;
-  /** The task is taken over (ADR-0039 §6): they go when the desktop is handed back. */
-  untilHandBack: boolean;
+  /** The task is taken over (ADR-0039 §6): they go when the desktop is handed back. Null while the page can't tell. */
+  untilHandBack: boolean | null;
   /** A team lead's page (WEB-U-402): its own words for a held message. */
   line: ((text: string, author: string | null) => string) | null;
   /** Stop and send now, while it is offered (WEB-U-648). */
@@ -62,7 +62,10 @@ export function WaitingBlock({
   const goes = line
     ? null
     : t(
-        untilHandBack ? "composer.waitingGoesHandBack" : "composer.waitingGoes",
+        // The longer of the two keeps the room while the page can't tell.
+        untilHandBack === false
+          ? "composer.waitingGoes"
+          : "composer.waitingGoesHandBack",
         { count: turns },
       );
   return (
@@ -76,7 +79,14 @@ export function WaitingBlock({
               <strong id={titleId} className="waiting-title">
                 {t("composer.waitingTitle")}
               </strong>
-              {goes && ` · ${goes}`}
+              {goes && (
+                <span
+                  className="waiting-goes"
+                  aria-hidden={untilHandBack === null || undefined}
+                >
+                  {` · ${goes}`}
+                </span>
+              )}
             </span>
           </p>
           <ul
@@ -87,7 +97,7 @@ export function WaitingBlock({
             {messages.map((message) => {
               const mine = message.author.id === me;
               const words: ReactNode =
-                line && !untilHandBack ? (
+                line && untilHandBack === false ? (
                   <WaitingText
                     text={message.text}
                     say={(text) =>

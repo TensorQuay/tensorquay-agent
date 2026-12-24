@@ -53,10 +53,10 @@ export function Shell({ children }: { children: ReactNode }) {
             <AccountMenu />
           </div>
         </aside>
+        <Unreachable />
         <main id="main" className="app-content">
           {children}
         </main>
-        <Unreachable />
         {/* The one task search and its Ctrl/Cmd K; a match opened closes the drawer too. */}
         <TaskSearchHost onNavigate={() => setNavigationOpen(false)} />
         {navigationOpen && (

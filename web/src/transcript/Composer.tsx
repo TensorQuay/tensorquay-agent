@@ -101,8 +101,9 @@ export type HeldMessages = {
   /** Whether this person may cancel or dismiss it: its author, or the task's owner. */
   canCancel: (message: QueuedMessage) => boolean;
   notice: string | null;
-  /** The task is taken over (ADR-0039 §6): a held message goes when the desktop is handed back, not after a run. */
-  untilHandBack?: boolean;
+  /** The task is taken over (ADR-0039 §6): a held message goes when the desktop is handed back, not after a run.
+   * Null while the page can't tell yet. */
+  untilHandBack?: boolean | null;
   /** A leading lead's page (WEB-U-402): the lead reads a held message at its next check of the team, in these words. */
   line?: ((text: string, author: string | null) => string) | null;
   onCancel: (id: string) => void;
@@ -406,7 +407,8 @@ export function Composer({
             editing === null &&
             message.author.id === held.me,
           editing,
-          untilHandBack: Boolean(held.untilHandBack),
+          untilHandBack:
+            held.untilHandBack === undefined ? false : held.untilHandBack,
           line: held.line ?? null,
           stop: offerStop
             ? { cancelling, onPress: () => void stopAndSend() }

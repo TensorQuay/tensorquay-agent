@@ -235,7 +235,7 @@ async fn tk_u_059_the_test_model_names_each_task_by_its_own_words()
         for (asked, name) in [
             (
                 "Draft a one-page plan for launching a newsletter",
-                "Draft a one-page plan for launching",
+                "Draft a one-page plan for launching…",
             ),
             ("Chart the totals.", "Chart the totals"),
             // Another writing system, which the instruction names (GW-U-096).

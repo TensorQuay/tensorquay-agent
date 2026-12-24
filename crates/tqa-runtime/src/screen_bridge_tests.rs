@@ -453,3 +453,59 @@ async fn rt_i_069_a_warm_up_that_never_ends_keeps_no_one_out_past_its_bound() ->
     tokio::time::timeout(Duration::from_secs(1), task).await??;
     Ok(())
 }
+
+/// A bridge whose gateway takes nothing any more, as over a cut network, while the VNC server goes on sending: the
+/// fixture's two ends, kept open and unread.
+async fn stuck(
+    gateway: &mut Gateway,
+    vncs: &mut mpsc::UnboundedReceiver<TcpStream>,
+) -> Result<(Served, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let unread = next(&mut gateway.bridges).await?;
+    let mut server = next(vncs).await?;
+    let sending = tokio::spawn(async move {
+        let picture = vec![7_u8; 64 * 1024];
+        while server.write_all(&picture).await.is_ok() {}
+    });
+    Ok((unread, sending))
+}
+
+// TEST: RT-I-098
+#[tokio::test]
+async fn rt_i_098_a_bridge_nobody_reads_gives_its_place_back() -> TestResult {
+    let mut gateway = gateway(vec![Answer::Upgrade; MAX_BRIDGES + 1]).await?;
+    let (address, mut vncs) = vnc().await?;
+    let shutdown = CancellationToken::new();
+    let running = tokio::spawn(bridge(gateway.address, address, &shutdown)?.run());
+    let mut open = Vec::new();
+    for _ in 0..MAX_BRIDGES {
+        open.push(stuck(&mut gateway, &mut vncs).await?);
+        next(&mut gateway.dials).await?;
+    }
+    // The fifth dial comes only once one of the four has been given up.
+    next(&mut gateway.dials)
+        .await
+        .map_err(|_| "four stuck bridges hold every place")?;
+    shutdown.cancel();
+    tokio::time::timeout(WAIT, running).await??;
+    Ok(())
+}
+
+// TEST: RT-I-098
+#[tokio::test]
+async fn rt_i_098_the_sessions_end_doesnt_wait_for_a_bridge_nobody_reads() -> TestResult {
+    let mut gateway = gateway(vec![Answer::Upgrade]).await?;
+    let (address, mut vncs) = vnc().await?;
+    let shutdown = CancellationToken::new();
+    let mut bridge = bridge(gateway.address, address, &shutdown)?;
+    // Long enough that only the session's end can be what ends it.
+    bridge.pace.idle = WAIT * 3;
+    let running = tokio::spawn(bridge.run());
+    let _open = stuck(&mut gateway, &mut vncs).await?;
+    // Until what lies between the two ends is full and the bridge stands in a write.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    shutdown.cancel();
+    tokio::time::timeout(WAIT, running)
+        .await
+        .map_err(|_| "the runtime can't end while a bridge stands in a write")??;
+    Ok(())
+}

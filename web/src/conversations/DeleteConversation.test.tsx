@@ -67,6 +67,30 @@ describe("WEB-U-007 deleting a task", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] });
   });
 
+  // WEB-U-747 (18.6.3): deleted in another tab, the task is gone, which is what was asked for; any other refusal is said.
+  it.each([
+    [404, "not_found", true],
+    [403, "forbidden", false],
+  ])(
+    "WEB-U-747 takes a task that is gone already as deleted (%i)",
+    async (status, code, gone) => {
+      vi.spyOn(api, "deleteConversation").mockRejectedValue(
+        new ApiError(status, code, "x"),
+      );
+      const { onClose, invalidate, dialog } = show();
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Delete task" }),
+      );
+      if (!gone) {
+        expect(await within(dialog).findByRole("alert")).toBeVisible();
+        expect(onClose).not.toHaveBeenCalled();
+        return;
+      }
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] });
+    },
+  );
+
   it("takes the text along that was written in the task and not sent (WEB-U-623)", async () => {
     vi.spyOn(api, "deleteConversation").mockResolvedValue(undefined);
     const text = {

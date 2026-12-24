@@ -609,7 +609,8 @@ const RETRY_AFTER_SECS: u64 = 1;
 
 impl GatewayError {
     /// What kind of trouble a `store_unavailable` is (the database-stops design, D4): `disk_full` while the database
-    /// said so in the last ten minutes, `newer_database`, else `unreachable`. Never the database's own text, and read
+    /// said so in the last ten minutes, `newer_database`, `slow` while it ended a statement for its time in the last ten
+    /// seconds, else `unreachable`. Never the database's own text, and read
     /// with no sign-in: a page that can't reach the database can still say why.
     pub(crate) fn store_reason(&self) -> Option<&'static str> {
         self.store_reason_with(&crate::db_disk_full::MARK, tokio::time::Instant::now())
@@ -623,6 +624,7 @@ impl GatewayError {
         match self {
             Self::NewerDatabase { .. } => Some("newer_database"),
             Self::StoreUnavailable if mark.recent(now) => Some("disk_full"),
+            Self::StoreUnavailable if crate::db_slow::MARK.recent(now) => Some("slow"),
             Self::StoreUnavailable => Some("unreachable"),
             _ => None,
         }

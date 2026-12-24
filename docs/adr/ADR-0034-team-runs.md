@@ -277,7 +277,8 @@ of that forum, with every member reading the channel and the team deciding by vo
      two helpers stopped at their budget share mid-run, never having seen the 80 % ask, and their files stayed in
      their own copies). When a helper stops, at its share of the budget or by its team's end, with no report since its
      last assignment, the gateway writes a report for it in the team's log, in the gateway's words ("The gateway hands
-     back <name>'s work: <name> stopped before it reported (<why>). …"), never the helper's voice. It attaches the files
+     back <name>'s work: <name> stopped before it reported (<why>). …"), never the helper's voice; of one that hadn't started
+     it says that, and that it changed nothing (18.6.3, GW-I-591). It attaches the files
      the helper changed in its own copy since its last assignment (modified after the latest of its first run's start, a
      fork leaving no older time, its last assignment and its own last report: what it reported before, which the lead
      may have taken and changed, is never attached again), within the attachment limits, and names the rest with the

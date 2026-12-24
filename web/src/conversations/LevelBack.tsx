@@ -6,6 +6,7 @@ import { IconAction } from "../ui/IconAction";
 
 import { modelLabels } from "./model-labels";
 import { levelInForce, levelName } from "./ThinkingPicker";
+import "../i18n/deferred-catalogue";
 
 /**
  * The line a model switch earns when it took the task's own level back to the new model's default (ADR-0047). It loads

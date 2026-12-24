@@ -6,6 +6,8 @@ import type { PanelTab } from "../files/PanelTabs";
 import { FILES_PANEL_ID } from "../files/use-files-panel";
 import type { Transcript } from "../transcript/types";
 
+import { actedOnDesktop } from "./on-desktop";
+
 /**
  * In a desktop task the screen is what a person wants first (ADR-0039's web side, WEB-U-243): the
  * Screen tab opens by itself the first time the agent acts on the desktop, once per task. If the person then closes the
@@ -27,43 +29,6 @@ function write(key: string) {
   } catch {
     /* Without storage it holds for this visit only. */
   }
-}
-
-/**
- * Whether a task's page offers its screen (ADR-0039 §5): its environment declares a desktop, and the person viewing is
- * the task's owner. Nobody else may see the screen (the gateway refuses them), so nobody else is offered its toggle,
- * its tab or its opening by itself (a UX review before 17.0).
- */
-export function screenOffered(
-  environment: { capabilities: readonly string[] } | undefined,
-  task: { owner_id: string },
-  me: string | null,
-): boolean {
-  return (
-    (environment?.capabilities.includes("desktop") ?? false) &&
-    me !== null &&
-    task.owner_id === me
-  );
-}
-
-/** Whether the agent has acted on the desktop: any `computer` call in the transcript. */
-export function actedOnDesktop(transcript: Transcript): boolean {
-  return transcript.items.some(
-    (item) =>
-      item.kind === "step" &&
-      Object.values(item.tools).some((tool) => tool.name === "computer"),
-  );
-}
-
-/** Whether the agent is acting on the desktop right now: a `computer` call running (a UX review before 17.0). */
-export function actingOnDesktop(transcript: Transcript): boolean {
-  return transcript.items.some(
-    (item) =>
-      item.kind === "step" &&
-      Object.values(item.tools).some(
-        (tool) => tool.name === "computer" && tool.status === "running",
-      ),
-  );
 }
 
 export function useScreenAutoOpen({

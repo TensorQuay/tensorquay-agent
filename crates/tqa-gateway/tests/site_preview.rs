@@ -314,7 +314,8 @@ async fn gw_i_321_built_apps_preview_as_they_are(pool: PgPool) -> TestResult {
         assert_eq!(length, Some(html.len() as u64), "Content-Length is the rewritten length");
         assert!(html.contains(&format!("src=\"{url}assets/index-1.js\"")), "{html}");
         assert!(html.contains(&format!("href=\"{url}assets/index-1.css\"")), "{html}");
-        assert_eq!(html.matches("tqa-site-report").count(), 1, "{html}");
+        // By its beginning: the word it signs its messages with stands in it once for each kind it sends.
+        assert_eq!(html.matches("<script>(()=>{for(const n of").count(), 1, "{html}");
         let css = fetch(f, &format!("{url}assets/index-1.css")).await?.text().await?;
         assert_eq!(css, format!("body{{background:url({url}assets/bg.png)}}"));
         // Scripts are never changed.

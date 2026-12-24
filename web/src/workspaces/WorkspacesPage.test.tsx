@@ -575,6 +575,55 @@ describe("WEB-U-025 deleting a workspace", () => {
     ).toBeInTheDocument();
   });
 
+  // WEB-U-742 (18.6.3): deleted meanwhile in another tab, or by somebody it is shared with. It is gone, as asked: the
+  // dialog closes, the list is read again and the focus goes to the heading; never "Something went wrong".
+  it("WEB-U-742 takes a workspace that is gone already as deleted, and reads the list again", async () => {
+    const value = workspace({ name: "Old notes" });
+    const other = workspace({
+      id: "0195d8c0-0000-7000-8000-0000000000e9",
+      name: "Drafts",
+    });
+    let current = [value, other];
+    let reads = 0;
+    show(
+      () => {
+        reads += 1;
+        return Response.json({ items: current });
+      },
+      {
+        [`DELETE /api/v1/workspaces/${value.id}`]: () => {
+          current = [other];
+          return Response.json(
+            { error: { code: "not_found", message: "No such workspace." } },
+            { status: 404 },
+          );
+        },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "More actions for Old notes",
+      }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const before = reads;
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByText("Old notes")).toBeNull());
+    expect(screen.getByText("Drafts")).toBeVisible();
+    expect(reads).toBeGreaterThan(before);
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Workspaces" }),
+      ).toHaveFocus(),
+    );
+  });
+
   // A task in it leads helpers (409 has_helpers): the sentence says what to delete first, never the code.
   it("says to delete the lead with its helpers first when the gateway finds one in it", async () => {
     const { dialog } = await remove(

@@ -7,6 +7,85 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A task whose sandbox lost its network for a while answers again by itself (RT-I-095 to RT-I-097, GW-I-576).** After a cut
+  of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
+  A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
+  whether the server is still there, and connects anew if it isn't answered. Your message goes out as soon as it is back.
+  This was a known issue of 18.6.0. A sandbox that was already running before the upgrade doesn't have this yet: if it
+  can't be reached, it is replaced after two minutes, once a message waits for it (below).
+
+- **A sandbox that can't be reached no longer holds your message for hours (GW-I-588, GW-I-589).** When a sandbox ran but
+  couldn't connect to the server at all, a message for it waited until the sandbox's longest running time was over, 8
+  hours by default. Now it is replaced after two minutes, and the new one gets the message; the task's files are kept. A
+  sandbox with a run still going is left alone, unless you had pressed Stop. A Desktop whose screen you hold stays until
+  you hand it back.
+
+- **Stop works also when the connection to the sandbox had just ended (GW-I-592, WEB-U-753, RT-I-099).** The page said that it
+  was stopping, but the run went on, and pressing Stop again on the same page did nothing. Now the Stop goes out again as
+  soon as the sandbox is connected, until the run has ended. If the sandbox is lost meanwhile, the run ends as stopped
+  instead of going on in the next one.
+
+- **What you write after pressing Stop is the next message (GW-I-130, GW-I-592).** A message sent in the moment between Stop and
+  the run's end was taken for one that had been waiting, and was said not to be sent. Now only what waited before you
+  pressed Stop is left out, as the page says; what comes after it goes to the agent as the next turn.
+
+- **A Desktop's screen that froze comes back (SBX-U-030).** The program that sends the picture could hang without ending, and the
+  screen then stood still for good. Now it is noticed within about 40 seconds and started again; what runs on the Desktop
+  goes on. This needs the new Desktop environment image.
+
+- **A Desktop's screen no longer runs out of places (GW-U-305, RT-I-098).** A view that ended in an unlucky moment, or whose
+  network was cut while the picture moved, kept one of a task's four places. With all four gone the screen could not be
+  opened again, at worst until the server was restarted.
+
+- **What failed while the server restarted comes back by itself (WEB-U-743, WEB-E2E-239).** Behind a proxy, Channels and
+  Settings › Models stayed on "could not be loaded" after the server was back, until you pressed **Try again**.
+
+- **A page left open over an upgrade offers its reload (WEB-U-744, WEB-E2E-236).** A panel opened for the first time after
+  the upgrade said "This panel could not be displayed.", and **Try again** could never help. After one more try it now
+  offers **Reload the page**; a message you were writing stays.
+
+- **The notice that the server can't be reached covers nothing any more (WEB-U-750, WEB-E2E-242).** It lay over the message
+  box and your account's name. It is a band under the task's header now, or at the top of the page, with the one
+  **Reload the page**; what you are reading stays where it is.
+
+- **"Watching" goes when its sandbox was lost while the server was away (WEB-U-745, WEB-E2E-240).** The page went on saying
+  it until a reload.
+
+- **A message waiting on a held Desktop no longer says that it goes when the agent finishes (WEB-U-749, WEB-E2E-244).**
+  For a moment after a task's page opened, longer on a slow line, the message box said so while somebody held the
+  Desktop. It now says when the message goes only once it knows.
+
+- **An agent team says the right thing about its helpers (GW-I-590, GW-I-591, WEB-U-735).** A helper that joined in a later round
+  was told that its earlier work stands. One that had never started was said to have stopped before it reported. And when
+  a helper failed, its page often said only "failed." Now each is said as it was, with the reason.
+
+- **The preview names only sites that were really refused (WEB-U-748, GW-U-310).** "Blocked by the network setting" also
+  named addresses that a script only mentions, for an app that loads nothing from the internet. This line and
+  those about files a page asks for in vain stand under the page now, so their coming moves nothing.
+
+- **A slow database is called slow (GW-U-306, WEB-U-672).** When the database was running but took too long to answer, the page
+  said that the server can't reach it. It now says that it takes too long, and to try again shortly.
+
+- **A message caught by a lost sandbox reaches the next one at once (GW-I-574).** It used to wait up to a minute after the new
+  sandbox had started.
+
+- **A deleted task gives its place back (GW-I-577).** If the task's sandbox had lost its connection, it ran on after you deleted
+  the task, and kept others waiting for a place until its longest running time was over.
+
+- **Deleting what another tab has already deleted is no error (WEB-U-742, WEB-U-747, WEB-E2E-238, WEB-E2E-241).** The task or
+  workspace simply goes from the list.
+
+- **The model reads each tool's name before its description (LLM-U-060, GW-I-587).** We sent a tool's description first and its
+  name after it. A model server that pastes this text into the prompt as it comes showed the model a description before
+  the name it belongs to. Now the type, the name and the description go out in this order. After the upgrade, the first
+  answer of a long task may take longer once, because the model's server reads the conversation anew.
+
+- **The built-in demonstration claims no work it didn't do (TK-U-061, TK-U-062).** Without a model of your own, each message
+  after the demonstration's end was answered as if a file had been changed again. The answer now says that the
+  demonstration is over. A task named after the first words of a longer message ends in "…".
+
+- **A long list of people leaves no empty window after it (WEB-E2E-235).**
+
 - **A page your browser cut off from the server says so, and offers the reload where you need it (WEB-U-728, WEB-U-729,
   WEB-E2E-228).** When the server's self-made certificate was renewed, a task page left open went on showing what its
   watcher printed, while **Stop watchers** only said "The watchers weren't stopped. Try again."; the notice that offers a
@@ -31,39 +110,6 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   buttons stood where the picture was about to appear and dropped by its height when it came. A press on **Take over** in
   that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
   picture is coming…", so nothing under it moves.
-
-- **A task whose sandbox lost its network for a while answers again by itself (RT-I-095 to RT-I-097, GW-I-576).** After a cut
-  of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
-  A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
-  whether the server is still there, and connects anew if it isn't answered. Your message goes out as soon as it is back.
-  This was a known issue of 18.6.0. A sandbox that was already running before the upgrade doesn't have this yet: if it
-  can't be reached, it is replaced after two minutes, once a message waits for it (below).
-
-- **Stop works also when the connection to the sandbox had just ended (GW-I-592, WEB-U-753, RT-I-099).** The page said that it
-  was stopping, but the run went on, and pressing Stop again on the same page did nothing. Now the Stop goes out again as
-  soon as the sandbox is connected, until the run has ended. If the sandbox is lost meanwhile, the run ends as stopped
-  instead of going on in the next one.
-
-- **What you write after pressing Stop is the next message (GW-I-130, GW-I-592).** A message sent in the moment between Stop and
-  the run's end was taken for one that had been waiting, and was said not to be sent. Now only what waited before you
-  pressed Stop is left out, as the page says; what comes after it goes to the agent as the next turn.
-
-- **A sandbox that can't be reached no longer holds your message for hours (GW-I-588, GW-I-589).** When a sandbox ran but
-  couldn't connect to the server at all, a message for it waited until the sandbox's longest running time was over, 8
-  hours by default. Now it is replaced after two minutes, and the new one gets the message; the task's files are kept. A
-  sandbox with a run still going is left alone, unless you had pressed Stop. A Desktop whose screen you hold stays until
-  you hand it back.
-
-- **A message caught by a lost sandbox reaches the next one at once (GW-I-574).** It used to wait up to a minute after the new
-  sandbox had started.
-
-- **A deleted task gives its place back (GW-I-577).** If the task's sandbox had lost its connection, it ran on after you deleted
-  the task, and kept others waiting for a place until its longest running time was over.
-
-- **The model reads each tool's name before its description (LLM-U-060, GW-I-587).** We sent a tool's description first and its
-  name after it. A model server that pastes this text into the prompt as it comes showed the model a description before
-  the name it belongs to. Now the type, the name and the description go out in this order. After the upgrade, the first
-  answer of a long task may take longer once, because the model's server reads the conversation anew.
 
 ## 18.6.0 (25 December 2026)
 

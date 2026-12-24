@@ -152,6 +152,22 @@ describe("WEB-U-500 the panel says what a previewed page couldn't load", () => {
     );
   });
 
+  it("stands under the page, so its coming moves nothing; only a page that drew nothing is told above it", async () => {
+    show();
+    const frame = await framed();
+    const under = async () =>
+      Boolean(
+        frame.compareDocumentPosition(await screen.findByRole("status")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    post(report("empty"), frame.contentWindow);
+    expect(await under()).toBe(false);
+    post(report("missing", ["assets/chart.js"]), frame.contentWindow);
+    expect(await under()).toBe(true);
+    post(report("root", ["/a.png"]), frame.contentWindow);
+    expect(await under()).toBe(true);
+  });
+
   it("ignores a message from anything but this frame, from a real origin, of another type, or naming nothing", async () => {
     show();
     const frame = await framed();

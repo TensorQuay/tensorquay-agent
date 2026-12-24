@@ -17,18 +17,24 @@ import type { StopAndSendNow, WaitingBlock } from "./WaitingBlock";
 
 /** A load that failed, kept until the boundary has shown it: a new load at each retry would wait for ever. */
 let failedLoad: ReturnType<typeof preloadWaiting> | null = null;
+/** How often it has failed in a row. */
+let failures = 0;
 
 /** The block's module: here at once once loaded, else the load in flight (suspends), or its failure (throws). */
 function useWaitingModule() {
   const loaded = waitingLoaded();
-  if (loaded) return loaded;
+  if (loaded) {
+    failures = 0;
+    return loaded;
+  }
   if (failedLoad) return use(failedLoad);
   const load = preloadWaiting();
   load.catch(() => {
     failedLoad = load;
+    failures += 1;
     failedToLoad(() => {
       failedLoad = null;
-    });
+    }, failures);
   });
   return use(load);
 }

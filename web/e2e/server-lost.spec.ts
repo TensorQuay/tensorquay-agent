@@ -1,4 +1,7 @@
+import type { Locator } from "@playwright/test";
+
 import { capture } from "./evidence";
+import { settled } from "./motion";
 import { createConversation, signIn } from "./session";
 import { expect, test } from "./test";
 
@@ -92,20 +95,23 @@ for (const [width, height] of [
     await expect(bar.getByRole("alert")).toHaveText(
       "The watchers weren’t stopped. Try again.",
     );
-    // Within seconds the app knows that no request gets through, and says so where the button was pressed.
-    const reload = bar.getByRole("button", { name: "Reload the page" });
-    await expect(reload).toBeVisible({ timeout: 10_000 });
+    // Within seconds the app knows that no request gets through, and says so in the band above; the bar says only what
+    // failed, and offers the reload itself once the band is closed (WEB-E2E-242).
+    const notice = page.getByRole("alert").filter({ hasText: CUT_OFF });
+    await expect(notice).toHaveCount(1, { timeout: 10_000 });
     await expect(bar.getByRole("alert")).toHaveText(
       "The watchers weren’t stopped.",
     );
+    const reload = bar.getByRole("button", { name: "Reload the page" });
+    await expect(bar.getByRole("button")).toHaveCount(0);
     await expect(
-      page.getByRole("alert").filter({ hasText: CUT_OFF }),
-    ).toHaveCount(1);
-    await expect(reload).toBeInViewport({ ratio: 1 });
+      // Its Dismiss is named by the whole sentence, which ends in the same words.
+      notice.getByRole("button", { name: "Reload the page", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
     // The app's own notice is whole too: a long sentence wraps, it isn't cut.
     expect(
-      await page
-        .locator(".toast-message")
+      await notice
+        .getByText(CUT_OFF)
         .evaluate((said) => said.scrollWidth <= said.clientWidth),
     ).toBe(true);
     expect(
@@ -114,6 +120,8 @@ for (const [width, height] of [
       ),
     ).toBe(true);
     await capture(page, `cut-off-${width}`);
+    await notice.getByRole("button", { name: /^Dismiss/ }).click();
+    await expect(reload).toBeInViewport({ ratio: 1 });
 
     await page.unroute(cut);
     await reload.click();
@@ -121,3 +129,115 @@ for (const [width, height] of [
     await bar.getByRole("button", { name: "Stop watchers" }).click();
     await expect(bar).toHaveCount(0);
   });
+
+// WEB-E2E-242 (backs WEB-U-750; decided on 24 Dec 2026): the lasting notice lay over the message box and the account's
+// name. It is a band now, under a task's header or at the top of the main area, and covers nothing.
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const) {
+  const cut = (url: URL) => url.pathname.startsWith("/api/");
+  const top = async (of: Locator) => (await of.boundingBox())?.y ?? NaN;
+  const bottom = async (of: Locator) => {
+    const box = await of.boundingBox();
+    return box ? box.y + box.height : NaN;
+  };
+
+  test(`WEB-E2E-242 the band stands under the task's header, and a reader keeps their place ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await signIn(page);
+    await page.goto(await createConversation(page));
+    const box = page.getByLabel("Message", { exact: true });
+    await box.fill(`Stream Markdown ${"unbroken".repeat(400)}`);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByLabel("Run status")).toHaveText(/^Done/, {
+      timeout: 20_000,
+    });
+    // The reader is in the middle of the transcript, not at its end.
+    const transcript = page.getByRole("region", {
+      name: "Transcript",
+      exact: true,
+    });
+    await transcript.hover();
+    await page.mouse.wheel(0, -300);
+    await expect(
+      page.getByRole("button", { name: /^Jump to latest/ }),
+    ).toBeVisible();
+    await page.waitForTimeout(500);
+    const line = () =>
+      transcript.evaluate(
+        (scroller) =>
+          scroller.firstElementChild?.getBoundingClientRect().top ?? NaN,
+      );
+    const before = await line();
+
+    await page.route(cut, (route) => route.abort("connectionfailed"));
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    const notice = page.getByRole("alert").filter({ hasText: CUT_OFF });
+    await expect(notice).toHaveCount(1, { timeout: 30_000 });
+    await settled(page);
+    await capture(page, `band-task-${width}`);
+    expect(await top(notice)).toBeGreaterThanOrEqual(
+      await bottom(page.locator(".conversation-bar")),
+    );
+    expect(await bottom(notice)).toBeLessThanOrEqual(await top(transcript));
+    // One line above the band, its own, not the header's a few pixels over it.
+    expect(
+      await page
+        .locator(".conversation-bar")
+        .evaluate((bar) => getComputedStyle(bar).borderBottomColor),
+    ).toBe("rgba(0, 0, 0, 0)");
+    expect(Math.abs((await line()) - before)).toBeLessThanOrEqual(1);
+    if (width === 390) {
+      // The files panel lies over a phone's task, from the band's end.
+      const files = page.getByRole("button", { name: /files/i }).first();
+      await files.click();
+      const panel = page.locator(".files-panel");
+      await expect(panel).toBeVisible();
+      await settled(page);
+      await capture(page, `band-files-${width}`);
+      expect(await top(panel)).toBeGreaterThanOrEqual(
+        (await bottom(notice)) - 1,
+      );
+      await files.click();
+      await expect(panel).toHaveCount(0);
+    }
+
+    await notice.getByRole("button", { name: /^Dismiss/ }).click();
+    await expect(notice).toHaveCount(0);
+    expect(Math.abs((await line()) - before)).toBeLessThanOrEqual(1);
+  });
+
+  test(`WEB-E2E-242 the band stands at the top of a page without a task's header ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    await page.goto("/workspaces");
+    const main = page.locator("#main");
+    await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.route(cut, (route) => route.abort("connectionfailed"));
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    const notice = page.getByRole("alert").filter({ hasText: SAID });
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await settled(page);
+    await capture(page, `band-page-${width}`);
+    expect(await top(notice)).toBeLessThanOrEqual(1);
+    expect(await bottom(notice)).toBeLessThanOrEqual((await top(main)) + 1);
+    // The sidebar says what failed without a second button; in a phone's drawer, over the band, it keeps its own.
+    if (width === 390)
+      await page.getByRole("button", { name: "Open navigation" }).click();
+    const list =
+      width === 390 ? page.getByRole("dialog") : page.locator(".app-sidebar");
+    await expect(
+      list.getByRole("button", { name: "Reload the page" }),
+    ).toHaveCount(width === 390 ? 1 : 0);
+  });
+}

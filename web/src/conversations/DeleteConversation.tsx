@@ -44,7 +44,7 @@ export function DeleteConversation({
   async function remove() {
     const result = await request.run(async () => {
       try {
-        return await api.deleteConversation(
+        await api.deleteConversation(
           conversation.id,
           undefined,
           helpers.length > 0,
@@ -55,6 +55,8 @@ export function DeleteConversation({
           void team.refetch();
           throw new Error(t("task.deleteHelpersMoved"));
         }
+        // Gone already, deleted in another tab: that is what was asked for (WEB-U-747).
+        if (error instanceof ApiError && error.status === 404) return;
         throw error;
       }
     });

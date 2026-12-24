@@ -15,7 +15,6 @@ import {
 
 import { api } from "../api/client";
 import { useSession } from "../auth/use-session";
-import { contextState } from "../context/context-state";
 import { ConversationControls } from "../conversations/ConversationControls";
 import { TaskChoices } from "../conversations/TaskChoices";
 import { useTemplates } from "../conversations/use-templates";
@@ -33,18 +32,16 @@ import {
   actedOnDesktop,
   actingOnDesktop,
   screenOffered,
-  useScreenAutoOpen,
-} from "../screen/auto-open";
-import {
-  signInMayRemain,
-  useScreenLines,
-  waitsAfterHandBack,
-} from "../screen/notices";
+} from "../screen/on-desktop";
+import { NO_SCREEN, UNREAD_SCREEN } from "../screen/outputs";
 import { ScreenToggle } from "../screen/ScreenToggle";
 import { useKeepSignIn } from "../screen/use-keep-sign-in";
+import { LostBand } from "../shell/LostBand";
+import { AskAgain } from "../ui/AskAgain";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 import { useUnsent } from "../unsent/use-unsent";
 
@@ -70,13 +67,12 @@ import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
 import { isWorking, recordedRun, runEnded } from "./run-status";
 import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
-import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
 import { TranscriptView } from "./TranscriptView";
 import { useActions } from "./use-actions";
 import { useFollow } from "./use-follow";
 import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
-import { useKeyUses } from "./use-key-uses";
+import { useKeyUses, withKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
 
@@ -88,6 +84,11 @@ const WatchersBar = lazy(() =>
     ({ WatchersBar }) => ({ default: WatchersBar }),
     () => ({ default: () => null }),
   ),
+);
+
+// A Desktop's notices, and its Screen tab opening by itself: only such a task loads them (WEB-U-749).
+const ScreenLayer = part(() =>
+  import("../screen/ScreenLayer").then(({ ScreenLayer }) => ScreenLayer),
 );
 
 /** Wires one conversation's store and actions while keeping status announcements separate from text. */
@@ -107,7 +108,7 @@ export function LiveConversation({
   // ADR-0037: the task's stored key uses, on their steps or once for their run (a page opened later).
   const keyUses = useKeyUses(conversation.id);
   const placed = useMemo(
-    () => placeKeyUses(transcript, keyUses),
+    () => withKeyUses(transcript, keyUses),
     [transcript, keyUses],
   );
   const cache = useQueryClient();
@@ -267,22 +268,15 @@ export function LiveConversation({
         : { ...placed },
     [placed, desktopTask, words],
   );
-  // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6).
-  const screen = useScreenLines({
-    conversationId: conversation.id,
-    desktop,
-    notices: conversation.screen_notices === true,
-    live: transcript.screenNotices,
-    connection,
-  });
+  // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6), from a lazily loaded layer:
+  // no other task loads its code or its words (WEB-U-749).
+  const [screenOutputs, setScreenOutputs] = useState(UNREAD_SCREEN);
+  const hasScreen =
+    desktop ||
+    conversation.screen_notices === true ||
+    transcript.screenNotices.length > 0;
+  const screen = hasScreen ? screenOutputs : NO_SCREEN;
   const screenLines = screen.lines;
-  useScreenAutoOpen({
-    conversationId: conversation.id,
-    desktop,
-    transcript,
-    docks,
-    panel,
-  });
   const me = session?.id ?? null;
   // ADR-0034 S6: a lead's strip and log, or a helper's place, from a lazily loaded layer; nothing of it, not even its
   // code, while teams are off or the task is in no team (WEB-U-228, WEB-U-014).
@@ -558,8 +552,25 @@ export function LiveConversation({
           }
         />
         <div className="choices-row" ref={setChoicesRow} />
+        <LostBand under="header" />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
+        {hasScreen && (
+          <PanelBoundary fallback={(retry) => <AskAgain retry={retry} />}>
+            <Suspense fallback={null}>
+              <ScreenLayer
+                conversationId={conversation.id}
+                desktop={desktop}
+                notices={conversation.screen_notices === true}
+                transcript={transcript}
+                connection={connection}
+                docks={docks}
+                panel={panel}
+                onOutputs={setScreenOutputs}
+              />
+            </Suspense>
+          </PanelBoundary>
+        )}
         {watchers.length > 0 && (
           <Suspense fallback={null}>
             <WatchersBar conversationId={conversation.id} watchers={watchers} />
@@ -773,41 +784,14 @@ export function LiveConversation({
             target={panel.target}
             running={now.run.status === "running"}
             version={`${now.run.id ?? ""}:${now.run.status}`}
-            context={contextState(transcript)}
-            runs={transcript.items.flatMap((item) =>
-              item.kind === "user" && item.runId
-                ? [
-                    {
-                      id: item.runId,
-                      label: item.wake
-                        ? t("notice.wakeTeam")
-                        : item.channelWake
-                          ? t("notice.wakeChannel")
-                          : item.origin?.kind === "watcher"
-                            ? t("prompt.watcher", {
-                                watcher: item.origin.watcher,
-                              })
-                            : item.origin?.kind === "task"
-                              ? t("prompt.fromTask", {
-                                  title: item.origin.title,
-                                })
-                              : (item.text.split("\n")[0] ?? ""),
-                      startedAt: transcript.runs[item.runId]?.startedAt ?? null,
-                    },
-                  ]
-                : [],
-            )}
             tab={panel.tab}
             desktop={desktop}
             transcript={transcript}
             runStarts={runStarts}
             screenNotices={transcript.screenNotices}
-            signInMayRemain={signInMayRemain(screen.notices, transcript.runs)}
+            signInMayRemain={screen.signInMayRemain}
             keepSignIn={desktop ? keepSignIn : null}
-            screenHandedBack={waitsAfterHandBack(
-              screen.notices,
-              transcript.runs,
-            )}
+            screenHandedBack={screen.handedBack}
             onTab={panel.setTab}
             onClose={panel.close}
           />

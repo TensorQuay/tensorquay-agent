@@ -5,6 +5,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense, useState, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { api, ApiError } from "../api/client";
+import { codeFileGone } from "../api/code-file";
+
 import { OpenedBoundary, PanelBoundary } from "./PanelBoundary";
 import { part } from "./part";
 import { Toast } from "./Toast";
@@ -19,7 +22,12 @@ function failing(times: number) {
   const load = vi.fn((): Promise<ComponentType<{ name?: string }>> => {
     if (left > 0) {
       left -= 1;
-      return Promise.reject(new Error("chunk failed"));
+      return Promise.reject(
+        // As the bundler words it.
+        new Error(
+          "Failed to load chunk /_next/static/chunks/part.js from module 1",
+        ),
+      );
     }
     return Promise.resolve(Report);
   });
@@ -139,15 +147,136 @@ describe("WEB-U-618 a part whose code couldn't load is asked for again", () => {
   });
 });
 
+// WEB-U-744 (18.6.3): a page left open over an upgrade asks for code files the new version no longer has, so Try again
+// could never help. Once a second try has failed too and the server says that the file is gone, the page offers its reload
+// instead. A line that dropped for a moment is no upgrade: the file is there, or nothing answers, and Try again stays.
+describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
+  const reload = vi.fn();
+  const panel = (Part: ComponentType<{ name?: string }>) =>
+    render(
+      <PanelBoundary>
+        <Suspense fallback={<p>Loading</p>}>
+          <Part />
+        </Suspense>
+      </PanelBoundary>,
+    );
+  const again = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+  };
+  beforeEach(() => {
+    reload.mockClear();
+    vi.stubGlobal("location", { ...window.location, reload });
+    vi.spyOn(api, "me").mockRejectedValue(new ApiError(401, "x", "x"));
+  });
+  /** What the server says of the file that didn't load; "nothing": it doesn't answer. */
+  const file = (status: number | "nothing") => {
+    const asked = vi.fn<(url: string) => Promise<Response>>(() =>
+      status === "nothing"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(new Response(null, { status })),
+    );
+    vi.stubGlobal("fetch", asked);
+    return asked;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers it after the second failure, in the button's place, not after the first", async () => {
+    const asked = file(404);
+    const { Part } = failing(9);
+    panel(Part);
+    await settle();
+    expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
+    await again();
+    expect(asked.mock.calls.map(([url]) => url)).toEqual([
+      "/_next/static/chunks/part.js",
+    ]);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["the file is there, as after a line that dropped", 200],
+    ["nothing answers", "nothing"],
+    ["the server has trouble of its own", 502],
+  ] as const)("keeps Try again while %s", async (_, answer) => {
+    file(answer);
+    const { Part } = failing(2);
+    panel(Part);
+    await settle();
+    await again();
+    expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
+    await again();
+    expect(screen.getByText("Report")).toBeVisible();
+  });
+
+  // Browsers and bundlers put the file's address in brackets, in quotes or before a full stop.
+  it.each([
+    "Loading chunk 123 failed.\n(error: https://example.org/_next/static/chunks/123.js)",
+    "Failed to load chunk '/_next/static/chunks/123.js' from module 1",
+    'Importing "https://example.org/_next/static/chunks/123.js" failed',
+    "Failed to fetch /_next/static/chunks/123.js.",
+    "Failed to fetch /_next/static/chunks/123.js?dpl=7, twice",
+  ])(
+    "asks for the file itself, whatever stands around its name: %s",
+    async (message) => {
+      const asked = file(200);
+      expect(await codeFileGone(new Error(message))).toBe(false);
+      expect(asked.mock.calls.map(([url]) => url)).toEqual([
+        "/_next/static/chunks/123.js",
+      ]);
+    },
+  );
+
+  it("asks nothing for a message that names no file", async () => {
+    const asked = file(404);
+    expect(
+      await codeFileGone(new Error("Failed to load /_next/static/chunks/")),
+    ).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("offers it in the notice of what a press opened", async () => {
+    file(404);
+    const { Part } = failing(9);
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          {open && (
+            <OpenedBoundary
+              onClose={() => setOpen(false)}
+              onRetry={() => setOpen(true)}
+            >
+              <Suspense fallback={null}>
+                <Part />
+              </Suspense>
+            </OpenedBoundary>
+          )}
+          <Toast />
+        </>
+      );
+    }
+    render(<Page />);
+    await settle();
+    await again();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+});
+
 /**
  * Every part, and what the person sees where its code can't load:
  * "notice": it closes, a notice offers Try again, and the page stays; "in its place": the failure and Try again stand
  * where the part would; "panel" and "transcript": they stand in the files panel or in the transcript;
- * "page": they are all of the page.
+ * "page": they are all of the page; "nothing": the part draws nothing itself, and is asked for again (AskAgain).
  */
 const PARTS: Record<
   string,
-  "notice" | "in its place" | "page" | "panel" | "transcript"
+  "notice" | "in its place" | "nothing" | "page" | "panel" | "transcript"
 > = {
   "app/providers.tsx NotFoundPage": "in its place",
   "auth/AccountMenu.tsx AccountActions": "in its place",
@@ -167,6 +296,7 @@ const PARTS: Record<
   "shell/Shell.tsx NavigationDrawer": "notice",
   "transcript/ActivityLine.tsx LazyToolCard": "in its place",
   "transcript/DeferredMarkdown.tsx Markdown": "transcript",
+  "transcript/LiveConversation.tsx ScreenLayer": "nothing",
   "transcript/TranscriptTurns.tsx BriefCard": "in its place",
   "transcript/TranscriptView.tsx LazyTurns": "transcript",
   "transcript/team-slot.tsx TeamLayer": "in its place",
@@ -209,7 +339,7 @@ describe("WEB-U-618 every part that loads later", () => {
     expect(open).toEqual(
       shows === "notice"
         ? ["OpenedBoundary"]
-        : shows === "in its place"
+        : shows === "in its place" || shows === "nothing"
           ? ["PanelBoundary"]
           : [],
     );
