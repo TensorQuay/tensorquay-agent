@@ -189,7 +189,7 @@ describe("WEB-U-769 pictures and sound in Check route", () => {
     const dialog = await check(
       probeResult("failed", {
         sound: "failed",
-        failure: { code: "protocol_error", status: null, excerpt: said },
+        failure: { code: "upstream_error", status: null, excerpt: said },
       }),
     );
     const answer = within(dialog).getByRole("group", {
@@ -197,9 +197,29 @@ describe("WEB-U-769 pictures and sound in Check route", () => {
     });
     expect(answer.textContent).toBe(said);
     expect(answer.children).toHaveLength(0);
+    // A refusal, not an answer the gateway couldn't read (protocol_error).
+    expect(dialog).toHaveTextContent(
+      "The check failed. The server returned an error.",
+    );
     // Once: never a sentence of ours; and no status is made up.
     expect(dialog.textContent.split(said)).toHaveLength(2);
     expect(dialog).not.toHaveTextContent(/Status \d/);
+  });
+
+  it("says that the server refused when it gave no reason", async () => {
+    const dialog = await check(
+      probeResult("failed", {
+        sound: "failed",
+        failure: { code: "upstream_error", status: null, excerpt: null },
+      }),
+    );
+    expect(dialog).toHaveTextContent(
+      "The check failed. The server returned an error.",
+    );
+    expect(dialog).toHaveTextContent("Sound heardFailed");
+    expect(
+      within(dialog).queryByRole("group", { name: "The server’s answer" }),
+    ).toBeNull();
   });
 
   it("has no line for what wasn't asked", async () => {
