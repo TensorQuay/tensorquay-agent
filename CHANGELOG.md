@@ -33,6 +33,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   place of their streamed answer. The page then said only "Code: protocol". Now it shows the server's own words, for
   example that a picture couldn't be read.
 
+- **The agent knows when a program was ended for memory (TOOL-U-175).** In a Docker environment with little memory, the
+  system can end a program that uses too much of it, or that writes a very large file quickly. The agent read only
+  "Killed" and had to guess. Now the command's result says that the environment ran out of its memory, how much it has, and
+  what helps: such a file in smaller parts, or more memory in Settings > Environments. MicroVMs don't report it yet.
+
 - **Going back to this version from a later one no longer stops the server (GW-I-604).** A model stored by a later version
   can have a setting this one doesn't know. The server then didn't start. Now it uses the model without that setting, and
   its log names the model and the setting. This helps from this version on: going back to 18.6.0 or older still needs the
