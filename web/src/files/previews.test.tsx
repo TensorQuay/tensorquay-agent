@@ -661,6 +661,17 @@ describe("WEB-U-088 a spreadsheet in the Files panel", () => {
     expect(sheetCalls()).toHaveLength(0);
   });
 
+  // WEB-U-772: what a sound file is for, instead of "can't be previewed".
+  it("says what to do with a sound file", async () => {
+    files["voice.ogg"] = content("voice.ogg", 5000, null);
+    show("voice.ogg");
+    expect(
+      await screen.findByText(
+        "This is a sound file. Download it to listen to it.",
+      ),
+    ).toBeVisible();
+  });
+
   it("keeps the plain note for another file that can't be previewed", async () => {
     files["setup.bin"] = content("setup.bin", 5000, null);
     show("setup.bin");

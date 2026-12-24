@@ -331,6 +331,29 @@ describe("WEB-U-464 sent attachments", () => {
     ).toHaveTextContent("gone.webp");
   });
 
+  // WEB-U-772: a sound file is told apart from a document by its sign; it opens like any other file.
+  it("gives a sound file's chip a sound's sign", () => {
+    const opened = vi.fn();
+    render(
+      wrap(
+        <SentAttachments
+          paths={["uploads/voice.ogg", "uploads/notes.txt"]}
+          conversationId={conversationId}
+          onOpenFile={opened}
+        />,
+      ),
+    );
+    const voice = screen.getByRole("button", { name: "Open voice.ogg" });
+    expect(voice.querySelector(".lucide-audio-lines")).not.toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Open notes.txt" })
+        .querySelector(".lucide-audio-lines"),
+    ).toBeNull();
+    fireEvent.click(voice);
+    expect(opened).toHaveBeenCalledWith("uploads/voice.ogg");
+  });
+
   it("keeps plain chips when the page can't open files (no panel)", () => {
     render(
       wrap(<SentAttachments paths={["uploads/a.png", "uploads/b.txt"]} />),
