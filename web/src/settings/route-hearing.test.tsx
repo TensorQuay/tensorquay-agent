@@ -184,6 +184,24 @@ describe("WEB-U-769 pictures and sound in Check route", () => {
     expect(dialog).toHaveTextContent("Sound heardFailed");
   });
 
+  it("shows why the server refused the sound inside its stream, as the server's answer", async () => {
+    const said = "We couldn't read the audio input. <b>400</b> {model}";
+    const dialog = await check(
+      probeResult("failed", {
+        sound: "failed",
+        failure: { code: "protocol_error", status: null, excerpt: said },
+      }),
+    );
+    const answer = within(dialog).getByRole("group", {
+      name: "The server’s answer",
+    });
+    expect(answer.textContent).toBe(said);
+    expect(answer.children).toHaveLength(0);
+    // Once: never a sentence of ours; and no status is made up.
+    expect(dialog.textContent.split(said)).toHaveLength(2);
+    expect(dialog).not.toHaveTextContent(/Status \d/);
+  });
+
   it("has no line for what wasn't asked", async () => {
     const dialog = await check(probeResult());
     expect(dialog).not.toHaveTextContent("Picture seen");
