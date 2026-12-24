@@ -38,6 +38,9 @@ pub(super) struct Queue {
     /// Where a test holds a pass ([`super::PassHold`]).
     #[cfg(feature = "testing")]
     hold: super::pass_hold::PassGate,
+    /// Where a test holds whoever has just decided that a sandbox goes, before it asks for it.
+    #[cfg(feature = "testing")]
+    asks: super::pass_hold::PassGate,
 }
 
 impl Queue {
@@ -175,6 +178,14 @@ impl SandboxManager {
         self.admission.hold.hold()
     }
 
+    /// Holds the next hand-over, eviction or administrator's Stop between its choice of a sandbox and its asking for it,
+    /// until the returned hold is released (GW-I-593). There is no endpoint.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn hold_next_ask(&self) -> super::PassHold {
+        self.admission.asks.hold()
+    }
+
     /// What the pass decides from, once what must come first is done: stored work whose request is gone gets its
     /// worker (GW-I-467), the work of an engine that is gone fails (ADR-0013), and a turn that never goes is withdrawn
     /// before the order is read, so it keeps no later one behind it (GW-I-461). Called under the pass's lock.
@@ -243,7 +254,7 @@ impl SandboxManager {
             }
             // Waiting for the workspace, not for a slot: hand over from an idle or dead holder.
             if let Some(block) = self.lease_block(entry.conversation).await? {
-                self.hand_over(block)?;
+                self.hand_over(block).await?;
                 leased.push(entry.conversation);
                 continue;
             }
@@ -528,7 +539,7 @@ impl SandboxManager {
     }
 
     /// Retires the lease holder for the task that waits for its workspace, when it may hand over (idle or dead).
-    fn hand_over(self: &Arc<Self>, block: super::lease::Block) -> Result<(), GatewayError> {
+    async fn hand_over(self: &Arc<Self>, block: super::lease::Block) -> Result<(), GatewayError> {
         if !block.handoff {
             return Ok(());
         }
@@ -537,6 +548,8 @@ impl SandboxManager {
             .to_string()
             .parse()
             .map_err(|_| GatewayError::StoreUnavailable)?;
+        #[cfg(feature = "testing")]
+        self.admission.asks.pass().await;
         self.retire_for_switch(&id, super::Teardown::HandOver)
     }
 
@@ -568,7 +581,7 @@ impl SandboxManager {
             return Ok(());
         }
         if let Some(block) = self.lease_block(conversation).await? {
-            return self.hand_over(block);
+            return self.hand_over(block).await;
         }
         let (on_host, of_owner) = self
             .bounded(async {
@@ -713,6 +726,8 @@ impl SandboxManager {
             if candidate.desktop && !crate::screen::may_retire(&id) {
                 continue;
             }
+            #[cfg(feature = "testing")]
+            self.admission.asks.pass().await;
             self.retire_for_switch(&id, super::Teardown::Eviction)?;
             *self
                 .admission
@@ -848,6 +863,8 @@ impl SandboxManager {
         if record.desktop && crate::screen::taken_over(id) {
             return Err(GatewayError::Conflict("working"));
         }
+        #[cfg(feature = "testing")]
+        self.admission.asks.pass().await;
         // Under the eviction lock, as evict_one takes it: one retire asked at a time, so a stop and an eviction never
         // both take the same sandbox's slot for their own, and a start that lands meanwhile sees the switch.
         let _guard = self
