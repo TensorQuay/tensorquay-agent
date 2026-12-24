@@ -21,6 +21,7 @@ fn route() -> RouteSnapshot {
         cache_hint: CacheHint::None,
         first_response_secs: None,
         pixel_grounding: false,
+        hearing: false,
     }
 }
 

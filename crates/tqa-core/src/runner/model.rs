@@ -7,6 +7,7 @@ pub(super) use pdf_pages::DrawnPages;
 mod pictures;
 pub(super) mod request;
 mod screenshots;
+mod sounds;
 mod states;
 mod swallowed;
 use super::{

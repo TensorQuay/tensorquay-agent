@@ -351,11 +351,14 @@ async fn update_link(state: &State, id: &ConversationId, route: &str, level: Opt
     if !state.links.is_ready(id).await {
         return;
     }
+    let Some((_, revision)) = state.links.sandbox(id) else {
+        return;
+    };
     let result = async {
         // One snapshot for the route and its fallbacks (ADR-0028), each at the task's reasoning level (ADR-0047).
         let settings = state.settings.current();
         let (route, fallback_routes) =
-            crate::link::snapshots_at(state, &settings.registry, route, level)?;
+            crate::link::snapshots_at(state, &settings.registry, route, level, revision)?;
         let frame = ClientFrame::SessionUpdate {
             route,
             fallback_routes,

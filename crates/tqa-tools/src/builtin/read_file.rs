@@ -127,21 +127,16 @@ impl Tool for ReadFile {
             let record = record
                 .ok_or_else(|| ToolError::invalid("/cursor", "not a cursor for this file"))?;
             if input.probe_binary()? {
-                return Ok(summary(input.picture(), stamp.size, ignored));
+                return unread(&mut input, stamp.size, ignored);
             }
             let text = page::render(&mut input, record, limits)?;
             if Stamp::new(&input.metadata()?)? != stamp {
                 return Err(record::stale());
             }
-            let picture = if text.is_none() {
-                input.picture()
-            } else {
-                None
-            };
-            Ok(text.map_or_else(
-                || summary(picture, stamp.size, ignored),
-                |text| ToolOutput::text(if ignored { noted(&text) } else { text }),
-            ))
+            text.map_or_else(
+                || unread(&mut input, stamp.size, ignored),
+                |text| Ok(ToolOutput::text(if ignored { noted(&text) } else { text })),
+            )
         })
         .await
     }
@@ -199,12 +194,22 @@ fn binary_summary(size: u64, ignored: bool) -> ToolOutput {
 /// shows the file to the model beside it (TOOL-U-143, CORE-U-090).
 pub const PICTURE_SUMMARY: &str = "[picture file, ";
 
-/// A binary file's summary: a picture's kind and size (TOOL-U-143), else its size.
-fn summary(picture: Option<tqa_types::ImageMediaType>, size: u64, ignored: bool) -> ToolOutput {
-    picture.map_or_else(
-        || binary_summary(size, ignored),
-        |kind| picture_summary(kind, size),
-    )
+/// A binary file's summary: a picture's kind and size (TOOL-U-143), a sound's with its length (TOOL-U-174), else its
+/// size.
+fn unread(input: &mut Input<'_>, size: u64, ignored: bool) -> Result<ToolOutput, ToolError> {
+    if let Some(kind) = input.picture() {
+        return Ok(picture_summary(kind, size));
+    }
+    let Some(kind) = input.sound() else {
+        return Ok(binary_summary(size, ignored));
+    };
+    // The length comes from the whole file; one too large to be sent goes without it.
+    let seconds = if size > tqa_types::MAX_SOUND_BYTES as u64 {
+        None
+    } else {
+        Some(kind.seconds(&input.read_all()?))
+    };
+    Ok(ToolOutput::text(crate::sound::summary(kind, size, seconds)))
 }
 
 /// A picture the model is shown on a route that reads pictures; its size and kind otherwise.

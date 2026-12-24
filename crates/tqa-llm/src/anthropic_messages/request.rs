@@ -215,6 +215,10 @@ fn blocks(
                     "image input is only sent in user messages and tool results",
                 ));
             }
+            // Messages has no sound block, in a message or in a tool result.
+            ContentPart::Audio { .. } => {
+                return Err(protocol("the route's protocol has no sound input"));
+            }
             ContentPart::Image { .. } if !vision => {
                 return Err(protocol("route does not accept image input"));
             }

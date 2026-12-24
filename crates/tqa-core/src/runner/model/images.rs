@@ -87,11 +87,16 @@ impl Execution<'_> {
     }
 
     /// [`Self::image_tokens`] for the journal as it stood at `frames`: the images a request built then sent, so the
-    /// real count of that request can be told apart from its text (CORE-U-084).
+    /// real count of that request can be told apart from its text (CORE-U-084). The message's sounds count with them.
     pub(in crate::runner) async fn image_tokens_in(
         &self,
         frames: &[tqa_types::ServerFrame],
     ) -> Result<u64, Stop> {
+        let sounds = self.attached_sound_tokens(frames).await?;
+        Ok(self.photo_tokens(frames).await?.saturating_add(sounds))
+    }
+
+    async fn photo_tokens(&self, frames: &[tqa_types::ServerFrame]) -> Result<u64, Stop> {
         if !self.route().vision {
             return Ok(0);
         }

@@ -107,6 +107,13 @@ sent. One fixed line follows the user text instead:
 `[Images not sent, data only: "/workspace/uploads/a.png": too large; ...]`. A file that changes between requests
 never fails the run. No event records images: the journal keeps only the paths.
 
+Sounds follow the same way (`runner/model/sounds.rs`): on a route with `hearing` whose protocol takes the format, the
+first `MAX_SOUNDS_PER_MESSAGE` (4) attached to the run's own message and the latest `SENT_SOUNDS` (3) the agent read, up
+to `MAX_SOUND_BYTES` (10 MiB) and `MAX_SOUND_SECONDS` (20 minutes) each. A second counts `SOUND_TOKENS_PER_SECOND` (32),
+and all sounds together take at most half the route's window, so a long one never makes a run compact in vain. A sound
+that isn't sent, on any route, gets one line with the reason and what to do: `[Sound not sent, data only:
+"/workspace/uploads/a.ogg": ...]` on the person's message, `[Sound not sent: ...]` on a `read_file` result.
+
 Before a step's first attempt the loop compacts when the request would need more than
 `COMPACT_AT_PERCENT` (85) of the input capacity, and the history has turns to replace. One summary call uses
 the fixed prompt, no tools and `COMPACTION_OUTPUT_TOKENS` (1024). Its deltas are not streamed, and its usage is

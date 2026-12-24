@@ -21942,6 +21942,7 @@
                             "schema_keywords_invalid",
                             "instructions_role_invalid",
                             "first_response_invalid",
+                            "hearing_unsupported",
                             "fallback_invalid",
                             "route_invalid",
                             "display_name_invalid",
@@ -22783,6 +22784,10 @@
           },
           "vision": {
             "type": "boolean"
+          },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears a sound file; absent when it doesn't."
           },
           "native_tools": {
             "type": "boolean",
@@ -25539,6 +25544,10 @@
             ],
             "description": "Where the merged instructions go; absent is the protocol's default. Chat: system (default) or developer. Responses: top_level (the instructions field, default) or developer. Messages: top_level only."
           },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears: a sound file attached to a message or read by the agent goes to it as sound. Off when absent. Refused on anthropic_messages, which has no sound."
+          },
           "first_response_secs": {
             "type": "integer",
             "minimum": 5,
@@ -25831,6 +25840,10 @@
               "top_level"
             ],
             "description": "Where the merged instructions go; absent is the protocol's default. Chat: system (default) or developer. Responses: top_level (the instructions field, default) or developer. Messages: top_level only."
+          },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears: a sound file attached to a message or read by the agent goes to it as sound. Off when absent. Refused on anthropic_messages, which has no sound."
           },
           "first_response_secs": {
             "type": "integer",
@@ -26571,6 +26584,24 @@
             ],
             "description": "Whether a strict tool's string argument keeps its line breaks; not_run on a route that sends no strict tool. Absent from probes stored before this check."
           },
+          "pictures": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run"
+            ],
+            "description": "Whether the model named the two colours of a small picture the check sent. Absent on a route without vision, and from probes stored before this check."
+          },
+          "sound": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run"
+            ],
+            "description": "Whether the model counted the beeps of a short sound the check sent. Absent on a route without hearing, and from probes stored before this check."
+          },
           "usage": {
             "type": "object",
             "additionalProperties": false,
@@ -26660,7 +26691,9 @@
                       "upstream_error",
                       "usage_refused",
                       "context_too_small",
-                      "endpoint_missing"
+                      "endpoint_missing",
+                      "pictures_not_seen",
+                      "sound_not_heard"
                     ]
                   },
                   "status": {

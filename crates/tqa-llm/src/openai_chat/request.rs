@@ -31,7 +31,7 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
             "completion requires at least one message".into(),
         ));
     }
-    let messages = single_system(&request.messages, route.vision)?;
+    let messages = single_system(&request.messages, route)?;
     let mut body = json!({"model":route.model,"messages":messages,"stream":true});
     if route.stream_usage() {
         body["stream_options"] = json!({"include_usage":true});
@@ -79,14 +79,14 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
 /// Strict single-system chat templates (some open-weight models) refuse a system message anywhere but first, and every
 /// compatible server accepts one. So the leading system messages go as one, joined by blank lines in order (a
 /// byte-stable prefix, so prompt caching holds), and a later system notice goes as user text with a marker.
-fn single_system(messages: &[Message], vision: bool) -> Result<Vec<Value>, LlmError> {
+fn single_system(messages: &[Message], route: &Route) -> Result<Vec<Value>, LlmError> {
     let (system, rest) = leading_system(messages);
     let mut wire = Vec::with_capacity(rest.len() + 1);
     if !system.is_empty() {
         let texts: Vec<String> = system.into_iter().filter(|text| !text.is_empty()).collect();
         wire.push(json!({"role":Role::System,"content":texts.join("\n\n")}));
     }
-    // A tool result's image goes as a user message after the run of tool results, which must stay together.
+    // A tool result's image or sound goes as a user message after the run of tool results, which must stay together.
     let mut shown = Vec::new();
     for item in rest {
         if item.role != Role::Tool {
@@ -96,19 +96,19 @@ fn single_system(messages: &[Message], vision: bool) -> Result<Vec<Value>, LlmEr
             wire.push(
                 json!({"role":Role::User,"content":format!("{NOTICE_PREFIX}{}", plain_text(item))}),
             );
-        } else if let Some((result, images)) = crate::request::tool_images(item) {
-            wire.push(message(&result, vision)?);
-            shown.push(message(&images, vision)?);
+        } else if let Some((result, media)) = crate::request::tool_media(item) {
+            wire.push(message(&result, route)?);
+            shown.push(message(&media, route)?);
         } else {
-            wire.push(message(item, vision)?);
+            wire.push(message(item, route)?);
         }
     }
     wire.append(&mut shown);
     Ok(wire)
 }
 
-fn message(message: &Message, vision: bool) -> Result<Value, LlmError> {
-    let mut value = json!({"role":message.role,"content":content(&message.content, vision)?});
+fn message(message: &Message, route: &Route) -> Result<Value, LlmError> {
+    let mut value = json!({"role":message.role,"content":content(&message.content, route)?});
     if let Some(name) = &message.name {
         value["name"] = json!(name);
     }
@@ -162,28 +162,21 @@ fn tool_call_extras(parts: &[ContentPart]) -> std::collections::BTreeMap<String,
         .collect()
 }
 
-/// Text-only content stays one string, so requests without images keep their exact bytes;
-/// content with an image becomes an ordered array of text and data-URL image parts. Opaque reasoning states never go in
-/// content: a Chat tool call's extra goes back on its call (`tool_call_extras`), and other states are left out.
-fn content(parts: &[ContentPart], vision: bool) -> Result<Value, LlmError> {
-    let has_image = parts
-        .iter()
-        .any(|part| matches!(part, ContentPart::Image { .. }));
-    if !has_image {
+/// Text-only content stays one string, so requests without media keep their exact bytes; content with an image or a
+/// sound becomes an ordered array of text, data-URL image parts and `input_audio` parts. Opaque reasoning states never
+/// go in content: a Chat tool call's extra goes back on its call (`tool_call_extras`), and other states are left out.
+fn content(parts: &[ContentPart], route: &Route) -> Result<Value, LlmError> {
+    if !parts.iter().any(ContentPart::is_media) {
         let text: String = parts
             .iter()
             .filter_map(|part| match part {
                 ContentPart::Text(text) => Some(text.as_str()),
-                ContentPart::Image { .. } | ContentPart::ReasoningState(_) => None,
+                _ => None,
             })
             .collect();
         return Ok(json!(text));
     }
-    if !vision {
-        return Err(LlmError::Protocol(
-            "route does not accept image input".into(),
-        ));
-    }
+    crate::request::check_media(parts, route)?;
     Ok(parts
         .iter()
         .filter_map(|part| match part {
@@ -196,6 +189,9 @@ fn content(parts: &[ContentPart], vision: bool) -> Result<Value, LlmError> {
                 );
                 Some(json!({"type":"image_url","image_url":{"url":url}}))
             }
+            ContentPart::Audio { media_type, data } => Some(
+                json!({"type":"input_audio","input_audio":{"data":STANDARD.encode(data),"format":media_type.format()}}),
+            ),
             ContentPart::ReasoningState(_) => None,
         })
         .collect())

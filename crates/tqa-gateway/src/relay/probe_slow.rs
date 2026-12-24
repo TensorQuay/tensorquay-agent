@@ -87,11 +87,15 @@ pub(super) fn out_of_time_after_round_trip(
         && local_route(route)
         && observed.round_trip == Check::Passed
         && matches!(outcome, Err(failure) if failure.code == "timeout");
-    if out_of_time {
+    // A strict-lines step that ended before the deadline keeps what it found; a sense not reached stays not run.
+    if out_of_time && observed.strict_line_breaks != Check::Passed {
         observed.strict_line_breaks = Check::NotRun;
         if !observed.warnings.contains(&"line_breaks_unverified") {
             observed.warnings.push("line_breaks_unverified");
         }
+    }
+    if out_of_time {
+        observed.senses.unfinished();
         *outcome = Ok(());
     }
     out_of_time

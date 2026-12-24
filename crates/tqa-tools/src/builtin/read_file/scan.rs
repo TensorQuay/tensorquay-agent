@@ -49,6 +49,11 @@ impl<'a> Input<'a> {
         self.seek(0).ok()?;
         tqa_types::ImageMediaType::from_header(self.reader.fill_buf().ok()?)
     }
+    /// The sound format the file starts with (TOOL-U-174), read as [`Self::picture`] does.
+    pub(super) fn sound(&mut self) -> Option<tqa_types::AudioMediaType> {
+        self.seek(0).ok()?;
+        tqa_types::AudioMediaType::from_header(self.reader.fill_buf().ok()?)
+    }
     pub(super) fn seek(&mut self, offset: u64) -> Result<(), ToolError> {
         let difference = i64::try_from(i128::from(offset) - i128::from(self.position))
             .map_err(|_| ToolError::PathInvalid("read offset exceeds bounds".into()))?;

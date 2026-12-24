@@ -49,6 +49,7 @@ max_output = 4096
 native_tools = true
 parallel_tools = true
 vision = false
+hearing = false
 stream_usage = true  # the default; false sends Chat requests without stream_options, for a server that refuses them
 cache_hint = "prefix"
 reasoning = { field = "reasoning_effort", allowed = ["low", "high"], default = "low" }
@@ -59,7 +60,9 @@ quirks = []
 
 `Route.limits` groups optional token limits in Rust; TOML keeps `context_window` and `max_output` flat.
 `Limits::derived()` is true only when `context_window` is configured. `native_tools` defaults to true; the other
-capability booleans default to false. `ContentPart` supports text only, including on routes declaring vision.
+capability booleans default to false: `vision` for pictures, and `hearing` for sound, which `anthropic_messages` refuses
+since it has no sound input. `ContentPart` holds text, pictures and sound; one the route can't take is refused before
+sending, never left out.
 Cache hints are capability data; this adapter uses stable JSON ordering for prefix reuse and adds no explicit
 cache-control blocks. No quirks are implemented, so nonempty `quirks` fails validation.
 

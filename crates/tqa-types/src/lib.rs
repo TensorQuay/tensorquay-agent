@@ -2,6 +2,7 @@
 //! across the workspace.
 
 mod action_bytes;
+mod audio;
 mod catalog;
 mod channel;
 mod chunk;
@@ -54,6 +55,7 @@ mod workspace;
 mod workspace_link;
 
 pub use action_bytes::canonical_action_bytes;
+pub use audio::{AUDIO_HEADER_BYTES, AudioMediaType};
 pub use catalog::{
     MAX_TOOL_CATALOG_BYTES, MAX_TOOL_SCHEMA_BYTES, MAX_TOOLS, ToolCatalogBudget, ToolCatalogEntry,
     ToolCatalogLimit,

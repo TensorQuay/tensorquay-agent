@@ -3,7 +3,7 @@
 /// The protocol version implemented by these types.
 pub const PROTOCOL_VERSION: u16 = 1;
 /// The revision of protocol 1 these types implement; see [`crate::PROTOCOL_REVISIONS`] (ADR-0026).
-pub const PROTOCOL_REVISION: u16 = 17;
+pub const PROTOCOL_REVISION: u16 = 18;
 /// The lowest runtime revision a gateway built from these types accepts; keep every check a `<` comparison against
 /// it. ADR-0035 raised it to 9: a revision-8 runtime can't read a `session.config` without the policy. Revision 10
 /// raised it to 10: an older runtime can't read a history that holds a `reply_cut` failure. Revision 11 leaves it at
@@ -25,6 +25,9 @@ pub const CHANNEL_WAKE_REVISION: u16 = 16;
 /// The first revision with watchers and task messages (ADR-0042): a runtime below it refuses `user.message`'s `origin`
 /// and `watchers.stop` as unknown, so it gets neither.
 pub const WATCHERS_REVISION: u16 = 17;
+/// The first revision whose runtime gives a model sound (the route snapshot's `hearing`): an older one refuses the
+/// field as unknown, so it isn't sent, and its model hears nothing.
+pub const HEARING_REVISION: u16 = 18;
 /// The longest the gateway's relay may wait between a model's answer chunks (`[relay] idle_timeout` at most). The
 /// runtime's own wait on the relay is a little longer, so the gateway is always the bound that ends an answer and logs
 /// why (decided on 21 Nov 2026).
@@ -91,6 +94,16 @@ pub const MAX_IMAGES_PER_MESSAGE: usize = 4;
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 /// Conservative window cost of one image, in tokens; providers count images differently.
 pub const IMAGE_TOKENS: u32 = 1600;
+// Sound input on hearing routes. These are the one source of the sound constants; TEST-PLAN CORE-U-101 and TOOL-U-174
+// quote them.
+/// Sounds sent with the current user message; further sounds stay paths with a notice.
+pub const MAX_SOUNDS_PER_MESSAGE: usize = 4;
+/// Largest sound file, in bytes, that is read and sent.
+pub const MAX_SOUND_BYTES: usize = 10 * 1024 * 1024;
+/// Longest sound, in seconds, that is sent: what a Responses endpoint takes in one clip.
+pub const MAX_SOUND_SECONDS: u32 = 20 * 60;
+/// Window cost of one second of sound, in tokens: the highest rate a provider was seen to count.
+pub const SOUND_TOKENS_PER_SECOND: u32 = 32;
 /// Request body budget when the gateway does not state its relay limit (its default).
 pub const DEFAULT_MAX_REQUEST_BYTES: u32 = 1024 * 1024;
 /// Smallest relay request body limit a route may state, matching the gateway's range.

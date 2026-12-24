@@ -29,6 +29,7 @@ impl Execution<'_> {
         built: super::request::Built,
     ) -> Result<(CompletionRequest, u64), Stop> {
         let (needed, capacity) = (built.needed, built.capacity);
+        let current = built.current.clone();
         let (request, attached) = self.attach_images(built).await?;
         let (request, screenshots) = self
             .attach_screenshots(request, needed.saturating_add(attached), capacity)
@@ -47,13 +48,10 @@ impl Execution<'_> {
             .saturating_add(screenshots)
             .saturating_add(pictures);
         let (request, pages) = self.attach_pdf_pages(request, used, capacity).await?;
-        Ok((
-            request,
-            attached
-                .saturating_add(screenshots)
-                .saturating_add(pictures)
-                .saturating_add(pages),
-        ))
+        // Last the sounds, attached or read, in the room left (CORE-U-101).
+        let used = used.saturating_add(pages);
+        let (request, sounds) = self.attach_sounds(request, current, used, capacity).await?;
+        Ok((request, used.saturating_sub(needed).saturating_add(sounds)))
     }
 
     /// `request` with the run's latest screenshots on their tool results and the fixed line on the others, and the
