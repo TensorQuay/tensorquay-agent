@@ -131,6 +131,10 @@ pub enum LlmError {
         /// The requested delay before another attempt.
         retry_after: Option<Duration>,
     },
+    /// The server failed inside the stream it had begun, by its own word or status: what an HTTP 500 or 502 says before
+    /// one. An overload is [`Self::Unavailable`], since it says nothing about the request.
+    #[error("service unavailable")]
+    ServerFailed,
     /// One configured network deadline expired.
     #[error("{0} timeout")]
     Timeout(TimeoutKind),
@@ -213,6 +217,7 @@ impl LlmError {
             Self::RateLimited { .. }
                 | Self::Throttled { .. }
                 | Self::Unavailable { .. }
+                | Self::ServerFailed
                 | Self::Timeout(_)
                 | Self::Connection(_)
                 | Self::StreamCut { .. }
@@ -234,7 +239,7 @@ impl LlmError {
             Self::Http { .. } => "http",
             Self::GatewayRefused { .. } => "gateway",
             Self::RateLimited { .. } | Self::Throttled { .. } => "rate_limited",
-            Self::Unavailable { .. } => "unavailable",
+            Self::Unavailable { .. } | Self::ServerFailed => "unavailable",
             Self::Timeout(_) => "timeout",
             Self::StreamCut { .. } => "stream_cut",
             Self::Protocol(_) | Self::Model { .. } => "protocol",

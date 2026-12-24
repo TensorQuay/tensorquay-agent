@@ -1,5 +1,7 @@
 //! Sound media types recognised from content, never from a file name, and how long a sound is by its own headers.
 
+use crate::MAX_SOUND_SECONDS;
+
 /// A sound format a model may be given on routes with `hearing`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AudioMediaType {
@@ -104,7 +106,8 @@ impl AudioMediaType {
     }
 
     /// The whole seconds `bytes` play for, rounded up and at least 1: from the file's own headers, or, when they don't
-    /// say, a guess from its size that is rather too long.
+    /// say, a guess from its size that is rather too long. A guess is at most [`MAX_SOUND_SECONDS`]: it never says that a
+    /// sound is too long.
     #[must_use]
     pub fn seconds(self, bytes: &[u8]) -> u32 {
         let known = match self {
@@ -114,7 +117,10 @@ impl AudioMediaType {
             Self::Ogg => ogg_seconds(bytes),
             Self::Flac => flac_seconds(bytes),
         };
-        let seconds = known.unwrap_or_else(|| length(bytes).div_ceil(UNKNOWN_BYTES_PER_SECOND));
+        let seconds = known.unwrap_or_else(|| {
+            let guess = length(bytes).div_ceil(UNKNOWN_BYTES_PER_SECOND);
+            guess.min(MAX_SOUND_SECONDS.into())
+        });
         u32::try_from(seconds.max(1)).unwrap_or(u32::MAX)
     }
 }
@@ -123,9 +129,10 @@ fn length(bytes: &[u8]) -> u64 {
     u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
-/// `count` at `rate` a second, in whole seconds rounded up; `None` at rate 0.
+/// `count` at `rate` a second, in whole seconds rounded up; `None` at rate 0, and for a count of 0, which recorders that
+/// write as they go leave in the header.
 fn whole(count: u64, rate: u64) -> Option<u64> {
-    (rate > 0).then(|| count.div_ceil(rate))
+    (rate > 0 && count > 0).then(|| count.div_ceil(rate))
 }
 
 fn array<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
@@ -153,7 +160,7 @@ fn id3(header: &[u8]) -> bool {
     header.starts_with(b"ID3") && matches!(header.get(3..5), Some([2..=4, 0..=15]))
 }
 
-/// The `data` chunk's length by the `fmt ` chunk's byte rate. A recorder that didn't finish leaves a length past the
+/// The `data` chunk's length by the `fmt ` chunk's byte rate. A recorder that didn't finish leaves 0 or a length past the
 /// file's end; what is there counts.
 fn wav_seconds(bytes: &[u8]) -> Option<u64> {
     let (mut at, mut rate) = (AUDIO_HEADER_BYTES, 0_u32);
@@ -165,7 +172,8 @@ fn wav_seconds(bytes: &[u8]) -> Option<u64> {
             b"fmt " => rate = little(bytes, body + 8)?,
             b"data" => {
                 let there = length(bytes.get(body..)?);
-                return whole(u64::from(size).min(there), u64::from(rate));
+                let claimed = if size == 0 { there } else { size.into() };
+                return whole(claimed.min(there), rate.into());
             }
             _ => {}
         }
@@ -192,23 +200,19 @@ fn ogg_seconds(bytes: &[u8]) -> Option<u64> {
 /// The samples and rate of the STREAMINFO block, which is always first; 0 samples means the encoder didn't know.
 fn flac_seconds(bytes: &[u8]) -> Option<u64> {
     let packed = array(bytes, 18).map(u64::from_be_bytes)?;
-    let samples = packed & 0xF_FFFF_FFFF;
-    (samples > 0)
-        .then(|| whole(samples, packed >> 44))
-        .flatten()
+    whole(packed & 0xF_FFFF_FFFF, packed >> 44)
 }
 
-/// The movie header's duration by its time scale.
+/// The movie header's duration by its time scale; all ones say that it isn't known.
 fn m4a_seconds(bytes: &[u8]) -> Option<u64> {
     let at = find(bytes, b"mvhd")?;
     if bytes.get(at + 4) == Some(&1) {
-        let duration = array(bytes, at + 28).map(u64::from_be_bytes)?;
+        let duration = array(bytes, at + 28).map(u64::from_be_bytes);
+        let duration = duration.filter(|duration| *duration != u64::MAX)?;
         return whole(duration, u64::from(big(bytes, at + 24)?));
     }
-    whole(
-        u64::from(big(bytes, at + 20)?),
-        u64::from(big(bytes, at + 16)?),
-    )
+    let duration = big(bytes, at + 20).filter(|duration| *duration != u32::MAX)?;
+    whole(duration.into(), big(bytes, at + 16)?.into())
 }
 
 /// One layer III frame's header.
@@ -262,7 +266,8 @@ fn mp3_seconds(bytes: &[u8]) -> Option<u64> {
     let counted = find(head, b"Xing")
         .or_else(|| find(head, b"Info"))
         .filter(|at| big(head, at + 4).is_some_and(|flags| flags & 1 == 1))
-        .and_then(|at| big(head, at + 8));
+        .and_then(|at| big(head, at + 8))
+        .filter(|frames| *frames > 0);
     if let Some(frames) = counted {
         return whole(
             u64::from(frames) * u64::from(frame.samples),

@@ -69,7 +69,7 @@ pub(super) async fn ask(
             data: halves(left.1, right.1),
         };
         let answer = question(route, probe, observed, PICTURE_QUESTION, picture).await?;
-        if named(&answer) != [left.0, right.0] {
+        if !shows(&answer, [left.0, right.0]) {
             return Err(wrong(PICTURES_NOT_SEEN, &answer, probe));
         }
         observed.senses.pictures = Some(Check::Passed);
@@ -149,6 +149,12 @@ fn named(answer: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether an answer names `pair` in its order, once or again and again, and nothing else.
+fn shows(answer: &str, pair: [&str; 2]) -> bool {
+    let named = named(answer);
+    !named.is_empty() && named.chunks(2).all(|colours| colours == pair)
+}
+
 const SIDE: u32 = 224;
 const ROW: usize = 28;
 
@@ -214,7 +220,8 @@ fn beep_count(seed: usize) -> usize {
     2 + seed % 4
 }
 
-/// The number an answer names, as digits or in words; two different numbers are none.
+/// The number an answer names, as digits or in words; two different numbers are none. The count is never 1, so "one" is
+/// only a word: "three beeps in the one sound".
 fn counted(answer: &str) -> Option<usize> {
     const WORDS: [&str; 7] = ["zero", "one", "two", "three", "four", "five", "six"];
     let answer = answer.to_ascii_lowercase();
@@ -224,7 +231,8 @@ fn counted(answer: &str) -> Option<usize> {
             word.parse()
                 .ok()
                 .or_else(|| WORDS.iter().position(|name| *name == word))
-        });
+        })
+        .filter(|number| *number != 1);
     let first = numbers.next()?;
     numbers.all(|number| number == first).then_some(first)
 }

@@ -397,7 +397,8 @@ fn stream_error(kind: Option<&Value>, message: Option<&Value>) -> LlmError {
         .unwrap_or("unknown");
     match kind {
         "rate_limit_error" => LlmError::RateLimited { retry_after: None },
-        "overloaded_error" | "api_error" => LlmError::Unavailable { retry_after: None },
+        "overloaded_error" => LlmError::Unavailable { retry_after: None },
+        "api_error" => LlmError::ServerFailed,
         _ => LlmError::refused_in_stream(kind, message),
     }
 }

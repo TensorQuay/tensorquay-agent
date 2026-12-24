@@ -16,25 +16,48 @@ pub(crate) fn nested(error: &Value) -> LlmError {
 }
 
 /// Maps a stream error by its code, which some servers leave null or give as an HTTP status, or else by its type. A
-/// refusal keeps its message too, sanitised and apart from the error's text, since it can echo prompt content: the
-/// person reads why, as for an HTTP refusal. Account and billing codes are permanent, so they never trigger a route
-/// switch.
+/// failure that passes is one if either says so. A refusal keeps its message too, sanitised and apart from the error's
+/// text, since it can echo prompt content: the person reads why, as for an HTTP refusal. Account and billing codes are
+/// permanent, so they never trigger a route switch.
 pub(crate) fn read(
     code: Option<&Value>,
     kind: Option<&Value>,
     message: Option<&Value>,
 ) -> LlmError {
-    match code.and_then(Value::as_u64) {
-        Some(429) => return LlmError::RateLimited { retry_after: None },
-        Some(500..=599) => return LlmError::Unavailable { retry_after: None },
-        _ => {}
+    let status = code.and_then(|code| code.as_u64().or_else(|| code.as_str()?.parse().ok()));
+    if let Some(error) = status.and_then(passing_status) {
+        return error;
     }
-    match word(code).or_else(|| word(kind)).unwrap_or("unknown") {
-        "rate_limit_exceeded" | "rate_limit_error" => LlmError::RateLimited { retry_after: None },
-        "server_error" | "internal_error" | "overloaded" | "server_is_overloaded" => {
-            LlmError::Unavailable { retry_after: None }
+    let (code, kind) = (word(code), word(kind));
+    [code, kind]
+        .into_iter()
+        .flatten()
+        .find_map(passing_word)
+        .unwrap_or_else(|| LlmError::refused_in_stream(code.or(kind).unwrap_or("unknown"), message))
+}
+
+/// The failure an HTTP status names when asking again may help.
+const fn passing_status(status: u64) -> Option<LlmError> {
+    match status {
+        429 => Some(LlmError::RateLimited { retry_after: None }),
+        529 => Some(LlmError::Unavailable { retry_after: None }),
+        500..=599 => Some(LlmError::ServerFailed),
+        _ => None,
+    }
+}
+
+/// The failure a server's own word names when asking again may help. An overload is kept apart from a failure, which may
+/// be the request's doing (CORE-U-102).
+fn passing_word(word: &str) -> Option<LlmError> {
+    match word {
+        "rate_limit_exceeded" | "rate_limit_error" => {
+            Some(LlmError::RateLimited { retry_after: None })
         }
-        code => LlmError::refused_in_stream(code, message),
+        "overloaded" | "overloaded_error" | "server_is_overloaded" => {
+            Some(LlmError::Unavailable { retry_after: None })
+        }
+        "server_error" | "internal_error" | "service_unavailable" => Some(LlmError::ServerFailed),
+        _ => None,
     }
 }
 

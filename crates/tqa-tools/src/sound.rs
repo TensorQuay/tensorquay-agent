@@ -48,8 +48,12 @@ pub fn read_workspace_sound(
     }
     let size = file.metadata().map_err(|_| SoundError::Unreadable)?.len();
     if size > MAX_SOUND_BYTES as u64 {
-        // A large MPEG-4 file without a sound's brand is most likely a film; it isn't read to find out.
-        return Err(known.map_or(SoundError::NotSound, |_| SoundError::TooLarge));
+        // A large MPEG-4 file without a sound's brand isn't read to find out: its name says whether it is a film.
+        return Err(if known.is_some() || named_as_sound(path) {
+            SoundError::TooLarge
+        } else {
+            SoundError::NotSound
+        });
     }
     let bytes = image::read_bounded(&mut file, MAX_SOUND_BYTES).map_err(unread)?;
     let media_type = known
@@ -71,10 +75,11 @@ pub(crate) fn general_mpeg4(header: &[u8]) -> bool {
     header.get(4..8) == Some(b"ftyp".as_slice())
 }
 
-/// The endings sounds are saved under, those of formats no model is sent included. A film's `mp4` isn't one.
-const SOUND_NAMES: [&str; 14] = [
-    "wav", "mp3", "m4a", "m4b", "ogg", "oga", "opus", "flac", "aac", "amr", "aif", "aiff", "caf",
-    "wma",
+/// The endings sounds are saved under, those of formats no model is sent included. A film's `mp4` isn't one, nor are `webm` and
+/// `3gp`, which may be films.
+const SOUND_NAMES: [&str; 17] = [
+    "wav", "mp3", "m4a", "m4b", "ogg", "oga", "opus", "flac", "mpga", "weba", "mka", "aac", "amr",
+    "aif", "aiff", "caf", "wma",
 ];
 
 /// Whether a file's name says that it is a sound. What it is, its bytes alone decide; the name only says whether a file
@@ -136,9 +141,29 @@ pub fn sound_seconds(result: &str) -> Option<u32> {
         .filter(|seconds| *seconds <= MAX_SOUND_SECONDS)
 }
 
+/// The format a `read_file` result names for the sound it is about.
+#[must_use]
+pub fn sound_kind(result: &str) -> Option<AudioMediaType> {
+    use AudioMediaType::{Flac, M4a, Mp3, Ogg, Wav};
+    let (name, _) = result.strip_prefix(SOUND_SUMMARY)?.split_once(',')?;
+    [Wav, Mp3, M4a, Ogg, Flac]
+        .into_iter()
+        .find(|kind| kind.as_str() == name)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::named_as_sound;
+    use super::{AudioMediaType, named_as_sound, sound_kind, summary};
+
+    // TEST: TOOL-U-174
+    #[test]
+    fn tool_u_174_a_summary_gives_its_format_back() {
+        use AudioMediaType::{Flac, M4a, Mp3, Ogg, Wav};
+        for kind in [Wav, Mp3, M4a, Ogg, Flac] {
+            assert_eq!(sound_kind(&summary(kind, 10, Some(3))), Some(kind));
+        }
+        assert_eq!(sound_kind("[binary file, 10 bytes]"), None);
+    }
 
     // TEST: TOOL-U-174
     #[test]
