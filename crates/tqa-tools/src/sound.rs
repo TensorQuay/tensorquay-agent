@@ -71,6 +71,26 @@ pub(crate) fn general_mpeg4(header: &[u8]) -> bool {
     header.get(4..8) == Some(b"ftyp".as_slice())
 }
 
+/// The endings sounds are saved under, those of formats no model is sent included. A film's `mp4` isn't one.
+const SOUND_NAMES: [&str; 14] = [
+    "wav", "mp3", "m4a", "m4b", "ogg", "oga", "opus", "flac", "aac", "amr", "aif", "aiff", "caf",
+    "wma",
+];
+
+/// Whether a file's name says that it is a sound. What it is, its bytes alone decide; the name only says whether a file
+/// that isn't recognised needs a word about it.
+#[must_use]
+pub fn named_as_sound(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|ending| {
+            SOUND_NAMES
+                .iter()
+                .any(|name| ending.eq_ignore_ascii_case(name))
+        })
+}
+
 const fn unread(error: ImageError) -> SoundError {
     match error {
         ImageError::TooLarge => SoundError::TooLarge,
@@ -96,6 +116,14 @@ pub(crate) fn summary(kind: AudioMediaType, size: u64, seconds: Option<u32>) -> 
     )
 }
 
+/// The summary of a file that is only named as a sound.
+pub(crate) fn unrecognised(size: u64) -> String {
+    format!(
+        "[unrecognised sound file, {size} bytes: damaged, or in a format that isn't sent as sound. Convert it to WAV or \
+         MP3 in the workspace (with a tool you can install or write), then read the new file]"
+    )
+}
+
 /// The seconds a `read_file` result names for the sound it is about; `None` for any other result, or for a sound that
 /// is too large or too long to be sent.
 #[must_use]
@@ -106,4 +134,24 @@ pub fn sound_seconds(result: &str) -> Option<u32> {
         .parse()
         .ok()
         .filter(|seconds| *seconds <= MAX_SOUND_SECONDS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::named_as_sound;
+
+    // TEST: TOOL-U-174
+    #[test]
+    fn tool_u_174_a_name_says_sound_by_its_ending() {
+        for (path, sound) in [
+            ("uploads/a.ogg", true),
+            ("uploads/PTT-0001.OPUS", true),
+            ("memo.amr", true),
+            ("film.mp4", false),
+            ("notes.txt", false),
+            ("uploads/ogg", false),
+        ] {
+            assert_eq!(named_as_sound(path), sound, "{path}");
+        }
+    }
 }
