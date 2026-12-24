@@ -499,6 +499,18 @@ release made it":
    `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway` says
    why; "a newer release made it" there means the database wasn't restored: go back to step 3.
 
+**Without restoring the database,** and so without losing anything, only where the newer release's upgrade notes say so: it
+must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
+its gateway doesn't start and its log says "a stored model route has an invalid record". From 18.6.1 to 18.6.0 that is
+**This model can hear**. With the gateway stopped, take it out of every model:
+
+```sh
+compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
+compose exec -T postgres psql -U tqa -d gateway -c "UPDATE model_routes SET document = document - 'hearing' WHERE document ? 'hearing'"
+```
+
+It answers `UPDATE` and the number of models it changed; `UPDATE 0` is right where no model was set to hear.
+
 #### To go back after an incomplete automatic return
 
 Use this section **instead of the general step 3 above** only when the upgrader reports an unverified

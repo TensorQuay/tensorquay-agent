@@ -161,6 +161,18 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
   picture is coming…", so nothing under it moves.
 
+### Upgrade notes
+
+- **No database migration, and nothing new to set.** Gateway, web and runtime move together, by [Upgrading to a new
+  release](deploy/README.md#upgrading-to-a-new-release). The runtime protocol is now revision 18; earlier runtimes go on
+  working.
+- **A task hears once its environment is this release's.** A sandbox that is running at the upgrade keeps its earlier
+  runtime until it ends, and the agent then can't hear in it. A new task hears at once.
+- **Going back to 18.6.0 needs no restore, but the switch "This model can hear" has to go first.** 18.6.0 doesn't know
+  it and doesn't start while a model has it: its log says "a stored model route has an invalid record". With the
+  gateway stopped, [one command](deploy/README.md#upgrading-to-a-new-release) takes it out of every model ("Without
+  restoring the database", at the end of "To go back"). To go back further, restore the backup.
+
 ## 18.6.0 (25 December 2026)
 
 A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
