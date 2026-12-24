@@ -233,8 +233,10 @@
   color: var(--muted);
   font-weight: 400;
 }
-/* The way to the model a refused message names reads as a link: ink and underlined, with room to hit (WEB-U-759). */
-.user-message [role="alert"] a {
+/* The way to the model a refused message names, or one that isn't set to hear, reads as a link: ink and underlined, with
+   room to hit (WEB-U-759, WEB-U-770). */
+.user-message [role="alert"] a,
+.sound-line a {
   display: inline-flex;
   align-items: center;
   min-height: var(--min-control-height);

@@ -55,7 +55,7 @@ for (const [width, height] of [
       name: /^Open the settings of Local model/,
     });
     await expect(link).toHaveCSS("text-decoration-line", "underline");
-    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(24);
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(32);
     // Said, never forbidden: the agent may still work with the file.
     await expect(form.getByRole("button", { name: "Send" })).toBeEnabled();
     const overflow = await page.evaluate(
