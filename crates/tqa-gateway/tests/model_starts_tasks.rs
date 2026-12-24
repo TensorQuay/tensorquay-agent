@@ -223,7 +223,7 @@ async fn gw_i_599_check_route_fails_where_a_task_would(pool: PgPool) -> TestResu
             )
             .await?;
             assert_eq!(status, 200, "{body}");
-            let seen = &body["observed"];
+            let seen = &body["probe"]["observed"];
             assert_eq!(seen["ok"], ok, "{name}: {seen}");
             if !ok {
                 assert_eq!(seen["failure"]["code"], "configuration", "{seen}");
