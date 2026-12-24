@@ -127,14 +127,14 @@ impl Tool for ReadFile {
             let record = record
                 .ok_or_else(|| ToolError::invalid("/cursor", "not a cursor for this file"))?;
             if input.probe_binary()? {
-                return unread(&mut input, stamp.size, ignored);
+                return unread(&mut input, relative, stamp.size, ignored);
             }
             let text = page::render(&mut input, record, limits)?;
             if Stamp::new(&input.metadata()?)? != stamp {
                 return Err(record::stale());
             }
             text.map_or_else(
-                || unread(&mut input, stamp.size, ignored),
+                || unread(&mut input, relative, stamp.size, ignored),
                 |text| Ok(ToolOutput::text(if ignored { noted(&text) } else { text })),
             )
         })
@@ -196,7 +196,12 @@ pub const PICTURE_SUMMARY: &str = "[picture file, ";
 
 /// A binary file's summary: a picture's kind and size (TOOL-U-143), a sound's with its length (TOOL-U-174), else its
 /// size.
-fn unread(input: &mut Input<'_>, size: u64, ignored: bool) -> Result<ToolOutput, ToolError> {
+fn unread(
+    input: &mut Input<'_>,
+    path: &str,
+    size: u64,
+    ignored: bool,
+) -> Result<ToolOutput, ToolError> {
     if let Some(kind) = input.picture() {
         return Ok(picture_summary(kind, size));
     }
@@ -210,6 +215,9 @@ fn unread(input: &mut Input<'_>, size: u64, ignored: bool) -> Result<ToolOutput,
     };
     let tracks = || tqa_types::AudioMediaType::from_tracks(bytes.as_deref()?);
     let Some(kind) = known.or_else(tracks) else {
+        if crate::named_as_sound(path) {
+            return Ok(ToolOutput::text(crate::sound::unrecognised(size)));
+        }
         return Ok(binary_summary(size, ignored));
     };
     let seconds = bytes.as_deref().map(|bytes| kind.seconds(bytes));

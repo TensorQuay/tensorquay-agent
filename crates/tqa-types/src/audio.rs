@@ -148,7 +148,7 @@ fn find(bytes: &[u8], word: &[u8]) -> Option<usize> {
     bytes.windows(word.len()).position(|part| part == word)
 }
 
-/// An ID3v2 tag: its version bytes are small numbers, so a text that starts with the letters isn't one.
+/// An `ID3v2` tag: its version bytes are small numbers, so a text that starts with the letters isn't one.
 fn id3(header: &[u8]) -> bool {
     header.starts_with(b"ID3") && matches!(header.get(3..5), Some([2..=4, 0..=15]))
 }

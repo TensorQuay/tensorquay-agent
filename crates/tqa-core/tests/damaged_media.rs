@@ -1,6 +1,12 @@
 //! CORE-U-102: a file the model's server can't take never ends a task. Measured on 25 Dec 2026 against a hosted model:
 //! half a PNG, or an OGG cut after its first bytes, and the server answers 502. What the agent read goes out with every
 //! later request while it is among the latest, so one damaged file failed that run and every message after it.
+#[allow(
+    dead_code,
+    reason = "This suite doesn't inspect the recorded requests."
+)]
+#[path = "../../tqa-llm/tests/fixtures/sse_server.rs"]
+mod sse_server;
 mod support;
 use async_trait::async_trait;
 use std::{
@@ -22,21 +28,36 @@ const GOOD: u8 = 1;
 /// The last byte of a file this server fails with.
 const DAMAGED: u8 = 0xEE;
 
-/// A model server that fails with `status` whatever holds a damaged file, and otherwise answers by its script.
+/// How a server fails over a damaged file: with an HTTP status, or with an error inside the stream it began.
+enum Failure {
+    Status(u16),
+    InStream {
+        code: String,
+        message: Option<String>,
+    },
+}
+
+impl From<u16> for Failure {
+    fn from(status: u16) -> Self {
+        Self::Status(status)
+    }
+}
+
+/// A model server that fails with `failure` whatever holds a damaged file, and otherwise answers by its script.
 struct Server {
     script: FakeProvider,
-    status: u16,
+    failure: Failure,
     /// Each request's files by their last byte.
     asked: Mutex<Vec<Vec<u8>>>,
 }
 
 impl Server {
-    fn new(h: &Harness, status: u16, script: Vec<ProviderReply>) -> Arc<Self> {
+    fn new(h: &Harness, failure: impl Into<Failure>, script: Vec<ProviderReply>) -> Arc<Self> {
         let route = h.provider.route().clone();
         let script = FakeProvider::new(route, script, Arc::new(h.sleeper.clone()));
         Arc::new(Self {
             script,
-            status,
+            failure: failure.into(),
             asked: Mutex::default(),
         })
     }
@@ -79,10 +100,19 @@ impl ModelProvider for Server {
             .unwrap_or_else(PoisonError::into_inner)
             .push(files);
         if damaged {
-            return Err(LlmError::Http {
-                status: self.status,
-                body_excerpt: "upstream stream ended without a final response".into(),
-            });
+            return match &self.failure {
+                Failure::Status(status) => Err(LlmError::Http {
+                    status: *status,
+                    body_excerpt: "upstream stream ended without a final response".into(),
+                }),
+                Failure::InStream { code, message } => {
+                    let refusal = Err(LlmError::Model {
+                        code: code.clone(),
+                        message: message.clone(),
+                    });
+                    Ok(Box::pin(futures::stream::iter([refusal])))
+                }
+            };
         }
         self.script.complete(request, cancel).await
     }
@@ -129,12 +159,12 @@ fn read_as(call: &str, path: &str) -> ProviderReply {
 /// One message of a task on `history`, on a server that fails with `status` over a damaged file: how its run ended,
 /// the history after it, and the server. Everything else is made anew, as for the next run of a real task.
 async fn message(
-    (status, script): (u16, Vec<ProviderReply>),
+    (failure, script): (impl Into<Failure>, Vec<ProviderReply>),
     history: &[ServerFrame],
     turn: UserTurn,
 ) -> Result<(RunOutcome, Vec<ServerFrame>, Arc<Server>), Box<dyn Error>> {
     let mut h = harness()?;
-    let server = Server::new(&h, status, script);
+    let server = Server::new(&h, failure, script);
     h.deps.provider = server.clone();
     h.sink_with(MemorySink::new(history));
     let runner = Runner::new(h.deps)?;
@@ -235,6 +265,60 @@ async fn core_u_102_a_server_that_refuses_a_file_is_asked_again_at_once_without_
         assert_eq!(outcome, RunOutcome::Completed, "{kind}");
         assert_eq!(server.asked(), [vec![DAMAGED], vec![]], "{kind}");
     }
+    Ok(())
+}
+
+/// Word for word what a hosted model answered on 25 Dec 2026 to half a picture: status 200, then this event.
+const REFUSED_PICTURE: &str = concat!(
+    "event: error\n",
+    r#"data: {"type":"error","error":{"message":"input_image image_url could not parse image: unexpected end of file","type":"invalid_request_error","param":null,"code":null}}"#,
+    "\n\n"
+);
+
+/// What this app's own reader makes of the event.
+async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
+    let server = sse_server::SseServer::start(vec![vec![event.to_owned()]]).await?;
+    let routes = tqa_llm::Registry::from_toml(&format!(
+        "[[routes]]\nname='test'\nprotocol='openai_responses'\nbase_url='{}'\nmodel='m'\nauth={{kind='none'}}\n",
+        server.base_url
+    ))?;
+    let clock = tqa_testkit::FakeClock::new();
+    let provider = tqa_llm::provider_for(
+        routes.get("test").ok_or("missing route")?.clone(),
+        None,
+        tqa_llm::HttpConfig::new(tqa_llm::StreamLimits::RECOMMENDED),
+        Arc::new(clock.clone()),
+        Arc::new(tqa_testkit::FakeSleeper::new(clock)),
+    )?;
+    let request = CompletionRequest::default();
+    let mut stream = provider.complete(request, CancellationToken::new()).await?;
+    match futures::StreamExt::next(&mut stream).await {
+        Some(Err(LlmError::Model { code, message })) => Ok(Failure::InStream { code, message }),
+        other => Err(format!("not a refusal: {other:?}").into()),
+    }
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_refusal_inside_the_stream_is_asked_again_without_the_file() -> TestResult {
+    let script = vec![read("uploads/damaged.png"), answer()];
+    let refusal = refused_in_the_stream(REFUSED_PICTURE).await?;
+    let (outcome, history, server) = message((refusal, script), &[], says("look", &[])).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![], vec![DAMAGED], vec![]]);
+    assert!(told(&server).contains(LEFT_OUT), "{}", told(&server));
+    // The task's history says why it was asked again.
+    let journal = serde_json::to_string(&history)?;
+    assert!(
+        journal.contains("could not parse image: unexpected end of file"),
+        "{journal}"
+    );
+    // The next message is answered.
+    let refusal = refused_in_the_stream(REFUSED_PICTURE).await?;
+    let (outcome, _, server) =
+        message((refusal, vec![answer()]), &history, says("hello", &[])).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![DAMAGED], vec![]]);
     Ok(())
 }
 

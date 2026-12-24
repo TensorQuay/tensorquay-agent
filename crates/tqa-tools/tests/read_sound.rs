@@ -71,6 +71,18 @@ async fn tool_u_174_a_sound_reads_as_a_sound_with_its_length() -> TestResult {
     fs::write(fixture.root().join("film.mp4"), mpeg4(&[b"vide", b"soun"]))?;
     assert!(read("memo.m4a").await?.contains("audio/mp4"));
     assert!(read("film.mp4").await?.starts_with("[binary file"));
+    // Named as a sound, but another format inside: the way to hear it, never just a binary file.
+    let other = b"#!AMR\n\x3c\0\0\0";
+    fs::write(fixture.root().join("memo.AMR"), other)?;
+    fs::write(fixture.root().join("memo.bin"), other)?;
+    let named = read("memo.AMR").await?;
+    assert_eq!(
+        named,
+        "[unrecognised sound file, 10 bytes: damaged, or in a format that isn't sent as sound. Convert it to WAV or MP3 \
+         in the workspace (with a tool you can install or write), then read the new file]"
+    );
+    assert_eq!(sound_seconds(&named), None);
+    assert_eq!(read("memo.bin").await?, "[binary file, 10 bytes]");
     // Too large to be sent: still a sound, without a length.
     let large = read("large.ogg").await?;
     assert!(large.starts_with(SOUND_SUMMARY), "{large}");

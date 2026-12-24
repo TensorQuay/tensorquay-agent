@@ -4,7 +4,9 @@
 //! to do about it, so the model never says it can't hear a message it was given, or thinks it was given one it wasn't.
 //! The journal keeps the path only; the bytes are read again for each request and never journaled or logged.
 use tqa_llm::{CompletionRequest, ContentPart, Role};
-use tqa_tools::{SOUND_SUMMARY, SoundData, SoundError, read_workspace_sound, sound_seconds};
+use tqa_tools::{
+    SOUND_SUMMARY, SoundData, SoundError, named_as_sound, read_workspace_sound, sound_seconds,
+};
 use tqa_types::{MAX_SOUNDS_PER_MESSAGE, SOUND_TOKENS_PER_SECOND, ServerFrame};
 
 use super::held_media::paths_read;
@@ -16,11 +18,6 @@ pub(crate) const SENT_SOUNDS: usize = 3;
 /// The built-in tool whose results name a sound.
 const READ_FILE: &str = "read_file";
 
-/// The endings of the formats [`tqa_types::AudioMediaType`] recognises.
-const SOUND_NAMES: [&str; 9] = [
-    "wav", "mp3", "m4a", "m4b", "mp4", "ogg", "oga", "opus", "flac",
-];
-
 /// Why a sound isn't sent; the fixed words the model reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Reason {
@@ -30,6 +27,7 @@ enum Reason {
     TooLarge,
     TooLong,
     Unreadable,
+    Unrecognised,
     LimitReached,
     Earlier,
     NoRoom,
@@ -60,6 +58,10 @@ impl Reason {
                  with read_file"
             }
             Self::Unreadable => "unreadable",
+            Self::Unrecognised => {
+                "damaged, or in a format that isn't sent as sound: convert the file to WAV or MP3 in the workspace (with \
+                 a tool you can install or write), then read the new file with read_file to hear it"
+            }
             Self::LimitReached => {
                 "too many sounds in one message: read it with read_file to hear it"
             }
@@ -137,12 +139,13 @@ impl Execution<'_> {
         let mut sounds: Vec<Sound> = Vec::new();
         for path in attachments {
             // Most routes don't hear: there only a file named as a sound is opened, to say why it isn't sent.
-            if self.deaf().is_some() && !named_as_sound(&path) {
+            let named = named_as_sound(&path);
+            if self.deaf().is_some() && !named {
                 continue;
             }
             let data = match self.read_sound(&path).await? {
                 // Any other attachment is a path in the message's text, as ever.
-                Err(SoundError::NotSound | SoundError::Unreadable) => continue,
+                Err(SoundError::NotSound | SoundError::Unreadable) if !named => continue,
                 read => self.sendable(read),
             };
             let sent = sounds.iter().filter(|sound| sound.data.is_ok()).count();
@@ -201,7 +204,8 @@ impl Execution<'_> {
         let sound = read.map_err(|error| match error {
             SoundError::TooLarge => Reason::TooLarge,
             SoundError::TooLong => Reason::TooLong,
-            SoundError::NotSound | SoundError::Unreadable => Reason::Unreadable,
+            SoundError::NotSound => Reason::Unrecognised,
+            SoundError::Unreadable => Reason::Unreadable,
         })?;
         if self
             .provider()
@@ -296,19 +300,6 @@ fn drop_one(sounds: &mut [Sound]) -> bool {
     true
 }
 
-/// Whether a file's name says that it is a sound. The content decides that, always; the name only says whether a route
-/// that doesn't hear needs to look.
-fn named_as_sound(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| {
-            SOUND_NAMES
-                .iter()
-                .any(|name| extension.eq_ignore_ascii_case(name))
-        })
-}
-
 /// A path as the workspace reader takes it: relative to the root, the sandbox's `/workspace/` prefix off.
 fn relative(path: &str) -> String {
     path.strip_prefix("/workspace/")
@@ -370,7 +361,7 @@ fn render(request: &CompletionRequest, sounds: &[Sound]) -> CompletionRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::{named_as_sound, relative};
+    use super::relative;
 
     // TEST: CORE-U-101
     #[test]
@@ -381,14 +372,6 @@ mod tests {
             "/workspace/uploads/a.ogg",
         ] {
             assert_eq!(relative(written), "uploads/a.ogg", "{written}");
-        }
-        for (path, sound) in [
-            ("uploads/a.ogg", true),
-            ("uploads/PTT-0001.OPUS", true),
-            ("uploads/notes.txt", false),
-            ("uploads/ogg", false),
-        ] {
-            assert_eq!(named_as_sound(path), sound, "{path}");
         }
     }
 }

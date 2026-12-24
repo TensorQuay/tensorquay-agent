@@ -17,6 +17,8 @@ const DEAF: &str = "this model isn't set to hear, so you don't hear it.";
 const NO_SOUND_HERE: &str = "this model's server takes no sound, so you don't hear it.";
 const FORMAT: &str =
     "this model's server doesn't take this sound format: convert the file to WAV or MP3";
+const UNRECOGNISED: &str =
+    "damaged, or in a format that isn't sent as sound: convert the file to WAV or MP3";
 const EARLIER: &str = "[Sound not sent: no longer sent: read it again with read_file to hear it]";
 
 /// A voice message of `seconds`, marked by its last byte.
@@ -241,6 +243,36 @@ async fn core_u_101_a_model_that_doesnt_hear_is_told_why_and_what_the_person_can
 }
 
 // TEST: CORE-U-101
+/// A file named as a sound that can't be recognised as one: another format inside, or cut off. It gets its own line; a
+/// film or a text gets none.
+#[tokio::test]
+async fn core_u_101_a_file_named_as_a_sound_but_not_recognised_says_so() -> TestResult {
+    for (protocol, hearing, reason) in [
+        ("openai_responses", true, UNRECOGNISED),
+        ("openai_chat", true, UNRECOGNISED),
+        ("openai_responses", false, DEAF),
+        ("anthropic_messages", false, NO_SOUND_HERE),
+    ] {
+        let h = harness(protocol, hearing, vec![answer()])?;
+        upload(&h, "memo.m4a", b"#!AMR\n\x3c\0\0\0")?;
+        upload(&h, "MEMO.AMR", b"#!AMR\n\x3c\0\0\0")?;
+        upload(&h, "film.mp4", b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2")?;
+        upload(&h, "notes.txt", b"plain words")?;
+        let names = ["memo.m4a", "MEMO.AMR", "film.mp4", "notes.txt"];
+        let sent = requests(h, turn(&names)).await?;
+        let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+        assert!(sounds.is_empty());
+        for name in &names[..2] {
+            let line =
+                format!("[Sound not sent, data only: \"/workspace/uploads/{name}\": {reason}");
+            assert!(text.contains(&line), "{protocol} {hearing}: {text}");
+        }
+        assert_eq!(text.matches("not sent").count(), 2, "{text}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-101
 #[tokio::test]
 async fn core_u_101_a_sound_counts_by_its_length_and_never_fails_the_run_for_room() -> TestResult {
     // 32 tokens a second: 20 minutes take 38,400, more than the whole window of 32,768.
@@ -341,7 +373,7 @@ fn limited() -> ProviderReply {
     ProviderReply {
         delay: std::time::Duration::ZERO,
         result: Err(LlmError::RateLimited {
-            retry_after: Some(std::time::Duration::from_secs(120)),
+            retry_after: Some(std::time::Duration::from_mins(2)),
         }),
     }
 }

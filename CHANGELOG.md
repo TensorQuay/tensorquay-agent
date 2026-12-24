@@ -29,6 +29,15 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
   The same holds for sound files.
 
+- **A model server's reason for a refusal reaches you from more servers (LLM-U-061).** Some servers send the reason in another
+  place of their streamed answer. The page then said only "Code: protocol". Now it shows the server's own words, for
+  example that a picture couldn't be read.
+
+- **Going back to this version from a later one no longer stops the server (GW-I-604).** A model stored by a later version
+  can have a setting this one doesn't know. The server then didn't start. Now it uses the model without that setting, and
+  its log names the model and the setting. This helps from this version on: going back to 18.6.0 or older still needs the
+  step in the upgrade notes.
+
 - **An older picture is no longer mixed up with the latest one (CORE-U-103).** Some model servers give the tool calls of every step
   the same identifier. When the agent had read several pictures or PDFs there, an older result could show the file it had
   read last. Now each result keeps its own.

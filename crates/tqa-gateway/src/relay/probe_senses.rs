@@ -171,14 +171,14 @@ fn halves(left: [u8; 3], right: [u8; 3]) -> Vec<u8> {
     // One bit a pixel, by palette, no interlace.
     header.extend([1, 3, 0, 0, 0]);
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    chunk(&mut png, b"IHDR", &header);
-    chunk(&mut png, b"PLTE", &[left, right].concat());
-    chunk(&mut png, b"IDAT", &stream);
-    chunk(&mut png, b"IEND", &[]);
+    chunk(&mut png, *b"IHDR", &header);
+    chunk(&mut png, *b"PLTE", &[left, right].concat());
+    chunk(&mut png, *b"IDAT", &stream);
+    chunk(&mut png, *b"IEND", &[]);
     png
 }
 
-fn chunk(png: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {
+fn chunk(png: &mut Vec<u8>, name: [u8; 4], data: &[u8]) {
     png.extend(u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
     let start = png.len();
     png.extend(name);

@@ -18,7 +18,9 @@ mod request;
 mod retry;
 mod route;
 mod sse;
+mod stored_route;
 mod stream;
+mod stream_error;
 mod time;
 pub mod tool_schemas;
 #[cfg(test)]

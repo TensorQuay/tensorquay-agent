@@ -1,12 +1,12 @@
 //! Responses stream events mapped to provider-independent chunks; unknown events are ignored.
 
-use crate::{FinishReason, LlmError, StreamChunk, StreamLimitKind, StreamLimits, Usage, sse::Wire};
+use crate::{
+    FinishReason, LlmError, StreamChunk, StreamLimitKind, StreamLimits, Usage, sse::Wire,
+    stream_error,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-
-/// Error codes kept from a stream error; anything else is reported as `unknown`.
-const MAX_CODE_BYTES: usize = 64;
 
 pub(super) struct ResponsesWire {
     limits: StreamLimits,
@@ -282,12 +282,17 @@ impl Wire for ResponsesWire {
             "response.failed" => {
                 let terminal: Terminal = parse(value)?;
                 let error = terminal.response.error.as_ref();
-                Err(stream_error(
+                Err(stream_error::read(
                     error.and_then(|error| error.code.as_ref()),
+                    None,
                     error.and_then(|error| error.message.as_ref()),
                 ))
             }
-            "error" => Err(stream_error(value.get("code"), value.get("message"))),
+            // The documented event holds the code itself; some servers nest it as an HTTP error body does (LLM-U-061).
+            "error" => Err(match value.get("error") {
+                Some(error) if !error.is_null() => stream_error::nested(error),
+                _ => stream_error::read(value.get("code"), None, value.get("message")),
+            }),
             _ => Ok(Vec::new()),
         }
     }
@@ -320,29 +325,6 @@ fn usage(usage: WireUsage) -> Usage {
         reasoning_tokens: usage
             .output_tokens_details
             .and_then(|details| details.reasoning_tokens),
-    }
-}
-
-/// Maps a stream error by its code alone. A refusal keeps its message too, sanitised and apart from the error's text,
-/// since it can echo prompt content: the person reads why, as for an HTTP refusal (LLM-U-059). Account and billing
-/// codes are permanent, so they never trigger a route switch.
-fn stream_error(code: Option<&Value>, message: Option<&Value>) -> LlmError {
-    let code = code
-        .and_then(Value::as_str)
-        .filter(|code| {
-            !code.is_empty()
-                && code.len() <= MAX_CODE_BYTES
-                && code
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
-        })
-        .unwrap_or("unknown");
-    match code {
-        "rate_limit_exceeded" => LlmError::RateLimited { retry_after: None },
-        "server_error" | "internal_error" | "overloaded" | "server_is_overloaded" => {
-            LlmError::Unavailable { retry_after: None }
-        }
-        _ => LlmError::refused_in_stream(code, message),
     }
 }
 
