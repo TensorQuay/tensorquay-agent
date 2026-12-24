@@ -277,6 +277,7 @@ export function NewConversation({
             <OptimisticMessage
               text={shown}
               failed={Boolean(action.error)}
+              error={action.error}
               message={
                 action.error ? requestFailureMessage(action.error) : undefined
               }

@@ -682,6 +682,7 @@ export function LiveConversation({
                     status={actions.prompt.status}
                     failed={Boolean(actions.prompt.failure)}
                     message={actions.prompt.failure ?? undefined}
+                    error={actions.error}
                     onRetry={() => {
                       if (actions.prompt) void send(actions.prompt.text);
                     }}

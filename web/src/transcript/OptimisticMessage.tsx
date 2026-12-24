@@ -1,16 +1,19 @@
 import { useRef, type ComponentProps, type MouseEvent } from "react";
 
+import { ApiError } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
 import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import { notSentMessage } from "./action-failure";
+import { ModelRefusal } from "./ModelRefusal";
 
 /** Keeps an unconfirmed prompt visible, including an explicit retry after failure. */
 export function OptimisticMessage({
   text,
   failed = false,
   message,
+  error,
   status = "sending",
   onRetry,
   onCancel,
@@ -21,6 +24,8 @@ export function OptimisticMessage({
   text: string;
   failed?: boolean;
   message?: string | undefined;
+  /** The refusal itself, for what its words alone can't offer. */
+  error?: Error | null | undefined;
   status?: "sending" | "queued" | "starting";
   /** The press, for a page that asks where the focus was (WEB-U-591). */
   onRetry?: (event?: MouseEvent<HTMLButtonElement>) => void;
@@ -48,9 +53,16 @@ export function OptimisticMessage({
           className={failed ? "type-small muted" : "type-label muted"}
           role={failed && !files ? "alert" : undefined}
         >
-          {failed
-            ? notSentMessage(message, t)
-            : t(status === "starting" ? "prompt.starting" : "prompt.sending")}
+          {failed ? (
+            error instanceof ApiError &&
+            error.code === "model_settings_invalid" ? (
+              <ModelRefusal error={error} message={message} />
+            ) : (
+              notSentMessage(message, t)
+            )
+          ) : (
+            t(status === "starting" ? "prompt.starting" : "prompt.sending")
+          )}
         </p>
       )}
       {failed && onRetry && (

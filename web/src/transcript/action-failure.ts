@@ -71,6 +71,10 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     next: "refuse.environmentNext",
   },
   profile_unusable: { reason: "refuse.profile", next: "refuse.profileNext" },
+  model_settings_invalid: {
+    reason: "refuse.modelSettings",
+    next: "refuse.modelSettingsNext",
+  },
   network: { reason: "refuse.network", next: "refuse.checkArrivedNext" },
   timeout: { reason: "refuse.timeout", next: "refuse.checkArrivedNext" },
 };

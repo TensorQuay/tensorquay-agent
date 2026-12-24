@@ -13,6 +13,13 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   Save and Check route now also refuse what no task could start on: more than 16 levels, a level longer than 64 bytes, and
   a model name longer than 256 bytes.
 
+- **A model that no task can start with says so (GW-I-600, GW-I-601, WEB-U-759, WEB-E2E-248).** If a model's settings can't
+  work, the message you send isn't lost in a sandbox that ends: it is refused at once, and the page says that this
+  model's settings aren't valid. You can choose another model or ask an administrator. An administrator reads which
+  setting to check, with a link to the model. If only a fallback model is wrong, the task runs without it, and the
+  server's log names it. When an agent stops while starting for another reason, the page no longer says to rebuild the
+  environment, but to look for the reason in the server's log.
+
 - **On a slow connection, a Desktop task shows the agent's answer at once (WEB-U-754, WEB-E2E-247).** Until the words for the
   desktop's own steps had loaded, the page left out the answer with them, and showed only when it was given. Now the
   answer and all other steps are there from the start, and each desktop step gets its words when they come.
