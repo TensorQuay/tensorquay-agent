@@ -85,7 +85,7 @@ for (const [width, height] of [
     await page.bringToFront();
     // Headless Chromium keeps every tab visible, so the event a real switch of tabs sends is sent here.
     await page.evaluate(() =>
-      document.dispatchEvent(new Event("visibilitychange")),
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
     );
     await expect(line).toHaveCount(0);
     await expect(

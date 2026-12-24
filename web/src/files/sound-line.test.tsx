@@ -59,12 +59,13 @@ async function show(
     "GET /api/v1/models": () => Response.json({ items: models }),
   });
   vi.stubGlobal("fetch", gateway.fetch);
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  // The app's own frame has read who is signed in before any message box is there.
+  cache.setQueryData(["session"], { ...me, role });
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={cache}>
       <Box route={models[0]?.name ?? ""} />
     </QueryClientProvider>,
   );
@@ -184,7 +185,7 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     await show(models, ["voice.ogg"], "admin");
     await said();
     models[0] = model("a", { hearing: true });
-    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     await waitFor(() => expect(line()).toBeNull());
   });
 });

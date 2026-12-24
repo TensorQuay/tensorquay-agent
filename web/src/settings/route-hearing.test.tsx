@@ -39,17 +39,16 @@ const save = () =>
 // WEB-U-768: whether a model can hear is a setting of its own beside Image input, off until someone switches it on.
 describe("WEB-U-768 the switch for a model that can hear", () => {
   it("is off, is saved when it is switched on, and is left out again when it is off", async () => {
-    const api = fakeRoutes({
+    const fake = fakeRoutes({
       routes: [route("a", { protocol: "openai_responses" })],
       secrets: ["secrets/a"],
     });
-    const put = vi.spyOn(api, "putRoute");
-    await page(api, "a");
+    await page(fake.api, "a");
     expect(box()).not.toBeChecked();
     fireEvent.click(box());
     save();
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0]?.[1]).toMatchObject({ hearing: true });
+    await waitFor(() => expect(fake.writes).toHaveLength(1));
+    expect(fake.writes[0]?.fields).toMatchObject({ hearing: true });
   });
 
   it("keeps the setting through another change, and leaves an unset one out of the save", () => {
@@ -66,7 +65,7 @@ describe("WEB-U-768 the switch for a model that can hear", () => {
 
   it("says which sound the protocol takes, and that Check route proves it", async () => {
     await page(
-      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }),
+      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }).api,
       "a",
     );
     expect(box()).toHaveAccessibleDescription(
@@ -79,12 +78,11 @@ describe("WEB-U-768 the switch for a model that can hear", () => {
   });
 
   it("stands aside on Messages, which has no sound, and sends none", async () => {
-    const api = fakeRoutes({
+    const fake = fakeRoutes({
       routes: [route("a", { hearing: true, max_output: 4096 })],
       secrets: ["secrets/a"],
     });
-    const put = vi.spyOn(api, "putRoute");
-    await page(api, "a");
+    await page(fake.api, "a");
     choose("Protocol", "Messages");
     expect(screen.queryByRole("checkbox", { name: HEARS })).toBeNull();
     expect(
@@ -93,8 +91,8 @@ describe("WEB-U-768 the switch for a model that can hear", () => {
       ),
     ).toBeInTheDocument();
     save();
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0]?.[1]).not.toHaveProperty("hearing");
+    await waitFor(() => expect(fake.writes).toHaveLength(1));
+    expect(fake.writes[0]?.fields).not.toHaveProperty("hearing");
   });
 });
 
@@ -103,7 +101,7 @@ describe("WEB-U-771 a link to the switch", () => {
   it("opens Advanced and puts the focus on the switch, changing nothing", async () => {
     window.history.replaceState(null, "", "/settings/models/a#hearing");
     await page(
-      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }),
+      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }).api,
       "a",
     );
     await waitFor(() => expect(box()).toHaveFocus());
@@ -113,7 +111,7 @@ describe("WEB-U-771 a link to the switch", () => {
 
   it("leaves Advanced closed without it", async () => {
     await page(
-      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }),
+      fakeRoutes({ routes: [route("a")], secrets: ["secrets/a"] }).api,
       "a",
     );
     expect(box().closest("details")).not.toHaveAttribute("open");
@@ -128,14 +126,14 @@ describe("WEB-U-769 pictures and sound in Check route", () => {
         routes: [route("a")],
         secrets: ["secrets/a"],
         probes: { a: result },
-      }),
+      }).api,
       router,
     );
     await screen.findByRole("table", { name: "Model routes" });
     fireEvent.click(
       screen.getByRole("button", { name: /^More actions for route/ }),
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Check" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Check route/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Run check" }));
     await within(dialog).findByRole("button", { name: "Run again" });
