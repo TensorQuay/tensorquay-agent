@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { capture } from "./evidence";
+import { DESKTOP_RUN } from "./front/screen.mjs";
 import { HOLD } from "./front/stream.mjs";
 import { settled } from "./motion";
 import { signIn } from "./session";
@@ -102,6 +103,20 @@ const places = (page: Page) =>
         return [left, top, width, height].map(Math.round);
       }),
     );
+
+/** Where each part of the turns stands in the transcript, however far it is scrolled. */
+const turnPlaces = (page: Page) =>
+  page.locator(".transcript-column").evaluate((column) => {
+    const from = column.getBoundingClientRect().top;
+    return [
+      ...column.querySelectorAll(
+        ".user-message, .activity-heading, .assistant-text, .turn-footer",
+      ),
+    ].map((part) => {
+      const { top, height } = part.getBoundingClientRect();
+      return [part.className, Math.round(top - from), Math.round(height)];
+    });
+  });
 
 /** The clock before "Waiting to send": its size, how far its middle is from the title's, and the heading's lines. */
 const clock = (page: Page) =>
@@ -258,5 +273,44 @@ for (const [width, height] of [
     await settled(second);
     await measured("one line", 1);
     await capture(second, `waiting-clock-one-line-${width}`);
+  });
+
+  // WEB-E2E-247 (found on 24 Dec 2026): until a Desktop's step words had come, its page left out every step, and with
+  // them the agent's answer: on a slow line it read "Answered 5:46 AM" under the question, and nothing between.
+  test(`WEB-E2E-247 the answer is there before the desktop's step words (${width})`, async ({
+    page,
+  }) => {
+    const box = await opened(page, width, height);
+    for (const message of ["Summarize the workspace.", DESKTOP_RUN]) {
+      await box.fill(message);
+      await box.press("Enter");
+      await expect(page.locator(".user-message").last()).toContainText(message);
+      await expect(page.getByLabel("Run status")).toHaveText(/^Done/);
+    }
+    const { waits, release } = await late(page);
+    await page.reload();
+    await expect(page.locator(".turn-footer")).toHaveCount(2);
+    await expect.poll(waits).toBeGreaterThan(0);
+    await settled(page);
+    await capture(page, `answer-first-before-${width}`);
+    await expect(
+      page.getByText(/^The workspace contains a Rust project/),
+    ).toBeVisible();
+    const before = await turnPlaces(page);
+    // The desktop's own steps keep their lines and say nothing yet: never the general "Used the desktop".
+    const steps = page.locator(".activity-heading").last();
+    await steps.click();
+    await expect(page.locator(".activity-line:visible")).toHaveCount(2);
+    await expect(page.locator(".activity-label:visible")).toHaveCount(0);
+    await settled(page);
+    await capture(page, `answer-first-open-${width}`);
+    release();
+    await expect(page.getByText("Clicked “Save”")).toBeVisible();
+    await expect(page.getByText("Used the desktop")).toHaveCount(0);
+    await settled(page);
+    await capture(page, `answer-first-after-${width}`);
+    await steps.click();
+    await expect(page.getByText("Clicked “Save”")).toBeHidden();
+    expect(await turnPlaces(page)).toEqual(before);
   });
 }
