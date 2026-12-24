@@ -270,16 +270,37 @@ pub(crate) fn route_snapshot(
     name: &str,
 ) -> Result<RouteSnapshot, GatewayError> {
     let route = registry.get(name).ok_or(GatewayError::StoreUnavailable)?;
-    let mut relay = state.config.public_origin.clone();
-    relay
-        .path_segments_mut()
-        .map_err(|()| GatewayError::StoreUnavailable)?
-        .clear()
-        .extend(["relay", "r", &route.name]);
     // The relay refuses a larger body; the runtime keeps its requests (images included) within it (071).
     let max_request_bytes = u32::try_from(state.config.relay.body_bytes)
         .map_err(|_| GatewayError::Configuration("relay body limit exceeds the protocol range"))?;
-    snapshot(route, relay.path().to_owned(), max_request_bytes)
+    let snapshot = snapshot(route, max_request_bytes)?;
+    snapshot.validate().map_err(|error| {
+        tracing::error!(route = %route.name, field = %error.path, rule = %error.detail,
+            "this model's settings are refused by a task's runtime; no task can start on it");
+        GatewayError::Configuration("invalid runtime route snapshot")
+    })?;
+    Ok(snapshot)
+}
+
+/// What a task's start asks of `route`, asked before one starts: at Save, by Check route, and when the stored routes are
+/// read (GW-I-599). It is the runtime's own check of the snapshot it would be sent, so the two can't differ.
+///
+/// # Errors
+/// The runtime's rule the route breaks, with its field. A protocol no runtime speaks is the registry's to refuse.
+pub(crate) fn task_rules(route: &tqa_llm::Route) -> Result<(), tqa_types::FrameError> {
+    snapshot(route, tqa_types::DEFAULT_MAX_REQUEST_BYTES)
+        .map_or(Ok(()), |snapshot| snapshot.validate())
+}
+
+/// The relay's path for a route, its name as one segment.
+fn relay_path(name: &str) -> Result<String, GatewayError> {
+    let mut relay = url::Url::parse("http://gateway/").map_err(|_| GatewayError::Io)?;
+    relay
+        .path_segments_mut()
+        .map_err(|()| GatewayError::Io)?
+        .clear()
+        .extend(["relay", "r", name]);
+    Ok(relay.path().to_owned())
 }
 
 /// The route's first-response bound in whole seconds: its setting, else 300 for a local route and 60 otherwise.
@@ -292,11 +313,8 @@ pub(crate) fn first_response_secs(route: &tqa_llm::Route) -> u32 {
     .unwrap_or(u32::MAX)
 }
 
-fn snapshot(
-    route: &tqa_llm::Route,
-    relay_path: String,
-    max_request_bytes: u32,
-) -> Result<RouteSnapshot, GatewayError> {
+/// The runtime's view of `route`, not yet checked by the runtime's rules.
+fn snapshot(route: &tqa_llm::Route, max_request_bytes: u32) -> Result<RouteSnapshot, GatewayError> {
     let protocol = match route.protocol {
         tqa_llm::Protocol::OpenAiChat => WireProtocol::OpenAiChat,
         tqa_llm::Protocol::OpenAiResponses => WireProtocol::OpenAiResponses,
@@ -307,11 +325,11 @@ fn snapshot(
             ));
         }
     };
-    let snapshot = RouteSnapshot {
+    Ok(RouteSnapshot {
         name: route.name.clone(),
         protocol,
         model: route.model.clone(),
-        relay_path,
+        relay_path: relay_path(&route.name)?,
         context_window: route.limits.context_window,
         max_output: route.limits.max_output,
         native_tools: route.native_tools,
@@ -329,11 +347,7 @@ fn snapshot(
         first_response_secs: Some(first_response_secs(route)),
         // The administrator's route setting arrives with the gateway's half of ADR-0039; off until then.
         pixel_grounding: false,
-    };
-    snapshot
-        .validate()
-        .map_err(|_| GatewayError::Configuration("invalid runtime route snapshot"))?;
-    Ok(snapshot)
+    })
 }
 
 /// The keys of a run in progress, newly minted for the runtime registering now, which gives them to the run when it

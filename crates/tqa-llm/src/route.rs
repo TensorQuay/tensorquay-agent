@@ -306,6 +306,19 @@ impl RouteConfig {
     }
 }
 
+impl RouteConfig {
+    /// The record with each allowed reasoning level once, in the order they were first named. A task's runtime refuses a
+    /// repeated level, and a repeat says nothing (GW-I-599).
+    #[must_use]
+    pub fn with_each_level_once(mut self) -> Self {
+        if let Some(reasoning) = &mut self.reasoning {
+            let mut seen = std::collections::BTreeSet::new();
+            reasoning.allowed.retain(|level| seen.insert(level.clone()));
+        }
+        self
+    }
+}
+
 impl From<RouteConfig> for Route {
     fn from(value: RouteConfig) -> Self {
         Self {

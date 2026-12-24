@@ -94,3 +94,51 @@ fn gw_u_031_a_route_rule_refusal_names_its_field_and_reason()
     );
     Ok(())
 }
+
+// TEST: GW-U-312
+/// Every rule of a task's start that Save asks as well names the model's own field; a rule added later names the route.
+#[test]
+fn gw_u_312_a_rule_of_the_tasks_start_names_the_models_field()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::InvalidReason as Reason;
+    let refused = |path: &str| {
+        let rule = tqa_types::FrameError {
+            code: tqa_types::ErrorCode::InvalidFrame,
+            path: path.into(),
+            detail: String::new(),
+        };
+        match super::task_refusal(&rule) {
+            crate::GatewayError::Invalid { field, reason } => Some((field, reason)),
+            _ => None,
+        }
+    };
+    for (path, wanted) in [
+        ("route.model", ("model", Reason::ValueTooLong)),
+        ("reasoning", ("reasoning", Reason::ReasoningInvalid)),
+        (
+            "route.reasoning.budget_tokens",
+            ("reasoning", Reason::ReasoningInvalid),
+        ),
+        ("route.relay_path", ("name", Reason::RouteNameInvalid)),
+        ("route.name", ("name", Reason::RouteNameInvalid)),
+        ("route.a_later_field", ("route", Reason::RouteInvalid)),
+    ] {
+        assert_eq!(refused(path), Some(wanted), "{path}");
+    }
+    // The path a name like these gives is no relay path: no task could start on it.
+    for (name, field) in [
+        ("..", Some("route.relay_path")),
+        (".", Some("route.relay_path")),
+        ("a/b c", None),
+    ] {
+        let route = tqa_llm::Registry::from_toml(&format!(
+            "[[routes]]\nname='{name}'\nprotocol='openai_chat'\nbase_url='https://m.example/v1'\nmodel='m'\nauth={{kind='none'}}\n"
+        ))?
+        .get(name)
+        .cloned()
+        .ok_or("the route")?;
+        let broken = crate::link::task_rules(&route).err().map(|rule| rule.path);
+        assert_eq!(broken.as_deref(), field, "{name}");
+    }
+    Ok(())
+}

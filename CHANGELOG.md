@@ -7,6 +7,12 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312).** Such a model could be saved, and its
+  check passed, but every task on it ended before its first message, with "runtime exited before registration: code 2".
+  Now a level named twice counts once. A model saved like that before works after the upgrade without being saved again.
+  Save and Check route now also refuse what no task could start on: more than 16 levels, a level longer than 64 bytes, and
+  a model name longer than 256 bytes.
+
 - **On a slow connection, a Desktop task shows the agent's answer at once (WEB-U-754, WEB-E2E-247).** Until the words for the
   desktop's own steps had loaded, the page left out the answer with them, and showed only when it was given. Now the
   answer and all other steps are there from the start, and each desktop step gets its words when they come.

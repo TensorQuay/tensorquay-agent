@@ -41,6 +41,17 @@ pub(crate) fn refusal(error: &tqa_llm::RegistryError) -> GatewayError {
     GatewayError::Invalid { field, reason }
 }
 
+/// The API's refusal for a route that no task could start on: the runtime's rule it breaks, as the route's field.
+pub(crate) fn task_refusal(error: &tqa_types::FrameError) -> GatewayError {
+    let (field, reason) = match error.path.trim_start_matches("route.") {
+        "model" => ("model", InvalidReason::ValueTooLong),
+        path if path.starts_with("reasoning") => ("reasoning", InvalidReason::ReasoningInvalid),
+        "name" | "relay_path" => ("name", InvalidReason::RouteNameInvalid),
+        _ => ("route", InvalidReason::RouteInvalid),
+    };
+    GatewayError::Invalid { field, reason }
+}
+
 /// The field and API reason for a validator reason's stable code.
 pub(crate) fn reason_of(code: &str) -> (&'static str, InvalidReason) {
     FIELDS

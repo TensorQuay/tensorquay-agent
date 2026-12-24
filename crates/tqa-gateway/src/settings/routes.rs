@@ -285,21 +285,36 @@ pub(crate) async fn registry(connection: &mut PgConnection) -> Result<Registry, 
         .await?;
     let configs = documents
         .into_iter()
-        .map(serde_json::from_value::<RouteConfig>)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| GatewayError::Configuration("a stored model route has an invalid record"))?;
+        .map(record)
+        .collect::<Result<Vec<_>, _>>()?;
     let (configs, flagged) = usable(configs);
     for route in &flagged {
         tracing::warn!(route = %route, "a model route is unusable until its key is entered again (key_ref_invalid)");
     }
-    Registry::from_configs(configs).map_err(|error| {
+    let registry = Registry::from_configs(configs).map_err(|error| {
         tracing::error!(
             route = error.route().unwrap_or_default(),
             code = error.reason().map(tqa_llm::RouteInvalid::code),
             "a stored model route is invalid"
         );
         GatewayError::Configuration("a stored model route is invalid")
-    })
+    })?;
+    // Said, never refused here: one such route must not keep the gateway from starting.
+    for route in registry.names().filter_map(|name| registry.get(name)) {
+        if let Err(error) = crate::link::task_rules(route) {
+            tracing::warn!(route = %route.name, field = %error.path, rule = %error.detail,
+                "no task can start on this model until its settings are changed");
+        }
+    }
+    Ok(registry)
+}
+
+/// A stored route's record, as everything reads it: each reasoning level once, also in one stored by an earlier release
+/// (GW-I-599).
+fn record(document: serde_json::Value) -> Result<RouteConfig, GatewayError> {
+    serde_json::from_value::<RouteConfig>(document)
+        .map(RouteConfig::with_each_level_once)
+        .map_err(|_| invalid_record())
 }
 
 /// One stored route with its administration metadata.
@@ -346,7 +361,7 @@ pub(crate) async fn entries(
     rows.into_iter()
         .map(|row| {
             Ok(StoredRoute {
-                config: serde_json::from_value(row.document).map_err(|_| invalid_record())?,
+                config: record(row.document)?,
                 display_name: row.display_name,
                 description: row.description,
                 version: row.version,
@@ -442,7 +457,10 @@ async fn validated(
     configs.push(written.clone());
     Registry::from_configs(configs)
         .map(drop)
-        .map_err(|error| super::route_reasons::refusal(&error))
+        .map_err(|error| super::route_reasons::refusal(&error))?;
+    // What a task's start asks of the route, asked here too, by the same rules (GW-I-599).
+    crate::link::task_rules(&tqa_llm::Route::from(written.clone()))
+        .map_err(|error| super::route_reasons::task_refusal(&error))
 }
 
 async fn stored(connection: &mut PgConnection, name: &str) -> Result<StoredRoute, GatewayError> {
@@ -453,7 +471,7 @@ async fn stored(connection: &mut PgConnection, name: &str) -> Result<StoredRoute
     .fetch_one(connection)
     .await?;
     Ok(StoredRoute {
-        config: serde_json::from_value(row.document).map_err(|_| invalid_record())?,
+        config: record(row.document)?,
         display_name: row.display_name,
         description: row.description,
         version: row.version,
@@ -470,8 +488,9 @@ async fn stored(connection: &mut PgConnection, name: &str) -> Result<StoredRoute
 /// `400 invalid_request` with the validator's reason, `409 conflict` for a stale or unexpected version, storage failure.
 pub(crate) async fn write(
     connection: &mut PgConnection,
-    write: RouteWrite,
+    mut write: RouteWrite,
 ) -> Result<(bool, StoredRoute), GatewayError> {
+    write.config = write.config.with_each_level_once();
     let name = write.config.name.clone();
     let current = sqlx::query!(
         "SELECT version,document,display_name,description FROM model_routes WHERE name=$1 FOR UPDATE",
