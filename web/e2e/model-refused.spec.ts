@@ -63,6 +63,7 @@ for (const role of ["member", "admin"] as const)
             "Check its allowed reasoning levels.",
           );
           await expect(link).toHaveAttribute("href", "/settings/models/local");
+          await expect(link).toHaveCSS("text-decoration-line", "underline");
         } else {
           await expect(why).toContainText(
             "Choose another model, or ask an administrator to check it.",

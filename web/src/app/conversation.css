@@ -233,6 +233,15 @@
   color: var(--muted);
   font-weight: 400;
 }
+/* The way to the model a refused message names reads as a link: ink and underlined, with room to hit (WEB-U-759). */
+.user-message [role="alert"] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-control-height);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 /* A watcher's wake or another task's message (ADR-0042): the agent's side of the page, outlined, never the person's
    bubble; its label says whose. */
 .origin-message {
