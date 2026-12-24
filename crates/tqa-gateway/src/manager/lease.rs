@@ -7,18 +7,22 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// Another conversation holds the workspace: who, and whether it may be retired for the waiter now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Block {
     pub holder: Uuid,
+    /// The holder's sandbox as it stands, `None` while it is being made.
+    pub sandbox: Option<String>,
     pub handoff: bool,
 }
 
 /// A workspace's lease as it stands: held only while its holder has a sandbox record (the one definition of "held",
 /// used by [`block`] and by the workspace view).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Held {
     pub workspace: Uuid,
     pub holder: Uuid,
+    /// Its sandbox, `None` while it is being made.
+    pub sandbox: Option<String>,
     /// No heartbeat within the lease's time to live.
     pub expired: bool,
     pub pinned: bool,
@@ -33,7 +37,7 @@ pub(crate) async fn held(
     workspaces: &[Uuid],
 ) -> Result<Vec<Held>, GatewayError> {
     let rows = sqlx::query!(
-        "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\" FROM workspaces w LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1) AND w.lease_conversation_id IS NOT NULL AND EXISTS(SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.lease_conversation_id)",
+        "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\", s.sandbox_id FROM workspaces w JOIN sandbox_instances s ON s.conversation_id=w.lease_conversation_id LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1)",
         workspaces
     )
     .fetch_all(&mut *connection)
@@ -43,6 +47,7 @@ pub(crate) async fn held(
         .map(|row| Held {
             workspace: row.workspace,
             holder: row.holder,
+            sandbox: row.sandbox_id,
             expired: row.expired,
             pinned: row.pinned,
         })
@@ -80,15 +85,17 @@ pub(crate) async fn block(
     // heartbeats, so a Desktop with none has a lapsed lease soon, and it isn't dead: the hold ends with its sandbox's
     // bridge. The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
     let screen_held = holder_screen_held(held.holder);
+    let handoff = !screen_held
+        && may_hand_over(
+            &mut *connection,
+            &held,
+            (Some((conversation, caps)), caps.taken),
+        )
+        .await?;
     Ok(Some(Block {
         holder: held.holder,
-        handoff: !screen_held
-            && may_hand_over(
-                &mut *connection,
-                &held,
-                (Some((conversation, caps)), caps.taken),
-            )
-            .await?,
+        sandbox: held.sandbox,
+        handoff,
     }))
 }
 
@@ -214,6 +221,7 @@ pub(crate) async fn retirable(
         let held = Held {
             workspace,
             holder: row.id,
+            sandbox: None,
             expired: row.expired,
             pinned: row.pinned,
         };

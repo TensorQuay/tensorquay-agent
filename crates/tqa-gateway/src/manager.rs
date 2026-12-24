@@ -190,6 +190,22 @@ impl Create {
 #[must_use]
 pub struct SlotHold(#[allow(dead_code)] Arc<Slot>);
 
+/// A sandbox asked to go.
+#[derive(Debug)]
+struct Ask {
+    reason: Teardown,
+    /// The sandbox it is for, when it is for that one alone (a hand-over, an eviction, an administrator's Stop): it ends
+    /// with it, and never reaches the task's next one (GW-I-593). `None` is for the task, whichever sandbox it has: its
+    /// environment changed, or it may not run any more.
+    sandbox: Option<String>,
+}
+
+impl Ask {
+    fn is_for(&self, sandbox: &str) -> bool {
+        self.sandbox.as_deref().is_none_or(|named| named == sandbox)
+    }
+}
+
 struct Slot {
     handle: Mutex<Option<SandboxHandle>>,
     // Admit one lifecycle operation at a time; data guards are always released before I/O.
@@ -201,10 +217,8 @@ struct Slot {
     // Why its sandbox began to end, the first reason kept: a removal that fails is tried again later, by a caller that
     // knows only that (GW-I-558). Taken off when a lost one is gone, as the slot serves its replacement.
     ends_for: Mutex<Option<Teardown>>,
-    // Set by an environment switch; the worker retires the sandbox at its next pass.
-    switch: AtomicBool,
-    // Why the switch was asked for (a hand-over, an eviction, an environment change), for the teardown's log line.
-    switch_reason: Mutex<Teardown>,
+    // Its sandbox was asked to go: the worker retires it at its next pass.
+    asked: Mutex<Option<Ask>>,
     // Set when the link refused the sandbox's runtime (a `Refused` code; 0 is none): the worker retires it without a
     // replacement, since a new sandbox would be refused again.
     refused: std::sync::atomic::AtomicU8,
@@ -248,6 +262,44 @@ impl Slot {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    fn asked(&self) -> std::sync::MutexGuard<'_, Option<Ask>> {
+        self.asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Asks the task's sandbox to go, or only `sandbox`: then it says whether that is still the one here, and leaves
+    /// what was asked for the task as it is.
+    fn ask(&self, reason: Teardown, sandbox: Option<&str>) -> bool {
+        let handle = self
+            .handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(named) = sandbox
+            && handle.as_ref().is_none_or(|handle| handle.id != named)
+        {
+            return false;
+        }
+        let mut asked = self.asked();
+        if sandbox.is_none() || asked.as_ref().is_none_or(|ask| ask.sandbox.is_some()) {
+            *asked = Some(Ask {
+                reason,
+                sandbox: sandbox.map(str::to_owned),
+            });
+        }
+        true
+    }
+
+    /// Whether `sandbox` was asked to go.
+    fn is_asked(&self, sandbox: &str) -> bool {
+        self.asked().as_ref().is_some_and(|ask| ask.is_for(sandbox))
+    }
+
+    /// What was asked, once.
+    fn take_ask(&self) -> Option<Ask> {
+        self.asked().take()
+    }
+
     fn empty() -> Self {
         Self {
             handle: Mutex::new(None),
@@ -256,8 +308,7 @@ impl Slot {
             running: AtomicBool::new(false),
             adopted: AtomicBool::new(false),
             ends_for: Mutex::new(None),
-            switch: AtomicBool::new(false),
-            switch_reason: Mutex::new(Teardown::EnvironmentSwitch),
+            asked: Mutex::new(None),
             refused: std::sync::atomic::AtomicU8::new(0),
             usage: Mutex::new(live_quota::LiveState::default()),
             unconfirmed: AtomicBool::new(false),
@@ -604,28 +655,54 @@ impl SandboxManager {
         Ok(())
     }
 
+    /// Asks the task's sandbox to go, for a reason that holds for its next one too.
+    ///
+    /// # Errors
+    /// Fails closed if the slot table is unavailable.
     pub(crate) fn retire_for_switch(
         &self,
         id: &ConversationId,
         reason: Teardown,
     ) -> Result<(), GatewayError> {
+        self.ask_to_go(id, None, reason).map(|_| ())
+    }
+
+    /// Asks `sandbox` to go, as it was chosen a moment ago: whether it is still the task's. Gone since, or replaced,
+    /// nothing is asked, and the task's next one stays (GW-I-593).
+    ///
+    /// # Errors
+    /// Fails closed if the slot table is unavailable.
+    fn retire_sandbox(
+        &self,
+        id: &ConversationId,
+        sandbox: &str,
+        reason: Teardown,
+    ) -> Result<bool, GatewayError> {
+        self.ask_to_go(id, Some(sandbox), reason)
+    }
+
+    fn ask_to_go(
+        &self,
+        id: &ConversationId,
+        sandbox: Option<&str>,
+        reason: Teardown,
+    ) -> Result<bool, GatewayError> {
         let slot = self
             .slots
             .lock()
             .map_err(|_| GatewayError::StoreUnavailable)?
             .get(id)
             .cloned();
-        if let Some(slot) = slot {
-            // Noted when asked, not when the worker gets to it: a held screen's hand-back says why (GW-I-500).
-            crate::screen::teardown_begun(id, reason);
-            if let Ok(mut why) = slot.switch_reason.lock() {
-                *why = reason;
+        let asked = slot.is_some_and(|slot| {
+            let asked = slot.ask(reason, sandbox);
+            if asked {
+                // Noted when asked, not when the worker gets to it: a held screen's hand-back says why (GW-I-500).
+                crate::screen::teardown_begun(id, reason);
+                slot.notify.notify_one();
             }
-            slot.switch
-                .store(true, std::sync::atomic::Ordering::Release);
-            slot.notify.notify_one();
-        }
-        Ok(())
+            asked
+        });
+        Ok(asked)
     }
 
     /// Asks the sandbox whose runtime the link refused to retire, without a replacement; its token is revoked, so the

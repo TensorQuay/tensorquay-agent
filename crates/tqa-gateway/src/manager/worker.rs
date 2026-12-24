@@ -151,7 +151,7 @@ impl SandboxManager {
             tokio::select! {biased;
                 result=&mut ready=>return result,
                 ()=slot.notify.notified()=>{
-                    if slot.switch.load(Ordering::Acquire) || slot.refused.load(Ordering::Acquire) != 0 {return Ok(());}
+                    if slot.is_asked(&handle.id) || slot.refused.load(Ordering::Acquire) != 0 {return Ok(());}
                 }
             }
         }
@@ -164,7 +164,7 @@ impl SandboxManager {
         handle: &mut tqa_sandbox::SandboxHandle,
         idle: &mut super::idle::Idle,
     ) -> Result<bool, GatewayError> {
-        if slot.switch.swap(false, Ordering::AcqRel) && self.retire_switched(id, slot).await? {
+        if self.goes_as_asked(id, slot, handle).await? {
             return Ok(true);
         }
         if let Some(refused) = super::Refused::take(&slot.refused) {
@@ -264,6 +264,25 @@ impl SandboxManager {
         Ok(false)
     }
 
+    /// Retires `handle`'s sandbox if it was asked to go, and says whether it did.
+    async fn goes_as_asked(
+        self: &Arc<Self>,
+        id: &ConversationId,
+        slot: &Arc<Slot>,
+        handle: &tqa_sandbox::SandboxHandle,
+    ) -> Result<bool, GatewayError> {
+        let Some(ask) = slot.take_ask() else {
+            return Ok(false);
+        };
+        if ask.is_for(&handle.id) {
+            return self.retire_switched(id, slot, ask.reason).await;
+        }
+        // It was for the one this sandbox replaced: an eviction it was may be another's now (GW-I-593).
+        self.admission.release_eviction(id);
+        self.nudge_admission();
+        Ok(false)
+    }
+
     /// While a person holds the screen, the workspace's lease stays this task's: no run sends heartbeats then, and with
     /// a lapsed lease the task was taken for dead at the hand-back, its waiting message with it (GW-I-499).
     async fn keep_lease(
@@ -320,12 +339,8 @@ impl SandboxManager {
     async fn gives_way_later(
         self: &Arc<Self>,
         id: &ConversationId,
-        slot: &Arc<Slot>,
+        reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
-        let reason = slot
-            .switch_reason
-            .lock()
-            .map_or(super::Teardown::EnvironmentSwitch, |why| *why);
         if !matches!(
             reason,
             super::Teardown::HandOver | super::Teardown::Eviction
@@ -399,16 +414,12 @@ impl SandboxManager {
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
+        reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
-        if self.gives_way_later(id, slot).await? {
+        if self.gives_way_later(id, reason).await? {
             return Ok(false);
         }
-        let reason = || {
-            slot.switch_reason
-                .lock()
-                .map_or(super::Teardown::EnvironmentSwitch, |why| *why)
-        };
-        let closes = match reason() {
+        let closes = match reason {
             super::Teardown::Eviction => self.mark_evicted(id).await?,
             super::Teardown::HandOver => self.mark_handed_over(id).await?,
             super::Teardown::RuntimeUpdate => self.mark_unless_held(id).await?,
@@ -423,8 +434,11 @@ impl SandboxManager {
             self.nudge_admission();
             return Ok(false);
         }
-        // Read again: its access may have ended meanwhile.
-        let why = reason();
+        // Asked again: its access may have ended meanwhile.
+        let why = slot
+            .take_ask()
+            .filter(|ask| ask.sandbox.is_none())
+            .map_or(reason, |ask| ask.reason);
         // Its access ended, even if it is back by now: the run ends for good, and none replaces it.
         if matches!(
             why,

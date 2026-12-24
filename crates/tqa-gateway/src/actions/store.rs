@@ -116,7 +116,7 @@ async fn stored(
         // A new sandbox's slot comes with its admission and is held until its worker is scheduled (PERF-020).
         let (admission, _slot) = state.manager.admit(&mut transaction,conversation).await?;
         // `refuse`: a task that would wait for another task's running sandbox on its workspace is refused.
-        if let crate::manager::Admission::WaitingForWorkspace(block) = admission
+        if let crate::manager::Admission::WaitingForWorkspace(block) = &admission
             && !block.handoff
             && !action.always_wait
             && state.config.workspaces.busy_policy == crate::config::BusyPolicy::Refuse

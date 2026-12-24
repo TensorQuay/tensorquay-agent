@@ -540,9 +540,10 @@ impl SandboxManager {
 
     /// Retires the lease holder for the task that waits for its workspace, when it may hand over (idle or dead).
     async fn hand_over(self: &Arc<Self>, block: super::lease::Block) -> Result<(), GatewayError> {
-        if !block.handoff {
+        // One still being made is asked for by a later pass, once it is there.
+        let Some(sandbox) = block.sandbox.filter(|_| block.handoff) else {
             return Ok(());
-        }
+        };
         let id: ConversationId = block
             .holder
             .to_string()
@@ -550,7 +551,9 @@ impl SandboxManager {
             .map_err(|_| GatewayError::StoreUnavailable)?;
         #[cfg(feature = "testing")]
         self.admission.asks.pass().await;
-        self.retire_for_switch(&id, super::Teardown::HandOver)
+        // Gone since, it holds nothing any more: the next pass finds the workspace free.
+        self.retire_sandbox(&id, &sandbox, super::Teardown::HandOver)
+            .map(|_| ())
     }
 
     /// Makes room for a files request that must start its task's sandbox while no place is free (ADR-0030's amendment
@@ -691,7 +694,7 @@ impl SandboxManager {
         }
         let candidates = self
             .bounded(async {
-                Ok(sqlx::query!("SELECT s.conversation_id,c.owner_id,EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.phase='live' AND NOT c.pinned AND NOT (c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id AND (i.execution_status IN ('queued','sending') OR (i.execution_status='delivered' AND i.route LIKE '%/messages' AND i.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $4) AND i.updated_at > COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL), '-infinity'::timestamptz) AND COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), '') NOT IN ('run.started', 'run.resumed')))) AND ($2::uuid IS NULL OR c.owner_id=$2) AND (NOT $3::bool OR EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) ORDER BY s.last_action_at LIMIT $1", EVICTION_CANDIDATES, owner, desktops, (self.config.io_timeout() * 3).as_secs_f64())
+                Ok(sqlx::query!("SELECT s.conversation_id,s.sandbox_id,c.owner_id,EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.phase='live' AND NOT c.pinned AND NOT (c.keep_sign_in AND EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id AND (i.execution_status IN ('queued','sending') OR (i.execution_status='delivered' AND i.route LIKE '%/messages' AND i.updated_at > CURRENT_TIMESTAMP - make_interval(secs => $4) AND i.updated_at > COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL), '-infinity'::timestamptz) AND COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), '') NOT IN ('run.started', 'run.resumed')))) AND ($2::uuid IS NULL OR c.owner_id=$2) AND (NOT $3::bool OR EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities))) ORDER BY s.last_action_at LIMIT $1", EVICTION_CANDIDATES, owner, desktops, (self.config.io_timeout() * 3).as_secs_f64())
                     .fetch_all(&self.services.pool)
                     .await?)
             })
@@ -728,7 +731,15 @@ impl SandboxManager {
             }
             #[cfg(feature = "testing")]
             self.admission.asks.pass().await;
-            self.retire_for_switch(&id, super::Teardown::Eviction)?;
+            let Some(sandbox) = candidate.sandbox_id else {
+                continue;
+            };
+            if !self.retire_sandbox(&id, &sandbox, super::Teardown::Eviction)? {
+                // Gone since it was chosen: a place may be free now, or its task has a new sandbox. The next pass counts
+                // again and chooses again, and no eviction is in flight meanwhile (GW-I-593).
+                self.nudge_admission();
+                return Ok(Some(candidate.owner_id));
+            }
             *self
                 .admission
                 .evicting
@@ -830,7 +841,7 @@ impl SandboxManager {
         let record = self
             .bounded(async {
                 Ok(sqlx::query!(
-                    "SELECT s.phase, EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id \
+                    "SELECT s.phase, s.sandbox_id, EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id \
                      AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\", \
                      EXISTS (SELECT 1 FROM templates t WHERE t.name=c.template AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\" \
                      FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id WHERE s.conversation_id=$1",
@@ -872,7 +883,15 @@ impl SandboxManager {
             .evicting
             .lock()
             .map_err(|_| GatewayError::StoreUnavailable)?;
-        self.retire_for_switch(id, super::Teardown::Administrator)?;
-        Ok(Stop::Requested)
+        let asked = match &record.sandbox_id {
+            Some(sandbox) => self.retire_sandbox(id, sandbox, super::Teardown::Administrator)?,
+            None => false,
+        };
+        // Gone since it was looked at: that one is stopped, and its task's next one stays (GW-I-593).
+        Ok(if asked {
+            Stop::Requested
+        } else {
+            Stop::AlreadyStopping
+        })
     }
 }

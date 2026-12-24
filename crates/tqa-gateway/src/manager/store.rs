@@ -9,7 +9,7 @@ use uuid::Uuid;
 const START_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The outcome of admitting accepted work.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Admission {
     /// A sandbox exists or may be created now.
     Admitted,
