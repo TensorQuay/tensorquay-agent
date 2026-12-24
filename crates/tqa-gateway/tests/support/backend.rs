@@ -7,7 +7,7 @@ use std::{
         Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio_util::sync::CancellationToken;
 use tqa_sandbox::{
@@ -22,6 +22,8 @@ pub struct Backend {
     /// Each sandbox's own runtime token, by sandbox id: a task's latest spec may be a sandbox already retired.
     tokens: Mutex<HashMap<String, SecretString>>,
     pub creates: AtomicUsize,
+    /// Every sandbox asked for (`made`) and every removal (`removed`) so far, in order: whose, which, and when.
+    history: Mutex<Vec<(ConversationId, &'static str, Instant)>>,
     pub destroys: AtomicUsize,
     pub fail_create: AtomicBool,
     /// While set, `create` finds the per-sandbox network pool exhausted.
@@ -64,6 +66,7 @@ impl Backend {
             inputs: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
             creates: AtomicUsize::new(0),
+            history: Mutex::new(Vec::new()),
             destroys: AtomicUsize::new(0),
             fail_create: AtomicBool::new(false),
             pool_exhausted: AtomicBool::new(false),
@@ -89,6 +92,23 @@ impl Backend {
             .ok()?
             .get(id)
             .map(|spec| spec.runtime_token.clone())
+    }
+    /// What was asked since `start`, in order.
+    pub fn since(&self, start: Instant) -> Vec<(ConversationId, &'static str, Instant)> {
+        let history = self
+            .history
+            .lock()
+            .map(|all| all.clone())
+            .unwrap_or_default();
+        history
+            .into_iter()
+            .filter(|(_, _, at)| *at >= start)
+            .collect()
+    }
+    fn note(&self, id: &ConversationId, step: &'static str) {
+        if let Ok(mut history) = self.history.lock() {
+            history.push((id.clone(), step, Instant::now()));
+        }
     }
     pub fn mounts(
         &self,
@@ -222,6 +242,7 @@ impl SandboxBackend for Backend {
         cancel: CancellationToken,
     ) -> Result<SandboxHandle, SandboxError> {
         self.creates.fetch_add(1, Ordering::SeqCst);
+        self.note(&spec.conversation_id, "made");
         if self.fail_create.load(Ordering::SeqCst) {
             return Err(SandboxError::ImageNotFound);
         }
@@ -298,6 +319,7 @@ impl SandboxBackend for Backend {
     }
     async fn destroy(&self, handle: &SandboxHandle) -> Result<(), SandboxError> {
         self.destroys.fetch_add(1, Ordering::SeqCst);
+        self.note(&handle.conversation_id, "removed");
         while self.hold_destroy.load(Ordering::SeqCst) {
             self.release_destroy.notified().await;
         }
