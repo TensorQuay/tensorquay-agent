@@ -2151,7 +2151,7 @@
     "models.hearing": "Model ini dapat mendengar",
     "models.hearingHintChat": "Fail bunyi dihantar terus kepada model: WAV dan MP3. Simpan, kemudian jalankan semakan: beberapa bunyi bip dimainkan kepada model.",
     "models.hearingHintResponses": "Fail bunyi dihantar terus kepada model: WAV, MP3, OGG dan M4A. Simpan, kemudian jalankan semakan: beberapa bunyi bip dimainkan kepada model.",
-    "models.hearingMesej": "Messages tidak dapat membawa bunyi, jadi model yang dihubungi melaluinya tidak dapat mendengar.",
+    "models.hearingMessages": "Mesej tidak dapat membawa bunyi, jadi model yang dihubungi melaluinya tidak dapat mendengar.",
     "models.streamUsage": "Minta penggunaan token daripada pelayan",
     "models.streamUsageHint": "Mengira token setiap tugasan ke arah belanjawan dan halaman penggunaan. Matikan hanya untuk pelayan yang menolaknya.",
     "models.caching": "Penyimpanan kitaran",
