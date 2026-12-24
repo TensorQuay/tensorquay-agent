@@ -13,11 +13,21 @@ import type { Model } from "../protocol/generated/api";
 import { extension } from "./file-kind";
 import { isSound } from "./sound";
 
+/** The format behind an ending, where it has another name. */
+const FORMATS: Record<string, string> = { oga: "ogg", opus: "ogg", m4b: "m4a" };
+function format(name: string): string {
+  const ending = extension(name);
+  return FORMATS[ending] ?? ending;
+}
+
 /** Whether the model's protocol carries this kind of sound as it is; Messages carries none (LLM-C-033). */
 function takes(model: Model, name: string): boolean {
-  const kind = extension(name);
-  if (model.protocol === "openai_chat") return kind === "wav" || kind === "mp3";
-  return model.protocol === "openai_responses" && kind !== "flac";
+  const kind = format(name);
+  if (kind === "wav" || kind === "mp3")
+    return model.protocol !== "anthropic_messages";
+  return (
+    model.protocol === "openai_responses" && (kind === "ogg" || kind === "m4a")
+  );
 }
 const hears = (model: Model, name: string) =>
   model.hearing === true && takes(model, name);
@@ -56,9 +66,7 @@ export function SoundLine({
       <Line>
         {t("sound.kind", {
           model: label,
-          kind: extension(name)
-            .replace(/^(oga|opus)$/, "ogg")
-            .toUpperCase(),
+          kind: format(name).toUpperCase(),
         })}
       </Line>
     );
