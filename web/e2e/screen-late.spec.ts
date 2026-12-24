@@ -103,6 +103,26 @@ const places = (page: Page) =>
       }),
     );
 
+/** The clock before "Waiting to send": its size, how far its middle is from the title's, and the heading's lines. */
+const clock = (page: Page) =>
+  page.locator(".waiting-head").evaluate((head) => {
+    const icon = head.querySelector("svg")?.getBoundingClientRect();
+    const title = head.querySelector(".waiting-title")?.getBoundingClientRect();
+    if (!icon || !title)
+      throw new Error("The heading has no clock or no title");
+    const tenth = (value: number) => Math.round(value * 10) / 10;
+    const line = parseFloat(getComputedStyle(head).lineHeight);
+    return {
+      width: tenth(icon.width),
+      height: tenth(icon.height),
+      off: tenth(
+        Math.abs(icon.top + icon.height / 2 - (title.top + title.height / 2)),
+      ),
+      place: [tenth(icon.left), tenth(icon.top)],
+      lines: Math.round(head.getBoundingClientRect().height / line),
+    };
+  });
+
 for (const [width, height] of [
   [1280, 800],
   [390, 844],
@@ -197,5 +217,45 @@ for (const [width, height] of [
     );
     expect(moved).toBeLessThanOrEqual(before.height / 2);
     expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+  });
+
+  // WEB-E2E-245 (F153): the clock hung half a line under the title while the sentence wasn't known or took two lines,
+  // and shrank to 9 px on a phone. It is measured in each state: not known, on two lines, and on one (in Chinese).
+  test(`WEB-E2E-245 the clock stands beside Waiting to send and keeps its size (${width})`, async ({
+    page,
+  }) => {
+    const { second, address } = await held(page, width, height);
+    const { waits, release } = await late(second);
+    const measured = async (state: string, lines: number) => {
+      const found = await clock(second);
+      console.log(`the clock at ${width}, ${state}: ${JSON.stringify(found)}`);
+      expect.soft(found.lines, `${state}: lines`).toBe(lines);
+      expect.soft(found.width, `${state}: width`).toBe(16);
+      expect.soft(found.height, `${state}: height`).toBe(16);
+      expect.soft(found.off, `${state}: off the title`).toBeLessThanOrEqual(1);
+      return found.place;
+    };
+    await second.goto(address);
+    await expect(block(second)).toBeVisible();
+    await expect.poll(waits).toBeGreaterThan(0);
+    await settled(second);
+    const before = await measured("not known", 2);
+    release();
+    await expect(
+      block(second).getByText(/when you hand back the desktop/),
+    ).toBeVisible();
+    await settled(second);
+    expect.soft(await measured("two lines", 2)).toEqual(before);
+    await capture(second, `waiting-clock-two-lines-${width}`);
+    await second.evaluate(() =>
+      localStorage.setItem("tensorquay-language", "zh-Hans"),
+    );
+    await second.reload();
+    await expect(
+      second.getByText(/你交还桌面后作为一条消息发送/),
+    ).toBeVisible();
+    await settled(second);
+    await measured("one line", 1);
+    await capture(second, `waiting-clock-one-line-${width}`);
   });
 }
