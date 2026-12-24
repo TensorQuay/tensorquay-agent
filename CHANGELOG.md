@@ -7,16 +7,31 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Added
 
-- **The agent hears your voice messages, with a model that can hear (WEB-U-768 to WEB-U-772, WEB-E2E-252, GW-I-603).** Attach a
-  sound file, or let the agent open one, and it goes to the task's own model; no transcription service is needed. An
-  administrator turns on **This model can hear** in the model's settings. Responses takes WAV, MP3, OGG and M4A, Chat
-  Completions WAV and MP3; Messages can't carry sound. If the model can't hear a file, the page says so before you send
-  the message, and what to do.
-- **Check says when a model's server drops pictures or sound (GW-U-314, WEB-U-769).** Some servers leave them out without an
-  error, and the model then answers as if nothing had been sent. The check now sends a small picture, and a few beeps,
-  where the model is set to take them.
+- **A model that hears gets your voice files (PROTO-U-054, LLM-C-033, CORE-U-101, TOOL-U-174, GW-I-603, GW-U-314,
+  RT-I-104, WEB-U-768, WEB-U-770 to WEB-U-772, WEB-E2E-252).** Attach a voice message or another sound file, or let the
+  agent read one from its workspace, and a model that hears listens to it itself: WAV, MP3, M4A and OGG, as messaging apps
+  save voice messages, up to 20 minutes and 10 MiB each. No transcription service is involved, and the sound goes only to
+  the task's own model. An administrator switches on "This model can hear" in Settings > Models and then runs Check route.
+  On a server that speaks Chat Completions, WAV and MP3 are taken; for another format the agent is told to convert the
+  file first. A model that can't hear says so and what you can do, where the agent used to see only "binary file". The
+  page says it too, before you send the message. An environment built before this version hears nothing until it is
+  updated.
+
+- **Check route now proves that a model sees and hears (GW-U-314, WEB-U-769).** Some servers accept pictures or sound and
+  leave them out without a word. For a model that is set to see, the check now sends a small picture and asks for its
+  colours; for one that is set to hear, a few beeps to count. Only a right answer passes. A model whose check fails for
+  its pictures still works for tasks in text.
 
 ### Fixed
+
+- **A damaged picture no longer ends a task (CORE-U-102).** Some model servers answer with an error to a picture they can't
+  decode. Such a picture went out again with every later message, so the task answered nothing any more. Now the request
+  is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
+  The same holds for sound files.
+
+- **An older picture is no longer mixed up with the latest one (CORE-U-103).** Some model servers give the tool calls of every step
+  the same identifier. When the agent had read several pictures or PDFs there, an older result could show the file it had
+  read last. Now each result keeps its own.
 
 - **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312).** Such a model could be saved, and its
   check passed, but every task on it ended before its first message, with "runtime exited before registration: code 2".

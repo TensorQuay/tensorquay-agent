@@ -1,0 +1,436 @@
+//! CORE-U-102: a file the model's server can't take never ends a task. Measured on 25 Dec 2026 against a hosted model:
+//! half a PNG, or an OGG cut after its first bytes, and the server answers 502. What the agent read goes out with every
+//! later request while it is among the latest, so one damaged file failed that run and every message after it.
+mod support;
+use async_trait::async_trait;
+use std::{
+    error::Error,
+    fs,
+    sync::{Arc, Mutex, PoisonError},
+};
+use support::*;
+use tokio_util::sync::CancellationToken;
+use tqa_core::{RunOutcome, Runner, UserTurn};
+use tqa_llm::{CompletionRequest, CompletionStream, ContentPart, LlmError, ModelProvider, Route};
+use tqa_testkit::{FakeProvider, ProviderReply};
+use tqa_tools::{ToolRegistry, builtin::ReadFile};
+use tqa_types::{ErrorCode, Event, ServerFrame};
+
+const LEFT_OUT: &str = "left out, because this model's server failed with it in the request: the file may be damaged, or the \
+     server had a short failure.";
+const GOOD: u8 = 1;
+/// The last byte of a file this server fails with.
+const DAMAGED: u8 = 0xEE;
+
+/// A model server that fails with `status` whatever holds a damaged file, and otherwise answers by its script.
+struct Server {
+    script: FakeProvider,
+    status: u16,
+    /// Each request's files by their last byte.
+    asked: Mutex<Vec<Vec<u8>>>,
+}
+
+impl Server {
+    fn new(h: &Harness, status: u16, script: Vec<ProviderReply>) -> Arc<Self> {
+        let route = h.provider.route().clone();
+        let script = FakeProvider::new(route, script, Arc::new(h.sleeper.clone()));
+        Arc::new(Self {
+            script,
+            status,
+            asked: Mutex::default(),
+        })
+    }
+    fn asked(&self) -> Vec<Vec<u8>> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+fn files(request: &CompletionRequest) -> Vec<u8> {
+    request
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter_map(|part| match part {
+            ContentPart::Image { data, .. } | ContentPart::Audio { data, .. } => {
+                data.last().copied()
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[async_trait]
+impl ModelProvider for Server {
+    fn route(&self) -> &Route {
+        self.script.route()
+    }
+    async fn complete(
+        &self,
+        request: CompletionRequest,
+        cancel: CancellationToken,
+    ) -> Result<CompletionStream, LlmError> {
+        let files = files(&request);
+        let damaged = files.contains(&DAMAGED);
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(files);
+        if damaged {
+            return Err(LlmError::Http {
+                status: self.status,
+                body_excerpt: "upstream stream ended without a final response".into(),
+            });
+        }
+        self.script.complete(request, cancel).await
+    }
+}
+
+fn picture(last: u8) -> Vec<u8> {
+    [b"\x89PNG\r\n\x1a\n".as_slice(), &[0, 0, 0, 13, last]].concat()
+}
+
+fn harness() -> Result<Harness, Box<dyn Error>> {
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ReadFile::new()))?;
+    let mut h = Harness::new(vec![], tools)?;
+    h.deps.route.vision = true;
+    h.deps.route.hearing = true;
+    let uploads = h.directory.path().join("uploads");
+    fs::create_dir_all(&uploads)?;
+    fs::write(uploads.join("damaged.png"), picture(DAMAGED))?;
+    fs::write(uploads.join("good.png"), picture(GOOD))?;
+    let wav = [b"RIFF\0\0\0\0WAVE".as_slice(), &[DAMAGED]].concat();
+    fs::write(uploads.join("damaged.wav"), wav)?;
+    Ok(h)
+}
+
+fn says(text: &str, attachments: &[&str]) -> UserTurn {
+    UserTurn {
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: None,
+        text: text.into(),
+        attachments: attachments.iter().map(|path| (*path).into()).collect(),
+    }
+}
+
+fn read(path: &str) -> ProviderReply {
+    read_as("r1", path)
+}
+
+fn read_as(call: &str, path: &str) -> ProviderReply {
+    calls(&[(call, "read_file", &format!(r#"{{"path":"{path}"}}"#))])
+}
+
+/// One message of a task on `history`, on a server that fails with `status` over a damaged file: how its run ended,
+/// the history after it, and the server. Everything else is made anew, as for the next run of a real task.
+async fn message(
+    (status, script): (u16, Vec<ProviderReply>),
+    history: &[ServerFrame],
+    turn: UserTurn,
+) -> Result<(RunOutcome, Vec<ServerFrame>, Arc<Server>), Box<dyn Error>> {
+    let mut h = harness()?;
+    let server = Server::new(&h, status, script);
+    h.deps.provider = server.clone();
+    h.sink_with(MemorySink::new(history));
+    let runner = Runner::new(h.deps)?;
+    let outcome = drive(
+        runner.run(
+            history,
+            Some(turn),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        ),
+        &h.clock,
+    )
+    .await??;
+    Ok((outcome, h.sink.frames(), server))
+}
+
+fn retries(frames: &[ServerFrame]) -> Vec<(u64, String)> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            ServerFrame::Event {
+                event:
+                    Event::ProviderRetry {
+                        delay_ms, reason, ..
+                    },
+                ..
+            } => Some((*delay_ms, reason.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The text the model read last for the results and the person's messages.
+fn told(server: &Server) -> String {
+    server
+        .script
+        .requests()
+        .last()
+        .into_iter()
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.content)
+        .filter_map(|part| match part {
+            ContentPart::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_damaged_picture_the_agent_read_ends_neither_its_run_nor_the_next()
+-> TestResult {
+    let script = vec![read("uploads/damaged.png"), answer()];
+    let (outcome, history, server) =
+        message((502, script), &[], says("look at the picture", &[])).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    // The step's usual tries, the last of them without the picture.
+    assert_eq!(
+        server.asked(),
+        [vec![], vec![DAMAGED], vec![DAMAGED], vec![]]
+    );
+    assert!(
+        told(&server).contains(&format!("[This picture is {LEFT_OUT}")),
+        "{}",
+        told(&server)
+    );
+    // The next message has nothing to do with the picture. It is asked again without the earlier run's file alone, so a
+    // picture that comes with the message itself is still seen.
+    let turn = says("hello, and what is this?", &["uploads/good.png"]);
+    let (outcome, after, server) = message((502, vec![answer()]), &history, turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![GOOD]]);
+    assert_eq!(retries(&after[history.len()..]).len(), 1);
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_server_that_refuses_a_file_is_asked_again_at_once_without_it() -> TestResult {
+    for (path, kind) in [
+        ("uploads/damaged.png", "picture"),
+        ("uploads/damaged.wav", "sound"),
+    ] {
+        let script = vec![read(path), answer()];
+        let (outcome, history, server) = message((400, script), &[], says("look", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{kind}");
+        assert_eq!(server.asked(), [vec![], vec![DAMAGED], vec![]], "{kind}");
+        assert_eq!(retries(&history), [(0, "http 400".to_owned())], "{kind}");
+        assert!(
+            told(&server).contains(LEFT_OUT),
+            "{kind}: {}",
+            told(&server)
+        );
+        // The next message: first without the earlier run's file, which is enough.
+        let (outcome, _, server) =
+            message((400, vec![answer()]), &history, says("hello", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{kind}");
+        assert_eq!(server.asked(), [vec![DAMAGED], vec![]], "{kind}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_damaged_file_of_the_persons_own_is_left_out_with_its_name() -> TestResult {
+    let turn = says(
+        "what is this?",
+        &["uploads/damaged.png", "uploads/good.png"],
+    );
+    let (outcome, _, server) = message((502, vec![answer()]), &[], turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let both = vec![DAMAGED, GOOD];
+    assert_eq!(server.asked(), [both.clone(), both, vec![]]);
+    let told = told(&server);
+    for name in ["damaged.png", "good.png"] {
+        assert!(
+            told.contains(&format!("\"/workspace/uploads/{name}\": {LEFT_OUT}")),
+            "{told}"
+        );
+    }
+    // The two that failed stay out for the rest of the run; read again by itself, the good one arrives.
+    let script = vec![read("uploads/good.png"), answer()];
+    let turn = says(
+        "what is this?",
+        &["uploads/damaged.png", "uploads/good.png"],
+    );
+    let (outcome, _, server) = message((400, script), &[], turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![], vec![GOOD]]);
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_converted_copy_goes_out_in_the_same_run() -> TestResult {
+    // The agent reads the damaged picture, then the copy it made; with new identifiers and, as some servers do, with the
+    // same one for every step.
+    for (first, second) in [("r1", "r2"), ("call_0", "call_0")] {
+        let script = vec![
+            read_as(first, "uploads/damaged.png"),
+            read_as(second, "uploads/good.png"),
+            answer(),
+        ];
+        let (outcome, history, server) = message((400, script), &[], says("look", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{first}");
+        assert_eq!(
+            server.asked(),
+            [vec![], vec![DAMAGED], vec![], vec![GOOD]],
+            "{first}"
+        );
+        // The damaged one still has its sentence and only it.
+        assert_eq!(told(&server).matches(LEFT_OUT).count(), 1, "{first}");
+        // The next message pays for the damaged one once more; then both of the earlier run are out.
+        let (outcome, _, server) =
+            message((400, vec![answer()]), &history, says("hello", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{first}");
+        assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![]], "{first}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_conversation_too_long_keeps_its_own_words() -> TestResult {
+    let long = ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(LlmError::Http {
+            status: 400,
+            body_excerpt: r#"{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192 tokens"}}"#.into(),
+        }),
+    };
+    let turn = says("what is this?", &["uploads/good.png"]);
+    let (outcome, history, server) = message((400, vec![long]), &[], turn).await?;
+    assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+    assert_eq!(server.asked(), [vec![GOOD]]);
+    assert!(retries(&history).is_empty());
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> TestResult {
+    let limited = || ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(LlmError::RateLimited { retry_after: None }),
+    };
+    let good = || vec![GOOD];
+    for (failures, expected, reason) in [
+        // It fails without the picture too: the usual three tries, or one more after a refusal.
+        (
+            vec![http(502), http(502), http(502)],
+            vec![good(), good(), vec![]],
+            "502",
+        ),
+        (vec![http(400), http(400)], vec![good(), vec![]], "400"),
+        // A key it doesn't take, and a limit: nothing about the picture.
+        (vec![http(401)], vec![good()], "401"),
+        (
+            vec![limited(), limited(), limited()],
+            vec![good(), good(), good()],
+            "rate_limited",
+        ),
+    ] {
+        let turn = says("what is this?", &["uploads/good.png"]);
+        let (outcome, _, server) = message((502, failures), &[], turn).await?;
+        assert!(
+            matches!(&outcome, RunOutcome::Failed { code: ErrorCode::ProviderError, reason: said } if said.contains(reason)),
+            "{reason}: {outcome:?}"
+        );
+        assert_eq!(server.asked(), expected, "{reason}");
+    }
+    Ok(())
+}
+
+/// Six completed runs of about 600 tokens each: enough for a compaction in a window of 8,192.
+fn long_history() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
+    let mut events = Vec::new();
+    for index in 1..=6_u64 {
+        let run_id: tqa_types::RunId = format!("r-{}", u64::try_from(events.len())? + 1).parse()?;
+        events.extend([
+            Event::MessageUser {
+                lead_brief: None,
+                team_wake: None,
+                channel_wake: None,
+                origin: None,
+                text: format!("request {index}"),
+                attachments: vec![],
+            },
+            Event::RunStarted {
+                run_id: run_id.clone(),
+            },
+            Event::StepStarted {
+                step: 1,
+                attempt: 1,
+            },
+            Event::TextDelta {
+                text: format!("answer {index}. {}", "x".repeat(2_000)),
+            },
+            Event::ModelCompleted {
+                step: 1,
+                attempt: 1,
+                finish_reason: tqa_types::FinishReason::Stop,
+            },
+            Event::StepCompleted {
+                step: 1,
+                duration_ms: 0,
+            },
+            Event::RunCompleted { run_id },
+        ]);
+    }
+    history(events)
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_compaction_in_between_brings_no_damaged_file_back() -> TestResult {
+    let history = long_history()?;
+    let mut h = harness()?;
+    h.deps.route.context_window = Some(8192);
+    h.deps.route.max_output = Some(1024);
+    // Read after the damaged picture, it makes the run fold the older turns, so every message moves.
+    let long = "a line of plain words\n".repeat(600);
+    fs::write(h.directory.path().join("long.txt"), long)?;
+    let script = vec![
+        read_as("r1", "uploads/damaged.png"),
+        read_as("r2", "long.txt"),
+        answer(),
+        answer(),
+        answer(),
+    ];
+    let server = Server::new(&h, 400, script);
+    h.deps.provider = server.clone();
+    h.sink_with(MemorySink::new(&history));
+    let outcome = drive(
+        Runner::new(h.deps)?.run(
+            &history,
+            Some(says("look", &[])),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        ),
+        &h.clock,
+    )
+    .await??;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let folded = h
+        .sink
+        .events()
+        .iter()
+        .any(|event| matches!(event, Event::Compaction { .. }));
+    assert!(folded, "the case needs a compaction");
+    let damaged = server
+        .asked()
+        .iter()
+        .filter(|files| files.contains(&DAMAGED))
+        .count();
+    assert_eq!(damaged, 1, "{:?}", server.asked());
+    Ok(())
+}

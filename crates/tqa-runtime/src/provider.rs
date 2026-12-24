@@ -82,6 +82,7 @@ fn for_route(
         instructions_role: None,
         // The runtime's wait follows the gateway's bound through relay_http, not this field.
         first_response_secs: None,
+        hearing: snapshot.hearing,
         fallbacks: vec![],
     };
     if protocol.is_none() {

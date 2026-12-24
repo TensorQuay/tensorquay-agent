@@ -551,6 +551,7 @@ pub trait ModelProvider: Send + Sync {
   native_tools = true                        # false selects the text-protocol fallback executor
   parallel_tools = true
   vision = false
+  hearing = false
   reasoning = { field = "reasoning_effort", allowed = ["low", "medium", "high"], default = "medium" }
   cache_hint = "prefix"                      # prefix | anthropic_cache_control | none
   stream_usage = true                        # the default: ask for usage in the stream; false leaves stream_options out

@@ -4,7 +4,7 @@ use crate::{GatewayError, InvalidReason};
 
 /// The route fields each reason names. A reason tqa-llm adds later is `route_invalid` until it is named here and in
 /// the API's closed list.
-const FIELDS: [(InvalidReason, &str); 23] = [
+const FIELDS: [(InvalidReason, &str); 24] = [
     (InvalidReason::RouteNameInvalid, "name"),
     // The environments' reason too (GW-U-093): the name is a page's address.
     (InvalidReason::NameReserved, "name"),
@@ -28,6 +28,7 @@ const FIELDS: [(InvalidReason, &str); 23] = [
     (InvalidReason::SchemaKeywordsInvalid, "schema_keywords"),
     (InvalidReason::InstructionsRoleInvalid, "instructions_role"),
     (InvalidReason::FirstResponseInvalid, "first_response_secs"),
+    (InvalidReason::HearingUnsupported, "hearing"),
     (InvalidReason::FallbackInvalid, "fallbacks"),
 ];
 

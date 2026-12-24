@@ -84,6 +84,8 @@ pub enum InvalidReason {
     InstructionsRoleInvalid,
     /// A route's `first_response_secs` is outside 5 to 900 seconds.
     FirstResponseInvalid,
+    /// A route's `hearing` is set on a protocol that has no sound.
+    HearingUnsupported,
     /// A fallback list is too long, names the route itself or an unknown or repeated route, or forms a cycle.
     FallbackInvalid,
     /// A route is refused for a reason this gateway does not name yet.
@@ -162,7 +164,7 @@ pub enum InvalidReason {
 
 impl InvalidReason {
     /// Every reason, in documentation order.
-    pub const ALL: [Self; 76] = [
+    pub const ALL: [Self; 77] = [
         Self::ParameterInvalid,
         Self::DateInvalid,
         Self::RangeReversed,
@@ -203,6 +205,7 @@ impl InvalidReason {
         Self::SchemaKeywordsInvalid,
         Self::InstructionsRoleInvalid,
         Self::FirstResponseInvalid,
+        Self::HearingUnsupported,
         Self::FallbackInvalid,
         Self::RouteInvalid,
         Self::DisplayNameInvalid,
@@ -285,6 +288,7 @@ impl InvalidReason {
             Self::SchemaKeywordsInvalid => "schema_keywords_invalid",
             Self::InstructionsRoleInvalid => "instructions_role_invalid",
             Self::FirstResponseInvalid => "first_response_invalid",
+            Self::HearingUnsupported => "hearing_unsupported",
             Self::FallbackInvalid => "fallback_invalid",
             Self::RouteInvalid => "route_invalid",
             Self::DisplayNameInvalid => "display_name_invalid",

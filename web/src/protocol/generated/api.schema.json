@@ -620,6 +620,9 @@
         "vision": {
           "type": "boolean"
         },
+        "hearing": {
+          "type": "boolean"
+        },
         "native_tools": {
           "type": "boolean"
         },

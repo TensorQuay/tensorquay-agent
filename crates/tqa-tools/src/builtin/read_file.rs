@@ -31,7 +31,7 @@ impl ReadFile {
         Self {
             spec: specification(
                 "read_file",
-                "Read line-numbered workspace text, or a PDF's text by page (no PDF library is needed; start_line and end_line are then page numbers). Line numbers are not part of the file; never copy them into edit_file. A default read returns the first 200 lines, within 8 KiB. Prefer grep to find the right range first, then set start_line and optional inclusive end_line. Follow the partial notice with start_line or cursor; cursor excludes both line arguments.",
+                "Read line-numbered workspace text, or a PDF's text by page (no PDF library is needed; start_line and end_line are then page numbers). A picture or a sound file is given to you to see or hear, if this model can; read it again whenever you need it again. Line numbers are not part of the file; never copy them into edit_file. A default read returns the first 200 lines, within 8 KiB. Prefer grep to find the right range first, then set start_line and optional inclusive end_line. Follow the partial notice with start_line or cursor; cursor excludes both line arguments.",
                 json!({"type":"object","required":["path","start_line","end_line","cursor"],"additionalProperties":false,
                 "properties":{"path":{"type":"string"},"start_line":{"type":["integer","null"],"minimum":1},"end_line":{"type":["integer","null"],"minimum":1},"cursor":{"type":["string","null"],"description":super::CURSOR}}}),
                 true,
@@ -127,21 +127,16 @@ impl Tool for ReadFile {
             let record = record
                 .ok_or_else(|| ToolError::invalid("/cursor", "not a cursor for this file"))?;
             if input.probe_binary()? {
-                return Ok(summary(input.picture(), stamp.size, ignored));
+                return unread(&mut input, stamp.size, ignored);
             }
             let text = page::render(&mut input, record, limits)?;
             if Stamp::new(&input.metadata()?)? != stamp {
                 return Err(record::stale());
             }
-            let picture = if text.is_none() {
-                input.picture()
-            } else {
-                None
-            };
-            Ok(text.map_or_else(
-                || summary(picture, stamp.size, ignored),
-                |text| ToolOutput::text(if ignored { noted(&text) } else { text }),
-            ))
+            text.map_or_else(
+                || unread(&mut input, stamp.size, ignored),
+                |text| Ok(ToolOutput::text(if ignored { noted(&text) } else { text })),
+            )
         })
         .await
     }
@@ -199,12 +194,26 @@ fn binary_summary(size: u64, ignored: bool) -> ToolOutput {
 /// shows the file to the model beside it (TOOL-U-143, CORE-U-090).
 pub const PICTURE_SUMMARY: &str = "[picture file, ";
 
-/// A binary file's summary: a picture's kind and size (TOOL-U-143), else its size.
-fn summary(picture: Option<tqa_types::ImageMediaType>, size: u64, ignored: bool) -> ToolOutput {
-    picture.map_or_else(
-        || binary_summary(size, ignored),
-        |kind| picture_summary(kind, size),
-    )
+/// A binary file's summary: a picture's kind and size (TOOL-U-143), a sound's with its length (TOOL-U-174), else its
+/// size.
+fn unread(input: &mut Input<'_>, size: u64, ignored: bool) -> Result<ToolOutput, ToolError> {
+    if let Some(kind) = input.picture() {
+        return Ok(picture_summary(kind, size));
+    }
+    let known = input.sound();
+    // The length, and what a general MPEG-4 file holds, come from the whole file; one too large to be sent isn't read.
+    let small = size <= tqa_types::MAX_SOUND_BYTES as u64;
+    let bytes = if small && (known.is_some() || input.mpeg4()) {
+        Some(input.read_all()?)
+    } else {
+        None
+    };
+    let tracks = || tqa_types::AudioMediaType::from_tracks(bytes.as_deref()?);
+    let Some(kind) = known.or_else(tracks) else {
+        return Ok(binary_summary(size, ignored));
+    };
+    let seconds = bytes.as_deref().map(|bytes| kind.seconds(bytes));
+    Ok(ToolOutput::text(crate::sound::summary(kind, size, seconds)))
 }
 
 /// A picture the model is shown on a route that reads pictures; its size and kind otherwise.

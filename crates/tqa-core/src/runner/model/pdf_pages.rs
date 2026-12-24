@@ -5,14 +5,12 @@
 //! [`IMAGE_TOKENS`], within the window and the route's request budget, as workspace pictures do (CORE-U-090); an older
 //! result says its pages are no longer shown. A route without vision gets the text and nothing more: the text is the
 //! content, and a model that doesn't read pictures loses nothing it could use.
-use std::collections::BTreeMap;
-
-use serde_json::Value;
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_pdf::Document;
 use tqa_tools::{FileStamp, ImageError, PAGE_MARK, PDF_SUMMARY, read_workspace_bytes_stamped};
 use tqa_types::{IMAGE_TOKENS, ImageMediaType};
 
+use super::held_media::paths_read;
 use crate::runner::session::{Execution, Stop};
 
 /// How many pages, over the run's latest PDF results, go to the model as pictures.
@@ -129,12 +127,17 @@ impl Execution<'_> {
         }
         let room = u64::from(capacity).saturating_sub(used) / u64::from(IMAGE_TOKENS);
         let allowed = usize::try_from(room).unwrap_or(usize::MAX).min(SENT_PAGES);
+        let left_out = self.results_left_out(&request);
         // Newest results first, their pages in reading order, up to the allowance.
         let mut sent: Vec<(usize, Vec<Vec<u8>>)> = Vec::new();
         let mut drawn = 0;
         for result in results.iter().rev() {
             if drawn >= allowed {
                 break;
+            }
+            // Its text stays; only the drawings are left out (CORE-U-102).
+            if left_out.contains(&result.index) {
+                continue;
             }
             let wanted: Vec<u32> = result.pages.iter().copied().take(allowed - drawn).collect();
             let Ok(pngs) = self.draw_pages(&result.path, &wanted).await? else {
@@ -253,16 +256,7 @@ fn pages_in(text: &str) -> Vec<u32> {
 
 /// The tool results that answer a `read_file` of a PDF, in order.
 fn pdf_results(request: &CompletionRequest, name: &str) -> Vec<PdfResult> {
-    let paths: BTreeMap<&str, String> = request
-        .messages
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == name)
-        .filter_map(|call| {
-            let arguments: Value = serde_json::from_str(&call.arguments).ok()?;
-            Some((call.id.as_str(), arguments["path"].as_str()?.to_owned()))
-        })
-        .collect();
+    let paths = paths_read(request, name);
     request
         .messages
         .iter()
@@ -277,7 +271,7 @@ fn pdf_results(request: &CompletionRequest, name: &str) -> Vec<PdfResult> {
             if pages.is_empty() {
                 return None;
             }
-            let path = paths.get(message.tool_call_id.as_deref()?)?;
+            let path = paths.get(&index)?;
             Some(PdfResult {
                 index,
                 path: path.clone(),

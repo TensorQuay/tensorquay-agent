@@ -129,6 +129,9 @@ pub(super) struct Observation {
     /// Whether a strict tool's string argument keeps its line breaks (GW-U-064); `NotRun` on a route that sends no
     /// strict tool.
     pub strict_line_breaks: Check,
+    /// Whether the model sees and hears, where the route says so (GW-U-314).
+    #[serde(flatten)]
+    pub senses: super::probe_senses::Senses,
     pub usage: UsageSeen,
     pub reasoning_accepted: Option<bool>,
     pub first_byte_ms: Option<u64>,
@@ -333,6 +336,7 @@ pub(super) async fn run_until(
         tool_call: declared(route.native_tools),
         round_trip: declared(route.native_tools),
         strict_line_breaks: declared(route.native_tools),
+        senses: super::probe_senses::Senses::declared(route),
         usage: UsageSeen::default(),
         reasoning_accepted: None,
         first_byte_ms: None,
@@ -434,6 +438,16 @@ pub(super) async fn steps(
         .limiter
         .try_acquire()
         .map_err(|_| fail("rate_limited"))?;
+    conversation(route, probe, observed).await?;
+    super::probe_senses::ask(route, probe, observed).await
+}
+
+/// The check's conversation: the tool call, its round trip and the strict strings, or an answer in text.
+async fn conversation(
+    route: &Route,
+    probe: &Probe<'_>,
+    observed: &mut Observation,
+) -> Result<(), Failure> {
     let mut request = first_request(route, &probe.nonce);
     let first = match exchange_with_room(route, probe, &mut request, observed).await {
         Ok(first) => first,
@@ -765,7 +779,7 @@ fn first_request(route: &Route, nonce: &str) -> CompletionRequest {
 /// The probe's output cap, always bounded: [`PLAIN_ALLOWANCE`] on a route without reasoning; a route with a thinking
 /// budget table (Messages) gets its smallest budget plus a few tokens; any other route that declares reasoning gets
 /// [`REASONING_ALLOWANCE`] to think, since thinking counts against the cap. Always within the route's declared limit.
-fn output_tokens(route: &Route) -> u32 {
+pub(super) fn output_tokens(route: &Route) -> u32 {
     let wanted = match route.reasoning.as_ref() {
         None => PLAIN_ALLOWANCE,
         Some(reasoning) => reasoning
@@ -919,7 +933,7 @@ async fn exchange_as(
 /// that thinks although the route declares no reasoning spends the plain allowance before its answer. The room is
 /// [`REASONING_ALLOWANCE`] within the route's limit, and it stays on the request for the steps after it. A cut without
 /// reasoning, or with no room beyond the cap, is the answer as it came.
-async fn exchange_with_room(
+pub(super) async fn exchange_with_room(
     route: &Route,
     probe: &Probe<'_>,
     request: &mut CompletionRequest,

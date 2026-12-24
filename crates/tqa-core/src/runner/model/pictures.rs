@@ -3,13 +3,11 @@
 //! each counted as [`IMAGE_TOKENS`], within the window and the route's request budget, as screenshots do. Any other
 //! picture result gets one fixed line, so the model never says it can't see a picture it was shown, or thinks it was
 //! shown one it wasn't. The owner's case (13 Nov 2026): the agent converted a photo to JPEG and still couldn't see it.
-use std::collections::BTreeMap;
-
-use serde_json::Value;
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_tools::{ImageData, ImageError, PICTURE_SUMMARY, read_workspace_image};
 use tqa_types::IMAGE_TOKENS;
 
+use super::held_media::{LEFT_OUT, paths_read};
 use crate::runner::session::{Execution, Stop};
 
 /// How many of the run's latest pictures go to the model as images.
@@ -48,10 +46,16 @@ impl Execution<'_> {
             0
         };
         // Newest first, so the latest are the ones sent.
-        let mut sent: Vec<(usize, ImageData)> = Vec::new();
+        let left_out = self.results_left_out(&request);
+        let (mut sent, mut held): (Vec<(usize, ImageData)>, usize) = (Vec::new(), 0);
         for (index, path) in pictures.iter().rev() {
-            if sent.len() == allowed {
+            if sent.len() + held == allowed {
                 break;
+            }
+            // One the server failed with keeps its place among the latest, so no older one goes out for it.
+            if left_out.contains(index) {
+                held += 1;
+                continue;
             }
             if let Ok(image) = self.read_picture(path).await? {
                 sent.push((*index, image));
@@ -60,9 +64,18 @@ impl Execution<'_> {
         let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
         let mut route = self.provider().route().clone();
         route.vision = true;
-        let missing = if vision { NOT_SHOWN } else { NO_VISION };
+        let failed = format!("\n[This picture is {LEFT_OUT}.]");
+        let missing = |index: usize| {
+            if !vision {
+                NO_VISION
+            } else if left_out.contains(&index) {
+                failed.as_str()
+            } else {
+                NOT_SHOWN
+            }
+        };
         loop {
-            let rendered = render(&request, &pictures, &sent, missing);
+            let rendered = render(&request, &pictures, &sent, &missing);
             let fits =
                 tqa_llm::request_body_len(&route, &rendered).is_ok_and(|length| length <= budget);
             if fits || sent.pop().is_none() {
@@ -115,16 +128,7 @@ fn relative(path: &str) -> String {
 
 /// The tool results that answer a `read_file` of a picture, in order: (message index, the path read).
 fn picture_results(request: &CompletionRequest, name: &str) -> Vec<(usize, String)> {
-    let paths: BTreeMap<&str, String> = request
-        .messages
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == name)
-        .filter_map(|call| {
-            let arguments: Value = serde_json::from_str(&call.arguments).ok()?;
-            Some((call.id.as_str(), arguments["path"].as_str()?.to_owned()))
-        })
-        .collect();
+    let paths = paths_read(request, name);
     request
         .messages
         .iter()
@@ -135,19 +139,16 @@ fn picture_results(request: &CompletionRequest, name: &str) -> Vec<(usize, Strin
                 |part| matches!(part, ContentPart::Text(text) if text.starts_with(PICTURE_SUMMARY)),
             )
         })
-        .filter_map(|(index, message)| {
-            let path = paths.get(message.tool_call_id.as_deref()?)?;
-            Some((index, path.clone()))
-        })
+        .filter_map(|(index, _)| Some((index, paths.get(&index)?.clone())))
         .collect()
 }
 
-/// The request with `sent`'s images on their results and `missing` on every other picture result.
-fn render(
+/// The request with `sent`'s images on their results, and on every other picture result the line `missing` has for it.
+fn render<'a>(
     request: &CompletionRequest,
     pictures: &[(usize, String)],
     sent: &[(usize, ImageData)],
-    missing: &str,
+    missing: &dyn Fn(usize) -> &'a str,
 ) -> CompletionRequest {
     let mut rendered = request.clone();
     for (index, _) in pictures {
@@ -166,7 +167,7 @@ fn render(
                     .rev()
                     .find(|part| matches!(part, ContentPart::Text(_)))
                 {
-                    text.push_str(missing);
+                    text.push_str(missing(*index));
                 }
             }
         }

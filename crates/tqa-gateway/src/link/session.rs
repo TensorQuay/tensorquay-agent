@@ -134,7 +134,7 @@ pub(super) async fn encode(
         .map(|engine| decision_engine(&settings.decision_engines, &engine))
         .transpose()?;
     let level = record.reasoning_level.as_deref();
-    let (route, fallback_routes) = snapshots_at(state, &settings.registry, &name, level)?;
+    let (route, fallback_routes) = snapshots_at(state, &settings.registry, &name, level, revision)?;
     let last_stored_seq = state.events.watermark(conversation).await?;
     // A workspace created from git is cloned by the runtime into the empty workspace.
     let workspace = crate::io::bounded(
@@ -241,7 +241,8 @@ pub(crate) fn fallback_snapshots(
 }
 
 /// The task's route and its fallbacks as the runtime sees them, each with the task's reasoning level in place of its
-/// default where it allows that level (ADR-0047).
+/// default where it allows that level (ADR-0047). `revision` is the runtime's: one below 18 can't read `hearing`, so it
+/// isn't told, and its model hears nothing until its environment is built again.
 ///
 /// # Errors
 /// As [`route_snapshot`] and [`fallback_snapshots`].
@@ -250,13 +251,21 @@ pub(crate) fn snapshots_at(
     registry: &tqa_llm::Registry,
     name: &str,
     level: Option<&str>,
+    revision: u16,
 ) -> Result<(RouteSnapshot, Vec<RouteSnapshot>), GatewayError> {
-    let route = with_level(route_snapshot(state, registry, name)?, level);
+    let as_read = |route| for_revision(with_level(route, level), revision);
+    let route = as_read(route_snapshot(state, registry, name)?);
     let fallbacks = fallback_snapshots(state, registry, name)?
         .into_iter()
-        .map(|fallback| with_level(fallback, level))
+        .map(as_read)
         .collect();
     Ok((route, fallbacks))
+}
+
+/// The snapshot without what a runtime announcing `revision` would refuse as unknown.
+pub(crate) fn for_revision(mut route: RouteSnapshot, revision: u16) -> RouteSnapshot {
+    route.hearing &= revision >= tqa_types::HEARING_REVISION;
+    route
 }
 
 /// The snapshot with `level` as its reasoning default when the route allows it (ADR-0047); a level it doesn't allow,
@@ -358,6 +367,7 @@ fn snapshot(route: &tqa_llm::Route, max_request_bytes: u32) -> Result<RouteSnaps
         first_response_secs: Some(first_response_secs(route)),
         // The administrator's route setting arrives with the gateway's half of ADR-0039; off until then.
         pixel_grounding: false,
+        hearing: route.hearing,
     })
 }
 

@@ -181,7 +181,10 @@ pub fn read_workspace_bytes_stamped(
 
 /// Opens `path`, relative to the workspace root, each directory with `O_NOFOLLOW` from the root down and the file with
 /// `O_NOFOLLOW | O_NONBLOCK`, so no link leads out; a regular file only.
-fn open_workspace_file(workspace: &WorkspaceRoot, path: &str) -> Result<File, ImageError> {
+pub(crate) fn open_workspace_file(
+    workspace: &WorkspaceRoot,
+    path: &str,
+) -> Result<File, ImageError> {
     let parts: Vec<&str> = path
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
@@ -212,7 +215,7 @@ fn open_workspace_file(workspace: &WorkspaceRoot, path: &str) -> Result<File, Im
 }
 
 /// The whole of `file` from its start, refused past `max` bytes (a file that grows while it is read included).
-fn read_bounded(file: &mut File, max: usize) -> Result<Vec<u8>, ImageError> {
+pub(crate) fn read_bounded(file: &mut File, max: usize) -> Result<Vec<u8>, ImageError> {
     let mut bytes = Vec::new();
     file.rewind()
         .and_then(|()| file.by_ref().take(max as u64 + 1).read_to_end(&mut bytes))
@@ -222,12 +225,18 @@ fn read_bounded(file: &mut File, max: usize) -> Result<Vec<u8>, ImageError> {
     }
     Ok(bytes)
 }
-fn media_type(file: &mut File) -> Result<ImageMediaType, ImageError> {
-    let mut header = Vec::with_capacity(IMAGE_HEADER_BYTES);
+/// The first `count` bytes from where `file` stands, or all there are.
+pub(crate) fn header(file: &mut File, count: usize) -> Result<Vec<u8>, ImageError> {
+    let mut header = Vec::with_capacity(count);
     file.by_ref()
-        .take(IMAGE_HEADER_BYTES as u64)
+        .take(count as u64)
         .read_to_end(&mut header)
         .map_err(|_| ImageError::Unreadable)?;
+    Ok(header)
+}
+
+fn media_type(file: &mut File) -> Result<ImageMediaType, ImageError> {
+    let header = header(file, IMAGE_HEADER_BYTES)?;
     ImageMediaType::from_header(&header).ok_or_else(|| {
         if heif(&header) {
             ImageError::Heic

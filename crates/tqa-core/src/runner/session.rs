@@ -49,6 +49,8 @@ pub(super) struct Execution<'a> {
     pub provider_message: Option<String>,
     /// The PDF pages this run drew for the model, so a page shown on every request is drawn once (CORE-U-092).
     pub drawn_pages: std::sync::Mutex<super::model::DrawnPages>,
+    /// The files this run's requests go without, since the model's server failed with them (CORE-U-102).
+    pub held_media: super::model::HeldMedia,
     /// The step whose link waits `link_waited` totals: the budget is per step (CORE-U-062).
     pub link_step: Option<u32>,
     pub link_waited: std::time::Duration,
@@ -76,6 +78,7 @@ impl<'a> Execution<'a> {
             route_synced: false,
             provider_message: None,
             drawn_pages: std::sync::Mutex::default(),
+            held_media: super::model::HeldMedia::default(),
             native_retry: super::model::NativeRetry::default(),
             link_step: None,
             link_waited: std::time::Duration::ZERO,

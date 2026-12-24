@@ -41,7 +41,7 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
     // notice) goes as user text.
     let (system, rest) = leading_system(&request.messages);
     let instructions: Vec<String> = system.into_iter().filter(|text| !text.is_empty()).collect();
-    let input = input_items(rest, route.vision)?;
+    let input = input_items(rest, route)?;
     let mut body = json!({"model":route.model,"input":input,"stream":true,"store":false});
     if !instructions.is_empty() {
         body["instructions"] = json!(instructions.join("\n\n"));
@@ -87,8 +87,8 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
 }
 
 /// The input items of the messages after the leading system ones. A later system message (a notice) goes as user text,
-/// and a tool result's image as a user message after the run of tool outputs, as on Chat.
-fn input_items(rest: &[Message], vision: bool) -> Result<Vec<Value>, LlmError> {
+/// and a tool result's image or sound as a user message after the run of tool outputs, as on Chat.
+fn input_items(rest: &[Message], route: &Route) -> Result<Vec<Value>, LlmError> {
     let mut input = Vec::new();
     let mut shown = Vec::new();
     for message in rest {
@@ -98,11 +98,11 @@ fn input_items(rest: &[Message], vision: bool) -> Result<Vec<Value>, LlmError> {
         if message.role == Role::System {
             let text = format!("{NOTICE_PREFIX}{}", plain_text(message));
             input.push(json!({"type":"message","role":"user","content":text}));
-        } else if let Some((result, images)) = crate::request::tool_images(message) {
-            items(&result, vision, &mut input)?;
-            items(&images, vision, &mut shown)?;
+        } else if let Some((result, media)) = crate::request::tool_media(message) {
+            items(&result, route, &mut input)?;
+            items(&media, route, &mut shown)?;
         } else {
-            items(message, vision, &mut input)?;
+            items(message, route, &mut input)?;
         }
     }
     input.append(&mut shown);
@@ -111,7 +111,7 @@ fn input_items(rest: &[Message], vision: bool) -> Result<Vec<Value>, LlmError> {
 
 /// Appends a message's input items: a message item for its content, then one `function_call`
 /// item per call; a tool result is one `function_call_output` item. `name` has no item field.
-fn items(message: &Message, vision: bool, input: &mut Vec<Value>) -> Result<(), LlmError> {
+fn items(message: &Message, route: &Route, input: &mut Vec<Value>) -> Result<(), LlmError> {
     if !message.tool_calls.is_empty() && message.role != Role::Assistant {
         return Err(LlmError::Protocol(
             "only assistant messages may contain tool calls".into(),
@@ -144,14 +144,10 @@ fn items(message: &Message, vision: bool, input: &mut Vec<Value>) -> Result<(), 
             input.push(json!({"type":"message","role":role,"content":text}));
         }
     } else {
-        if !vision {
-            return Err(LlmError::Protocol(
-                "route does not accept image input".into(),
-            ));
-        }
+        crate::request::check_media(&content, route)?;
         if message.role != Role::User {
             return Err(LlmError::Protocol(
-                "image input is only sent in user messages".into(),
+                "image and sound input is only sent in user messages".into(),
             ));
         }
         input.push(json!({"type":"message","role":role,"content":parts(&content)}));
@@ -182,13 +178,13 @@ fn split_states(parts: &[ContentPart]) -> Result<(Vec<Value>, Vec<ContentPart>),
     Ok((states, content))
 }
 
-/// The concatenated text, or `None` when the content holds an image.
+/// The concatenated text, or `None` when the content holds an image or a sound.
 fn text_only(parts: &[ContentPart]) -> Option<String> {
     parts
         .iter()
         .map(|part| match part {
             ContentPart::Text(text) => Some(text.as_str()),
-            ContentPart::Image { .. } | ContentPart::ReasoningState(_) => None,
+            _ => None,
         })
         .collect()
 }
@@ -206,6 +202,14 @@ fn parts(parts: &[ContentPart]) -> Vec<Value> {
                     STANDARD.encode(data)
                 );
                 Some(json!({"type":"input_image","image_url":url}))
+            }
+            ContentPart::Audio { media_type, data } => {
+                let url = format!(
+                    "data:{};base64,{}",
+                    media_type.as_str(),
+                    STANDARD.encode(data)
+                );
+                Some(json!({"type":"input_audio","audio_url":url}))
             }
             ContentPart::ReasoningState(_) => None,
         })

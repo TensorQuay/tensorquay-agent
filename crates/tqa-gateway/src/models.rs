@@ -21,6 +21,9 @@ pub(crate) struct RouteSummary {
     protocol: tqa_llm::Protocol,
     context_window: Option<u32>,
     vision: bool,
+    /// Whether the model hears; left out when it doesn't, so a page can say so before a sound file is sent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hearing: bool,
     /// Whether the route takes structured tool calls; without them the runtime uses its text fallback.
     native_tools: bool,
     reasoning: Option<Reasoning>,
@@ -90,6 +93,7 @@ pub(crate) async fn list(
             protocol: route.protocol,
             context_window: route.limits.context_window,
             vision: route.vision,
+            hearing: route.hearing,
             native_tools: route.native_tools,
             reasoning: route.reasoning.as_ref().map(|value| Reasoning {
                 allowed: value.allowed.clone(),

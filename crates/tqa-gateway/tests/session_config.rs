@@ -2,7 +2,7 @@
 #[path = "support/fixture.rs"]
 mod support;
 use secrecy::ExposeSecret;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::TestResult;
 
@@ -150,6 +150,81 @@ async fn gw_i_006_session_config_carries_each_routes_cache_hint(pool: PgPool) ->
             fallbacks[1].get("cache_hint").is_none(),
             "a route without a hint leaves the field out: {}",
             fallbacks[1]
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-603
+/// A model that hears: the runtime is told from revision 18 on, for the task's own model and its fallbacks; an older
+/// runtime, which refuses a field it doesn't know, still gets its session and every change of the model without it.
+/// People's model list says it too, only where it is so.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_603_only_a_runtime_that_can_read_it_is_told_that_a_model_hears(
+    pool: PgPool,
+) -> TestResult {
+    let route = |name: &str, more: &str| {
+        format!(
+            "[[routes]]\nname='{name}'\nprotocol='openai_responses'\nbase_url='https://models.example/v1'\nmodel='{name}-model'\nauth={{kind='none'}}\n{more}"
+        )
+    };
+    let registry = tqa_llm::Registry::from_toml(&format!(
+        "{}{}{}",
+        route("local", "hearing=true\nfallbacks=['second', 'third']\n"),
+        route("second", "hearing=true\n"),
+        route("third", "")
+    ))?;
+    support::run_configured(pool, Some(registry), "", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let hears = |config: &Value| {
+            [
+                config["route"].get("hearing").cloned(),
+                config["fallback_routes"][0].get("hearing").cloned(),
+                config["fallback_routes"][1].get("hearing").cloned(),
+            ]
+        };
+        let yes = || Some(json!(true));
+        let new = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime_at(&new.id, tqa_types::HEARING_REVISION).await?;
+        assert_eq!(hears(&runtime.config), [yes(), yes(), None]);
+        runtime.close().await?;
+        let old = f.conversation(owner.id).await?;
+        let mut runtime = f
+            .runtime_at(&old.id, tqa_types::HEARING_REVISION - 1)
+            .await?;
+        assert_eq!(hears(&runtime.config), [None, None, None]);
+        // The person picks another model that hears: the old runtime reads the change, without the field.
+        let response = f
+            .client
+            .patch(f.url(&format!("/api/v1/conversations/{}", old.id)))
+            .header("cookie", &cookie)
+            .header("origin", f.origin())
+            .header("Idempotency-Key", "hears")
+            .json(&json!({"route": "second"}))
+            .send()
+            .await?;
+        assert_eq!(response.status(), 200);
+        let changed = serde_json::to_value(runtime.action().await?)?;
+        assert_eq!(changed["type"], json!("session.update"));
+        assert_eq!(changed["route"]["name"], json!("second"));
+        assert!(changed["route"].get("hearing").is_none(), "{changed}");
+        runtime.close().await?;
+        let list: Value = f.get("/api/v1/models", &cookie).await?.json().await?;
+        let said: Vec<_> = list["items"]
+            .as_array()
+            .ok_or("items")?
+            .iter()
+            .map(|model| (model["name"].as_str(), model.get("hearing").cloned()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Some("local"), yes()),
+                (Some("second"), yes()),
+                (Some("third"), None)
+            ]
         );
         Ok(())
     })

@@ -73,6 +73,9 @@ pub enum RouteInvalid {
     /// `first_response_secs` is outside 5 to 900 seconds.
     #[error("first_response_secs must be 5 to 900 seconds")]
     FirstResponseInvalid,
+    /// `hearing` is set on a protocol that has no sound.
+    #[error("hearing is not possible on this protocol, which has no sound")]
+    HearingUnsupported,
     /// A fallback list is too long, names the route itself, an unknown or repeated route, or forms a cycle.
     #[error("{0}")]
     FallbackInvalid(&'static str),
@@ -105,6 +108,7 @@ impl RouteInvalid {
             Self::SchemaKeywordsInvalid => "schema_keywords_invalid",
             Self::InstructionsRoleInvalid(_) => "instructions_role_invalid",
             Self::FirstResponseInvalid => "first_response_invalid",
+            Self::HearingUnsupported => "hearing_unsupported",
             Self::FallbackInvalid(_) => "fallback_invalid",
         }
     }

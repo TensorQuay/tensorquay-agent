@@ -29,6 +29,13 @@ fn route(
 }
 
 async fn probe(route: &tqa_llm::Route) -> Result<Observation, Box<dyn std::error::Error>> {
+    probe_with(route, NONCE).await
+}
+
+async fn probe_with(
+    route: &tqa_llm::Route,
+    nonce: &str,
+) -> Result<Observation, Box<dyn std::error::Error>> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -39,7 +46,7 @@ async fn probe(route: &tqa_llm::Route) -> Result<Observation, Box<dyn std::error
         config: &config,
         limiter: limiter(route),
         secret: Some(secrecy::SecretString::from("synthetic-fake-model-key")),
-        nonce: NONCE.into(),
+        nonce: nonce.into(),
     };
     Ok(run(route, probe, &CancellationToken::new()).await)
 }
@@ -82,6 +89,36 @@ async fn tk_u_037_the_fake_model_passes_the_route_check_on_every_protocol() -> T
         // Chat and Responses send strict tools, so they also make the strict-string check; its line break is kept.
         if extra.is_empty() && protocol != "anthropic_messages" {
             assert_eq!(observed.strict_line_breaks, Check::Passed, "{protocol}");
+        }
+    }
+    cancel.cancel();
+    Ok(())
+}
+
+// TEST: TK-U-064
+#[tokio::test]
+async fn tk_u_064_the_fake_model_sees_the_checks_picture_and_hears_its_beeps() -> TestResult {
+    let (base, cancel) = start().await?;
+    for (protocol, extra) in [
+        ("openai_chat", "vision=true\nhearing=true\n"),
+        ("openai_responses", "vision=true\nhearing=true\n"),
+        ("anthropic_messages", "vision=true\n"),
+        (
+            "openai_chat",
+            "native_tools=false\nvision=true\nhearing=true\n",
+        ),
+    ] {
+        // Different values, so other colours and other counts.
+        for nonce in ["a", "b", "c", "d", "e1", "f0", "0a1b2c3d"] {
+            let route = route(&base, protocol, extra)?;
+            let observed = probe_with(&route, nonce).await?;
+            assert!(observed.ok, "{protocol} {nonce}: {observed:?}");
+            assert_eq!(observed.senses.pictures, Some(Check::Passed), "{protocol}");
+            assert_eq!(
+                observed.senses.sound,
+                extra.contains("hearing").then_some(Check::Passed),
+                "{protocol}"
+            );
         }
     }
     cancel.cancel();

@@ -32,6 +32,13 @@ pub enum ContentPart {
         /// The image file's bytes, never logged.
         data: Vec<u8>,
     },
+    /// Raw sound bytes of a recognised format, sent only to routes with `hearing` whose protocol takes the format.
+    Audio {
+        /// The format recognised from the bytes.
+        media_type: tqa_types::AudioMediaType,
+        /// The sound file's bytes, never logged.
+        data: Vec<u8>,
+    },
     /// One opaque provider reasoning item as JSON object text, replayed unchanged on the
     /// assistant message that produced it (ADR-0027). Protocols without such items leave it out.
     ReasoningState(String),
@@ -186,25 +193,55 @@ pub(crate) fn plain_text(message: &crate::Message) -> String {
         .collect()
 }
 
-/// A tool result that carries images (a `computer` screenshot, ADR-0039), split for a protocol whose tool results take
-/// text only: the result as its text, and a user message holding a label and the images, which goes after the run
-/// of tool results it belongs to. `None` for a message without images.
-pub(crate) fn tool_images(message: &crate::Message) -> Option<(crate::Message, crate::Message)> {
-    if message.role != Role::Tool
-        || !message
-            .content
-            .iter()
-            .any(|part| matches!(part, crate::ContentPart::Image { .. }))
-    {
+impl ContentPart {
+    /// A picture or a sound: what goes to the model beside its text.
+    pub(crate) const fn is_media(&self) -> bool {
+        matches!(self, Self::Image { .. } | Self::Audio { .. })
+    }
+}
+
+/// Refuses content the route can't take, so nothing is ever left out of a request without a word: a picture without
+/// `vision`, a sound without `hearing` or in a format the route's protocol doesn't take.
+pub(crate) fn check_media(
+    parts: &[ContentPart],
+    route: &crate::Route,
+) -> Result<(), crate::LlmError> {
+    for part in parts {
+        let refused = match part {
+            ContentPart::Image { .. } if !route.vision => "route does not accept image input",
+            ContentPart::Audio { .. } if !route.protocol.has_sound() => {
+                "the route's protocol has no sound input"
+            }
+            ContentPart::Audio { .. } if !route.hearing => "route does not accept sound input",
+            ContentPart::Audio { media_type, .. } if !route.protocol.takes_sound(*media_type) => {
+                "the route's protocol does not take this sound format"
+            }
+            _ => continue,
+        };
+        return Err(crate::LlmError::Protocol(refused.into()));
+    }
+    Ok(())
+}
+
+/// A tool result that carries images or sounds (a `computer` screenshot, ADR-0039; a voice message the agent read),
+/// split for a protocol whose tool results take text only: the result as its text, and a user message holding a label
+/// and the media, which goes after the run of tool results it belongs to. `None` for a message without any.
+pub(crate) fn tool_media(message: &crate::Message) -> Option<(crate::Message, crate::Message)> {
+    if message.role != Role::Tool || !message.content.iter().any(ContentPart::is_media) {
         return None;
     }
-    let (images, text): (Vec<_>, Vec<_>) = message
+    let (media, text): (Vec<_>, Vec<_>) = message
         .content
         .iter()
         .cloned()
-        .partition(|part| matches!(part, crate::ContentPart::Image { .. }));
+        .partition(ContentPart::is_media);
+    let kind = if matches!(media.first(), Some(ContentPart::Audio { .. })) {
+        "sound"
+    } else {
+        "image"
+    };
     let label = format!(
-        "The image from the result of tool call {}:",
+        "The {kind} from the result of tool call {}:",
         message.tool_call_id.as_deref().unwrap_or_default()
     );
     let result = crate::Message {
@@ -213,8 +250,8 @@ pub(crate) fn tool_images(message: &crate::Message) -> Option<(crate::Message, c
     };
     let shown = crate::Message {
         role: Role::User,
-        content: std::iter::once(crate::ContentPart::Text(label))
-            .chain(images)
+        content: std::iter::once(ContentPart::Text(label))
+            .chain(media)
             .collect(),
         tool_calls: Vec::new(),
         tool_call_id: None,

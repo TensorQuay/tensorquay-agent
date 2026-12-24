@@ -82,17 +82,22 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 // WEB-U-770: a sound file for a model that can't hear it is said before the message goes, with what to do.
 describe("WEB-U-770 a sound file and the task's model", () => {
-  it.each(["voice.ogg", "VOICE.OGA", "a.opus", "a.mp3", "a.wav", "a.m4a", "a.flac"])(
-    "says that the model isn't set to hear %s",
-    async (name) => {
-      await show([model("a")], [name]);
-      await said();
-      expect(line()).toHaveTextContent(
-        "Model A isn't set to hear sound. The agent gets the file, but not what is in it. An administrator can switch it on in Settings > Models.",
-      );
-      expect(screen.queryByRole("link")).toBeNull();
-    },
-  );
+  it.each([
+    "voice.ogg",
+    "VOICE.OGA",
+    "a.opus",
+    "a.mp3",
+    "a.wav",
+    "a.m4a",
+    "a.flac",
+  ])("says that the model isn't set to hear %s", async (name) => {
+    await show([model("a")], [name]);
+    await said();
+    expect(line()).toHaveTextContent(
+      "Model A isn't set to hear sound. The agent gets the file, but not what is in it. An administrator can switch it on in Settings > Models.",
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
 
   it("names the models that hear this file", async () => {
     await show(

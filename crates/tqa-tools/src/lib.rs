@@ -14,6 +14,7 @@ mod proxy;
 mod registry;
 mod repository;
 mod search_status;
+mod sound;
 mod tool;
 pub mod untrusted;
 mod workspace;
@@ -36,6 +37,7 @@ pub use proxy::ProxyEndpoint;
 pub use registry::{RegistryError, ToolRegistry};
 pub use repository::{CloneError, CloneRequest, GitCloner, RepositoryCloner};
 pub use search_status::{SearchStatus, SearchStopReason};
+pub use sound::{SOUND_SUMMARY, SoundData, SoundError, read_workspace_sound, sound_seconds};
 pub use tool::{Artifact, Tool, ToolEvidence, ToolImage, ToolName, ToolOutput, ToolSpec};
 pub use workspace::{MAX_PATH_BYTES, MAX_PATH_COMPONENTS, WorkspaceRoot};
 

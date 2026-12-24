@@ -215,6 +215,12 @@ pub const PROTOCOL_REVISIONS: [ProtocolRevision; PROTOCOL_REVISION as usize] = [
         ],
         removes: &[],
     },
+    ProtocolRevision {
+        number: 18,
+        adds: "a model that hears: the route snapshot's hearing (default off), an administrator's route setting; on it, a sound file attached to a message or read by the agent goes to the model as sound. It is sent only to a runtime announcing 18; to an older one the route is as before and its model hears nothing. The floor stays 10",
+        schema: &[("RouteSnapshot", "hearing")],
+        removes: &[],
+    },
 ];
 
 /// A revision header or label that is not a canonical decimal from 1 to 65535.

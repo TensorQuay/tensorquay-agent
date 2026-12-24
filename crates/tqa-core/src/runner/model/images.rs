@@ -15,6 +15,7 @@ enum Reason {
     RequestTooLarge,
     NoImageInput,
     Heic,
+    LeftOut,
 }
 impl Reason {
     const fn as_str(self) -> &'static str {
@@ -24,6 +25,7 @@ impl Reason {
             Self::LimitReached => "limit reached",
             Self::RequestTooLarge => "request too large",
             Self::NoImageInput => "no image input on this route",
+            Self::LeftOut => super::held_media::LEFT_OUT,
             Self::Heic => {
                 "a HEIC photo, which no model reads: convert it to JPEG or PNG in the workspace (with a tool you can \
                  install or write), then read the converted file with read_file to see it; if you can't, ask the person \
@@ -66,7 +68,11 @@ impl Execution<'_> {
             if !self.own_route().vision {
                 return Ok((request, 0));
             }
-            let selection = self.unsupported(&attachments).await?;
+            let selection = self.unsupported(&attachments, Reason::NoImageInput).await?;
+            return Ok((render(&request, index, &selection), 0));
+        }
+        if self.message_left_out() {
+            let selection = self.unsupported(&attachments, Reason::LeftOut).await?;
             return Ok((render(&request, index, &selection), 0));
         }
         let mut selection = self.select(&attachments).await?;
@@ -87,11 +93,16 @@ impl Execution<'_> {
     }
 
     /// [`Self::image_tokens`] for the journal as it stood at `frames`: the images a request built then sent, so the
-    /// real count of that request can be told apart from its text (CORE-U-084).
+    /// real count of that request can be told apart from its text (CORE-U-084). The message's sounds count with them.
     pub(in crate::runner) async fn image_tokens_in(
         &self,
         frames: &[tqa_types::ServerFrame],
     ) -> Result<u64, Stop> {
+        let sounds = self.attached_sound_tokens(frames).await?;
+        Ok(self.photo_tokens(frames).await?.saturating_add(sounds))
+    }
+
+    async fn photo_tokens(&self, frames: &[tqa_types::ServerFrame]) -> Result<u64, Stop> {
         if !self.route().vision {
             return Ok(0);
         }
@@ -128,12 +139,13 @@ impl Execution<'_> {
         Ok(selection)
     }
 
-    /// Notices for the images of a turn on a route without image input.
-    async fn unsupported(&self, attachments: &[String]) -> Result<Selection, Stop> {
+    /// Notices with `reason` for the images of a turn that are not sent: on a route without image input, or after the
+    /// server failed with them.
+    async fn unsupported(&self, attachments: &[String], reason: Reason) -> Result<Selection, Stop> {
         let mut selection = Selection::default();
         for (position, path) in attachments.iter().enumerate() {
             let reason = match self.blocking(path, probe_image).await? {
-                Ok(_) => Some(Reason::NoImageInput),
+                Ok(_) => Some(reason),
                 Err(error) => not_sent(error),
             };
             selection.note(position, path, reason);

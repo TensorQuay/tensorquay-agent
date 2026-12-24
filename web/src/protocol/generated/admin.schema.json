@@ -1367,6 +1367,9 @@
             "top_level"
           ]
         },
+        "hearing": {
+          "type": "boolean"
+        },
         "first_response_secs": {
           "type": "integer",
           "minimum": 5,
@@ -1616,6 +1619,9 @@
             "developer",
             "top_level"
           ]
+        },
+        "hearing": {
+          "type": "boolean"
         },
         "first_response_secs": {
           "type": "integer",
@@ -3568,6 +3574,22 @@
             "not_run"
           ]
         },
+        "pictures": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "not_run"
+          ]
+        },
+        "sound": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "not_run"
+          ]
+        },
         "usage": {
           "type": "object",
           "additionalProperties": false,
@@ -3656,7 +3678,9 @@
                     "upstream_error",
                     "usage_refused",
                     "context_too_small",
-                    "endpoint_missing"
+                    "endpoint_missing",
+                    "pictures_not_seen",
+                    "sound_not_heard"
                   ]
                 },
                 "status": {
