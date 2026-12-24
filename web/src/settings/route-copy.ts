@@ -157,7 +157,8 @@ function reasoningOf(draft: Draft, problems: Problems): RouteReasoning | null {
     problems.budget_tokens = "models.budgetInvalid";
   return {
     field: draft.reasoningField.trim(),
-    allowed: list(draft.reasoningAllowed),
+    // Each once: no task can start on a model that names a level twice.
+    allowed: [...new Set(list(draft.reasoningAllowed))],
     default: draft.reasoningDefault.trim(),
     ...(tokens?.length ? { budget_tokens: Object.fromEntries(tokens) } : {}),
   };
