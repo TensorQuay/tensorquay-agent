@@ -411,3 +411,50 @@ async fn llm_u_059_a_refusal_in_the_stream_keeps_the_providers_words() -> TestRe
     assert_eq!(error.ok_or("ignored")?.provider_message(), None);
     Ok(())
 }
+
+// TEST: LLM-U-061
+/// Some servers put the error of a stream inside `error`, as an HTTP error body does. Both events are word for word what
+/// a hosted model answered on 25 Dec 2026, to half a picture and to a cut voice message: the person read "protocol" and
+/// not why.
+#[tokio::test]
+async fn llm_u_061_a_nested_error_event_keeps_its_code_and_words() -> TestResult {
+    for (data, code, words) in [
+        (
+            r#"{"type":"error","error":{"message":"input_image image_url could not parse image: unexpected end of file","type":"invalid_request_error","param":null,"code":null}}"#,
+            "invalid_request_error",
+            "input_image image_url could not parse image: unexpected end of file",
+        ),
+        (
+            r#"{"type":"error","error":{"message":"We couldn't read the audio input.","type":"invalid_request_error","param":"input","code":"invalid_audio_data"}}"#,
+            "invalid_audio_data",
+            "We couldn't read the audio input.",
+        ),
+    ] {
+        let body = format!("event: error\ndata: {data}\n\n");
+        let (_, error) = run(body, StreamLimits::RECOMMENDED).await?;
+        let error = error.ok_or("a refusal was ignored")?;
+        assert_eq!(error.provider_message().as_deref(), Some(words));
+        assert_eq!((error.code(), error.retryable()), ("protocol", false));
+        assert_eq!(
+            error.to_string(),
+            format!("protocol error: model error: {code}")
+        );
+    }
+    // A failure that passes keeps its meaning wherever it stands, and so does one that says only its type.
+    for (error, retried) in [
+        (
+            json!({"code":"rate_limit_exceeded","message":"slow down"}),
+            "rate_limited",
+        ),
+        (
+            json!({"code":null,"type":"server_error","message":"try again"}),
+            "unavailable",
+        ),
+    ] {
+        let data = json!({"type":"error","error":error});
+        let (_, error) = run(event(&data), StreamLimits::RECOMMENDED).await?;
+        let error = error.ok_or("ignored")?;
+        assert_eq!((error.code(), error.retryable()), (retried, true), "{data}");
+    }
+    Ok(())
+}

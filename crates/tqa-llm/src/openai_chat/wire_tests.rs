@@ -77,6 +77,64 @@ fn llm_e_006_unknown_choices_and_tool_kinds_fail_closed() {
     }
 }
 
+// TEST: LLM-U-061
+/// A Chat server ends its stream with an error instead of a chunk: its own code, or its type or status, and its words.
+#[test]
+fn llm_u_061_an_error_in_the_stream_is_the_servers_own() -> Result<(), Box<dyn Error>> {
+    let words = "could not parse image";
+    for (error, code) in [
+        (
+            json!({"message":words,"type":"invalid_request_error","param":null,"code":null}),
+            "invalid_request_error",
+        ),
+        (
+            json!({"message":words,"type":"BadRequestError","param":null,"code":400}),
+            "BadRequestError",
+        ),
+        (
+            json!({"message":words,"code":"invalid_image"}),
+            "invalid_image",
+        ),
+        (json!({"message":words}), "unknown"),
+    ] {
+        let read = wire::decode(&json!({"error":error}).to_string())
+            .err()
+            .ok_or("accepted")?;
+        assert_eq!(
+            read.to_string(),
+            format!("protocol error: model error: {code}"),
+            "{error}"
+        );
+        assert_eq!(read.provider_message().as_deref(), Some(words), "{error}");
+        assert!(!read.retryable(), "{error}");
+    }
+    for (error, code) in [
+        (
+            json!({"message":words,"type":"Overloaded","code":429}),
+            "rate_limited",
+        ),
+        (json!({"message":words,"code":502}), "unavailable"),
+        (
+            json!({"message":words,"type":"server_error"}),
+            "unavailable",
+        ),
+    ] {
+        let read = wire::decode(&json!({"error":error}).to_string())
+            .err()
+            .ok_or("accepted")?;
+        assert_eq!((read.code(), read.retryable()), (code, true), "{error}");
+    }
+    // Beside an answer's chunk, or null, it changes nothing.
+    for error in [json!(null), json!({"message":words})] {
+        let chunk = json!({"error":error,"choices":[{"delta":{"content":"hi"}}]});
+        assert_eq!(
+            wire::decode(&chunk.to_string())?,
+            [StreamChunk::TextDelta("hi".into())]
+        );
+    }
+    Ok(())
+}
+
 /// Decodes a whole Chat stream of `pieces` (each a data-field JSON value) and returns the chunks or the error.
 fn stream(pieces: &[serde_json::Value]) -> Result<Vec<StreamChunk>, LlmError> {
     let mut wire = String::new();
