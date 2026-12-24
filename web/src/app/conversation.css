@@ -461,6 +461,10 @@ textarea.composer-input {
   color: var(--ink);
   background: var(--hover-tint);
 }
+/* A desktop step whose words are on their way: the row, and nothing to press yet. */
+.activity-wait {
+  pointer-events: none;
+}
 .activity-toggle > svg {
   flex-shrink: 0;
 }

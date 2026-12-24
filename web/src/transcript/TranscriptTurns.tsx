@@ -64,6 +64,7 @@ const NO_LINES: readonly Line[] = [];
  */
 export function TranscriptTurns({
   transcript,
+  wordsWait = false,
   templateNames = {},
   changedFiles,
   onOpenChanges,
@@ -185,7 +186,11 @@ export function TranscriptTurns({
               turn.retries.length > 0 ||
               turn.runKeys.length > 0 ||
               turn.status === "running") && (
-              <ActivityGroup turn={turn} viewer={viewer} />
+              <ActivityGroup
+                turn={turn}
+                viewer={viewer}
+                wordsWait={wordsWait}
+              />
             )}
             <Notices
               notices={turn.notices.filter(({ late }) => !late)}

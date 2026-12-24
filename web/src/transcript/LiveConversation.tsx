@@ -246,9 +246,10 @@ export function LiveConversation({
     transcript.watcherEvents > 0,
   );
   // WEB-U-422: the Desktop tool's step words load as a Desktop task's page opens (its environment says so, whoever
-  // views it), or at the first computer step; a Desktop task's steps wait for them, so none shows a stand-in label.
+  // views it), or at the first computer step; until then a Desktop task's desktop steps have a line without words, so
+  // none shows a stand-in label. Only they wait: the answer is a step's text too (WEB-U-754).
   const desktopTask = environment?.capabilities.includes("desktop") ?? false;
-  // Waiting holds a Desktop task's steps back; ready or failed shows them (failed with the general label, WEB-U-422).
+  // Ready or failed gives those lines their words (failed the general label, WEB-U-422).
   const words = useSyncExternalStore(
     onDesktopWords,
     desktopWordsState,
@@ -258,16 +259,9 @@ export function LiveConversation({
   useEffect(() => {
     if (wordsWanted) void loadDesktopWords();
   }, [wordsWanted]);
-  const shown = useMemo(
-    () =>
-      desktopTask && words === "waiting"
-        ? {
-            ...placed,
-            items: placed.items.filter((item) => item.kind !== "step"),
-          }
-        : { ...placed },
-    [placed, desktopTask, words],
-  );
+  const wordsWait = desktopTask && words === "waiting";
+  // A new object when the words change: the transcript is memoised, and its labels are read as it renders.
+  const shown = useMemo(() => ({ ...placed, words }), [placed, words]);
   // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6), from a lazily loaded layer:
   // no other task loads its code or its words (WEB-U-749).
   const [screenOutputs, setScreenOutputs] = useState(UNREAD_SCREEN);
@@ -628,6 +622,7 @@ export function LiveConversation({
               <DesktopSwitchContext.Provider value={desktopSwitch}>
                 <TranscriptView
                   transcript={shown}
+                  wordsWait={wordsWait}
                   conversationId={conversation.id}
                   viewer={me}
                   changedFiles={changedFiles}

@@ -10,6 +10,8 @@ import type { Transcript } from "./types";
 /** What the transcript view renders: a transcript and what its turns may open or send. */
 export type TranscriptViewProps = {
   transcript: Transcript;
+  /** A Desktop task's step words are still on their way: its desktop steps have a line without words (WEB-U-754). */
+  wordsWait?: boolean;
   /** The task, for a sent picture's bytes (WEB-U-464). */
   conversationId?: string;
   templateNames?: Readonly<Record<string, string>>;

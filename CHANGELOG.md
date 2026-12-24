@@ -7,6 +7,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **On a slow connection, a Desktop task shows the agent's answer at once (WEB-U-754, WEB-E2E-247).** Until the words for the
+  desktop's own steps had loaded, the page left out the answer with them, and showed only when it was given. Now the
+  answer and all other steps are there from the start, and each desktop step gets its words when they come.
+
 - **A task whose sandbox lost its network for a while answers again by itself (RT-I-095 to RT-I-097, GW-I-576).** After a cut
   of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
   A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
