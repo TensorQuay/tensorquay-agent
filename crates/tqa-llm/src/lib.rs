@@ -18,6 +18,7 @@ mod request;
 mod retry;
 mod route;
 mod sse;
+mod stored_route;
 mod stream;
 mod time;
 pub mod tool_schemas;

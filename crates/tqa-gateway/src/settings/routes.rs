@@ -285,8 +285,15 @@ pub(crate) async fn registry(connection: &mut PgConnection) -> Result<Registry, 
         .await?;
     let configs = documents
         .into_iter()
-        .map(record)
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|document| {
+            let (config, unknown) = stored(document)?;
+            for field in &unknown {
+                tracing::warn!(route = %config.name, %field,
+                    "a model's stored setting is unknown to this version, which uses the model without it: a later version wrote it");
+            }
+            Ok(config)
+        })
+        .collect::<Result<Vec<_>, GatewayError>>()?;
     let (configs, flagged) = usable(configs);
     for route in &flagged {
         tracing::warn!(route = %route, "a model route is unusable until its key is entered again (key_ref_invalid)");
@@ -310,10 +317,15 @@ pub(crate) async fn registry(connection: &mut PgConnection) -> Result<Registry, 
 }
 
 /// A stored route's record, as everything reads it: each reasoning level once, also in one stored by an earlier release
-/// (GW-I-599).
+/// (GW-I-599), and without the settings only a later release knows (GW-I-604).
 fn record(document: serde_json::Value) -> Result<RouteConfig, GatewayError> {
-    serde_json::from_value::<RouteConfig>(document)
-        .map(RouteConfig::with_each_level_once)
+    stored(document).map(|(config, _)| config)
+}
+
+/// [`record`], and the names of the settings it was read without.
+fn stored(document: serde_json::Value) -> Result<(RouteConfig, Vec<String>), GatewayError> {
+    RouteConfig::from_stored(document)
+        .map(|(config, unknown)| (config.with_each_level_once(), unknown))
         .map_err(|_| invalid_record())
 }
 
