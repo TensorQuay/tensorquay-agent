@@ -76,6 +76,10 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 - **A message caught by a lost sandbox reaches the next one at once (GW-I-574).** It used to wait up to a minute after the new
   sandbox had started.
 
+- **A message that waits for a new sandbox starts one, not two (GW-I-593, GW-U-311).** In a rare moment on a busy server, a
+  sandbox that had just made room for another task was asked to go a second time. The task's next sandbox was then ended
+  as soon as it was made, and your message waited for one more start, and then went out.
+
 - **A deleted task gives its place back (GW-I-577).** If the task's sandbox had lost its connection, it ran on after you deleted
   the task, and kept others waiting for a place until its longest running time was over.
 
