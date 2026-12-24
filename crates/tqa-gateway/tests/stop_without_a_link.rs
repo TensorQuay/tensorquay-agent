@@ -556,3 +556,88 @@ async fn gw_i_592_a_run_that_ended_by_itself_before_the_loss_gets_no_second_end(
     })
     .await
 }
+
+/// A write of the Stop's way fails once, as on a full disk (SQLSTATE 53100): `on` names the table and when. A sequence
+/// counts the tries, as it isn't rolled back with them.
+async fn full_once(f: &Fixture, on: &'static str) -> TestResult {
+    sqlx::raw_sql(
+        "CREATE SEQUENCE gw_i_592_tries;
+         CREATE FUNCTION gw_i_592_full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+             IF nextval('gw_i_592_tries') = 1 THEN
+                 RAISE EXCEPTION 'could not extend file gw-i-592-made-up' USING ERRCODE = 'disk_full';
+             END IF;
+             RETURN NEW; END $$;",
+    )
+    .execute(&f.pool)
+    .await?;
+    sqlx::raw_sql(on).execute(&f.pool).await?;
+    Ok(())
+}
+
+/// How often the write was tried.
+async fn tries(f: &Fixture) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM gw_i_592_tries",
+    )
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+// TEST: GW-I-592
+/// The disk is full as the Stop is taken up again for the new link: it goes out all the same.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_592_a_stop_whose_repeat_fails_on_a_full_disk_still_stops_the_run(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &config(), async |f| {
+        let (_, id, _silent, _) = unheard(f).await?;
+        full_once(
+            f,
+            "CREATE TRIGGER gw_i_592_full BEFORE UPDATE ON idempotency FOR EACH ROW
+                 WHEN (OLD.execution_status IN ('sending', 'delivered') AND NEW.execution_status = 'queued'
+                       AND OLD.route LIKE '%/cancel')
+                 EXECUTE FUNCTION gw_i_592_full();",
+        )
+        .await?;
+        let mut runtime = f.runtime_for(&id).await?;
+        assert!(
+            told(&mut runtime, SHORT_IO * 9).await?,
+            "the Stop is lost with its one failed write ({} tries): the run goes on",
+            tries(f).await?
+        );
+        assert_eq!(tries(f).await?, 2, "one that failed, one that went");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-592
+/// The disk is full as a lost sandbox's stopped run gets its end: no sandbox starts before the end is written.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_592_a_stopped_runs_end_that_fails_on_a_full_disk_is_written_before_the_next_sandbox(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &config(), async |f| {
+        let (_, id, silent, _) = unheard(f).await?;
+        full_once(
+            f,
+            "CREATE TRIGGER gw_i_592_full BEFORE INSERT ON events FOR EACH ROW
+                 WHEN (NEW.lifecycle = 'run.cancelled') EXECUTE FUNCTION gw_i_592_full();",
+        )
+        .await?;
+        let _silent = lost_with_its_stop(f, &id, silent).await?;
+        assert!(tries(f).await? >= 2, "the first write of the end failed");
+        let ends = history(f, &id).await?;
+        assert_eq!(
+            ends.iter()
+                .filter(|event| *event == "run.cancelled")
+                .count(),
+            1,
+            "{ends:?}"
+        );
+        Ok(())
+    })
+    .await
+}
