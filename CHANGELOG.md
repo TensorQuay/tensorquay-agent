@@ -55,6 +55,9 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   For a moment after a task's page opened, longer on a slow line, the message box said so while somebody held the
   Desktop. It now says when the message goes only once it knows.
 
+- **The clock before "Waiting to send" keeps its size and its place (WEB-E2E-245).** On a phone it shrank to about half its
+  size, and when the line beside it took two lines it hung below the words.
+
 - **An agent team says the right thing about its helpers (GW-I-590, GW-I-591, WEB-U-735).** A helper that joined in a later round
   was told that its earlier work stands. One that had never started was said to have stopped before it reported. And when
   a helper failed, its page often said only "failed." Now each is said as it was, with the reason.

@@ -219,8 +219,9 @@ for (const [width, height] of [
     expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
   });
 
-  // WEB-E2E-245 (F153): the clock hung half a line under the title while the sentence wasn't known or took two lines,
-  // and shrank to 9 px on a phone. It is measured in each state: not known, on two lines, and on one (in Chinese).
+  // WEB-E2E-245 (found on 24 Dec 2026): the clock hung half a line under the title while the sentence wasn't known or
+  // took two lines, and shrank to 9 px on a phone. It is measured in each state: not known, on two lines, and on one (in
+  // Chinese).
   test(`WEB-E2E-245 the clock stands beside Waiting to send and keeps its size (${width})`, async ({
     page,
   }) => {
