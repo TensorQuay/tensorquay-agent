@@ -212,7 +212,8 @@ fn decision_engine(
 }
 
 /// The route's admin-declared fallbacks (074), in order, each as the runtime sees any route: its relay path and
-/// the same request limit. The registry has already refused unknown names, cycles and more than three.
+/// the same request limit. The registry has already refused unknown names, cycles and more than three. One whose settings
+/// the runtime would refuse is left out, said in the log: it must not stop a task whose own model works (GW-I-601).
 ///
 /// # Errors
 /// Fails when a fallback is no longer registered or uses an unsupported protocol.
@@ -225,6 +226,16 @@ pub(crate) fn fallback_snapshots(
     route
         .fallbacks
         .iter()
+        .filter(|fallback| {
+            let broken = registry
+                .get(fallback)
+                .and_then(|route| task_rules(route).err());
+            if let Some(error) = &broken {
+                tracing::warn!(route = %name, %fallback, field = %error.path, rule = %error.detail,
+                    "a task runs without this fallback model until its settings are changed");
+            }
+            broken.is_none()
+        })
         .map(|fallback| route_snapshot(state, registry, fallback))
         .collect()
 }

@@ -37,6 +37,7 @@ const refusals = [
   "attachment_missing",
   "template_unavailable",
   "profile_unusable",
+  "model_settings_invalid",
   "network",
   "timeout",
 ];

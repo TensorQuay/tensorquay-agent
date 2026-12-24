@@ -220,7 +220,7 @@ test("WEB-E2E-018 an accepted action failure ends Sending and retries with a new
     page
       .getByRole("article", { name: "Your message" })
       .getByText(
-        "Not sent. The agent stopped while starting. Send a message to try again; if it happens again, ask an administrator to rebuild the environment.",
+        "Not sent. The agent stopped while starting. Send a message to try again; if it happens again, ask an administrator to look for the reason in the server's log.",
       ),
   ).toBeVisible();
   await humanChrome(page);

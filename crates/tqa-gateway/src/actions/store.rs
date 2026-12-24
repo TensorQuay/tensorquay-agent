@@ -112,6 +112,13 @@ async fn stored(
             {
                 return Err(GatewayError::Conflict("decision_engine_unavailable"));
             }
+            // A model whose settings the runtime would refuse: said here, before a sandbox is made that could only end
+            // while it starts (GW-I-600).
+            if let Some(task) = sqlx::query!("SELECT owner_id,model_route FROM conversations WHERE id=$1 AND state='active'", conversation)
+                .fetch_optional(&mut *transaction).await?
+            {
+                crate::settings::route_reasons::task_can_start(&state.settings.current().registry, &task.model_route)?;
+            }
         }
         // A new sandbox's slot comes with its admission and is held until its worker is scheduled (PERF-020).
         let (admission, _slot) = state.manager.admit(&mut transaction,conversation).await?;

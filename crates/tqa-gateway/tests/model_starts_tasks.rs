@@ -6,12 +6,17 @@
 mod support;
 
 use reqwest::Method;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{Fixture, TestResult, call};
 use tqa_testkit::{FakeModelServer, Script, Scripted};
+use tqa_types::{Event, ServerFrame};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Long enough for the gateway to have delivered a turn it was going to deliver.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(1);
 
 const LEVELS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "max"];
 const ONCE: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -231,6 +236,185 @@ async fn gw_i_599_check_route_fails_where_a_task_would(pool: PgPool) -> TestResu
                 assert!(detail.starts_with("reasoning: "), "{detail}");
             }
         }
+        Ok(())
+    })
+    .await
+}
+
+/// `many` as a release before this one could store it, with one level too many; `leans`, which falls back
+/// to it alone; `mixed`, which falls back to it and to `fine`.
+fn one_that_cannot_start() -> std::result::Result<tqa_llm::Registry, tqa_llm::RegistryError> {
+    let route = |name: &str, more: &str| {
+        format!(
+            "[[routes]]\nname='{name}'\nprotocol='openai_chat'\nbase_url='https://models.example/v1'\nmodel='m'\n\
+             auth={{kind='none'}}\n{more}\n"
+        )
+    };
+    let many = format!(
+        "reasoning={{field='reasoning_effort',allowed=['{}'],default='00'}}",
+        levels(17, 2).join("','")
+    );
+    tqa_llm::Registry::from_toml(&format!(
+        "{}{}{}{}",
+        route("many.v1", &many),
+        route("mixed", "fallbacks=['many.v1','fine']"),
+        route("leans", "fallbacks=['many.v1']"),
+        route("fine", "")
+    ))
+}
+
+// TEST: GW-I-600
+/// A message to a task whose model no task can start on is refused as it is sent, with the cause: which model and which
+/// of its settings. No sandbox is made for it, and nothing is kept as waiting or as failed.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_600_a_message_is_refused_with_the_model_and_the_setting(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (_, cookie) = f.admin().await?;
+        for (route, sent) in [("many.v1", 409), ("fine", 202)] {
+            let body = json!({"title": "Try it", "model_route": route});
+            let (status, made) = call(
+                f,
+                Method::POST,
+                "/api/v1/conversations",
+                &cookie,
+                (Some(body), Some(route)),
+            )
+            .await?;
+            assert_eq!(status, 201, "{made}");
+            let id = made["id"].as_str().ok_or("id")?;
+            let path = format!("/api/v1/conversations/{id}/messages");
+            let key = format!("say-{route}");
+            let hello = json!({"text": "Hello"});
+            let (status, answer) =
+                call(f, Method::POST, &path, &cookie, (Some(hello), Some(&key))).await?;
+            assert_eq!(status, sent, "{route}: {answer}");
+            let (sandboxes, messages): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1::uuid), \
+                 (SELECT count(*) FROM idempotency WHERE conversation_id=$1::uuid)",
+            )
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await?;
+            if sent == 202 {
+                assert_eq!((sandboxes, messages), (1, 1), "{route}");
+                continue;
+            }
+            let error = &answer["error"];
+            assert_eq!(error["code"], "model_settings_invalid", "{answer}");
+            assert_eq!(error["retryable"], false);
+            assert_eq!(
+                error["details"],
+                json!([{"field": "many.v1.reasoning", "reason": "reasoning_invalid"}])
+            );
+            assert_eq!((sandboxes, messages), (0, 0), "{route}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-601
+/// A model that a task only falls back to can't stop it: the runtime gets the ones it can use, in their order, or none, and
+/// the task runs on its own model.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_601_a_fallback_no_task_can_start_on_is_left_out(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (_, cookie) = f.admin().await?;
+        for (route, left) in [("leans", vec![]), ("mixed", vec!["fine"])] {
+            let config = session(f, &cookie, route).await?;
+            assert_eq!(config["route"]["name"], route);
+            let given: Vec<&str> = config["fallback_routes"]
+                .as_array()
+                .map(|routes| routes.iter().filter_map(|r| r["name"].as_str()).collect())
+                .unwrap_or_default();
+            assert_eq!(given, left, "{route}: {config}");
+        }
+        // And its message is taken as any other.
+        let (status, made) = call(
+            f,
+            Method::POST,
+            "/api/v1/conversations",
+            &cookie,
+            (
+                Some(json!({"title": "Try it", "model_route": "leans"})),
+                Some("make"),
+            ),
+        )
+        .await?;
+        assert_eq!(status, 201, "{made}");
+        let path = format!(
+            "/api/v1/conversations/{}/messages",
+            made["id"].as_str().ok_or("id")?
+        );
+        let hello = json!({"text": "Hello"});
+        let (status, answer) =
+            call(f, Method::POST, &path, &cookie, (Some(hello), Some("say"))).await?;
+        assert_eq!(status, 202, "{answer}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-602
+/// What no person sends comes through the same door. A watcher's line to a task on such a model starts no turn and stays in
+/// the task's history; another task's message is refused to the agent that sends it, with the cause.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_602_a_watcher_and_another_task_meet_the_same_refusal(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let watched = f.gateway.create_for_user(owner.id, "Watched", "fine").await?;
+        let sender = f.gateway.create_for_user(owner.id, "Sender", "fine").await?;
+        let mut runtime = f.runtime(&watched).await?;
+        let mut asking = f.runtime(&sender).await?;
+        let path = format!("/api/v1/conversations/{}", watched.id);
+        let body = json!({"model_route": "many.v1"});
+        let (status, answer) =
+            call(f, Method::PATCH, &path, &cookie, (Some(body), Some("change"))).await?;
+        assert_eq!(status, 200, "{answer}");
+
+        runtime
+            .send_live(&ServerFrame::Event {
+                seq: 1.into(),
+                run_id: None,
+                step: None,
+                ts: "2026-01-01T00:00:00Z".into(),
+                event: Event::WatcherWoke {
+                    watcher: "w1".into(),
+                    lines: vec!["Alice: are you there?".into()],
+                    left_out: 0,
+                    exit: None,
+                },
+            })
+            .await?;
+        f.until_sequence(&watched.id, 1).await?;
+        assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
+
+        let token = f.backend.token(&sender.id).ok_or("no token")?;
+        let response = f
+            .client
+            .request(Method::POST, f.url(&format!("/runtime/tasks/{}/messages", watched.id)))
+            .bearer_auth(token.expose_secret())
+            .header("Idempotency-Key", "call-1")
+            .json(&json!({"text": "Is it ready?", "attachments": []}))
+            .send()
+            .await?;
+        assert_eq!(response.status().as_u16(), 409);
+        let answer: Value = response.json().await?;
+        assert_eq!(answer["error"]["code"], "model_settings_invalid", "{answer}");
+        assert!(asking.try_action(QUIET).await?.is_none(), "it has the answer already");
+
+        let (kept, turns): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM events WHERE conversation_id=$1::uuid \
+             AND frame->'event'->>'type'='watcher.woke'), \
+             (SELECT count(*) FROM idempotency WHERE conversation_id=$1::uuid AND queued_frame IS NOT NULL)",
+        )
+        .bind(watched.id.as_str())
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!((kept, turns), (1, 0));
         Ok(())
     })
     .await

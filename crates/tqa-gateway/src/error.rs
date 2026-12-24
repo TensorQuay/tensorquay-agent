@@ -69,6 +69,17 @@ pub enum GatewayError {
         /// The profile field.
         field: &'static str,
     },
+    /// No task can start on its model: `route` names it and `field` its setting (GW-I-600).
+    /// Reported as `details`, the field after the model's name.
+    #[error("no task can start on the model {route}: its {field} isn't valid")]
+    ModelUnusable {
+        /// The model's name.
+        route: String,
+        /// Its setting.
+        field: &'static str,
+        /// The rule that setting breaks.
+        reason: InvalidReason,
+    },
     /// A request sets or widens a field its conversation's profile sets (ADR-0012 decision 4); reported as `details`.
     #[error("set by profile: {field}")]
     SetByProfile {
@@ -377,6 +388,7 @@ impl GatewayError {
             | Self::ParameterRefused { .. } => "invalid_request",
             Self::UnknownReference { .. } => "unknown_reference",
             Self::ProfileUnusable { .. } => "profile_unusable",
+            Self::ModelUnusable { .. } => "model_settings_invalid",
             Self::SetByProfile { .. } => "set_by_profile",
             Self::BodyTooLarge => "body_too_large",
             Self::Unauthorized => "unauthorized",
@@ -498,7 +510,8 @@ impl GatewayError {
             | Self::TemplateUnavailable
             | Self::TemplateInUse(_)
             | Self::EngineInUse(_)
-            | Self::ProfileUnusable { .. } => StatusCode::CONFLICT,
+            | Self::ProfileUnusable { .. }
+            | Self::ModelUnusable { .. } => StatusCode::CONFLICT,
             Self::IdempotencyKeyReused
             | Self::UnknownTemplate
             | Self::UnknownReference { .. }
@@ -553,6 +566,7 @@ impl GatewayError {
             | Self::ParameterRefused { .. }
             | Self::UnknownReference { .. }
             | Self::ProfileUnusable { .. }
+            | Self::ModelUnusable { .. }
             | Self::SetByProfile { .. }
             | Self::BodyTooLarge
             | Self::Forbidden(_)
@@ -663,6 +677,15 @@ impl IntoResponse for GatewayError {
         if let Self::ProfileUnusable { field } = &self {
             let reason = InvalidReason::UnknownReference.as_str();
             error["details"] = serde_json::json!([{"field": field, "reason": reason}]);
+        }
+        if let Self::ModelUnusable {
+            route,
+            field,
+            reason,
+        } = &self
+        {
+            let field = format!("{route}.{field}");
+            error["details"] = serde_json::json!([{"field": field, "reason": reason.as_str()}]);
         }
         if let Self::MemberLimit { limit, by } = &self {
             error["details"] = serde_json::json!({"limit": limit, "by": by});
