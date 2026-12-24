@@ -167,7 +167,10 @@ describe("WEB-U-770 a sound file and the task's model", () => {
   });
 
   it("says nothing for files that aren't sound, and asks nothing for them", async () => {
-    const gateway = await show([model("a")], ["report.pdf", "ogg", "mp3.txt"]);
+    const gateway = await show(
+      [model("a")],
+      ["report.pdf", "ogg", "notes.mp3.txt"],
+    );
     await settle();
     expect(line()).toBeNull();
     expect(gateway.fetch).not.toHaveBeenCalled();
