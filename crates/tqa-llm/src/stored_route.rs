@@ -91,7 +91,7 @@ mod tests {
     fn gw_i_604_a_records_unknown_settings_are_left_out_and_named() -> Result<(), serde_json::Error>
     {
         let (known, unknown) = RouteConfig::from_stored(stored())?;
-        assert_eq!(unknown, [String::new(); 0]);
+        assert!(unknown.is_empty(), "{unknown:?}");
         assert_eq!(known, serde_json::from_value(stored())?);
         assert!(known.hearing, "a known setting is never left out");
 

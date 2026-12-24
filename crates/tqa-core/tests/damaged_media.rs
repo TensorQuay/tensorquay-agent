@@ -290,7 +290,16 @@ async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
         Arc::new(clock.clone()),
         Arc::new(tqa_testkit::FakeSleeper::new(clock)),
     )?;
-    let request = CompletionRequest::default();
+    let request = CompletionRequest {
+        messages: vec![tqa_llm::Message {
+            role: tqa_llm::Role::User,
+            content: vec![ContentPart::Text("look".into())],
+            tool_calls: vec![],
+            tool_call_id: None,
+            name: None,
+        }],
+        ..CompletionRequest::default()
+    };
     let mut stream = provider.complete(request, CancellationToken::new()).await?;
     match futures::StreamExt::next(&mut stream).await {
         Some(Err(LlmError::Model { code, message })) => Ok(Failure::InStream { code, message }),
