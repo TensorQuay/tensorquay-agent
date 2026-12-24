@@ -77,7 +77,13 @@ function open(...names: string[]) {
   const { rerender } = render(page(names));
   return (...shown: string[]) => rerender(page(shown));
 }
-const passes = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+/** The clock is a test's own, but what asks again is loaded in real time: it is waited for before the clock goes on. */
+const passes = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const shows = (name: string) => screen.getByTestId(name).textContent;
 const asked = (name: string) =>
   sent.filter((path) => path === `/list/${name}`).length;

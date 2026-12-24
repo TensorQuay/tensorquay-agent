@@ -76,9 +76,19 @@ export function useScreen(
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ended = false;
     let answered = false;
-    const opened = new ScreenChannel(socket, (holder, grant) =>
-      dispatch({ type: "control", holder, ...grant }),
-    );
+    // One channel for each connection of the desktop's screen: a screen that comes back begins on a new one (WEB-U-725).
+    const attach = (follows: boolean): ScreenChannel =>
+      new ScreenChannel(
+        socket,
+        (holder, grant) => dispatch({ type: "control", holder, ...grant }),
+        () => {
+          const next = attach(true);
+          setChannel(next);
+          next.begin();
+        },
+        follows,
+      );
+    const opened = attach(false);
     socket.addEventListener("open", () => {
       answered = true;
       setChannel(opened);

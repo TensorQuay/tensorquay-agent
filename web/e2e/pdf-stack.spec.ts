@@ -13,6 +13,7 @@ import { bootstrap, signIn } from "./ux/flow";
 // (deploy/tests/fixtures/pdf.json) reads the files this spec attaches: a three-page report on the stack's `local` route
 // and again on its `vision` route, where the runtime draws the pages the agent read and sends them with the result;
 // then a locked, a damaged and an over-nested file, each read as a result that says why, never a failed step.
+// WEB-E2E-225: a PDF with a long run of bytes the reader skips is answered, and its task goes on to the next message.
 // demo_pdf.py checks the uploads on disk afterwards, byte for byte, and that the agent wrote nothing.
 test.skip(
   process.env.TQA_STACK_SUITE !== "pdf",
@@ -82,6 +83,11 @@ const BROKEN = Buffer.from("%PDF-1.7\n");
 /** Nested past the reader's bound of 256 levels (PDF-U-001), refused before the engine parses it. */
 const NESTED = pdf(["Deep words"], {
   catalog: `/Deep ${"[".repeat(300)}${"]".repeat(300)} `,
+});
+
+/** A page whose catalogue holds 200,000 control bytes where the reader looks first: a long run it skips (PDF-U-003). */
+const LONG_RUN = pdf(["Long run words"], {
+  catalog: `/Extra ${"\x1b".repeat(200_000)} 42 `,
 });
 
 const sha256 = (bytes: Buffer) =>
@@ -273,5 +279,38 @@ test("WEB-E2E-126 a locked, a damaged and an over-nested PDF say so in words", a
   );
   await expect(page.getByText("Didn't succeed")).toHaveCount(0);
   await capture(page, "unreadable");
+  await record();
+});
+
+test("WEB-E2E-225 a PDF with a long run of bytes the reader skips is answered, and the task goes on", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("The driver must supply the stack origin");
+  test.setTimeout(budget(1, 300_000));
+  await signIn(page);
+  const created = await task(page, baseURL, "A long run", "local");
+  recorded.push({
+    workspaceId: created.workspace_id,
+    uploads: { "long-run.pdf": sha256(LONG_RUN) },
+  });
+  await page.goto(`/c/${created.id}`);
+  await send(
+    page,
+    { "long-run.pdf": LONG_RUN },
+    "Read the attached file with a long run",
+  );
+  await step("the read answers: the page, or the file named as damaged");
+  await expect(await readCard(page, "uploads/long-run.pdf")).toContainText(
+    /^\[PDF, (1 pages\][\s\S]*Long run words|\d+ bytes: damaged)/,
+  );
+  await step("the task goes on: the next message is answered");
+  await page.getByLabel("Message", { exact: true }).fill("Are you still there");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Still here; the file was read.")).toBeVisible({
+    timeout: afterStart(60_000),
+  });
+  await expect(page.getByText("Didn't succeed")).toHaveCount(0);
+  await capture(page, "long-run");
   await record();
 });

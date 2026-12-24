@@ -297,8 +297,10 @@ list](evals/README.md)); the build names those pages use are explained in
 | 11 Computer use | yes, in 17.0 | reached (27 Nov 2026) on 18.2.1's evidence: the same soak with Desktop tasks in its mix, the Desktop suites, and the product owner's real use ([gate-11.md](evals/gate-11.md)) |
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
-## 4b. What comes next (20 Dec 2026)
-**Done since 4 Dec 2026:** 18.5.1 (20 Dec), a fix release: a Desktop someone takes over stays theirs until they hand it
+## 4b. What comes next (25 Dec 2026)
+**Done since 4 Dec 2026:** 18.6.0 (25 Dec): a thinking level for each task, passwords people change and
+reset themselves, times on a task's page, and one block for waiting messages. 18.5.2 (21 Dec), a fix release: a model
+route's page keeps every setting. 18.5.1 (20 Dec), a fix release: a Desktop someone takes over stays theirs until they hand it
 back, taking access away stops that person's agents at once, the gateway always starts again however many tasks want to
 go on, and what a person asks for goes on when they leave the page. 18.5.0 (17 Dec): a task can wait for something and
 wake itself (watchers), and a person's tasks can message each other, with files (ADR-0042). 18.4.2 (13 Dec): a Desktop

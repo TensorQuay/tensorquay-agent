@@ -350,7 +350,19 @@ thing.
   the wait, is told at once who holds the screen and that it is reconnecting (the holder's control frame with
   `"reconnecting": true`; a page that doesn't know the field reads who holds the screen and ignores it), then the usual
   frame once a bridge pairs, so it never shows nothing for up to 60 s. When the runtime's next bridge for the
-  same sandbox comes, the holder's picture resumes on it with control kept, and no notice is written. If none comes
+  same sandbox comes, the holder's picture resumes on it with control kept, and no notice is written.
+  The page's screen client begins anew on that bridge, on the same socket (amended 23 Dec 2026): the gateway sends
+  `{"type":"screen_back"}`, the page replaces its client, keeping the last picture in view, and answers
+  `{"type":"screen_ready"}`, and only then does the new bridge's first byte reach the page. The screen's protocol keeps
+  state for a whole connection (its compressed pictures go on from the ones before, and a bridge may drop in the middle
+  of one), so a client that went on couldn't read the new server: on the real stack it dropped the socket, and the Take
+  over ended (WEB-E2E-204). A bridge counts as come once the server behind it has spoken: while the desktop's VNC
+  server is away the runtime's bridges open and close without a word, and they neither reach the page nor begin the wait
+  again; one that says nothing for 10 s is let go and the next one asked for. A screen that came back and drops again
+  within 10 s is still in the same wait, so a server that ends each time doesn't hold the task for good. The page has the
+  rest of the wait to answer, and at least 10 s; one that doesn't, as a page of an earlier release left open over an
+  upgrade, ends as `bridge_lost`. The keyboard goes back to the desktop only where it was there before, never to a
+  person who had left the desktop or is writing a message. If none comes
   within 60 s, the Take over ends with `ended: "bridge_lost"` and the page is closed with `4409 screen_unavailable`,
   which it retries as today. Why 60 s: the runtime redials a failed bridge after 1 s, doubling to a 30 s cap with
   jitter below one, so its first five redials come within about 31 s; the desktop's VNC server may take 5 s more to

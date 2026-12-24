@@ -7,6 +7,10 @@
  * 2026),
  * which go to `onControl`, and the page's own
  * (`take_over`, `hand_back`) go out the same way. The screen client never sees a text frame.
+ *
+ * `{"type": "screen_back"}` says that the desktop's screen came back on a connection of its own (WEB-U-725): this channel
+ * is over, and `onBack` attaches the next one to the same socket for a screen client that begins anew. A client that went
+ * on couldn't read it: its decoders keep state for a whole connection, and the old one may have ended inside a picture.
  */
 export type Holder = "none" | "you" | "other";
 
@@ -21,12 +25,20 @@ export class ScreenChannel {
       holder: Holder,
       grant: { ready: boolean; resetOk: boolean; screenAway: boolean },
     ) => void,
+    private readonly onBack: () => void = () => undefined,
+    /** Follows another channel on the same socket: the screen that came back, whose last picture is still shown. */
+    readonly follows = false,
   ) {
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", (event) => this.onopen?.(event));
-    socket.addEventListener("close", (event) => this.onclose?.(event));
-    socket.addEventListener("error", (event) => this.onerror?.(event));
+    socket.addEventListener("close", (event) => {
+      if (!this.replaced) this.onclose?.(event);
+    });
+    socket.addEventListener("error", (event) => {
+      if (!this.replaced) this.onerror?.(event);
+    });
     socket.addEventListener("message", (event: MessageEvent) => {
+      if (this.replaced) return;
       if (typeof event.data === "string") this.control(event.data);
       // While held frames wait for their hand-over, a new one queues behind them, so the order stays the server's.
       else if (this.receiver && this.held.length === 0) this.receiver(event);
@@ -58,6 +70,14 @@ export class ScreenChannel {
     });
   }
 
+  /** The next channel has the socket: nothing reaches this one's screen client any more, and nothing leaves it. */
+  replaced = false;
+
+  /** Tells the gateway that a new screen client begins on this channel: the next binary frame is the new screen's. */
+  begin() {
+    this.socket.send(JSON.stringify({ type: "screen_ready" }));
+  }
+
   /** A control frame the page knows; anything else is ignored (the gateway owns the contract). */
   private control(text: string) {
     let value: unknown;
@@ -66,11 +86,14 @@ export class ScreenChannel {
     } catch {
       return;
     }
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      Reflect.get(value, "type") === "control"
-    ) {
+    if (typeof value !== "object" || value === null) return;
+    if (Reflect.get(value, "type") === "screen_back") {
+      this.replaced = true;
+      this.held = [];
+      this.onBack();
+      return;
+    }
+    if (Reflect.get(value, "type") === "control") {
       const holder: unknown = Reflect.get(value, "holder");
       if (holder === "none" || holder === "you" || holder === "other")
         this.onControl(holder, {
@@ -101,9 +124,14 @@ export class ScreenChannel {
     return this.socket.readyState;
   }
   send(data: ArrayBufferLike | ArrayBufferView | Blob | string) {
-    this.socket.send(data);
+    if (!this.replaced) this.socket.send(data);
   }
   close(code?: number, reason?: string) {
-    this.socket.close(code, reason);
+    if (!this.replaced) {
+      this.socket.close(code, reason);
+      return;
+    }
+    // The socket stays the next channel's; this one's client hears its close, so it ends at once.
+    queueMicrotask(() => this.onclose?.(new CloseEvent("close")));
   }
 }

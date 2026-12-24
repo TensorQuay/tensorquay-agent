@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.5.1 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -291,7 +291,7 @@ docker run --rm --network none --user 0:0 \
   --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" \
   tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 \
   chown -R 1000:1000 /install/storage /install/install.key /install/secrets.toml
-case "$TQA_GATEWAY_IMAGE" in sha256:*|*:local) ;; *) docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml pull gateway web ;; esac
+case "$(sed -n 's/^TQA_GATEWAY_IMAGE=//p' "$TQA_INSTALL_DIR/compose.env" | tr -d "\"'")" in sha256:*|*:local) ;; *) docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml pull gateway web ;; esac
 docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml up -d --no-build --wait
 curl -fsS "http://localhost:${TQA_HTTP_PORT:-8080}/readyz" && echo ready
 ```
@@ -380,10 +380,17 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    The backup holds the database, not the workspaces' files. Make it while no workspace is being copied (by a person, or
    for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
    files are removed, even if it finished later. To be sure, once no copy is going, stop the gateway and the web app for
-   the backup with the first command under **To go back**.
-2. **Check out the release and get its images:** `git fetch --tags && git checkout v<version>`, then
-   `deploy/pull-images.sh` (or `deploy/build-images.sh`) with the options the installation was made with
-   (`--workstation`, `--desktop`, `--fake-model`), which prints the three `export` lines. An installation that
+   the backup with the first line of the first command under **To go back**.
+2. **Check out the release and get its images.** First the checkout:
+
+   ```sh
+   git fetch --tags && git checkout v<version> && git describe --tags
+   ```
+
+   Go on only when the last line names the new release. If the fetch failed, the checkout is still the earlier
+   release's, and the steps below would end well and change nothing. Then run `deploy/pull-images.sh <version>` (or
+   `deploy/build-images.sh`) with the options the installation was made with (`--workstation`, `--desktop`,
+   `--fake-model`), which prints the three `export` lines. An installation that
    `deploy/install.sh` made from 18.4.1 on has Workstation without the option (unless it was made with
    `--no-workstation`, or as a second installation without `--workstation`): give `--workstation`. Without them, the
    Workstation, the Desktop and the test model keep the earlier release's images, which lack what the new
@@ -408,14 +415,25 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    ```
 
 **To go back,** to the release you upgraded from, in a new terminal with only `TQA_INSTALL_DIR` set (the first
-line of step 0 shows it). Restore the database before the earlier release starts: on the newer release's database its
-gateway stops at once, and its log says "a database migration failed" with "a newer release made it":
+line of step 0 shows what is set). It has to be a new one: the `export` lines of the upgrade win over the `compose.env`
+you put back, and step 5 would start the newer release again. Restore the database before the earlier release starts:
+on the newer release's database its gateway stops at once, and its log says "a database migration failed" with "a newer
+release made it":
 
-1. Stop the new gateway and web app, so nothing writes to the database while it is restored:
+1. Stop the new gateway and web app, so nothing writes to the database while it is restored, and then this
+   installation's running sandboxes: one that was started before the backup would give the restored server messages
+   written after it. The tasks' files are kept, and each task gets a new sandbox when it goes on:
 
    ```sh
    docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml stop gateway web
+   sandboxes="$(sed -n 's/^TQA_SANDBOX_NETWORK=//p' "$TQA_INSTALL_DIR/compose.env" | tr -d "\"'")"
+   sandboxes="${sandboxes:-tqa-sandboxes}"
+   for label in "$sandboxes" $(docker network ls --filter "label=tqa.instance=$sandboxes" --format '{{.Name}}'); do
+     docker ps -q --filter "label=tqa.instance=$label" | xargs -r docker stop
+   done
    ```
+
+   It finds them by this installation's own label, so another installation's sandboxes on the same computer go on.
 
 2. Put the backup's `compose.env` and `gateway.toml` back (the image lines and the runtime image together). Set `backup`
    to the folder that the backup named; copied over the files that are there, they keep the permissions the gateway
@@ -474,9 +492,12 @@ gateway stops at once, and its log says "a database migration failed" with "a ne
      rm -rf /install/storage/runtime-state-before-restore
    ```
 
-5. From the earlier release's checkout (`git checkout v<earlier version>`), start it with the upgrade's step 4 lines.
-   If the `up` fails, `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs
-   --tail 20 gateway` says why; "a newer release made it" there means the database wasn't restored: go back to step 3.
+5. From the earlier release's checkout (`git checkout v<earlier version>`), get its images again as in the upgrade's
+   step 2, with the same options: the Workstation, the Desktop and the test model are found by a name that still means
+   the newer release's images. The three `export` lines aren't needed here. Start it with the upgrade's step 4 lines.
+   Then step 0's last line shows the images that run: both must be the earlier release's. If the `up` fails,
+   `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway` says
+   why; "a newer release made it" there means the database wasn't restored: go back to step 3.
 
 #### To go back after an incomplete automatic return
 

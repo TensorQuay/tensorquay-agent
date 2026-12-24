@@ -96,6 +96,45 @@ describe("WEB-U-721 a connector the agent can't use", () => {
     },
   );
 
+  // As a new sandbox's runtime journals it: it connects its servers before it takes the message it was started for
+  // (WEB-U-727; 27 of 27 on a real installation).
+  it("says it in the turn of the message that comes next, the first one's or a later one's", async () => {
+    const turn = (text: string, run: string): Event[] => [
+      { type: "message.user", text, attachments: [] },
+      { type: "run.started", run_id: run },
+      { type: "text.delta", text: `Answer to ${text}` },
+      { type: "run.completed", run_id: run },
+    ];
+    const events = [
+      out("crm", "connector_unavailable"),
+      out("ledger", "connector_unavailable"),
+      ...turn("one", runId),
+      out("ledger", "connector_timeout"),
+      ...turn("two", "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a99"),
+    ];
+    render(
+      <TranscriptView
+        transcript={events.reduce(
+          (state, event, index) => apply(state, frame(index + 1, event)),
+          emptyTranscript(),
+        )}
+      />,
+    );
+    await settleLazy();
+    const turns = [...document.querySelectorAll(".conversation-turn")];
+    expect(
+      turns.map((shown) => [
+        shown.textContent.includes("one"),
+        [...shown.querySelectorAll(".transcript-notice")].map(
+          (line) => line.textContent,
+        ),
+      ]),
+    ).toEqual([
+      [true, ["crm could not be reached", "ledger could not be reached"]],
+      [false, ["ledger did not answer in time"]],
+    ]);
+  });
+
   it("says nothing of a server in the sandbox, whose codes are its own, or of one that works", async () => {
     await page(out("local-tools", "handshake_timeout"), {
       type: "mcp.server",

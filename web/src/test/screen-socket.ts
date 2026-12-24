@@ -52,6 +52,7 @@ export const clients: {
   background: string;
   blur: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
   emit: (type: "connect" | "disconnect") => void;
 }[] = [];
 

@@ -51,21 +51,25 @@ pub(crate) fn idle_in_transaction_timeout(io: Duration) -> Duration {
     io.saturating_mul(3)
 }
 
-/// The settings every connection gets: the statement bound, UTC and the gateway's application name.
 fn base_options(
     config: &GatewayConfig,
     secrets: &GatewaySecrets,
 ) -> Result<PgConnectOptions, GatewayError> {
-    let timeout_ms = config.io_timeout().as_millis().to_string();
-    Ok(
-        PgConnectOptions::from_str(secrets.database_url.expose_secret())
-            .map_err(|_| GatewayError::Configuration("database connection options are invalid"))?
-            .application_name(APPLICATION)
-            .options([
-                ("statement_timeout", timeout_ms.as_str()),
-                ("timezone", "UTC"),
-            ]),
-    )
+    let options = PgConnectOptions::from_str(secrets.database_url.expose_secret())
+        .map_err(|_| GatewayError::Configuration("database connection options are invalid"))?;
+    Ok(session_options(options, config.io_timeout()))
+}
+
+/// The settings every connection gets: the statement bound, UTC, the gateway's application name, and no query compiler.
+/// The server compiles a statement whose planned cost is high, and a connection that did so once keeps 21 MB for the rest
+/// of its life; the gateway's statements are short, and compiling took longer than running them (GW-I-586).
+fn session_options(options: PgConnectOptions, io: Duration) -> PgConnectOptions {
+    let timeout_ms = io.as_millis().to_string();
+    options.application_name(APPLICATION).options([
+        ("statement_timeout", timeout_ms.as_str()),
+        ("timezone", "UTC"),
+        ("jit", "off"),
+    ])
 }
 
 /// The pool's connections add the lock and idle-transaction bounds. The migration connection doesn't: a migration

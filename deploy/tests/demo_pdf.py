@@ -1,5 +1,6 @@
 """WEB-E2E-126: read_file on PDFs on the real stack (PRD item 30): the pages' text for every model, and the pages as
-pictures for a model that reads them; a locked, a damaged and an over-nested file saying so in words.
+pictures for a model that reads them; a locked, a damaged and an over-nested file saying so in words; and a file with a
+long run of bytes the reader skips answered, its task going on to the next message (WEB-E2E-225).
 
 The browser spec (web/e2e/pdf-stack.spec.ts) attaches the files it builds and drives fixtures/pdf.json's tasks on the
 stack's two routes: `local`, the base installation's, and `vision`, the same scripted model with `vision=true`, so the
@@ -68,5 +69,5 @@ def verify_result(env):
                          if path.is_file() and not str(path.relative_to(workspace)).startswith(".tqa/"))
         assert written == sorted("uploads/" + name for name in entry["uploads"]), \
             "The workspace holds more than the uploads: {}".format(written)
-    assert checked == 5, "Expected the five attached PDFs, found {}".format(checked)
+    assert checked == 6, "Expected the six attached PDFs, found {}".format(checked)
     print("PDF: {} uploads stored unchanged; the agent read them and wrote nothing".format(checked), flush=True)

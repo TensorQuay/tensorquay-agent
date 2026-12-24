@@ -1,7 +1,9 @@
 """PERF-012: workspace I/O inside a Docker sandbox against the host, on the same filesystem. The sandbox is a container
 of the runtime image with the Docker backend's own options (crates/tqa-sandbox/src/docker/config.rs) and the
 gateway's default sandbox budget; each round runs perf_io_bench.py on both sides, alternating which goes first.
-Target: every sandbox/host ratio of the p50s >= 0.80. Rounds are 64 MiB, each write phase ending in fsync, so the
+Target: every sandbox/host ratio of the p50s >= 0.80. Both sides run on one and the same performance core, read from
+each side before and after the rounds; a run whose sides may use different cores is refused.
+Rounds are 64 MiB, each write phase ending in fsync, so the
 numbers are durable throughput rather than page-cache speed, at about 7 GB written in all instead of 28 GB on an
 NVMe that stalls under long sustained writes; --size-mib 256 is the full size, for when the numbers look off. Run from
 the repository root, with no other stack running on the host:
@@ -102,6 +104,32 @@ def host_command(arguments, cpu=None):
     return arguments if cpu is None else ["taskset", "-c", str(cpu)] + arguments
 
 
+def sandbox_command(name, arguments, cpu=None):
+    """The sandbox side, pinned inside the container as the host side is: a rootless Docker without the cpuset
+    controller drops `--cpuset-cpus` with only a warning, and the container then ran on any core, the slow ones of a
+    hybrid CPU included, against a host side held to a fast one (0.75 to 0.81 of the host in 23 Dec 2026's runs, 1.00 on
+    the same core)."""
+    return ["docker", "exec", "-e", "PYTHONHOME=" + SANDBOX_HOME, name] + host_command(arguments, cpu)
+
+
+ALLOWED_CPUS = ["grep", "Cpus_allowed_list", "/proc/self/status"]
+
+
+def allowed_cpus(name, env, cpu=None):
+    """The cores each side may run on, as the kernel tells each side, started the way its rounds are."""
+    sides = {"host": host_command(ALLOWED_CPUS, cpu), "sandbox": sandbox_command(name, ALLOWED_CPUS, cpu)}
+    return {side: subprocess.run(command, env=env, capture_output=True, text=True, timeout=60,
+                                 check=True).stdout.split()[-1] for side, command in sides.items()}
+
+
+def same_cores(allowed, cpu=None):
+    """Refuses sides that may run on different cores, or not on the one core asked for."""
+    if allowed["host"] != allowed["sandbox"] or (cpu is not None and allowed["host"] != str(cpu)):
+        raise ValueError(
+            "refused, the sides may run on different cores: host {host}, sandbox {sandbox}".format(**allowed))
+    return allowed
+
+
 def same_interpreter(rounds):
     """Refuses rounds whose two sides ran different interpreters, or did not say which."""
     versions = {(sample["host"].get("python"), sample["sandbox"].get("python")) for sample in rounds}
@@ -112,13 +140,13 @@ def same_interpreter(rounds):
 
 
 def summarize(rounds):
-    """p50 of each measure on each side, and the sandbox/host ratio of those p50s."""
+    """p50 of each measure on each side, and the sandbox/host ratio of those p50s, unrounded: 0.7996 isn't 0.8."""
     summary = {}
     for measure in MEASURES:
         host = perf_common.percentile([sample["host"][measure] for sample in rounds], 50)
         sandbox = perf_common.percentile([sample["sandbox"][measure] for sample in rounds], 50)
         summary.update({"host_" + measure: host, "sandbox_" + measure: sandbox,
-                        measure.rsplit("_", 1)[0] + "_ratio": round(sandbox / host, 3)})
+                        measure.rsplit("_", 1)[0] + "_ratio": sandbox / host})
     return summary
 
 
@@ -159,16 +187,19 @@ def main():
                                               capture_output=True, text=True, check=True).stdout.strip()
         compose.command(sandbox_arguments(name, image, workspace, options.pin_cpu), env, capture=True)
         started = True
+        allowed = same_cores(allowed_cpus(name, env, options.pin_cpu), options.pin_cpu)
+        print("PERF-012 both sides on core {host}, as each side says".format(**allowed), flush=True)
         rounds = []
         for index in range(options.warmups + options.rounds):
             seed = ["--seed", str(index)]
             sides = {"host": host_command([HOST_PYTHON, str(BENCH), str(host)] + sizes + seed, options.pin_cpu),
-                     "sandbox": ["docker", "exec", "-e", "PYTHONHOME=" + SANDBOX_HOME, name, SANDBOX_PYTHON,
-                                 "/bench/perf_io_bench.py", "/workspace"] + sizes + seed}
+                     "sandbox": sandbox_command(name, [SANDBOX_PYTHON, "/bench/perf_io_bench.py", "/workspace"]
+                                                + sizes + seed, options.pin_cpu)}
             order = ("host", "sandbox") if index % 2 == 0 else ("sandbox", "host")
             sample = {side: bench(sides[side], env) for side in order}
             if index >= options.warmups:
                 rounds.append(sample)
+        same_cores(allowed_cpus(name, env, options.pin_cpu), options.pin_cpu)
         python = same_interpreter(rounds)
         summary = summarize(rounds)
         result = verdict(summary)
@@ -177,9 +208,9 @@ def main():
             "random_ops": options.random_ops, "order": "alternating, host first on even rounds",
             "sandbox_options": SANDBOX_OPTIONS, "workspace": "bind mount at /workspace",
             "interpreter": "host python {} on both sides, read-only in the sandbox".format(python),
-            "pinned_cpu": options.pin_cpu},
+            "pinned_cpu": options.pin_cpu, "allowed_cpus": allowed},
             rounds, summary, {"every_ratio_at_least": RATIO_MIN}, result)
-        print("PERF-012 {} {} -> {}".format(result, {key: value for key, value in summary.items()
+        print("PERF-012 {} {} -> {}".format(result, {key: round(value, 3) for key, value in summary.items()
                                                       if key.endswith("_ratio")}, path), flush=True)
         if result != "pass":
             failure = AssertionError("PERF-012 ratio below {}: {}".format(RATIO_MIN, summary))

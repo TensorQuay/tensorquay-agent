@@ -81,6 +81,8 @@ class Package:
             return "pkg:deb/debian/{}@{}?arch={}".format(self.name, quote(self.version, safe=""), self.architecture)
         if self.kind == "npm":
             return "pkg:npm/{}@{}".format(quote(self.name, safe="/"), self.version)
+        if self.kind == "cargo" and self.download_location.startswith("git+"):
+            return "pkg:cargo/{}@{}?vcs_url={}".format(self.name, self.version, quote(self.download_location, safe=""))
         if self.kind == "cargo":
             return "pkg:cargo/{}@{}".format(self.name, self.version)
         return "pkg:generic/{}@{}".format(quote(self.name, safe=""), quote(self.version, safe=""))
@@ -213,6 +215,9 @@ def npm_packages(root, directories):
     return [found[key] for key in sorted(found)]
 
 
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
 def _lock_checksums(lock):
     checksums = {}
     for block in re.split(r"\n\s*\n", lock):
@@ -244,10 +249,27 @@ def cargo_packages(metadata, tree, lock):
             raise ValueError("crate {} {} is not in the cargo metadata".format(name, version))
         if not package.get("license"):
             raise ValueError("crate {} {} has no licence expression".format(name, version))
-        own = package.get("source") is None
+        source = package.get("source")
+        if source is None:
+            location, sha256, info = PROJECT_SOURCE, "", ""
+        elif source == CRATES_IO:
+            location = "https://static.crates.io/crates/{0}/{0}-{1}.crate".format(name, version)
+            sha256, info = checksums.get((name, version), ""), ""
+        elif source.startswith("git+"):
+            location, info = _git_source(name, source), "built from a git commit, not a registry release"
+            sha256 = ""
+        else:
+            raise ValueError("crate {} {} comes from {}, neither crates.io nor git".format(name, version, source))
         packages.append(Package(
             name=name, version=version, kind="cargo", license=cargo_license(package["license"]),
-            download_location=PROJECT_SOURCE if own else
-            "https://static.crates.io/crates/{0}/{0}-{1}.crate".format(name, version),
-            sha256="" if own else checksums.get((name, version), "")))
+            download_location=location, sha256=sha256, source_info=info))
     return packages
+
+
+def _git_source(name, source):
+    """A git dependency's source as SPDX's VCS form, `git+<url>@<commit>`, from Cargo's `git+<url>?rev=..#<commit>`."""
+    url, _, commit = source[len("git+"):].partition("#")
+    url = url.partition("?")[0]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("crate {} comes from git without a full commit: {}".format(name, source))
+    return "git+{}@{}".format(url, commit)

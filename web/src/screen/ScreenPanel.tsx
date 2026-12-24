@@ -44,6 +44,24 @@ function releasePointer() {
       ?.dispatchEvent(new MouseEvent("mouseup"));
 }
 
+/**
+ * The picture as last seen, kept behind the screen client that begins anew on the same socket (WEB-U-725): the old client
+ * takes its canvas with it, and the new one draws its first frame about a second later. A client replaced before it drew
+ * (its canvas still clear) leaves the picture there was.
+ */
+function lastPicture(target: HTMLElement): string {
+  const canvas = target.querySelector("canvas");
+  const middle =
+    canvas?.width && canvas.height
+      ? canvas
+          .getContext("2d")
+          ?.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1)
+      : undefined;
+  return canvas && middle?.data[3]
+    ? `url("${canvas.toDataURL()}")`
+    : target.style.backgroundImage;
+}
+
 /** The panel's status line for each state (the design note §2), in the reader's words. */
 const STATUS: Readonly<Record<ScreenState["kind"], MessageKey>> = {
   connecting: "screen.connecting",
@@ -187,8 +205,10 @@ export function ScreenPanel({
   // loaded, or while it reconnects, once left the picture view-only under "You have control" (c16, 12 Oct 2026).
   const [connectedOn, setConnectedOn] = useState<typeof channel>(null);
   const typing = control && channel !== null && connectedOn === channel;
-  // A picture is being drawn: the screen client is connected on the open channel.
-  const drawn = channel !== null && connectedOn === channel;
+  // A picture is being drawn: the screen client is connected on the open channel, or about to be, with the last picture
+  // still shown, on a screen that came back.
+  const drawn =
+    channel !== null && (connectedOn === channel || channel.follows);
   const [signingOut, setSigningOut] = useState(false);
   // After the person hands back here, nothing runs until a message is sent (ADR-0039 §6): the status says so until a
   // run starts. Not after a restart took control away: the person didn't hand back, and the transcript says why.
@@ -246,6 +266,11 @@ export function ScreenPanel({
     slot?.appendChild(picture());
   }, [slot]);
 
+  // On a screen that came back under the same control (WEB-U-725): whether the desktop had the keyboard as its client was
+  // replaced. Null for a Take over, which always gives it.
+  const hadKeys = useRef<boolean | null>(null);
+  /** Whether this tab had the desktop's input as of the last render. */
+  const held = useRef(false);
   // The screen client attaches to each open channel, and leaves with it.
   useEffect(() => {
     const target = picture();
@@ -272,6 +297,13 @@ export function ScreenPanel({
     return () => {
       gone = true;
       releasePointer();
+      target.style.backgroundImage = channel.replaced
+        ? lastPicture(target)
+        : "";
+      // One replaced again before it connected never had it: what the client before it left stands.
+      if (!channel.replaced) hadKeys.current = null;
+      else if (held.current)
+        hadKeys.current = target.contains(document.activeElement);
       client.current?.disconnect();
       client.current = null;
     };
@@ -287,21 +319,29 @@ export function ScreenPanel({
   // way.
   const section = useRef<HTMLElement>(null);
   const takeOverButton = useRef<HTMLButtonElement>(null);
-  const held = useRef(false);
   useEffect(() => {
     const had = held.current;
     held.current = typing;
-    if (typing) {
-      client.current?.focus();
-      return;
-    }
     const active = document.activeElement;
     const inPanel =
       active === null ||
       active === document.body ||
       (section.current?.contains(active) ?? false);
+    if (typing) {
+      // A screen that came back gives the keyboard only where it was, and only while nothing else took it: the person may
+      // have left the desktop, be writing a message by now, or stand on Hand back.
+      const free =
+        active === null ||
+        active === document.body ||
+        picture().contains(active);
+      if (hadKeys.current === null || (hadKeys.current && free))
+        client.current?.focus();
+      hadKeys.current = null;
+      return;
+    }
+    if (!control) hadKeys.current = null;
     if (had && inPanel) takeOverButton.current?.focus();
-  }, [typing]);
+  }, [typing, control]);
 
   // Escape twice releases the keyboard to the page; once still reaches the desktop.
   useEffect(() => {
@@ -378,10 +418,13 @@ export function ScreenPanel({
           : "",
     );
   }, [split.mode, t]);
-  // Granted, the status says so only once the client takes the keys; until then it is still connecting.
+  // Granted, the status says so only once the client takes the keys; until then it is still connecting, or still
+  // reconnecting on a screen that came back.
   const status =
     control && !typing
-      ? "screen.connecting"
+      ? channel?.follows
+        ? "screen.controlScreenAway"
+        : "screen.connecting"
       : statusKey(
           state,
           working,

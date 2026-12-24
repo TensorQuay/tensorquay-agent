@@ -47,3 +47,5 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# oxidize-pdf 5.7.0 with a parser fix not yet released upstream, pinned by rev in Cargo.toml's [patch.crates-io].
+allow-git = ["https://github.com/TensorQuay-Dev/oxidizePdf"]

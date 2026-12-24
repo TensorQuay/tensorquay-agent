@@ -98,8 +98,7 @@ async fn sbx_c_010_start_failure_removes_partial_container_network_volume_and_pr
 // TEST: SBX-C-027
 #[tokio::test]
 #[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
-async fn sbx_c_027_a_sandbox_off_its_network_counts_as_lost_and_its_neighbour_stays() -> TestResult
-{
+async fn sbx_c_027_a_sandbox_off_its_network_says_so_and_its_neighbour_stays() -> TestResult {
     run(async |fixture| {
         let create = async |name: &str| {
             let spec = fixture.spec(name, false)?;
@@ -123,10 +122,10 @@ async fn sbx_c_027_a_sandbox_off_its_network_counts_as_lost_and_its_neighbour_st
         .await?;
         assert_eq!(
             fixture.backend.address(&cut).await,
-            Err(SandboxError::NotFound)
+            Err(SandboxError::OffNetwork)
         );
         assert_eq!(fixture.backend.address(&neighbour).await, Ok(address));
-        // The lost one is still listed, and can be removed with everything it had.
+        // The cut one is still listed, and can be removed with everything it had.
         assert_eq!(fixture.backend.list().await?.len(), 2);
         fixture.backend.destroy(&cut).await?;
         // By id: the engine's own time of its creation can stand in the next second of the one the create kept.

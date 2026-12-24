@@ -5,6 +5,16 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ## Unreleased
 
+## 18.6.0 (25 December 2026)
+
+A feature release. You choose how much the agent thinks, for each task. Everyone can change their own password, and an
+administrator can give someone who forgot theirs a one-time link. A task's page says when each message and answer
+happened, and messages that wait for the agent stand in one block, with one **Stop and send now**. The agent knows
+today's date where you are, says when a connector can't be used, and when a model provider refuses a task, the page
+says why. A Desktop you take over is never closed under you, and no message is lost when a sandbox ends, the server
+restarts or the database's disk is full. Six database migrations, and no runtime protocol change (revision 17, as in
+18.5.0).
+
 ### Added
 
 - **You choose how much the agent thinks, per task (ADR-0047; GW-U-300 to GW-U-302, GW-I-560 to GW-I-566, WEB-U-700 to
@@ -81,18 +91,46 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   "protocol" and none of the provider's words. Each new message sends the same conversation, so it was refused again.
   The page now shows what the provider said, and advises another model.
 
+- **A malformed PDF no longer ends the sandbox's runtime (PDF-U-003, TOOL-U-171, CORE-U-100, WEB-E2E-225).** Reading
+  such a file, or drawing its pages for a model that reads pictures, could end the runtime's process, and with it every
+  task in that sandbox. The agent now gets the file's text or hears that it is damaged, and the task goes on. The PDF
+  engine stays at oxidize-pdf 5.7.0, with an upstream fix not yet in a release, pinned by commit.
+
+- **What you change while a task's link is down counts from its next run (RT-I-085, RT-I-086).** When you switched off
+  **Keep the sign-in for this task** in the seconds the gateway was restarting, the Desktop stayed signed in; a changed
+  route's fallback routes, or a renewed certificate authority, didn't reach the task either. The sign-in now ends as
+  soon as the link is back, or with the run that is going, and the next run has the rest.
+
+- **The installer works behind an HTTP proxy (INST-U-011).** With `http_proxy` set and 127.0.0.1 not in `no_proxy`,
+  the installer's own checks of the new gateway on this computer went to the proxy, and it stopped after three
+  minutes saying that the gateway didn't answer, though it ran. Now the installer always talks to the gateway
+  directly, and never follows a redirect away from it.
+
 - **A web page of up to 20 MB previews in the Files panel (GW-I-573).** The limit was 2 MB, and an app the agent had
   built into a single HTML file was refused at 2.7 MB with "This page is too large to preview". An installation that
   set `preview_html_bytes` itself keeps its number.
 
-- **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, SBX-C-027, SBX-F-047).** When a
+- **"Watching" goes with the sandbox that watched (WEB-U-726).** When a sandbox was lost and a new one took its place, an
+  open task page went on saying "Watching: 1", with Stop watchers, though nothing was running any more, until it was
+  loaded again. The page now asks again for each new sandbox. When the sandbox was lost while the server itself was
+  away, load the page once more.
+
+- **The database no longer runs out of memory on a busy installation (GW-I-586).** Each of the server's 16 connections
+  could load PostgreSQL's query compiler and keep about 21 MB for it, until the database's container reached its limit
+  of 512 MB. On a computer without swap the database then dropped every connection and started again. It was so since
+  18.5.0. The server's connections no longer use the compiler, and the request that called for it, made each time a
+  sandbox connects, takes 16 ms instead of 310 ms on a large installation.
+
+- **One sandbox without its network no longer keeps the gateway from starting (GW-I-572, GW-I-575, SBX-C-027, SBX-F-047).** When a
   running sandbox, a container or a microVM, was off its Docker network, every start of the gateway ended with an
   error about its missing address, and nobody could use the installation until it was removed by hand. Such a sandbox
   now counts as lost: it is removed, its task gets a new one with its files, and an open run goes on. A running
-  gateway replaces it too. An engine that doesn't answer still ends the start, as before.
+  gateway gives it two minutes to come back, with everything that runs in it, before it does the same; one that is back
+  only after more than about a minute may need a restart of the server (Known issues). An engine that doesn't answer
+  still ends the start, as before.
 
 - **The agent knows when a connector can't be used, and tries it again (GW-I-484, RT-I-091 to RT-I-094, PROMPT-U-034,
-  WEB-U-721).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
+  WEB-U-721, WEB-U-727).** When you hadn't added your key for a connector, or its service was down as the task began, the agent
   simply lacked its tools and nobody said why. It could look for another way in, or keep its own file instead. It is now
   told which connector is out and why, and says so; the task's page says it too, with a link to Keys when your key is
   what is missing. Add the key and write again: it counts in the same task.
@@ -127,8 +165,8 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
   line and the free places. An idle sandbox is also no longer asked to go when a place has just come free.
 
 - **A hand-back notice says what really ended a Take over, and a desktop screen that stops answering no longer ends
-  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-E2E-203,
-  WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
+  it at once (ADR-0039 section 6; GW-I-500 to GW-I-502, GW-U-268, PROTO-U-052, WEB-U-656, WEB-U-682, WEB-U-725,
+  WEB-E2E-203, WEB-E2E-204).** Until now every end other than Hand back or a restart read "The desktop was handed back when its page
   closed", also when the desktop had stopped under you. The line now names the cause: the page closed or lost its
   connection, the desktop stopped unexpectedly, was replaced because the task's environment changed, or stopped; your
   access to the task changed; or the desktop's screen stopped answering. Hand-backs recorded before this release read
@@ -358,13 +396,42 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 - **On a Desktop the agent is told which browser it has (PROMPT-U-035, WEB-E2E-227).** When a site refused a sign-in and
   the person asked for Google Chrome, or insisted on it, the agent downloaded Chrome into the workspace. It is now told
-  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed.
+  that the Desktop's browser is Chromium, which opens what Chrome opens, and that no other is needed: after a refused
+  sign-in, or asked once for Chrome, it stays with Chromium. If you insist on Google Chrome itself, it still installs it.
+
+### Known issues
+
+- **A task whose sandbox lost its network for more than about a minute can stay without an answer after the network is
+  back, on Docker and on microVMs.** The sandbox doesn't notice that its connection ended, and a message sent
+  meanwhile waits. It was so before this release. Restart the server, then send the message again: the task gets a new
+  sandbox, and its files are kept. Without a restart the message waits until the sandbox reaches its lifetime limit (8
+  hours by default).
+
+- **Our disk speed check of a task's folder missed its limits in some runs (PERF-012).** On our test computer, writing
+  one large file in a Docker task reached 74 %, 74 % and 84 % of the computer's own speed in three runs (the limit is
+  80 %); small writes in a microVM reached 73 %, 72 % and 71 % (the limit is 70 %), and 65 % and 26 % in two more
+  runs that followed, or ran beside, other heavy work on the same disk. Nothing in this release touches a task's disk:
+  Docker's settings for it are the same as in 18.5.2, and so are the microVM's programs, file for file. Measured
+  alone, Docker's writes reached 95 %. The check itself gets a control and an equal start for both sides in a
+  coming fix release.
 
 ### Upgrade notes
 
-- **A task page left open across the upgrade may say "The transcript contains an invalid event. Reload to retry."
-  once, when a Take over on it ends.** The older page doesn't know the new ways a Take over can end. Reloading the page
-  is enough, and nothing is lost.
+- **Gateway, web and runtime move together.** Follow [Upgrading to a new
+  release](deploy/README.md#upgrading-to-a-new-release): pull this release's images with your installation's options
+  (`deploy/pull-images.sh --workstation --desktop` where they are used), point `compose.env` and `gateway.toml` at
+  them, and start it again. A sandbox that is running at the upgrade goes on with its earlier runtime until it ends;
+  each task gets the new runtime, and with it today's date and the thinking level, with its next sandbox. Nothing new
+  to set in `gateway.toml`.
+- **Six database migrations (0114 to 0119).** Each adds a table or a column, or lets a column hold one more word;
+  none rewrites a table. Back up the database
+  first: an earlier release refuses a database with migrations it doesn't know, so going back means restoring the backup.
+- **With microVMs**, the gateway builds each environment's root filesystem for the new runtime image as it starts. The
+  VM host image's files are unchanged since 18.4.0: leave `[firecracker] vmm_image` as it is.
+- **Reload pages that were open during the upgrade.** A task page of the earlier release goes on working, but a panel it
+  hasn't opened yet may say "This panel could not be displayed", and when a Take over on it ends it may say "The
+  transcript contains an invalid event. Reload to retry." once. Its code is the earlier release's. Reloading the page is
+  enough, and nothing is lost.
 
 ## 18.5.2 (21 December 2026)
 

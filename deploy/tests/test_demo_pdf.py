@@ -33,6 +33,7 @@ class PdfDriverTests(unittest.TestCase):
             ("Read the attached files that can't be read", "uploads/locked.pdf"),
             ("Read the attached files that can't be read", "uploads/broken.pdf"),
             ("Read the attached files that can't be read", "uploads/nested.pdf"),
+            ("Read the attached file with a long run", "uploads/long-run.pdf"),
         ])
         # Each case ends in words, so the run reads Done and the page shows an answer.
         for when in dict.fromkeys(when for when, _ in reads):
@@ -79,12 +80,13 @@ class PdfDriverTests(unittest.TestCase):
                     demo_pdf.verify_overlay({}, ["docker", "compose"])
 
     def evidence(self, root, files, *, extra=None, change=None):
-        """Two tasks' workspaces holding `files` (name to bytes) as uploads: the report twice (two routes), the three
-        unreadable ones once; `extra` writes one more file, `change` alters one upload after its digest was taken."""
+        """Four tasks' workspaces holding `files` (name to bytes) as uploads: the report twice (two routes), the three
+        unreadable ones once, the long run once; `extra` writes one more file, `change` alters one upload after its digest was taken."""
         record = {"tasks": []}
         groups = [("00000000-0000-0000-0000-000000000001", {"report.pdf": files["report.pdf"]}),
                   ("00000000-0000-0000-0000-000000000002", {"report.pdf": files["report.pdf"]}),
-                  ("00000000-0000-0000-0000-000000000003", {name: files[name] for name in ("locked.pdf", "broken.pdf", "nested.pdf")})]
+                  ("00000000-0000-0000-0000-000000000003", {name: files[name] for name in ("locked.pdf", "broken.pdf", "nested.pdf")}),
+                  ("00000000-0000-0000-0000-000000000004", {"long-run.pdf": files["long-run.pdf"]})]
         for identity, uploads in groups:
             workspace = root / "workspaces" / identity
             (workspace / "uploads").mkdir(parents=True)
@@ -104,7 +106,7 @@ class PdfDriverTests(unittest.TestCase):
         return {"TQA_STACK_RESULT": str(result), "TQA_STORAGE_ROOT": str(root)}
 
     FILES = {"report.pdf": b"%PDF-1.4 report", "locked.pdf": b"%PDF-1.4 locked", "broken.pdf": b"%PDF-1.7\n",
-             "nested.pdf": b"%PDF-1.4 nested"}
+             "nested.pdf": b"%PDF-1.4 nested", "long-run.pdf": b"%PDF-1.4 long run"}
 
     def test_uploads_stored_unchanged_and_nothing_else_written_pass(self):
         with tempfile.TemporaryDirectory() as temporary:

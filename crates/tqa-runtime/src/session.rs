@@ -90,6 +90,45 @@ impl Session {
             last_stored_seq,
         ))
     }
+    /// A later registration of the same session, after a redial: every field that isn't frozen is taken, so the next
+    /// run has it (RT-I-086). `compare_frozen` has refused a changed frozen field first. Named one by one, never with
+    /// `..`: a new field doesn't compile here until someone decides whether it is frozen. Returns whether the sign-in
+    /// switch went from on to off, which the runtime acts on as on `screen.keep_sign_in` (RT-I-085).
+    pub(crate) fn registered_again(&mut self, next: Self) -> bool {
+        let Self {
+            // Frozen: `compare_frozen` refused a change.
+            conversation: _,
+            limits: _,
+            workspace: _,
+            environment: _,
+            protocol: _,
+            profile: _,
+            decision_engine: _,
+            // A resumed run's keys, used at the session's first registration only: a run going on keeps its own.
+            run_host_keys: _,
+            // Not frozen: the next run has them; the watchers' switch and the sign-in switch act at once.
+            route,
+            network,
+            fallback_routes,
+            mcp,
+            gateway_revision,
+            host_ca,
+            computer_limits,
+            keep_sign_in,
+            watchers,
+        } = next;
+        let released = self.keep_sign_in && !keep_sign_in;
+        self.route = route;
+        self.network = network;
+        self.fallback_routes = fallback_routes;
+        self.mcp = mcp;
+        self.gateway_revision = gateway_revision;
+        self.host_ca = host_ca;
+        self.computer_limits = computer_limits;
+        self.keep_sign_in = keep_sign_in;
+        self.watchers = watchers;
+        released
+    }
     pub fn compare_frozen(&self, next: &Self) -> Result<(), RuntimeError> {
         for (changed, field) in [
             (self.conversation != next.conversation, "conversation_id"),
@@ -110,3 +149,7 @@ impl Session {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

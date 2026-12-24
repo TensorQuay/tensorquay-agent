@@ -2571,8 +2571,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 [[package]]
 name = "oxidize-pdf"
 version = "5.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ead176fffef7a8b9f25bdf7f06b693b6065dc0658e8894fd6732dc321483d770"
+source = "git+https://github.com/TensorQuay-Dev/oxidizePdf?rev=7a5df3d451da99c33f5138e036bde00013f3d9c5#7a5df3d451da99c33f5138e036bde00013f3d9c5"
 dependencies = [
  "aes",
  "bitflags",

@@ -703,6 +703,31 @@ async fn failed_actions(f: &Fixture, id: &ConversationId) -> Result<Vec<(String,
     .await?)
 }
 
+/// The sandboxes made and removed since `start`, each with its task and that task's round, for a failure's words.
+fn told(
+    steps: &[(ConversationId, &'static str, std::time::Instant)],
+    rounds: &[(u64, ConversationId, ConversationId)],
+    start: std::time::Instant,
+) -> String {
+    let whose = |id: &ConversationId| {
+        rounds.iter().find_map(|(delay, holder, waiter)| {
+            let who = if id == holder {
+                "holder"
+            } else if id == waiter {
+                "waiter"
+            } else {
+                return None;
+            };
+            Some(format!("the {who} of {delay} ms"))
+        })
+    };
+    let line = |(id, step, at): &(ConversationId, &'static str, std::time::Instant)| {
+        let whose = whose(id).unwrap_or_else(|| id.to_string());
+        format!("{:.2} s {step} for {whose}", (*at - start).as_secs_f64())
+    };
+    steps.iter().map(line).collect::<Vec<_>>().join(", ")
+}
+
 // TEST: GW-I-251
 // E2E-AGENTS-020's try 5 (7 Oct 2026): a gateway restart caught a workspace hand-over half done (the holder retired, the
 // waiter's sandbox starting), and after the restart the holder's queued turn failed with `sandbox_token_exists`. With
@@ -714,9 +739,11 @@ async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool
     Box::pin(support::run_restarting_with(pool, None, RESTART_CONFIG, async |f| {
         let (_, cookie) = f.admin().await?;
         let mut cookie = cookie;
+        let mut rounds = Vec::new();
         for delay in [0_u64, 5, 20, 50, 100, 200] {
             let (_, holder, waiter) =
                 shared_workspace_named(f, &cookie, &format!("d{delay}")).await?;
+            rounds.push((delay, holder.clone(), waiter.clone()));
             let mut runtime = holding(f, &cookie, &holder, true).await?;
             assert_eq!(
                 message(f, &cookie, &waiter, &format!("w-{delay}"))
@@ -742,7 +769,7 @@ async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool
             f.until_sequence(&holder, 2).await?;
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
             drop(runtime);
-            let created = f.backend.creates.load(Ordering::SeqCst);
+            let restarted = std::time::Instant::now();
             f.restart().await?;
             cookie = f.login("admin@example.invalid").await?.1;
             // Each task's runtime comes back whenever it has a sandbox (a live runtime re-registers after a restart,
@@ -806,9 +833,18 @@ async fn gw_i_251_a_restart_during_a_hand_over_fails_no_queued_turn(pool: PgPool
             }
             drop(live);
             // At most the waiter's sandbox and the holder's back: a holder re-admitted ahead of the waiter, then handed
-            // over again, made a sandbox every pass (115 in one run).
-            let creates = f.backend.creates.load(Ordering::SeqCst) - created;
-            assert!(creates <= 3, "delay {delay} ms: {creates} sandboxes made after the restart");
+            // over again, made a sandbox every pass (115 in one run). Only these two tasks': an earlier round's, their
+            // runtimes gone with it, get new ones too, in this window when the machine is slow (24 Dec 2026).
+            let steps = f.backend.since(restarted);
+            let creates = steps
+                .iter()
+                .filter(|(id, step, _)| *step == "made" && (*id == holder || *id == waiter))
+                .count();
+            assert!(
+                creates <= 3,
+                "delay {delay} ms: {creates} sandboxes made for its two tasks after the restart: {}",
+                told(&steps, &rounds, restarted)
+            );
             // Every turn went out within the window: one still pending would fail only after this delay's checks.
             let left: Vec<(uuid::Uuid, String, String, bool)> = sqlx::query_as(
                 "SELECT conversation_id, key, execution_status, held FROM idempotency \

@@ -11,7 +11,7 @@
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border-radius: var(--control-radius);
-  background: var(--surface);
+  background: var(--surface) center / contain no-repeat;
   outline: var(--border-width) solid var(--line);
 }
 /* While it is away (reconnecting, the screen unavailable) the last picture stays, dimmed. */

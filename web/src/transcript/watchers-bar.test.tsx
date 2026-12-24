@@ -127,4 +127,28 @@ describe("WEB-U-570 the watchers bar", () => {
     expect(read).toHaveBeenCalledTimes(2);
     await act(async () => {});
   });
+
+  // WEB-U-726: a lost sandbox's watchers end without a notice, so the page comes back to what it had seen before.
+  it("reads the list again when a lost sandbox's successor is ready", async () => {
+    vi.restoreAllMocks();
+    const read = vi
+      .spyOn(api, "watchers")
+      .mockResolvedValueOnce({ watchers: RUNNING })
+      .mockResolvedValue({ watchers: [] });
+    const cache = new QueryClient();
+    const page = (version: string) => (
+      <QueryClientProvider client={cache}>
+        <Probe version={version} />
+      </QueryClientProvider>
+    );
+    const shown = render(page("1:ready"));
+    expect(await screen.findByText("w1,w2")).toBeVisible();
+    shown.rerender(page("1:starting"));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    shown.rerender(page("1:ready"));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() =>
+      expect(screen.queryByText("w1,w2")).not.toBeInTheDocument(),
+    );
+  });
 });

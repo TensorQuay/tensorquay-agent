@@ -13,19 +13,27 @@ const NONE: readonly Watcher[] = [];
  * once the task has had a watcher (`ever`: the page holds the task's whole history), so other tasks ask nothing. The
  * last list stays while the next is read, and when it can't be (WEB-U-641: the bar, with Stop watchers, was gone while
  * they went on running); a fault that passes is tried again. With none read yet, there is none to show.
+ *
+ * Each change of `version` is a reading of its own, and none is kept for later: a lost sandbox's watchers end without a
+ * notice, so its successor brings an earlier `version` back, and the page went on saying "Watching" of what ran in the
+ * lost one (WEB-U-726).
  */
 export function useWatchers(
   id: string,
   version: string,
   ever: boolean,
 ): readonly Watcher[] {
+  const [reading, setReading] = useState({ version, count: 0 });
+  if (reading.version !== version)
+    setReading({ version, count: reading.count + 1 });
   const query = useQuery({
-    queryKey: ["watchers", id, version],
+    queryKey: ["watchers", id, version, reading.count],
     queryFn: ({ signal }) => api.watchers(id, signal),
     enabled: ever,
     retry: retryPassing,
     retryDelay: passingDelay,
     staleTime: Infinity,
+    gcTime: 0,
   });
   const [last, setLast] = useState({ id, watchers: NONE });
   const read = query.data?.watchers;

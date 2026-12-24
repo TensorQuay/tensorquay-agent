@@ -42,6 +42,11 @@ impl Clock {
         self.changed.notify_one();
     }
 
+    /// Wakes whoever waits for the clock, its time as it is.
+    pub fn changes(&self) {
+        self.changed.notify_waiters();
+    }
+
     /// Moves a frozen clock on by ten minutes, for a test that waits for what the time brings: a step taken before a worker
     /// had seen the task as it is starts that worker's wait anew, and only the next step ends it. A running clock is left.
     pub fn moves_on(&self) {

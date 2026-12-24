@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{GatewayError, app::State, auth::Authz, auth::User, auth::check_origin};
 use axum::{
+    body::Bytes,
     extract::{
         Path,
         ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
@@ -56,8 +57,17 @@ pub(super) fn bridge_back_for_test(wait: Duration) {
 /// How often the bridge wait looks for a sandbox's end the manager noted, or a sandbox no longer running.
 const WAIT_TICK: Duration = Duration::from_millis(250);
 
-/// How long a new bridge's handshake may take before the wait goes on for another.
-const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
+/// A sixth of [`bridge_back`], 10 s: how long the server behind a new bridge has for its first words before the next one is
+/// asked for, how long the holder's page has at least to begin anew on it, and how long a screen must have been back for
+/// its next drop to be a wait of its own.
+fn settling() -> Duration {
+    bridge_back() / 6
+}
+
+/// Tells the holder's page that the desktop's screen is back, on a connection of its own.
+const SCREEN_BACK: &str = r#"{"type":"screen_back"}"#;
+/// The page's answer: its reader of the screen begins anew, and nothing of the old one comes after this.
+const SCREEN_READY: &str = r#"{"type":"screen_ready"}"#;
 
 /// What ended a Take over: how the notice says it, and why with a sandbox's end.
 type Ended = (ScreenEnded, Option<ScreenEndedWhy>);
@@ -166,6 +176,7 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
         return leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
     }
     let mut bridge = bridge;
+    let mut back = None;
     let link = (&state, &user, &id);
     loop {
         let ended = relay(
@@ -184,7 +195,7 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
             }
             Relayed::BridgeGone(page) => {
                 let Some((page, again, now)) =
-                    bridge_gone(link, page, viewer, (&mut filter, &mut control)).await
+                    bridge_gone(link, page, viewer, (&mut filter, &mut control), &mut back).await
                 else {
                     return;
                 };
@@ -198,12 +209,15 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
 
 /// The viewer's bridge dropped: a held screen waits for the runtime's next one (GW-I-502), anything else is closed at
 /// once and retries (as before 18.6.0). The page, the new bridge and the control frame sent to the page when it
-/// resumes; `None` once the viewer has left.
+/// resumes; `None` once the viewer has left. `back` keeps, from one drop to the next, when the last wait was to end and
+/// when the screen came back within it: a server that ends again before it settled doesn't begin the wait again, or one
+/// that ends each time would hold the task for good.
 async fn bridge_gone(
     (state, user, id): (&Arc<State>, &User, &ConversationId),
     page: WebSocket,
     viewer: ViewerId,
     (filter, control): (&mut ClientFilter, &mut tokio::sync::watch::Receiver<Holder>),
+    back: &mut Option<(tokio::time::Instant, tokio::time::Instant)>,
 ) -> Option<(WebSocket, WebSocket, Message)> {
     let holds = SCREENS
         .with(id, |screen| screen.holds(viewer))
@@ -214,11 +228,17 @@ async fn bridge_gone(
         return None;
     }
     SCREENS.with(id, |screen| screen.set_away(true));
-    let waited = wait_for_bridge((state, user, id), page, viewer, (filter, control)).await;
+    let now = tokio::time::Instant::now();
+    let until = match back.take() {
+        Some((until, since)) if since + settling() > now => until,
+        _ => now + bridge_back(),
+    };
+    let waited = wait_for_bridge((state, user, id), page, viewer, (filter, control), until).await;
     SCREENS.with(id, |screen| screen.set_away(false));
     match waited {
         Waited::Resumed(resumed) => {
             let (mut page, again) = *resumed;
+            *back = Some((until, tokio::time::Instant::now()));
             let sent = self::control(*control.borrow_and_update(), viewer);
             if page.send(sent.clone()).await.is_err() {
                 SCREENS.with(id, super::viewers::Screen::bridge_closed);
@@ -539,7 +559,7 @@ async fn relay(
 
 /// How a held screen's wait for a new bridge ended.
 enum Waited {
-    /// The runtime's next bridge came and took the viewer's set-up: the relay goes on with it.
+    /// The runtime's next bridge came and the page's reader began anew: the relay goes on with it.
     Resumed(Box<(WebSocket, WebSocket)>),
     /// The Take over ended, so: the viewer's socket, if still open, to close.
     Ended(Option<Box<WebSocket>>, Ended),
@@ -548,13 +568,19 @@ enum Waited {
 /// The holder's bridge dropped (ADR-0039 section 6, amended 19 Dec 2026; GW-I-502). A sandbox's end the manager noted,
 /// or a sandbox no longer running, ends the Take over at once with that cause. Otherwise the holder keeps its socket
 /// and hold, is told the screen is reconnecting, and what it sends is dropped (it can't see what it would type into),
-/// until the runtime's next bridge, at most [`bridge_back`]. The other ends win as they would have meanwhile: the page
+/// until the runtime's next bridge, at most until `deadline`. The other ends win as they would have meanwhile: the page
 /// closing, Hand back, the sandbox's end or the person's access, a restart.
+///
+/// The page's reader begins anew on that bridge (WEB-E2E-204). The screen's protocol keeps state for a whole connection:
+/// its compressed pictures go on from the ones before, and the old bridge may have dropped in the middle of one. Joined
+/// to the old reader, the new server's first picture couldn't be read, the page dropped its socket, and the Take over
+/// ended with it.
 async fn wait_for_bridge(
     (state, user, id): (&Arc<State>, &User, &ConversationId),
     mut page: WebSocket,
     viewer: ViewerId,
     (filter, holder): (&mut ClientFilter, &mut tokio::sync::watch::Receiver<Holder>),
+    mut deadline: tokio::time::Instant,
 ) -> Waited {
     if let Some(noted) = cause::take(id) {
         return Waited::Ended(Some(Box::new(page)), noted.ended());
@@ -566,10 +592,8 @@ async fn wait_for_bridge(
     if page.send(away).await.is_err() {
         return Waited::Ended(None, PAGE_CLOSED);
     }
-    let Some(mut paired) = SCREENS.with(id, |screen| screen.ask(viewer)) else {
-        return Waited::Ended(Some(Box::new(page)), (ScreenEnded::BridgeLost, None));
-    };
-    let deadline = tokio::time::Instant::now() + bridge_back();
+    let mut next = std::pin::pin!(next_bridge(id, viewer));
+    let mut back: Option<(Coming<'_>, Bytes)> = None;
     let mut tick = tokio::time::interval(WAIT_TICK);
     loop {
         tokio::select! {
@@ -578,6 +602,18 @@ async fn wait_for_bridge(
             }
             () = state.cancel.cancelled() => return Waited::Ended(None, PAGE_CLOSED),
             from_page = page.recv() => match from_page {
+                Some(Ok(Message::Text(text))) if text.as_str() == SCREEN_READY => {
+                    // Unasked, it changes nothing.
+                    let Some((mut coming, words)) = back.take() else { continue };
+                    if page.send(Message::Binary(words)).await.is_err() {
+                        return Waited::Ended(None, PAGE_CLOSED);
+                    }
+                    if let Some(bridge) = coming.0.take() {
+                        // Its handshake comes first, as on a socket of its own.
+                        *filter = ClientFilter::new();
+                        return Waited::Resumed(Box::new((page, bridge)));
+                    }
+                }
                 // Framed and judged as ever, then dropped: nothing typed during the wait is ever sent.
                 Some(Ok(Message::Binary(bytes))) => {
                     if filter.feed(&bytes, false, Instant::now()).is_err() {
@@ -606,20 +642,17 @@ async fn wait_for_bridge(
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return Waited::Ended(None, PAGE_CLOSED),
                 Some(Ok(_)) => {}
             },
-            came = &mut paired => {
-                let Ok(mut bridge) = came else {
+            came = &mut next, if back.is_none() => {
+                let Some(came) = came else {
                     return Waited::Ended(Some(Box::new(page)), (ScreenEnded::BridgeLost, None));
                 };
-                if handshake_again(&mut bridge, filter.set_up()).await.is_some() {
-                    return Waited::Resumed(Box::new((page, bridge)));
+                // One that drops from here on is found when the relay goes on, and waited for again.
+                back = Some(came);
+                if page.send(Message::Text(SCREEN_BACK.into())).await.is_err() {
+                    return Waited::Ended(None, PAGE_CLOSED);
                 }
-                // That one failed: it is let go, and the wait goes on for the next.
-                SCREENS.with(id, super::viewers::Screen::bridge_closed);
-                let _ = bridge.send(Message::Close(None)).await;
-                match SCREENS.with(id, |screen| screen.ask(viewer)) {
-                    Some(next) => paired = next,
-                    None => return Waited::Ended(Some(Box::new(page)), (ScreenEnded::BridgeLost, None)),
-                }
+                // The page may be in the background: it has the rest of the wait, or a little longer.
+                deadline = deadline.max(tokio::time::Instant::now() + settling());
             }
             _ = tick.tick() => {
                 if let Some(noted) = cause::take(id) {
@@ -630,6 +663,48 @@ async fn wait_for_bridge(
                 }
             }
         }
+    }
+}
+
+/// A new bridge that isn't the page's yet: let go, however the wait ends, it no longer counts as the screen's.
+struct Coming<'a>(Option<WebSocket>, &'a ConversationId);
+
+impl Coming<'_> {
+    /// What the server behind it says first; `None` when it closes without a word.
+    async fn words(&mut self) -> Option<Bytes> {
+        loop {
+            match self.0.as_mut()?.recv().await? {
+                Ok(Message::Binary(words)) => return Some(words),
+                Ok(Message::Close(_)) | Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+    }
+}
+
+impl Drop for Coming<'_> {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            SCREENS.with(self.1, super::viewers::Screen::bridge_closed);
+        }
+    }
+}
+
+/// The runtime's next bridge with a VNC server behind it, and that server's first words. The runtime opens its bridge
+/// before it reaches the server, so while that one is away its bridges come and close at once, without a word: the page
+/// isn't told of those, and they don't begin its wait again. `None` when the task's screen is gone.
+async fn next_bridge(id: &ConversationId, viewer: ViewerId) -> Option<(Coming<'_>, Bytes)> {
+    loop {
+        let paired = SCREENS.with(id, |screen| screen.ask(viewer))?;
+        // A dial that was taken but never became a bridge is none.
+        if let Ok(bridge) = paired.await {
+            let mut coming = Coming(Some(bridge), id);
+            if let Ok(Some(words)) = tokio::time::timeout(settling(), coming.words()).await {
+                return Some((coming, words));
+            }
+        }
+        // The runtime dials again at once: no faster than this while its server is away.
+        tokio::time::sleep(WAIT_TICK).await;
     }
 }
 
@@ -653,70 +728,6 @@ fn control_away(holder: Holder, viewer: ViewerId) -> Message {
         |open| format!(r#"{open},"reconnecting":true}}"#),
     );
     Message::Text(away.into())
-}
-
-/// The next `need` bytes the new bridge's server sends, past any split; `None` once it closes.
-async fn server_bytes(
-    bridge: &mut WebSocket,
-    buffer: &mut Vec<u8>,
-    need: usize,
-) -> Option<Vec<u8>> {
-    while buffer.len() < need {
-        match bridge.recv().await? {
-            Ok(Message::Binary(bytes)) => buffer.extend_from_slice(&bytes),
-            Ok(Message::Close(_)) | Err(_) => return None,
-            Ok(_) => {}
-        }
-    }
-    Some(buffer.drain(..need).collect())
-}
-
-/// The longest desktop name a `ServerInit` may carry for the gateway to read past it.
-const MAX_SERVER_NAME: usize = 4096;
-
-/// A new bridge's RFB handshake, made by the gateway for the page, whose own was made on the bridge before (RFB 3.7 or
-/// 3.8 with no security, shared, as the filter allows the page). Then the page's own pixel format and encodings, and a
-/// request for the whole picture, so the page's picture resumes as it reads it. `None` when the server answers
-/// otherwise or not within [`HANDSHAKE_WAIT`].
-async fn handshake_again(bridge: &mut WebSocket, set_up: Vec<u8>) -> Option<()> {
-    let made = async {
-        let mut buffer = Vec::new();
-        let version = server_bytes(bridge, &mut buffer, 12).await?;
-        let eight = match version.as_slice() {
-            b"RFB 003.008\n" => true,
-            b"RFB 003.007\n" => false,
-            _ => return None,
-        };
-        bridge.send(Message::Binary(version.into())).await.ok()?;
-        let count = usize::from(*server_bytes(bridge, &mut buffer, 1).await?.first()?);
-        let types = server_bytes(bridge, &mut buffer, count).await?;
-        if !types.contains(&1) {
-            return None;
-        }
-        bridge.send(Message::Binary(vec![1].into())).await.ok()?;
-        if eight && server_bytes(bridge, &mut buffer, 4).await? != [0, 0, 0, 0] {
-            return None;
-        }
-        bridge.send(Message::Binary(vec![1].into())).await.ok()?;
-        let init = server_bytes(bridge, &mut buffer, 24).await?;
-        let name =
-            usize::try_from(u32::from_be_bytes([init[20], init[21], init[22], init[23]])).ok()?;
-        if name > MAX_SERVER_NAME {
-            return None;
-        }
-        server_bytes(bridge, &mut buffer, name).await?;
-        if !set_up.is_empty() {
-            bridge.send(Message::Binary(set_up.into())).await.ok()?;
-        }
-        let mut whole = vec![3, 0, 0, 0, 0, 0];
-        whole.extend_from_slice(&init[0..4]);
-        bridge.send(Message::Binary(whole.into())).await.ok()?;
-        Some(())
-    };
-    tokio::time::timeout(HANDSHAKE_WAIT, made)
-        .await
-        .ok()
-        .flatten()
 }
 
 async fn sleep_until(due: Option<Instant>) {

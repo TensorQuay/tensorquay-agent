@@ -215,6 +215,40 @@ class WorkspaceIoTests(unittest.TestCase):
         self.assertEqual(perf_io.host_command(["python3", "bench.py"], cpu=None), ["python3", "bench.py"])
         self.assertNotIn("--cpuset-cpus", perf_io.sandbox_arguments("x", "sha256:" + "0" * 64, "/tmp/w"))
 
+    def test_the_sandbox_is_pinned_inside_the_container_too(self):
+        # A rootless Docker drops --cpuset-cpus with a warning: only the pin inside the container holds everywhere.
+        command = perf_io.sandbox_command("x", ["python3", "bench.py"], cpu=7)
+        self.assertEqual(command[-5:], ["taskset", "-c", "7", "python3", "bench.py"])
+        self.assertEqual(command[:2] + [command[-6]], ["docker", "exec", "x"])
+        self.assertNotIn("taskset", perf_io.sandbox_command("x", ["python3", "bench.py"]))
+
+    def test_each_side_says_which_cores_it_may_use(self):
+        asked = []
+
+        def run(command, **_):
+            asked.append(command)
+            cores = "0-23" if command[0] == "docker" else "7"
+            return subprocess.CompletedProcess(command, 0, "Cpus_allowed_list:\t{}\n".format(cores), "")
+
+        with patch.object(perf_io.subprocess, "run", side_effect=run):
+            allowed = perf_io.allowed_cpus("x", {}, 7)
+        self.assertEqual(allowed, {"host": "7", "sandbox": "0-23"})
+        for command in asked:
+            self.assertIn("taskset", command)
+
+    def test_a_run_on_different_cores_is_refused(self):
+        self.assertEqual(perf_io.same_cores({"host": "7", "sandbox": "7"}, 7), {"host": "7", "sandbox": "7"})
+        self.assertEqual(perf_io.same_cores({"host": "0-3", "sandbox": "0-3"}), {"host": "0-3", "sandbox": "0-3"})
+        for allowed, cpu in (({"host": "7", "sandbox": "0-23"}, 7), ({"host": "6", "sandbox": "6"}, 7),
+                             ({"host": "0-23", "sandbox": "0-7"}, None)):
+            with self.assertRaisesRegex(ValueError, "different cores: host {}, sandbox {}".format(*allowed.values())):
+                perf_io.same_cores(allowed, cpu)
+
+    def test_a_ratio_just_under_the_limit_is_not_rounded_up_to_it(self):
+        host = {"seq_write_mbps": 1000.0, "seq_read_mbps": 1000.0, "rand_write_ops": 1000.0, "rand_read_ops": 1000.0}
+        summary = perf_io.summarize([{"host": host, "sandbox": dict(host, seq_write_mbps=799.6)}])
+        self.assertEqual(perf_io.verdict(summary), "fail")
+
     def test_the_host_interpreter_reaches_the_sandbox_read_only(self):
         arguments = perf_io.sandbox_arguments("tqa-perf-io-x", "sha256:" + "0" * 64, "/tmp/w")
         mounts = [arguments[index + 1] for index, value in enumerate(arguments) if value == "--mount"]

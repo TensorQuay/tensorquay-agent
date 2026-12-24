@@ -675,11 +675,8 @@ impl SandboxBackend for FirecrackerBackend {
         if !container.running {
             return Err(SandboxError::NotFound);
         }
-        container.address.ok_or_else(|| {
-            // As in Docker mode: off its network it can never reach the gateway again (SBX-F-047, GW-I-572).
-            tracing::warn!(conversation_id = %handle.conversation_id, "a running sandbox has no address on its network: it counts as lost");
-            SandboxError::NotFound
-        })
+        // As in Docker mode (SBX-F-047, GW-I-572).
+        container.address.ok_or(SandboxError::OffNetwork)
     }
 
     async fn wait_ready(

@@ -444,8 +444,9 @@ test("Slice 3's record on the page: evidence, refusals and a full task stopped",
 });
 
 /**
- * Asks the driver (desktop_bridge.py) for `word` through the cue file, and waits for its answer: `cut` once the desktop's
- * bridge is cut, `read` with the form's field as the desktop's browser holds it.
+ * Asks the driver (desktop_bridge.py) for `word` through the cue file, and waits for its answer: `typed` with the form's
+ * field once the keys have reached it, `cut` once the desktop's bridge is cut, `read` with the field as the desktop's
+ * browser holds it.
  */
 async function cue(word: string): Promise<string> {
   const file = process.env.TQA_SCREEN_CUE;
@@ -491,10 +492,30 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
   const picture = panel.getByRole("application", {
     name: words("screen.pictureControl"),
   });
+  // The desktop is there once its first frame is drawn, a moment after control: nobody types into an empty picture.
+  await expect
+    .poll(
+      () =>
+        picture
+          .locator("canvas")
+          .last()
+          .evaluate((shown) => {
+            const canvas = shown as HTMLCanvasElement;
+            const middle = canvas.width
+              ? canvas
+                  .getContext("2d")
+                  ?.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1)
+              : undefined;
+            return middle?.data[3] ?? 0;
+          }),
+      { message: "the desktop's first frame", timeout: 30_000 },
+    )
+    .toBe(255);
   // The run left the form open; its Name field is the page's first: a click on the page, then Tab.
   await picture.click();
   await page.keyboard.press("Tab");
   await page.keyboard.type("before", { delay: 30 });
+  expect(await cue("typed"), "typed before the cut").toBe("before");
   checked.push("control");
 
   await cue("cut");
@@ -540,13 +561,29 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
       "before",
     );
     checked.push("field-kept");
+    // The desktop takes the person's keys again, and its picture moves with them, on the connection that came back.
+    const canvas = picture.locator("canvas").last();
+    const seen = () =>
+      canvas.evaluate((shown) => (shown as HTMLCanvasElement).toDataURL());
+    const before = await seen();
+    await canvas.focus();
+    await page.keyboard.type(" and after", { delay: 30 });
+    await expect.poll(seen, { timeout: 15_000 }).not.toBe(before);
+    expect(await cue("read-again")).toBe("before and after");
+    checked.push("types-again");
     await expect(
       page.getByText(/ended the Take over|handed back when/),
     ).toHaveCount(0);
     checked.push("no-line");
     await capture(page, `bridge-back-${width}`);
+    // The waiting message's run starts at the hand-back, so the panel doesn't ask for a message; an earlier phase has its line too.
+    const lines = page.getByText(
+      /^You handed back the desktop after \d+ (s|min)\.$/,
+    );
+    const earlier = await lines.count();
     await panel.getByRole("button", { name: "Hand back" }).click();
-    await expect(status).toHaveText(words("screen.handedBackIdle"));
+    await expect(lines).toHaveCount(earlier + 1);
+    await expect(status).toHaveText(words("screen.watchingIdle"));
     checked.push("handed-back");
   } else {
     await expect(
