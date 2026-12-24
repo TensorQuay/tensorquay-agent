@@ -118,8 +118,9 @@ A file the model's server can't take never ends a task (`runner/model/held_media
 pictures, sounds or PDF pages is refused (400, 413, 415, 422, or an error inside the stream), it is asked again at once,
 the attempt given back: first without the files read before the run's own message, then without any. When it fails with
 500, 502, 503 or 504, a cut stream or no answer in time, the step's usual tries go on, the last of them without any file.
-What worked holds until the run ends or moves to another route. The model reads which file was left out and why, and a
-failure without the files is the server's own. Screenshots of the Desktop are never left out.
+The files of the failed request, known by the calls that read them, stay out until the run ends or moves to another
+route; one read again, or a converted copy, goes out. The model reads which file was left out and why. A failure without
+the files is the server's own, and so is one about the length of the conversation. Screenshots of the Desktop are never left out.
 
 Before a step's first attempt the loop compacts when the request would need more than
 `COMPACT_AT_PERCENT` (85) of the input capacity, and the history has turns to replace. One summary call uses

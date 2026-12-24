@@ -16,8 +16,8 @@ use tqa_testkit::{FakeProvider, ProviderReply};
 use tqa_tools::{ToolRegistry, builtin::ReadFile};
 use tqa_types::{ErrorCode, Event, ServerFrame};
 
-const LEFT_OUT: &str =
-    "left out, because this model's server failed with it in the request: the file may be damaged.";
+const LEFT_OUT: &str = "left out, because this model's server failed with it in the request: the file may be damaged, or the \
+     server had a short failure.";
 const GOOD: u8 = 1;
 /// The last byte of a file this server fails with.
 const DAMAGED: u8 = 0xEE;
@@ -119,7 +119,11 @@ fn says(text: &str, attachments: &[&str]) -> UserTurn {
 }
 
 fn read(path: &str) -> ProviderReply {
-    calls(&[("r1", "read_file", &format!(r#"{{"path":"{path}"}}"#))])
+    read_as("r1", path)
+}
+
+fn read_as(call: &str, path: &str) -> ProviderReply {
+    calls(&[(call, "read_file", &format!(r#"{{"path":"{path}"}}"#))])
 }
 
 /// One message of a task on `history`, on a server that fails with `status` over a damaged file: how its run ended,
@@ -252,12 +256,62 @@ async fn core_u_102_a_damaged_file_of_the_persons_own_is_left_out_with_its_name(
             "{told}"
         );
     }
-    // What it learned holds for the rest of the run: a later step doesn't pay for it again.
+    // The two that failed stay out for the rest of the run; read again by itself, the good one arrives.
     let script = vec![read("uploads/good.png"), answer()];
-    let turn = says("what is this?", &["uploads/damaged.png"]);
+    let turn = says(
+        "what is this?",
+        &["uploads/damaged.png", "uploads/good.png"],
+    );
     let (outcome, _, server) = message((400, script), &[], turn).await?;
     assert_eq!(outcome, RunOutcome::Completed);
-    assert_eq!(server.asked(), [vec![DAMAGED], vec![], vec![]]);
+    assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![], vec![GOOD]]);
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_converted_copy_goes_out_in_the_same_run() -> TestResult {
+    // The agent reads the damaged picture, then the copy it made; with new identifiers and, as some servers do, with the
+    // same one for every step.
+    for (first, second) in [("r1", "r2"), ("call_0", "call_0")] {
+        let script = vec![
+            read_as(first, "uploads/damaged.png"),
+            read_as(second, "uploads/good.png"),
+            answer(),
+        ];
+        let (outcome, history, server) = message((400, script), &[], says("look", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{first}");
+        assert_eq!(
+            server.asked(),
+            [vec![], vec![DAMAGED], vec![], vec![GOOD]],
+            "{first}"
+        );
+        // The damaged one still has its sentence and only it.
+        assert_eq!(told(&server).matches(LEFT_OUT).count(), 1, "{first}");
+        // The next message pays for the damaged one once more; then both of the earlier run are out.
+        let (outcome, _, server) =
+            message((400, vec![answer()]), &history, says("hello", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{first}");
+        assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![]], "{first}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_conversation_too_long_keeps_its_own_words() -> TestResult {
+    let long = ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(LlmError::Http {
+            status: 400,
+            body_excerpt: r#"{"error":{"code":"context_length_exceeded","message":"maximum context length is 8192 tokens"}}"#.into(),
+        }),
+    };
+    let turn = says("what is this?", &["uploads/good.png"]);
+    let (outcome, history, server) = message((400, vec![long]), &[], turn).await?;
+    assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+    assert_eq!(server.asked(), [vec![GOOD]]);
+    assert!(retries(&history).is_empty());
     Ok(())
 }
 

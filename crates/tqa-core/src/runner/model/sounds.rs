@@ -3,13 +3,11 @@
 //! hears, within the window and the route's request budget. A sound that isn't sent gets one line that says why and what
 //! to do about it, so the model never says it can't hear a message it was given, or thinks it was given one it wasn't.
 //! The journal keeps the path only; the bytes are read again for each request and never journaled or logged.
-use std::collections::BTreeMap;
-
-use serde_json::Value;
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_tools::{SOUND_SUMMARY, SoundData, SoundError, read_workspace_sound, sound_seconds};
 use tqa_types::{MAX_SOUNDS_PER_MESSAGE, SOUND_TOKENS_PER_SECOND, ServerFrame};
 
+use super::held_media::paths_read;
 use crate::runner::session::{Execution, Stop};
 
 /// How many of the run's latest sounds read with `read_file` go to the model.
@@ -89,11 +87,16 @@ impl Execution<'_> {
         used: u64,
         capacity: u32,
     ) -> Result<(CompletionRequest, u64), Stop> {
-        let at = current.as_ref().map(|(index, _)| *index);
         let mut sounds = self.attached_sounds(current).await?;
         sounds.extend(self.read_sounds(&request).await?);
+        let left_out = self.results_left_out(&request);
         for sound in &mut sounds {
-            if sound.data.is_ok() && self.left_out(sound.index, at) {
+            let failed = if sound.attached {
+                self.message_left_out()
+            } else {
+                left_out.contains(&sound.index)
+            };
+            if failed && sound.data.is_ok() {
                 sound.data = Err(Reason::LeftOut);
             }
         }
@@ -294,16 +297,7 @@ fn relative(path: &str) -> String {
 
 /// The tool results that answer a `read_file` of a sound, in order: (message index, the path read).
 fn sound_results(request: &CompletionRequest, name: &str) -> Vec<(usize, String)> {
-    let paths: BTreeMap<&str, String> = request
-        .messages
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == name)
-        .filter_map(|call| {
-            let arguments: Value = serde_json::from_str(&call.arguments).ok()?;
-            Some((call.id.as_str(), arguments["path"].as_str()?.to_owned()))
-        })
-        .collect();
+    let paths = paths_read(request, name);
     request
         .messages
         .iter()
@@ -314,10 +308,7 @@ fn sound_results(request: &CompletionRequest, name: &str) -> Vec<(usize, String)
                 |part| matches!(part, ContentPart::Text(text) if text.starts_with(SOUND_SUMMARY)),
             )
         })
-        .filter_map(|(index, message)| {
-            let path = paths.get(message.tool_call_id.as_deref()?)?;
-            Some((index, path.clone()))
-        })
+        .filter_map(|(index, _)| Some((index, paths.get(&index)?.clone())))
         .collect()
 }
 

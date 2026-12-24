@@ -43,7 +43,6 @@ impl Execution<'_> {
                 request,
                 needed.saturating_add(attached).saturating_add(screenshots),
                 capacity,
-                at,
             )
             .await?;
         // Then the pages of the PDFs it read, drawn, in the room left (CORE-U-092).
@@ -51,7 +50,7 @@ impl Execution<'_> {
             .saturating_add(attached)
             .saturating_add(screenshots)
             .saturating_add(pictures);
-        let (request, pages) = self.attach_pdf_pages(request, used, capacity, at).await?;
+        let (request, pages) = self.attach_pdf_pages(request, used, capacity).await?;
         // Last the sounds, attached or read, in the room left (CORE-U-101).
         let used = used.saturating_add(pages);
         let (request, sounds) = self.attach_sounds(request, current, used, capacity).await?;

@@ -3,14 +3,11 @@
 //! each counted as [`IMAGE_TOKENS`], within the window and the route's request budget, as screenshots do. Any other
 //! picture result gets one fixed line, so the model never says it can't see a picture it was shown, or thinks it was
 //! shown one it wasn't. The owner's case (13 Nov 2026): the agent converted a photo to JPEG and still couldn't see it.
-use std::collections::BTreeMap;
-
-use serde_json::Value;
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_tools::{ImageData, ImageError, PICTURE_SUMMARY, read_workspace_image};
 use tqa_types::IMAGE_TOKENS;
 
-use super::held_media::LEFT_OUT;
+use super::held_media::{LEFT_OUT, paths_read};
 use crate::runner::session::{Execution, Stop};
 
 /// How many of the run's latest pictures go to the model as images.
@@ -27,14 +24,12 @@ const READ_FILE: &str = "read_file";
 
 impl Execution<'_> {
     /// `request` with the latest pictures on their results and the fixed line on the others, and the image tokens of
-    /// the pictures sent. `used` is the window's estimated input tokens so far and `capacity` its input room; `current`
-    /// is the place of the run's own message.
+    /// the pictures sent. `used` is the window's estimated input tokens so far and `capacity` its input room.
     pub(super) async fn attach_pictures(
         &self,
         mut request: CompletionRequest,
         used: u64,
         capacity: u32,
-        current: Option<usize>,
     ) -> Result<(CompletionRequest, u64), Stop> {
         let name = self.runner.names.to_model(READ_FILE);
         let pictures = picture_results(&request, name);
@@ -51,12 +46,15 @@ impl Execution<'_> {
             0
         };
         // Newest first, so the latest are the ones sent.
-        let mut sent: Vec<(usize, ImageData)> = Vec::new();
+        let left_out = self.results_left_out(&request);
+        let (mut sent, mut held): (Vec<(usize, ImageData)>, usize) = (Vec::new(), 0);
         for (index, path) in pictures.iter().rev() {
-            if sent.len() == allowed {
+            if sent.len() + held == allowed {
                 break;
             }
-            if self.left_out(*index, current) {
+            // One the server failed with keeps its place among the latest, so no older one goes out for it.
+            if left_out.contains(index) {
+                held += 1;
                 continue;
             }
             if let Ok(image) = self.read_picture(path).await? {
@@ -66,12 +64,12 @@ impl Execution<'_> {
         let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
         let mut route = self.provider().route().clone();
         route.vision = true;
-        let left_out = format!("\n[This picture is {LEFT_OUT}.]");
+        let failed = format!("\n[This picture is {LEFT_OUT}.]");
         let missing = |index: usize| {
             if !vision {
                 NO_VISION
-            } else if self.left_out(index, current) {
-                left_out.as_str()
+            } else if left_out.contains(&index) {
+                failed.as_str()
             } else {
                 NOT_SHOWN
             }
@@ -130,16 +128,7 @@ fn relative(path: &str) -> String {
 
 /// The tool results that answer a `read_file` of a picture, in order: (message index, the path read).
 fn picture_results(request: &CompletionRequest, name: &str) -> Vec<(usize, String)> {
-    let paths: BTreeMap<&str, String> = request
-        .messages
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == name)
-        .filter_map(|call| {
-            let arguments: Value = serde_json::from_str(&call.arguments).ok()?;
-            Some((call.id.as_str(), arguments["path"].as_str()?.to_owned()))
-        })
-        .collect();
+    let paths = paths_read(request, name);
     request
         .messages
         .iter()
@@ -150,10 +139,7 @@ fn picture_results(request: &CompletionRequest, name: &str) -> Vec<(usize, Strin
                 |part| matches!(part, ContentPart::Text(text) if text.starts_with(PICTURE_SUMMARY)),
             )
         })
-        .filter_map(|(index, message)| {
-            let path = paths.get(message.tool_call_id.as_deref()?)?;
-            Some((index, path.clone()))
-        })
+        .filter_map(|(index, _)| Some((index, paths.get(&index)?.clone())))
         .collect()
 }
 

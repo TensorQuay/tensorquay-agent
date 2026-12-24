@@ -71,7 +71,7 @@ impl Execution<'_> {
             let selection = self.unsupported(&attachments, Reason::NoImageInput).await?;
             return Ok((render(&request, index, &selection), 0));
         }
-        if self.left_out(index, Some(index)) {
+        if self.message_left_out() {
             let selection = self.unsupported(&attachments, Reason::LeftOut).await?;
             return Ok((render(&request, index, &selection), 0));
         }
