@@ -358,6 +358,7 @@ for (const theme of ["light", "dark"] as const) {
       .toBeGreaterThan(50);
     await settled(page);
     await capture(page, `preview-pdf-1280-${theme}`);
+    const narrow = (await first.boundingBox())?.width ?? Infinity;
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     // The worker is a chunk of this build, and nothing left our origin.
     expect(workers.length).toBeGreaterThan(0);
@@ -369,6 +370,10 @@ for (const theme of ["light", "dark"] as const) {
     await panel.getByRole("button", { name: "Expand" }).click();
     await expect(panel).toHaveAttribute("data-split", "split");
     await expect(panel.getByRole("group", { name: "Page 1" })).toBeVisible();
+    // The page is drawn again at the new width once that has held for 300 ms: the picture shows it wide (WEB-U-494).
+    await expect
+      .poll(async () => (await first.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(narrow * 1.3);
     await settled(page);
     await capture(page, `preview-pdf-wide-1280-${theme}`);
     await page.keyboard.press("Escape");
