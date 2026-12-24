@@ -265,7 +265,7 @@
     "fail.sandbox": "L’environnement de la tâche n’a pas pu être démarré",
     "fail.runtimeStart": "L’agent s’est arrêté pendant le démarrage",
     "fail.sandboxNext": "Envoyez le message à nouveau\u202f; si cela échoue à nouveau, choisissez un autre environnement ou demandez à un administrateur.",
-    "fail.runtimeStartNext": "Envoyez un message pour réessayer ; si cela se reproduit, demandez à un administrateur d’en chercher la raison dans le journal du serveur.",
+    "fail.runtimeStartNext": "Envoyez un message pour réessayer ; si cela se reproduit, demandez à un administrateur d’en chercher la raison dans le journal du serveur.",
     "fail.action": "Une action n’a pas pu être terminée",
     "fail.workspaceQuota": "L’espace de travail est plein",
     "fail.workspaceQuotaNext": "Supprimez les fichiers dont vous n’avez pas besoin, ou demandez à un administrateur plus d’espace.",
