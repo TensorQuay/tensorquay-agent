@@ -6,12 +6,17 @@
 mod support;
 
 use reqwest::Method;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{Fixture, TestResult, call};
 use tqa_testkit::{FakeModelServer, Script, Scripted};
+use tqa_types::{Event, ServerFrame};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Long enough for the gateway to have delivered a turn it was going to deliver.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(1);
 
 const LEVELS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "max"];
 const ONCE: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -347,6 +352,69 @@ async fn gw_i_601_a_fallback_no_task_can_start_on_is_left_out(pool: PgPool) -> T
         let (status, answer) =
             call(f, Method::POST, &path, &cookie, (Some(hello), Some("say"))).await?;
         assert_eq!(status, 202, "{answer}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-602
+/// What no person sends comes through the same door. A watcher's line to a task on such a model starts no turn and stays in
+/// the task's history; another task's message is refused to the agent that sends it, with the cause.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_602_a_watcher_and_another_task_meet_the_same_refusal(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let watched = f.gateway.create_for_user(owner.id, "Watched", "fine").await?;
+        let sender = f.gateway.create_for_user(owner.id, "Sender", "fine").await?;
+        let mut runtime = f.runtime(&watched).await?;
+        let mut asking = f.runtime(&sender).await?;
+        let path = format!("/api/v1/conversations/{}", watched.id);
+        let body = json!({"model_route": "many.v1"});
+        let (status, answer) =
+            call(f, Method::PATCH, &path, &cookie, (Some(body), Some("change"))).await?;
+        assert_eq!(status, 200, "{answer}");
+
+        runtime
+            .send_live(&ServerFrame::Event {
+                seq: 1.into(),
+                run_id: None,
+                step: None,
+                ts: "2026-01-01T00:00:00Z".into(),
+                event: Event::WatcherWoke {
+                    watcher: "w1".into(),
+                    lines: vec!["Alice: are you there?".into()],
+                    left_out: 0,
+                    exit: None,
+                },
+            })
+            .await?;
+        f.until_sequence(&watched.id, 1).await?;
+        assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
+
+        let token = f.backend.token(&sender.id).ok_or("no token")?;
+        let response = f
+            .client
+            .request(Method::POST, f.url(&format!("/runtime/tasks/{}/messages", watched.id)))
+            .bearer_auth(token.expose_secret())
+            .header("Idempotency-Key", "call-1")
+            .json(&json!({"text": "Is it ready?", "attachments": []}))
+            .send()
+            .await?;
+        assert_eq!(response.status().as_u16(), 409);
+        let answer: Value = response.json().await?;
+        assert_eq!(answer["error"]["code"], "model_settings_invalid", "{answer}");
+        assert!(asking.try_action(QUIET).await?.is_none(), "it has the answer already");
+
+        let (kept, turns): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM events WHERE conversation_id=$1::uuid \
+             AND frame->'event'->>'type'='watcher.woke'), \
+             (SELECT count(*) FROM idempotency WHERE conversation_id=$1::uuid AND queued_frame IS NOT NULL)",
+        )
+        .bind(watched.id.as_str())
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!((kept, turns), (1, 0));
         Ok(())
     })
     .await
