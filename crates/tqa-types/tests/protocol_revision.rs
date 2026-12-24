@@ -270,4 +270,5 @@ const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
         ("ClientFrame", "watchers.stop"),
         ("ClientFrame", "watchers"),
     ],
+    &[("RouteSnapshot", "hearing")],
 ];

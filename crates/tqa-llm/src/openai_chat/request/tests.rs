@@ -2,7 +2,9 @@ use super::*;
 use crate::ToolCall;
 
 #[test]
-fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text() -> Result<(), LlmError> {
+fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    let route = vision_route(false)?;
     for (stored, expected) in [
         (r#""{""#, "{"),
         (r#""[]""#, "[]"),
@@ -19,7 +21,7 @@ fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text() -> Result<(), L
             tool_call_id: None,
             name: None,
         };
-        let encoded = message(&input, false)?;
+        let encoded = message(&input, &route)?;
         assert_eq!(
             encoded["tool_calls"][0]["function"]["arguments"],
             json!(expected)

@@ -175,7 +175,7 @@ async fn core_u_101_attached_sounds_go_with_the_message_to_a_model_that_hears() 
 async fn core_u_101_the_latest_three_sounds_read_go_on_their_results() -> TestResult {
     let paths = [
         "uploads/1.ogg",
-        "/workspace/uploads/2.ogg",
+        "uploads/2.ogg",
         "notes.txt",
         "./uploads/3.ogg",
         "uploads/4.ogg",

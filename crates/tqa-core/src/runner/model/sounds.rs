@@ -16,6 +16,11 @@ pub(crate) const SENT_SOUNDS: usize = 3;
 /// The built-in tool whose results name a sound.
 const READ_FILE: &str = "read_file";
 
+/// The endings of the formats [`tqa_types::AudioMediaType`] recognises.
+const SOUND_NAMES: [&str; 9] = [
+    "wav", "mp3", "m4a", "m4b", "mp4", "ogg", "oga", "opus", "flac",
+];
+
 /// Why a sound isn't sent; the fixed words the model reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Reason {
@@ -131,6 +136,10 @@ impl Execution<'_> {
         };
         let mut sounds: Vec<Sound> = Vec::new();
         for path in attachments {
+            // Most routes don't hear: there only a file named as a sound is opened, to say why it isn't sent.
+            if self.deaf().is_some() && !named_as_sound(&path) {
+                continue;
+            }
             let data = match self.read_sound(&path).await? {
                 // Any other attachment is a path in the message's text, as ever.
                 Err(SoundError::NotSound | SoundError::Unreadable) => continue,
@@ -287,6 +296,19 @@ fn drop_one(sounds: &mut [Sound]) -> bool {
     true
 }
 
+/// Whether a file's name says that it is a sound. The content decides that, always; the name only says whether a route
+/// that doesn't hear needs to look.
+fn named_as_sound(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| {
+            SOUND_NAMES
+                .iter()
+                .any(|name| extension.eq_ignore_ascii_case(name))
+        })
+}
+
 /// A path as the workspace reader takes it: relative to the root, the sandbox's `/workspace/` prefix off.
 fn relative(path: &str) -> String {
     path.strip_prefix("/workspace/")
@@ -344,4 +366,29 @@ fn render(request: &CompletionRequest, sounds: &[Sound]) -> CompletionRequest {
         }
     }
     rendered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{named_as_sound, relative};
+
+    // TEST: CORE-U-101
+    #[test]
+    fn core_u_101_a_path_is_read_as_the_agent_writes_it() {
+        for written in [
+            "uploads/a.ogg",
+            "./uploads/a.ogg",
+            "/workspace/uploads/a.ogg",
+        ] {
+            assert_eq!(relative(written), "uploads/a.ogg", "{written}");
+        }
+        for (path, sound) in [
+            ("uploads/a.ogg", true),
+            ("uploads/PTT-0001.OPUS", true),
+            ("uploads/notes.txt", false),
+            ("uploads/ogg", false),
+        ] {
+            assert_eq!(named_as_sound(path), sound, "{path}");
+        }
+    }
 }

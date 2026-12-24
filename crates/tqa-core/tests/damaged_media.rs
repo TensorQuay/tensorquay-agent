@@ -350,7 +350,7 @@ async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> Tes
     Ok(())
 }
 
-/// Six completed runs of about 350 tokens each: enough for a compaction in a window of 8,192.
+/// Six completed runs of about 600 tokens each: enough for a compaction in a window of 8,192.
 fn long_history() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
     let mut events = Vec::new();
     for index in 1..=6_u64 {
@@ -372,7 +372,7 @@ fn long_history() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
                 attempt: 1,
             },
             Event::TextDelta {
-                text: format!("answer {index}. {}", "x".repeat(1_200)),
+                text: format!("answer {index}. {}", "x".repeat(2_000)),
             },
             Event::ModelCompleted {
                 step: 1,
