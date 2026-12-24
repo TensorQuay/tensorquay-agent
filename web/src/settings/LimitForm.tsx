@@ -27,12 +27,12 @@ import {
 } from "./limit-copy";
 
 /** The problems that state the allowed range themselves: the line below the field doesn't say it again (WEB-U-733). */
-const RANGE_PROBLEMS: ReadonlySet<MessageKey> = new Set<MessageKey>([
+const RANGE_PROBLEMS = new Set<string>([
   "limits.number",
   "limits.numberFrom",
   "limits.wholeNumber",
   "limits.wholeNumberFrom",
-]);
+] satisfies MessageKey[]);
 
 type FormProps = {
   item: Limit;

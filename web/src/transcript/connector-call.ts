@@ -48,10 +48,12 @@ export const CONNECTOR_REFUSALS: Readonly<Record<string, MessageKey>> = {
 };
 
 /** A failed connector call's sentence, and whether it links to the person's connector credentials. */
-const LINKED: ReadonlySet<MessageKey> = new Set<MessageKey>([
+// A set of plain strings: as a ReadonlySet<MessageKey> the type check compares every message key with every other, which
+// took nine tenths of its time and ended it with TS2859 once the catalogue had grown a little more.
+const LINKED = new Set<string>([
   "activity.connectorCredential",
   "activity.connectorCredentialRejected",
-]);
+] satisfies MessageKey[]);
 
 export function connectorRefusal(
   result: string | null,
