@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +9,7 @@ import { conversationId } from "../test/frames";
 import { fakeGateway, me } from "../test/workspaces";
 import { Composer } from "../transcript/Composer";
 
+import { SOUND_NAMES } from "./sound";
 import { useAttachments } from "./use-attachments";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -91,6 +94,9 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     "a.wav",
     "a.m4a",
     "a.flac",
+    // Formats no model is sent: the agent gets a file it can't hear all the same.
+    "memo.AMR",
+    "a.aac",
   ])("says that the model isn't set to hear %s", async (name) => {
     await show([model("a")], [name]);
     await said();
@@ -144,6 +150,9 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     ["openai_chat", "voice.ogg", "OGG"],
     ["openai_chat", "voice.m4a", "M4A"],
     ["openai_responses", "voice.flac", "FLAC"],
+    ["openai_responses", "memo.amr", "AMR"],
+    ["openai_responses", "voice.aac", "AAC"],
+    ["openai_chat", "book.m4b", "M4A"],
   ] as const)(
     "a model that hears on %s doesn't take %s as it is",
     async (protocol, name, kind) => {
@@ -160,10 +169,24 @@ describe("WEB-U-770 a sound file and the task's model", () => {
     ["openai_chat", "voice.MP3"],
     ["openai_responses", "voice.ogg"],
     ["openai_responses", "voice.m4a"],
+    ["openai_responses", "voice.opus"],
+    ["openai_responses", "book.m4b"],
+    ["openai_responses", "voice.wav"],
+    ["openai_responses", "voice.mp3"],
   ] as const)("says nothing on %s with %s", async (protocol, name) => {
     await show([model("a", { hearing: true, protocol })], [name]);
     await settle();
     expect(line()).toBeNull();
+  });
+
+  it("knows a sound by the same endings as the agent's side", () => {
+    const rust = readFileSync("../crates/tqa-tools/src/sound.rs", "utf8");
+    const list = /const SOUND_NAMES: \[&str; (\d+)\] = \[([^\]]*)\]/.exec(rust);
+    const names = [...(list?.[2] ?? "").matchAll(/"([^"]+)"/g)].map(
+      (found) => found[1],
+    );
+    expect(names).toHaveLength(Number(list?.[1]));
+    expect([...SOUND_NAMES].sort()).toEqual(names.sort());
   });
 
   it("says nothing for files that aren't sound, and asks nothing for them", async () => {
