@@ -924,6 +924,13 @@ textarea.form-control {
   flex: 1;
   min-width: 0;
 }
+/* Reload the page and the close button never part: beside the sentence, or both under it (WEB-E2E-246). */
+.lost-band-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 /* In a task, as wide as the header and its hairline. */
 .conversation-page > .lost-band {
   padding-inline: 0;

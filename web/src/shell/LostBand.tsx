@@ -124,27 +124,29 @@ function Band({ out }: { out: "lost" | "cutOff" }) {
     >
       <Icon glyph={TriangleAlert} size={16} />
       <span className="lost-band-message type-small">{message}</span>
-      <Button variant="ghost" onClick={() => window.location.reload()}>
-        {t("error.reloadPage")}
-      </Button>
-      <Button
-        variant="ghost"
-        className="icon-button"
-        aria-label={t("toast.dismiss", { message })}
-        onClick={() => {
-          const to = before.current;
-          if (
-            to &&
-            !to.matches(".reload-own") &&
-            !(coarse && opensKeyboard(to))
-          )
-            to.focus();
-          closed = true;
-          tell();
-        }}
-      >
-        <Icon glyph={X} size={16} />
-      </Button>
+      <span className="lost-band-actions">
+        <Button variant="ghost" onClick={() => window.location.reload()}>
+          {t("error.reloadPage")}
+        </Button>
+        <Button
+          variant="ghost"
+          className="icon-button"
+          aria-label={t("toast.dismiss", { message })}
+          onClick={() => {
+            const to = before.current;
+            if (
+              to &&
+              !to.matches(".reload-own") &&
+              !(coarse && opensKeyboard(to))
+            )
+              to.focus();
+            closed = true;
+            tell();
+          }}
+        >
+          <Icon glyph={X} size={16} />
+        </Button>
+      </span>
     </div>
   );
 }
