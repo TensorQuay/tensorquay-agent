@@ -187,3 +187,43 @@ fn proto_u_054_hearing_is_off_and_left_out_unless_set() -> TestResult {
     assert_eq!(row.schema, [("RouteSnapshot", "hearing")]);
     Ok(())
 }
+
+// TEST: PROTO-U-054
+#[test]
+fn proto_u_054_a_phones_recording_is_known_by_its_tracks() {
+    let track = |kind: &[u8]| {
+        [
+            b"\0\0\0\x21hdlr\0\0\0\0\0\0\0\0".as_slice(),
+            kind,
+            b"\0\0\0\0",
+        ]
+        .concat()
+    };
+    let file = |brand: &[u8], tracks: &[&[u8]]| {
+        let mut file = [b"\0\0\0\x18ftyp".as_slice(), brand, b"\0\0\0\0"].concat();
+        for kind in tracks {
+            file.extend(track(kind));
+        }
+        file
+    };
+    let sound = Some(AudioMediaType::M4a);
+    for (tracks, expected) in [
+        ([b"soun".as_slice()].as_slice(), sound),
+        // A phone's recorder may keep a text track beside it; a film has a picture track, first or last.
+        (&[b"soun", b"text"], sound),
+        (&[b"vide", b"soun"], None),
+        (&[b"soun", b"vide"], None),
+        (&[b"text"], None),
+        (&[], None),
+    ] {
+        for brand in [b"mp42".as_slice(), b"isom", b"3gp4"] {
+            let file = file(brand, tracks);
+            assert_eq!(AudioMediaType::from_header(&file), None);
+            assert_eq!(AudioMediaType::from_tracks(&file), expected, "{tracks:?}");
+        }
+    }
+    // Not an MPEG-4 file at all, and one cut inside a track's box.
+    assert_eq!(AudioMediaType::from_tracks(&track(b"soun")), None);
+    let whole = file(b"mp42", &[b"soun"]);
+    assert_eq!(AudioMediaType::from_tracks(&whole[..whole.len() - 6]), None);
+}

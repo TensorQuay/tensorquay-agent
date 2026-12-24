@@ -35,6 +35,26 @@ const MP3_KBITS: [[u32; 16]; 2] = [
 const MP3_RATES: [u32; 3] = [44_100, 48_000, 32_000];
 
 impl AudioMediaType {
+    /// Recognises a whole MPEG-4 file with a general brand (some phones' recorders write `mp42` or `isom`) as sound: it
+    /// has a sound track and no picture track. [`Self::from_header`] can't tell, so only `ftyp` files need asking.
+    #[must_use]
+    pub fn from_tracks(bytes: &[u8]) -> Option<Self> {
+        if bytes.get(4..8) != Some(b"ftyp".as_slice()) {
+            return None;
+        }
+        let (mut sound, mut at) = (false, 0);
+        while let Some(found) = bytes.get(at..).and_then(|rest| find(rest, b"hdlr")) {
+            at += found + 4;
+            // After the box's name: its version and flags, a field no file uses, then the track's kind.
+            match bytes.get(at + 8..at + 12) {
+                Some(b"soun") => sound = true,
+                Some(b"vide") => return None,
+                _ => {}
+            }
+        }
+        sound.then_some(Self::M4a)
+    }
+
     /// Returns the media type name used in data URLs.
     #[must_use]
     pub const fn as_str(self) -> &'static str {

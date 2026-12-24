@@ -58,6 +58,19 @@ async fn tool_u_174_a_sound_reads_as_a_sound_with_its_length() -> TestResult {
     assert_eq!(sound_seconds(&sound), Some(14));
     // By its bytes, whatever its name.
     assert_eq!(sound_seconds(&read("note.data").await?), Some(3));
+    // A phone's recording that calls itself a general MPEG-4 file, and a film.
+    let mpeg4 = |tracks: &[&[u8]]| {
+        let mut file = b"\0\0\0\x18ftypmp42\0\0\0\0".to_vec();
+        for kind in tracks {
+            file.extend(b"\0\0\0\x21hdlr\0\0\0\0\0\0\0\0");
+            file.extend(*kind);
+        }
+        file
+    };
+    fs::write(fixture.root().join("memo.m4a"), mpeg4(&[b"soun"]))?;
+    fs::write(fixture.root().join("film.mp4"), mpeg4(&[b"vide", b"soun"]))?;
+    assert!(read("memo.m4a").await?.contains("audio/mp4"));
+    assert!(read("film.mp4").await?.starts_with("[binary file"));
     // Too large to be sent: still a sound, without a length.
     let large = read("large.ogg").await?;
     assert!(large.starts_with(SOUND_SUMMARY), "{large}");
@@ -75,6 +88,10 @@ fn tool_u_174_a_sound_is_read_whole_within_its_bounds_and_nothing_leads_out() ->
     fs::create_dir_all(root.join("uploads"))?;
     fs::write(root.join("uploads/voice.ogg"), voice(14))?;
     fs::write(root.join("notes.txt"), "plain words")?;
+    fs::write(
+        root.join("film.mp4"),
+        b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2",
+    )?;
     fs::write(root.join("longest.ogg"), voice(MAX_SOUND_SECONDS))?;
     fs::write(root.join("long.ogg"), voice(MAX_SOUND_SECONDS + 1))?;
     let mut large = voice(3);
@@ -93,6 +110,7 @@ fn tool_u_174_a_sound_is_read_whole_within_its_bounds_and_nothing_leads_out() ->
     );
     for (path, expected) in [
         ("notes.txt", SoundError::NotSound),
+        ("film.mp4", SoundError::NotSound),
         ("long.ogg", SoundError::TooLong),
         ("large.ogg", SoundError::TooLarge),
         ("missing.ogg", SoundError::Unreadable),

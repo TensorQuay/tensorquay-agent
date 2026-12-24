@@ -42,12 +42,19 @@ pub fn read_workspace_sound(
 ) -> Result<SoundData, SoundError> {
     let mut file = image::open_workspace_file(workspace, path).map_err(unread)?;
     let header = image::header(&mut file, AUDIO_HEADER_BYTES).map_err(unread)?;
-    let media_type = AudioMediaType::from_header(&header).ok_or(SoundError::NotSound)?;
+    let known = AudioMediaType::from_header(&header);
+    if known.is_none() && !general_mpeg4(&header) {
+        return Err(SoundError::NotSound);
+    }
     let size = file.metadata().map_err(|_| SoundError::Unreadable)?.len();
     if size > MAX_SOUND_BYTES as u64 {
-        return Err(SoundError::TooLarge);
+        // A large MPEG-4 file without a sound's brand is most likely a film; it isn't read to find out.
+        return Err(known.map_or(SoundError::NotSound, |_| SoundError::TooLarge));
     }
     let bytes = image::read_bounded(&mut file, MAX_SOUND_BYTES).map_err(unread)?;
+    let media_type = known
+        .or_else(|| AudioMediaType::from_tracks(&bytes))
+        .ok_or(SoundError::NotSound)?;
     let seconds = media_type.seconds(&bytes);
     if seconds > MAX_SOUND_SECONDS {
         return Err(SoundError::TooLong);
@@ -57,6 +64,11 @@ pub fn read_workspace_sound(
         bytes,
         seconds,
     })
+}
+
+/// Whether `header` starts an MPEG-4 file, whose tracks say what it is ([`AudioMediaType::from_tracks`]).
+pub(crate) fn general_mpeg4(header: &[u8]) -> bool {
+    header.get(4..8) == Some(b"ftyp".as_slice())
 }
 
 const fn unread(error: ImageError) -> SoundError {

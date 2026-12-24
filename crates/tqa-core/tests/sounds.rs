@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::{error::Error, fs, sync::Arc};
 use support::*;
 use tokio_util::sync::CancellationToken;
-use tqa_core::{RunOutcome, Runner, UserTurn};
-use tqa_llm::{CompletionRequest, ContentPart, Registry, Role};
+use tqa_core::{RouteProvider, RunOutcome, Runner, UserTurn};
+use tqa_llm::{CompletionRequest, ContentPart, LlmError, Registry, Role};
 use tqa_testkit::{FakeProvider, ProviderReply};
 use tqa_tools::{ToolRegistry, builtin::ReadFile};
 use tqa_types::{AudioMediaType, ServerFrame, WireProtocol};
@@ -296,4 +296,52 @@ async fn core_u_101_the_journal_keeps_the_path_and_never_the_sound() -> TestResu
         assert!(!journal.contains(leaked), "{leaked} in the journal");
     }
     Ok(())
+}
+
+// TEST: CORE-U-101
+/// A run that moves to its fallback gets what that model can take: the sentence where it doesn't hear, the sound where
+/// only it hears.
+#[tokio::test]
+async fn core_u_101_a_fallback_gets_the_sound_only_if_it_hears() -> TestResult {
+    for (own, fallback) in [(true, false), (false, true)] {
+        let mut h = harness("openai_responses", own, vec![limited()])?;
+        upload(&h, "a.ogg", &voice(2, 1))?;
+        let routes = Registry::from_toml(&format!(
+            "[[routes]]\nname='backup'\nprotocol='openai_responses'\nbase_url='http://localhost'\n\
+             model='backup-model'\nauth={{kind='none'}}\nmax_output=4096\nhearing={fallback}\n"
+        ))?;
+        let backup = Arc::new(FakeProvider::new(
+            routes.get("backup").ok_or("missing route")?.clone(),
+            vec![answer()],
+            Arc::new(h.sleeper.clone()),
+        ));
+        let mut route = h.deps.route.clone();
+        route.name = "backup".into();
+        route.model = "backup-model".into();
+        route.relay_path = "/relay/r/backup".into();
+        route.hearing = fallback;
+        h.deps.fallback_routes = vec![RouteProvider {
+            route,
+            provider: backup.clone(),
+        }];
+        let first = requests(h, turn(&["a.ogg"])).await?;
+        let second = backup.requests();
+        for (hears, sent) in [(own, &first), (fallback, &second)] {
+            assert_eq!(sent.len(), 1);
+            let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+            assert_eq!(sounds.len(), usize::from(hears), "{own} to {fallback}");
+            assert_eq!(text.contains(DEAF), !hears, "{text}");
+        }
+    }
+    Ok(())
+}
+
+/// A limit that asks for more than a minute: the run moves to its fallback at once.
+fn limited() -> ProviderReply {
+    ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(LlmError::RateLimited {
+            retry_after: Some(std::time::Duration::from_secs(120)),
+        }),
+    }
 }
