@@ -369,7 +369,7 @@ async fn core_u_102_a_failing_server_gets_the_screenshot_in_every_try() -> TestR
         ));
         h.deps.provider = h.provider.clone();
         let (provider, clock) = (h.provider.clone(), h.clock.clone());
-        let outcome = drive(run(h), &clock).await??;
+        let outcome = Box::pin(drive(run(h), &clock)).await??;
         assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
         let requests = provider.requests();
         assert_eq!(requests.len(), 1 + tries, "{status}");

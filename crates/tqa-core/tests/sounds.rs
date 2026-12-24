@@ -341,7 +341,7 @@ fn limited() -> ProviderReply {
     ProviderReply {
         delay: std::time::Duration::ZERO,
         result: Err(LlmError::RateLimited {
-            retry_after: Some(std::time::Duration::from_secs(120)),
+            retry_after: Some(std::time::Duration::from_mins(2)),
         }),
     }
 }
