@@ -241,3 +241,86 @@ for (const [width, height] of [
     ).toHaveCount(width === 390 ? 1 : 0);
   });
 }
+
+// WEB-E2E-246 (found on 24 Dec 2026): on a phone in Vietnamese the band's close button stood alone on a line under
+// Reload the page. The two are one group: beside the sentence, or both under it, and then the sentence has the whole
+// width. In every language, on a computer and on a phone.
+test("WEB-E2E-246 the band's two buttons stay together in every language", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const cut = (url: URL) => url.pathname.startsWith("/api/");
+  await page.clock.install();
+  await signIn(page);
+  const task = await createConversation(page);
+  await page.goto(task);
+  for (const code of "en es fr ja ko ms ta th vi zh-Hans".split(" "))
+    for (const [place, path] of [
+      ["task", task],
+      ["page", "/workspaces"],
+    ] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.evaluate(
+        (language) => localStorage.setItem("tensorquay-language", language),
+        code,
+      );
+      await page.goto(path);
+      await expect(page.locator("html")).toHaveAttribute("lang", code);
+      await page.waitForLoadState("networkidle");
+      await page.route(cut, (route) => route.abort("connectionfailed"));
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("visibilitychange")),
+      );
+      const band = page.locator(".lost-band");
+      // The page's clock runs ahead: the band comes only after seconds without an answer.
+      await expect(async () => {
+        await page.clock.fastForward("00:05");
+        await expect(band).toBeVisible({ timeout: 300 });
+      }).toPass({ timeout: 30_000 });
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const [text, reload, close] = await Promise.all(
+          [
+            band.locator(".lost-band-message"),
+            band.getByRole("button").first(),
+            band.getByRole("button").last(),
+          ].map(async (part) => {
+            const box = await part.boundingBox();
+            if (!box) throw new Error("nothing to measure");
+            return box;
+          }),
+        );
+        const all = await band.boundingBox();
+        if (!text || !reload || !close || !all) throw new Error("no band");
+        const where = `${place} ${width} ${code}`;
+        const beside = reload.y < text.y + text.height;
+        console.log(
+          `the band at ${where}: ${JSON.stringify({ beside, band: all.height, text, reload, close })}`,
+        );
+        expect
+          .soft(
+            Math.abs(
+              reload.y + reload.height / 2 - (close.y + close.height / 2),
+            ),
+            `${where}: the close button on the reload's line`,
+          )
+          .toBeLessThanOrEqual(1);
+        expect
+          .soft(close.x, `${where}: the close button after the reload`)
+          .toBeGreaterThanOrEqual(reload.x + reload.width);
+        expect
+          .soft(close.x + close.width, `${where}: whole on the screen`)
+          .toBeLessThanOrEqual(width);
+        // Under the sentence they leave it the line: it ends where the band's own content ends.
+        if (!beside)
+          expect
+            .soft(text.x + text.width, `${where}: the sentence's width`)
+            .toBeGreaterThanOrEqual(close.x + close.width - 1);
+        if (code === "vi" || code === "en")
+          await capture(page, `band-together-${place}-${code}-${width}`);
+      }
+      await page.unroute(cut);
+    }
+  await page.evaluate(() => localStorage.removeItem("tensorquay-language"));
+});
