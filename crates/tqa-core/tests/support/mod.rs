@@ -202,6 +202,7 @@ pub fn route() -> RouteSnapshot {
         cache_hint: tqa_types::CacheHint::None,
         first_response_secs: None,
         pixel_grounding: false,
+        hearing: false,
     }
 }
 pub fn turn() -> UserTurn {

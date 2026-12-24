@@ -6,7 +6,7 @@ use tqa_types::{
 };
 
 #[test]
-fn proto_u_008_the_floor_stays_10_under_revision_17() {
+fn proto_u_008_the_floor_stays_10_under_revision_18() {
     // ADR-0035 raised the floor to 9 (a revision-8 runtime can't read a session.config without the policy). Revision
     // 10 adds the reply_cut error code, which a revision-9 runtime can't read in a history it resumes, so the gateway
     // refuses it as too old (decided on 29 Sep 2026); an upgrade rebuilds every environment anyway. Revision
@@ -19,9 +19,11 @@ fn proto_u_008_the_floor_stays_10_under_revision_17() {
     // announcing it (decided on 15 Nov 2026); the floor stays 10. Revision 16 marks the gateway's wake of a channel
     // member; a member below 16 isn't woken, and the floor stays 10 (ADR-0014's amendment of 20 Nov 2026). Revision 17
     // brings watchers and task messages; a runtime below it gets neither a turn's origin nor watchers.stop (its text
-    // still says where the turn came from), and the floor stays 10 (ADR-0042).
+    // still says where the turn came from), and the floor stays 10 (ADR-0042). Revision 18 tells a runtime that its
+    // model hears; an older one is never told and plays nothing, and the floor stays 10 (decided on 25 Dec 2026).
     assert_eq!(MIN_RUNTIME_REVISION, 10);
-    assert_eq!(PROTOCOL_REVISION, 17);
+    assert_eq!(PROTOCOL_REVISION, 18);
+    assert_eq!(tqa_types::HEARING_REVISION, 18);
     assert_eq!(tqa_types::WATCHERS_REVISION, 17);
     assert_eq!(tqa_types::CHANNEL_WAKE_REVISION, 16);
     assert_eq!(tqa_types::KEEP_SIGN_IN_REVISION, 15);

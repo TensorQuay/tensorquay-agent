@@ -159,7 +159,6 @@ fn proto_u_050_the_person_s_stop_reaches_the_runtime() -> TestResult {
 // TEST: PROTO-U-050
 #[test]
 fn proto_u_050_revision_17_names_them_and_the_floor_stays_10() {
-    assert_eq!(tqa_types::PROTOCOL_REVISION, 17);
     assert_eq!(tqa_types::MIN_RUNTIME_REVISION, 10);
     assert_eq!(
         tqa_types::WATCHERS_REVISION,

@@ -30,6 +30,7 @@ fn gw_u_031_every_validator_reason_is_the_api_reason_with_the_same_code() {
             "instructions_role",
         ),
         (RouteInvalid::FirstResponseInvalid, "first_response_secs"),
+        (RouteInvalid::HearingUnsupported, "hearing"),
         (RouteInvalid::FallbackInvalid("x"), "fallbacks"),
     ];
     for (reason, field) in reasons {

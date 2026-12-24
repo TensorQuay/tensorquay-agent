@@ -1,0 +1,299 @@
+//! CORE-U-101: sound files in the model's request. One attached to the person's message, or read by the agent
+//! (TOOL-U-174), goes to a model that hears; anywhere else one line says why not and what to do, so the agent never says
+//! it can't hear a message it was given, and never thinks it was given one it wasn't. Found on 25 Dec 2026: a person's
+//! voice message reached the task and the model never got it.
+mod support;
+use serde_json::Value;
+use std::{error::Error, fs, sync::Arc};
+use support::*;
+use tokio_util::sync::CancellationToken;
+use tqa_core::{RunOutcome, Runner, UserTurn};
+use tqa_llm::{CompletionRequest, ContentPart, Registry, Role};
+use tqa_testkit::{FakeProvider, ProviderReply};
+use tqa_tools::{ToolRegistry, builtin::ReadFile};
+use tqa_types::{AudioMediaType, ServerFrame, WireProtocol};
+
+const DEAF: &str = "this model isn't set to hear, so you don't hear it.";
+const NO_SOUND_HERE: &str = "this model's server takes no sound, so you don't hear it.";
+const FORMAT: &str =
+    "this model's server doesn't take this sound format: convert the file to WAV or MP3";
+const EARLIER: &str = "[Sound not sent: no longer sent: read it again with read_file to hear it]";
+
+/// A voice message of `seconds`, marked by its last byte.
+fn voice(seconds: u32, mark: u8) -> Vec<u8> {
+    let page = |position: u64, body: &[u8]| {
+        let mut page = b"OggS\0\0".to_vec();
+        page.extend(position.to_le_bytes());
+        page.extend([0; 13]);
+        page.extend(body);
+        page
+    };
+    [
+        page(0, b"OpusHead\x01\x01"),
+        page(u64::from(seconds) * 48_000, &[0, mark]),
+    ]
+    .concat()
+}
+
+/// A WAV of one second.
+fn wav() -> Vec<u8> {
+    let mut file = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend(8_000_u32.to_le_bytes());
+    file.extend(16_000_u32.to_le_bytes());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend(16_000_u32.to_le_bytes());
+    file.extend([0; 16_000]);
+    file
+}
+
+fn harness(
+    protocol: &str,
+    hearing: bool,
+    script: Vec<ProviderReply>,
+) -> Result<Harness, Box<dyn Error>> {
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ReadFile::new()))?;
+    let mut h = Harness::new(vec![], tools)?;
+    let routes = Registry::from_toml(&format!(
+        "[[routes]]\nname='test'\nprotocol='{protocol}'\nbase_url='http://localhost'\nmodel='fake-model'\n\
+         auth={{kind='none'}}\nmax_output=4096\nhearing={hearing}\n"
+    ))?;
+    h.provider = Arc::new(FakeProvider::new(
+        routes.get("test").ok_or("missing route")?.clone(),
+        script,
+        Arc::new(h.sleeper.clone()),
+    ));
+    h.deps.provider = h.provider.clone();
+    h.deps.route.hearing = hearing;
+    h.deps.route.protocol = match protocol {
+        "openai_responses" => WireProtocol::OpenAiResponses,
+        "anthropic_messages" => WireProtocol::AnthropicMessages,
+        _ => WireProtocol::OpenAiChat,
+    };
+    fs::create_dir_all(h.directory.path().join("uploads"))?;
+    Ok(h)
+}
+
+fn upload(h: &Harness, name: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
+    fs::write(h.directory.path().join("uploads").join(name), bytes)
+}
+
+fn turn(attachments: &[&str]) -> UserTurn {
+    UserTurn {
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: None,
+        text: "what is said?".into(),
+        attachments: attachments
+            .iter()
+            .map(|name| format!("uploads/{name}"))
+            .collect(),
+    }
+}
+
+async fn requests(h: Harness, turn: UserTurn) -> Result<Vec<CompletionRequest>, Box<dyn Error>> {
+    let provider = h.provider.clone();
+    let outcome = Runner::new(h.deps)?
+        .run(
+            &[],
+            Some(turn),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    Ok(provider.requests())
+}
+
+/// The messages of `role`: each one's text, and its sounds by format and last byte.
+fn heard(request: &CompletionRequest, role: Role) -> Vec<(String, Vec<(AudioMediaType, u8)>)> {
+    request
+        .messages
+        .iter()
+        .filter(|message| message.role == role)
+        .map(|message| {
+            let mut text = String::new();
+            let mut sounds = Vec::new();
+            for part in &message.content {
+                match part {
+                    ContentPart::Text(part) => text.push_str(part),
+                    ContentPart::Audio { media_type, data } => {
+                        sounds.push((*media_type, data.last().copied().unwrap_or_default()));
+                    }
+                    _ => {}
+                }
+            }
+            (text, sounds)
+        })
+        .collect()
+}
+
+/// A model that reads `paths` one by one, then answers.
+fn reads(paths: &[&str]) -> Vec<ProviderReply> {
+    let mut script: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .map(|(at, path)| {
+            let (id, arguments) = (format!("r{at}"), format!(r#"{{"path":"{path}"}}"#));
+            calls(&[(id.as_str(), "read_file", arguments.as_str())])
+        })
+        .collect();
+    script.push(answer());
+    script
+}
+
+// TEST: CORE-U-101
+#[tokio::test]
+async fn core_u_101_attached_sounds_go_with_the_message_to_a_model_that_hears() -> TestResult {
+    let h = harness("openai_responses", true, vec![answer()])?;
+    let names = ["1.ogg", "notes.txt", "2.ogg", "3.ogg", "4.ogg", "5.ogg"];
+    for (at, name) in names.iter().enumerate() {
+        upload(&h, name, &voice(2, u8::try_from(at)?))?;
+    }
+    upload(&h, "notes.txt", b"plain words")?;
+    let sent = requests(h, turn(&names)).await?;
+    let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+    assert_eq!(
+        sounds,
+        [0, 2, 3, 4].map(|mark| (AudioMediaType::Ogg, mark)),
+        "the first four, in order"
+    );
+    assert!(
+        text.ends_with(
+            "[Sound not sent, data only: \"/workspace/uploads/5.ogg\": too many sounds in one message: read it with \
+             read_file to hear it]"
+        ),
+        "{text}"
+    );
+    assert_eq!(text.matches("not sent").count(), 1, "{text}");
+    Ok(())
+}
+
+// TEST: CORE-U-101
+#[tokio::test]
+async fn core_u_101_the_latest_three_sounds_read_go_on_their_results() -> TestResult {
+    let paths = [
+        "uploads/1.ogg",
+        "/workspace/uploads/2.ogg",
+        "notes.txt",
+        "./uploads/3.ogg",
+        "uploads/4.ogg",
+    ];
+    let h = harness("openai_responses", true, reads(&paths))?;
+    for mark in 1..=4 {
+        upload(&h, &format!("{mark}.ogg"), &voice(2, mark))?;
+    }
+    fs::write(h.directory.path().join("notes.txt"), "plain words\n")?;
+    let sent = requests(h, turn(&[])).await?;
+    let results = heard(sent.last().ok_or("no request")?, Role::Tool);
+    let sounds: Vec<_> = results.iter().map(|(_, sounds)| sounds.clone()).collect();
+    let ogg = |mark| vec![(AudioMediaType::Ogg, mark)];
+    assert_eq!(sounds, [vec![], ogg(2), vec![], ogg(3), ogg(4)]);
+    assert!(results[0].0.ends_with(EARLIER), "{}", results[0].0);
+    assert!(results[2].0.contains("plain words"));
+    for (text, sounds) in &results {
+        assert_eq!(text.contains("not sent"), text.ends_with(EARLIER), "{text}");
+        assert!(sounds.len() < 2);
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-101
+#[tokio::test]
+async fn core_u_101_a_model_that_doesnt_hear_is_told_why_and_what_the_person_can_do() -> TestResult
+{
+    for (protocol, hearing, reason) in [
+        ("openai_responses", false, DEAF),
+        ("openai_chat", false, DEAF),
+        ("anthropic_messages", false, NO_SOUND_HERE),
+        // A format this protocol's server doesn't name, though the model hears.
+        ("openai_chat", true, FORMAT),
+    ] {
+        let h = harness(protocol, hearing, reads(&["uploads/a.ogg"]))?;
+        upload(&h, "a.ogg", &voice(2, 1))?;
+        let sent = requests(h, turn(&["a.ogg"])).await?;
+        let last = sent.last().ok_or("no request")?;
+        for (role, opening) in [
+            (
+                Role::User,
+                "[Sound not sent, data only: \"/workspace/uploads/a.ogg\": ",
+            ),
+            (Role::Tool, "[Sound not sent: "),
+        ] {
+            let (text, sounds) = heard(last, role).pop().ok_or("no message")?;
+            assert!(sounds.is_empty(), "{protocol} {role:?}");
+            assert!(
+                text.contains(&format!("{opening}{reason}")),
+                "{protocol} {role:?}: {text}"
+            );
+            assert!(!text.contains("[binary file"), "{text}");
+        }
+    }
+    // The same Chat route takes a WAV.
+    let h = harness("openai_chat", true, vec![answer()])?;
+    upload(&h, "a.wav", &wav())?;
+    let sent = requests(h, turn(&["a.wav"])).await?;
+    let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+    assert_eq!(sounds, [(AudioMediaType::Wav, 0)]);
+    assert!(!text.contains("not sent"), "{text}");
+    Ok(())
+}
+
+// TEST: CORE-U-101
+#[tokio::test]
+async fn core_u_101_a_sound_counts_by_its_length_and_never_fails_the_run_for_room() -> TestResult {
+    // 32 tokens a second: 20 minutes take 38,400, more than the whole window of 32,768.
+    let h = harness("openai_responses", true, vec![answer()])?;
+    upload(&h, "short.ogg", &voice(60, 1))?;
+    upload(&h, "long.ogg", &voice(1_200, 2))?;
+    upload(&h, "longer.ogg", &voice(1_201, 3))?;
+    let sent = requests(h, turn(&["short.ogg", "long.ogg", "longer.ogg"])).await?;
+    let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+    assert_eq!(sounds, [(AudioMediaType::Ogg, 1)]);
+    assert!(
+        text.contains("\"/workspace/uploads/long.ogg\": no room for it in this request"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"/workspace/uploads/longer.ogg\": over 20 minutes"),
+        "{text}"
+    );
+    // The route's request budget bounds it as well: 1 MiB when the gateway names none.
+    let h = harness("openai_responses", true, vec![answer()])?;
+    let mut heavy = vec![0; 900_000];
+    heavy.splice(0..0, voice(2, 1));
+    heavy.extend(voice(2, 1));
+    upload(&h, "heavy.ogg", &heavy)?;
+    let sent = requests(h, turn(&["heavy.ogg"])).await?;
+    let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+    assert!(
+        sounds.is_empty() && text.contains("no room for it"),
+        "{text}"
+    );
+    Ok(())
+}
+
+// TEST: CORE-U-101
+#[tokio::test]
+async fn core_u_101_the_journal_keeps_the_path_and_never_the_sound() -> TestResult {
+    let h = harness("openai_responses", true, reads(&["uploads/a.ogg"]))?;
+    upload(&h, "a.ogg", &voice(2, 1))?;
+    let sink = h.sink.clone();
+    let sent = requests(h, turn(&["a.ogg"])).await?;
+    assert_eq!(
+        heard(&sent[0], Role::User).pop().ok_or("message")?.1.len(),
+        1
+    );
+    let frames: Vec<ServerFrame> = sink.frames();
+    let journal = frames
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<Value>, _>>()?;
+    let journal = Value::from(journal).to_string();
+    assert!(journal.contains("uploads/a.ogg") && journal.contains("plays 2 s"));
+    for leaked in ["OggS", "OpusHead", "T2dnUw", "not sent"] {
+        assert!(!journal.contains(leaked), "{leaked} in the journal");
+    }
+    Ok(())
+}
