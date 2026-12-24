@@ -131,6 +131,28 @@ async fn gw_u_314_a_server_that_leaves_the_picture_or_the_sound_out_is_never_ver
 }
 
 // TEST: GW-U-314
+/// Right answers in more words than were asked for.
+#[tokio::test]
+async fn gw_u_314_a_right_answer_in_a_sentence_passes() -> TestResult {
+    let ((left, right), count) = (colours(seed()), beep_count(seed()));
+    let (left, right) = (left.0, right.0);
+    let answers = vec![
+        says(&format!(
+            "The left half is {left} and the right half is {right}: {left}, {right}."
+        )),
+        says(&format!("There are {count} beeps in the one sound.")),
+    ];
+    let (observed, _) = check("openai_responses", "vision=true\nhearing=true\n", answers).await?;
+    assert!(observed.ok, "{observed:?}");
+    // The pair and then another way round is a guess.
+    let guess = says(&format!("{left} and {right}, or {right} and {left}"));
+    let (observed, _) = check("openai_responses", "vision=true\n", vec![guess]).await?;
+    assert_eq!(code(&observed), Some("pictures_not_seen"));
+    assert_eq!(counted("one"), None);
+    Ok(())
+}
+
+// TEST: GW-U-314
 #[tokio::test]
 async fn gw_u_314_a_server_that_refuses_the_sound_says_so_in_its_own_words() -> TestResult {
     let refused = Script::new(vec![Scripted::Status {

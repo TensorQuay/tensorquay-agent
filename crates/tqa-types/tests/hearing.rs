@@ -2,7 +2,9 @@
 //! `hearing` (revision 18).
 use serde_json::{Value, json};
 use std::error::Error;
-use tqa_types::{AudioMediaType, PROTOCOL_REVISIONS, RouteSnapshot, protocol_schema};
+use tqa_types::{
+    AudioMediaType, MAX_SOUND_SECONDS, PROTOCOL_REVISIONS, RouteSnapshot, protocol_schema,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -124,6 +126,34 @@ fn proto_u_054_a_sounds_length_comes_from_its_own_headers() {
     for kind in [Wav, Mp3, M4a, Ogg, Flac] {
         assert_eq!(kind.seconds(&[0; 6_000]), 3, "{kind:?}");
         assert_eq!(kind.seconds(&[]), 1, "{kind:?}");
+    }
+}
+
+// TEST: PROTO-U-054
+/// Recorders that write as they go leave the length at 0, or at the highest number: that is no length, and never a
+/// second. What is there counts, or a guess from the size, which never says that a sound is too long.
+#[test]
+fn proto_u_054_a_length_of_nothing_is_no_length() {
+    use AudioMediaType::{Flac, M4a, Mp3, Ogg, Wav};
+    let sized = |mut file: Vec<u8>, size: usize| {
+        file.resize(size, 0);
+        file
+    };
+    let opus = [page(0, b"OpusHead\x01\x01"), page(0, &vec![b'x'; 5_900])].concat();
+    let uncounted = mp3(b"\0\0\0\0\0\0\0\0Xing\0\0\0\x01\0\0\0\0", 16_000 * 5);
+    let long = 9 * 1024 * 1024;
+    for (kind, bytes, seconds) in [
+        (Wav, wav(16_000, 0, 16_000 * 40), 40),
+        (Mp3, uncounted, 5),
+        (Ogg, opus, 3),
+        (M4a, sized(m4a(1_000, 0), 6_000), 3),
+        (M4a, sized(m4a(1_000, u32::MAX), 6_000), 3),
+        (Flac, sized(flac(48_000, 0), 6_000), 3),
+        // Half a minute of FLAC, and ten minutes of a browser's recording.
+        (Flac, sized(flac(48_000, 0), long / 3), MAX_SOUND_SECONDS),
+        (M4a, sized(m4a(1_000, 0), long), MAX_SOUND_SECONDS),
+    ] {
+        assert_eq!(kind.seconds(&bytes), seconds, "{kind:?} {}", bytes.len());
     }
 }
 
