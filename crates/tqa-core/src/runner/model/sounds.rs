@@ -30,6 +30,7 @@ enum Reason {
     LimitReached,
     Earlier,
     NoRoom,
+    LeftOut,
 }
 
 impl Reason {
@@ -59,6 +60,7 @@ impl Reason {
             Self::LimitReached => {
                 "too many sounds in one message: read it with read_file to hear it"
             }
+            Self::LeftOut => super::held_media::LEFT_OUT,
             Self::Earlier => "no longer sent: read it again with read_file to hear it",
             Self::NoRoom => {
                 "no room for it in this request: make a shorter copy in the workspace, then read that with read_file"
@@ -87,8 +89,14 @@ impl Execution<'_> {
         used: u64,
         capacity: u32,
     ) -> Result<(CompletionRequest, u64), Stop> {
+        let at = current.as_ref().map(|(index, _)| *index);
         let mut sounds = self.attached_sounds(current).await?;
         sounds.extend(self.read_sounds(&request).await?);
+        for sound in &mut sounds {
+            if sound.data.is_ok() && self.left_out(sound.index, at) {
+                sound.data = Err(Reason::LeftOut);
+            }
+        }
         if sounds.is_empty() {
             return Ok((request, 0));
         }

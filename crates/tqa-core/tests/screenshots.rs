@@ -16,7 +16,7 @@ use std::{
 use support::*;
 use tokio_util::sync::CancellationToken;
 use tqa_core::{RunOutcome, Runner, Screenshots};
-use tqa_llm::{CompletionRequest, ContentPart, Role};
+use tqa_llm::{CompletionRequest, ContentPart, ModelProvider, Role};
 use tqa_tools::{
     Tool, ToolContext, ToolError, ToolImage, ToolName, ToolOutput, ToolRegistry, ToolSpec,
 };
@@ -349,6 +349,33 @@ async fn core_u_084_a_desktop_runs_usage_counts_its_screenshots_as_images() -> T
             .collect();
         let expected: Vec<Option<u64>> = sent.iter().map(|shots| Some(shots * image)).collect();
         assert_eq!(recorded, expected, "vision {vision}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-102
+/// An agent that operates a screen never goes on without seeing it: a server's failure is retried with the screenshot.
+#[tokio::test]
+async fn core_u_102_a_failing_server_gets_the_screenshot_in_every_try() -> TestResult {
+    for (status, tries) in [(502, 3), (400, 1)] {
+        let (mut h, _state) = harness(true)?;
+        let shot = calls(&[("s1", "computer", r#"{"action":"screenshot"}"#)]);
+        let mut script = vec![shot];
+        script.extend((0..tries).map(|_| http(status)));
+        h.provider = Arc::new(tqa_testkit::FakeProvider::new(
+            h.provider.route().clone(),
+            script,
+            Arc::new(h.sleeper.clone()),
+        ));
+        h.deps.provider = h.provider.clone();
+        let (provider, clock) = (h.provider.clone(), h.clock.clone());
+        let outcome = drive(run(h), &clock).await??;
+        assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 1 + tries, "{status}");
+        for request in &requests[1..] {
+            assert_eq!(shots(request)[0].1, vec![png(1)], "{status}");
+        }
     }
     Ok(())
 }

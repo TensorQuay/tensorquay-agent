@@ -14,7 +14,7 @@ use tqa_core::{RunOutcome, Runner, UserTurn};
 use tqa_llm::{CompletionRequest, CompletionStream, ContentPart, LlmError, ModelProvider, Route};
 use tqa_testkit::{FakeProvider, ProviderReply};
 use tqa_tools::{ToolRegistry, builtin::ReadFile};
-use tqa_types::{Event, ServerFrame};
+use tqa_types::{ErrorCode, Event, ServerFrame};
 
 const LEFT_OUT: &str =
     "left out, because this model's server failed with it in the request: the file may be damaged.";
@@ -54,7 +54,9 @@ fn files(request: &CompletionRequest) -> Vec<u8> {
         .iter()
         .flat_map(|message| &message.content)
         .filter_map(|part| match part {
-            ContentPart::Image { data, .. } => data.last().copied(),
+            ContentPart::Image { data, .. } | ContentPart::Audio { data, .. } => {
+                data.last().copied()
+            }
             _ => None,
         })
         .collect()
@@ -95,10 +97,13 @@ fn harness() -> Result<Harness, Box<dyn Error>> {
     tools.register(Arc::new(ReadFile::new()))?;
     let mut h = Harness::new(vec![], tools)?;
     h.deps.route.vision = true;
+    h.deps.route.hearing = true;
     let uploads = h.directory.path().join("uploads");
     fs::create_dir_all(&uploads)?;
     fs::write(uploads.join("damaged.png"), picture(DAMAGED))?;
     fs::write(uploads.join("good.png"), picture(GOOD))?;
+    let wav = [b"RIFF\0\0\0\0WAVE".as_slice(), &[DAMAGED]].concat();
+    fs::write(uploads.join("damaged.wav"), wav)?;
     Ok(h)
 }
 
@@ -200,5 +205,93 @@ async fn core_u_102_a_damaged_picture_the_agent_read_ends_neither_its_run_nor_th
     assert_eq!(outcome, RunOutcome::Completed);
     assert_eq!(server.asked(), [vec![DAMAGED, GOOD], vec![GOOD]]);
     assert_eq!(retries(&after[history.len()..]).len(), 1);
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_server_that_refuses_a_file_is_asked_again_at_once_without_it() -> TestResult {
+    for (path, kind) in [
+        ("uploads/damaged.png", "picture"),
+        ("uploads/damaged.wav", "sound"),
+    ] {
+        let script = vec![read(path), answer()];
+        let (outcome, history, server) = message((400, script), &[], says("look", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{kind}");
+        assert_eq!(server.asked(), [vec![], vec![DAMAGED], vec![]], "{kind}");
+        assert_eq!(retries(&history), [(0, "http 400".to_owned())], "{kind}");
+        assert!(
+            told(&server).contains(LEFT_OUT),
+            "{kind}: {}",
+            told(&server)
+        );
+        // The next message: first without the earlier run's file, which is enough.
+        let (outcome, _, server) =
+            message((400, vec![answer()]), &history, says("hello", &[])).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "{kind}");
+        assert_eq!(server.asked(), [vec![DAMAGED], vec![]], "{kind}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_damaged_file_of_the_persons_own_is_left_out_with_its_name() -> TestResult {
+    let turn = says(
+        "what is this?",
+        &["uploads/damaged.png", "uploads/good.png"],
+    );
+    let (outcome, _, server) = message((502, vec![answer()]), &[], turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let both = vec![DAMAGED, GOOD];
+    assert_eq!(server.asked(), [both.clone(), both, vec![]]);
+    let told = told(&server);
+    for name in ["damaged.png", "good.png"] {
+        assert!(
+            told.contains(&format!("\"/workspace/uploads/{name}\": {LEFT_OUT}")),
+            "{told}"
+        );
+    }
+    // What it learned holds for the rest of the run: a later step doesn't pay for it again.
+    let script = vec![read("uploads/good.png"), answer()];
+    let turn = says("what is this?", &["uploads/damaged.png"]);
+    let (outcome, _, server) = message((400, script), &[], turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![DAMAGED], vec![], vec![]]);
+    Ok(())
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> TestResult {
+    let limited = || ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(LlmError::RateLimited { retry_after: None }),
+    };
+    let good = || vec![GOOD];
+    for (failures, expected, reason) in [
+        // It fails without the picture too: the usual three tries, or one more after a refusal.
+        (
+            vec![http(502), http(502), http(502)],
+            vec![good(), good(), vec![]],
+            "502",
+        ),
+        (vec![http(400), http(400)], vec![good(), vec![]], "400"),
+        // A key it doesn't take, and a limit: nothing about the picture.
+        (vec![http(401)], vec![good()], "401"),
+        (
+            vec![limited(), limited(), limited()],
+            vec![good(), good(), good()],
+            "rate_limited",
+        ),
+    ] {
+        let turn = says("what is this?", &["uploads/good.png"]);
+        let (outcome, _, server) = message((502, failures), &[], turn).await?;
+        assert!(
+            matches!(&outcome, RunOutcome::Failed { code: ErrorCode::ProviderError, reason: said } if said.contains(reason)),
+            "{reason}: {outcome:?}"
+        );
+        assert_eq!(server.asked(), expected, "{reason}");
+    }
     Ok(())
 }

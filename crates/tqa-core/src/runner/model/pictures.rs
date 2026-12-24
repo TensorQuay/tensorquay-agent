@@ -10,6 +10,7 @@ use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_tools::{ImageData, ImageError, PICTURE_SUMMARY, read_workspace_image};
 use tqa_types::IMAGE_TOKENS;
 
+use super::held_media::LEFT_OUT;
 use crate::runner::session::{Execution, Stop};
 
 /// How many of the run's latest pictures go to the model as images.
@@ -26,12 +27,14 @@ const READ_FILE: &str = "read_file";
 
 impl Execution<'_> {
     /// `request` with the latest pictures on their results and the fixed line on the others, and the image tokens of
-    /// the pictures sent. `used` is the window's estimated input tokens so far and `capacity` its input room.
+    /// the pictures sent. `used` is the window's estimated input tokens so far and `capacity` its input room; `current`
+    /// is the place of the run's own message.
     pub(super) async fn attach_pictures(
         &self,
         mut request: CompletionRequest,
         used: u64,
         capacity: u32,
+        current: Option<usize>,
     ) -> Result<(CompletionRequest, u64), Stop> {
         let name = self.runner.names.to_model(READ_FILE);
         let pictures = picture_results(&request, name);
@@ -53,6 +56,9 @@ impl Execution<'_> {
             if sent.len() == allowed {
                 break;
             }
+            if self.left_out(*index, current) {
+                continue;
+            }
             if let Ok(image) = self.read_picture(path).await? {
                 sent.push((*index, image));
             }
@@ -60,9 +66,18 @@ impl Execution<'_> {
         let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
         let mut route = self.provider().route().clone();
         route.vision = true;
-        let missing = if vision { NOT_SHOWN } else { NO_VISION };
+        let left_out = format!("\n[This picture is {LEFT_OUT}.]");
+        let missing = |index: usize| {
+            if !vision {
+                NO_VISION
+            } else if self.left_out(index, current) {
+                left_out.as_str()
+            } else {
+                NOT_SHOWN
+            }
+        };
         loop {
-            let rendered = render(&request, &pictures, &sent, missing);
+            let rendered = render(&request, &pictures, &sent, &missing);
             let fits =
                 tqa_llm::request_body_len(&route, &rendered).is_ok_and(|length| length <= budget);
             if fits || sent.pop().is_none() {
@@ -142,12 +157,12 @@ fn picture_results(request: &CompletionRequest, name: &str) -> Vec<(usize, Strin
         .collect()
 }
 
-/// The request with `sent`'s images on their results and `missing` on every other picture result.
-fn render(
+/// The request with `sent`'s images on their results, and on every other picture result the line `missing` has for it.
+fn render<'a>(
     request: &CompletionRequest,
     pictures: &[(usize, String)],
     sent: &[(usize, ImageData)],
-    missing: &str,
+    missing: &dyn Fn(usize) -> &'a str,
 ) -> CompletionRequest {
     let mut rendered = request.clone();
     for (index, _) in pictures {
@@ -166,7 +181,7 @@ fn render(
                     .rev()
                     .find(|part| matches!(part, ContentPart::Text(_)))
                 {
-                    text.push_str(missing);
+                    text.push_str(missing(*index));
                 }
             }
         }

@@ -23,6 +23,11 @@ Each release of TensorQuay Agent, newest first. A fix release changes no capabil
 
 ### Fixed
 
+- **A damaged picture no longer ends a task (CORE-U-102).** Some model servers answer with an error to a picture they can't
+  decode. Such a picture went out again with every later message, so the task answered nothing any more. Now the request
+  is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
+  The same holds for sound files.
+
 - **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312).** Such a model could be saved, and its
   check passed, but every task on it ended before its first message, with "runtime exited before registration: code 2".
   Now a level named twice counts once. A model saved like that before works after the upgrade without being saved again.

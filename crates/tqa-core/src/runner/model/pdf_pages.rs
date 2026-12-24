@@ -117,6 +117,7 @@ impl Execution<'_> {
         mut request: CompletionRequest,
         used: u64,
         capacity: u32,
+        current: Option<usize>,
     ) -> Result<(CompletionRequest, u64), Stop> {
         let name = self.runner.names.to_model(READ_FILE);
         let results = pdf_results(&request, name);
@@ -135,6 +136,10 @@ impl Execution<'_> {
         for result in results.iter().rev() {
             if drawn >= allowed {
                 break;
+            }
+            // Its text stays; only the drawings are left out (CORE-U-102).
+            if self.left_out(result.index, current) {
+                continue;
             }
             let wanted: Vec<u32> = result.pages.iter().copied().take(allowed - drawn).collect();
             let Ok(pngs) = self.draw_pages(&result.path, &wanted).await? else {

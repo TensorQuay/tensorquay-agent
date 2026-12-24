@@ -1,6 +1,8 @@
 //! One bounded stream per journalled attempt; retries retain their original attempt numbers.
 mod decisions;
 mod fallback;
+mod held_media;
+pub(super) use held_media::HeldMedia;
 mod images;
 mod pdf_pages;
 pub(super) use pdf_pages::DrawnPages;
@@ -279,7 +281,8 @@ impl Execution<'_> {
             return Ok(false);
         }
         let Some(waited) = self.link_settled(step, error).await? else {
-            return Ok(false);
+            // The link is well, so the failure is the server's: a file in the request may be its cause (CORE-U-102).
+            return self.asked_with_fewer((attempt, local_attempt), error).await;
         };
         self.emit(Event::ProviderRetry {
             attempt: *attempt,
@@ -442,7 +445,8 @@ impl Execution<'_> {
         meter.estimated_route = Some(self.route().name.clone());
         // Its image tokens, attachments and screenshots alike, so the density takes both out of the prompt
         // (CORE-U-084; decided on 7 Oct 2026: estimated_images counts CU's screenshots).
-        let (mut request, images) = self.with_images(built).await?;
+        let (mut request, images, carried) = self.with_images(built).await?;
+        self.held_media.carried = carried;
         meter.estimated_images = Some(images);
         request.run_id.clone_from(&self.context.run_id);
         let mut stream = self
