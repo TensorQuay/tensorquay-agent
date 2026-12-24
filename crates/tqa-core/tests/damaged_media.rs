@@ -349,3 +349,88 @@ async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> Tes
     }
     Ok(())
 }
+
+/// Six completed runs of about 350 tokens each: enough for a compaction in a window of 8,192.
+fn long_history() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
+    let mut events = Vec::new();
+    for index in 1..=6_u64 {
+        let run_id: tqa_types::RunId = format!("r-{}", u64::try_from(events.len())? + 1).parse()?;
+        events.extend([
+            Event::MessageUser {
+                lead_brief: None,
+                team_wake: None,
+                channel_wake: None,
+                origin: None,
+                text: format!("request {index}"),
+                attachments: vec![],
+            },
+            Event::RunStarted {
+                run_id: run_id.clone(),
+            },
+            Event::StepStarted {
+                step: 1,
+                attempt: 1,
+            },
+            Event::TextDelta {
+                text: format!("answer {index}. {}", "x".repeat(1_200)),
+            },
+            Event::ModelCompleted {
+                step: 1,
+                attempt: 1,
+                finish_reason: tqa_types::FinishReason::Stop,
+            },
+            Event::StepCompleted {
+                step: 1,
+                duration_ms: 0,
+            },
+            Event::RunCompleted { run_id },
+        ]);
+    }
+    history(events)
+}
+
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_compaction_in_between_brings_no_damaged_file_back() -> TestResult {
+    let history = long_history()?;
+    let mut h = harness()?;
+    h.deps.route.context_window = Some(8192);
+    h.deps.route.max_output = Some(1024);
+    // Read after the damaged picture, it makes the run fold the older turns, so every message moves.
+    let long = "a line of plain words\n".repeat(600);
+    fs::write(h.directory.path().join("long.txt"), long)?;
+    let script = vec![
+        read_as("r1", "uploads/damaged.png"),
+        read_as("r2", "long.txt"),
+        answer(),
+        answer(),
+        answer(),
+    ];
+    let server = Server::new(&h, 400, script);
+    h.deps.provider = server.clone();
+    h.sink_with(MemorySink::new(&history));
+    let outcome = drive(
+        Runner::new(h.deps)?.run(
+            &history,
+            Some(says("look", &[])),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        ),
+        &h.clock,
+    )
+    .await??;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let folded = h
+        .sink
+        .events()
+        .iter()
+        .any(|event| matches!(event, Event::Compaction { .. }));
+    assert!(folded, "the case needs a compaction");
+    let damaged = server
+        .asked()
+        .iter()
+        .filter(|files| files.contains(&DAMAGED))
+        .count();
+    assert_eq!(damaged, 1, "{:?}", server.asked());
+    Ok(())
+}
