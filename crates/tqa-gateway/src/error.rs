@@ -645,6 +645,22 @@ impl GatewayError {
     }
 }
 
+impl GatewayError {
+    /// The model no task can start on and its setting, as `<model>.<setting>` (GW-I-600).
+    fn model_details(&self) -> Option<serde_json::Value> {
+        let Self::ModelUnusable {
+            route,
+            field,
+            reason,
+        } = self
+        else {
+            return None;
+        };
+        let field = format!("{route}.{field}");
+        Some(serde_json::json!([{"field": field, "reason": reason.as_str()}]))
+    }
+}
+
 impl IntoResponse for GatewayError {
     fn into_response(self) -> Response {
         let mut error = serde_json::json!({
@@ -670,22 +686,12 @@ impl IntoResponse for GatewayError {
             let reason = InvalidReason::ParameterInvalid.as_str();
             error["details"] = serde_json::json!([{"field": field, "reason": reason}]);
         }
-        if let Self::UnknownReference { field } = &self {
+        if let Self::UnknownReference { field } | Self::ProfileUnusable { field } = &self {
             let reason = InvalidReason::UnknownReference.as_str();
             error["details"] = serde_json::json!([{"field": field, "reason": reason}]);
         }
-        if let Self::ProfileUnusable { field } = &self {
-            let reason = InvalidReason::UnknownReference.as_str();
-            error["details"] = serde_json::json!([{"field": field, "reason": reason}]);
-        }
-        if let Self::ModelUnusable {
-            route,
-            field,
-            reason,
-        } = &self
-        {
-            let field = format!("{route}.{field}");
-            error["details"] = serde_json::json!([{"field": field, "reason": reason.as_str()}]);
+        if let Some(details) = self.model_details() {
+            error["details"] = details;
         }
         if let Self::MemberLimit { limit, by } = &self {
             error["details"] = serde_json::json!({"limit": limit, "by": by});

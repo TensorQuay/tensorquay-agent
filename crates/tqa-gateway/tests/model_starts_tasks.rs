@@ -370,7 +370,7 @@ async fn gw_i_602_a_watcher_and_another_task_meet_the_same_refusal(pool: PgPool)
         let mut runtime = f.runtime(&watched).await?;
         let mut asking = f.runtime(&sender).await?;
         let path = format!("/api/v1/conversations/{}", watched.id);
-        let body = json!({"model_route": "many.v1"});
+        let body = json!({"route": "many.v1"});
         let (status, answer) =
             call(f, Method::PATCH, &path, &cookie, (Some(body), Some("change"))).await?;
         assert_eq!(status, 200, "{answer}");
