@@ -156,10 +156,11 @@ Their browsers must trust that server's certificate. There are three ways, the b
    certificate, which `tls internal` does several times a day.
 
 When a certificate is replaced and nobody trusts its authority, a page that is already open can't reach the server
-any more, and it can't show the browser's warning either. After a while it says "The server hasn't answered for a
-while" and offers **Reload the page**. The reload shows the browser's own warning. Whoever accepts it is back in the
-task, with the text not sent yet still in the message box. Seeing this again and again means it's time for the first
-or the second way.
+any more, and it can't show the browser's warning either. Within seconds of the next request it says "The server is
+running, but this page can't reach it any more", names the certificate as the likely cause, and offers **Reload the
+page**. A page whose connection for news has ended too says "The server hasn't answered for a while", with the same
+button. The reload shows the browser's own warning. Whoever accepts it is back in the task, with the text not sent yet
+still in the message box. Seeing this again and again means it's time for the first or the second way.
 
 ## The certificate authority for keys to web addresses
 Tasks use keys for web addresses without seeing them (ADR-0037): for a keyed address the gateway's proxy answers the

@@ -73,7 +73,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Ready** | Nothing is running; send a message to start |
 | **Sending…** | Your message is on its way |
 | **Not sent. …** | Your message didn't reach the task; it says what happened and what to do. Your text stays in the message box to send again. When the environment couldn't start, it stays in the conversation instead, with its files: choose **Send again** or **Dismiss** there |
-| **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room |
+| **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room. It takes a second or two on a quiet computer, and up to a minute or more on a busy one |
 | **Working…** | The agent is working; the elapsed time is shown |
 | **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |

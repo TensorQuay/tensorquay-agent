@@ -35,7 +35,9 @@ from its own container, where `localhost` is the container. With Docker Desktop 
 `http://host.docker.internal:11434/v1`. On Linux, give this computer's network address (`hostname -I` shows it), such
 as `http://192.0.2.10:11434/v1`, and make the server listen on it: Ollama listens on `127.0.0.1` only unless it is
 started with `OLLAMA_HOST=0.0.0.0:11434`, which also opens it to your network
-([Models](docs/admin-guide/settings-models.md#models)).
+([Models](docs/admin-guide/settings-models.md#models)). Give Ollama room too: on a graphics card with less than 23 GiB it
+allows a model 4,096 tokens, and the agent then forgets what it was asked. Tasks need at least 16,384
+([how to raise it](docs/admin-guide/settings-models.md#local-models-need-room)).
 
 **No graphics card?** A local model then works, but slowly: with a small one we measured 1½ to 5½ minutes for each step
 of a task, and about 7 minutes for a short first task
