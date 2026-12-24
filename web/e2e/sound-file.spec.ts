@@ -50,6 +50,12 @@ for (const [width, height] of [
     await page.getByLabel("Choose files to attach").setInputFiles([VOICE]);
     const line = form.getByText("Local model isn't set to hear sound.");
     await expect(line).toBeVisible();
+    // The way to the switch reads as a link, with room to hit: a picture showed it as plain words.
+    const link = form.getByRole("link", {
+      name: /^Open the settings of Local model/,
+    });
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(24);
     // Said, never forbidden: the agent may still work with the file.
     await expect(form.getByRole("button", { name: "Send" })).toBeEnabled();
     const overflow = await page.evaluate(
@@ -62,9 +68,7 @@ for (const [width, height] of [
     expect(await axeViolations(page)).toEqual([]);
 
     const opened = context.waitForEvent("page");
-    await form
-      .getByRole("link", { name: /^Open the settings of Local model/ })
-      .click();
+    await link.click();
     const settings = await opened;
     await settings.setViewportSize({ width, height });
     const box = settings.getByRole("checkbox", { name: "This model can hear" });
