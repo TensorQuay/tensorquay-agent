@@ -212,8 +212,10 @@ async fn gw_i_512_a_waiting_start_takes_over_when_the_migrating_one_is_killed(
     let mut b = gateway(&pool, dir_b.path(), 2)?;
     tokio::time::sleep(Duration::from_secs(7)).await;
     assert!(b.try_wait()?.is_none(), "B gave up while A was at work");
-    a.kill().await?;
+    // Quick for B before A is killed; A sleeps on the 60 s it has read. The server ends a killed client's session within
+    // 2 s, at once if its next check falls there: B then has the lock and reads what the middle takes.
     middle_takes(&pool, 0.0).await?;
+    a.kill().await?;
     let (began, all) = (Instant::now(), i64::try_from(MIGRATOR.migrations.len())?);
     while applied(&pool).await.unwrap_or(0) < all {
         assert!(
