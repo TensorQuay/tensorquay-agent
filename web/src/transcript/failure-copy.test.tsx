@@ -191,7 +191,7 @@ describe("WEB-U-016 every failure in plain words", () => {
     [
       "runtime_start_failed",
       "The agent stopped while starting",
-      "Send a message to try again; if it happens again, ask an administrator to rebuild the environment.",
+      "Send a message to try again; if it happens again, ask an administrator to look for the reason in the server's log.",
     ],
     [
       "sandbox_failed",

@@ -235,3 +235,119 @@ async fn gw_i_599_check_route_fails_where_a_task_would(pool: PgPool) -> TestResu
     })
     .await
 }
+
+/// `many` as a release before this one could store it, with one level too many; `leans`, which falls back
+/// to it alone; `mixed`, which falls back to it and to `fine`.
+fn one_that_cannot_start() -> std::result::Result<tqa_llm::Registry, tqa_llm::RegistryError> {
+    let route = |name: &str, more: &str| {
+        format!(
+            "[[routes]]\nname='{name}'\nprotocol='openai_chat'\nbase_url='https://models.example/v1'\nmodel='m'\n\
+             auth={{kind='none'}}\n{more}\n"
+        )
+    };
+    let many = format!(
+        "reasoning={{field='reasoning_effort',allowed=['{}'],default='00'}}",
+        levels(17, 2).join("','")
+    );
+    tqa_llm::Registry::from_toml(&format!(
+        "{}{}{}{}",
+        route("many.v1", &many),
+        route("mixed", "fallbacks=['many.v1','fine']"),
+        route("leans", "fallbacks=['many.v1']"),
+        route("fine", "")
+    ))
+}
+
+// TEST: GW-I-600
+/// A message to a task whose model no task can start on is refused as it is sent, with the cause: which model and which
+/// of its settings. No sandbox is made for it, and nothing is kept as waiting or as failed.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_600_a_message_is_refused_with_the_model_and_the_setting(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (_, cookie) = f.admin().await?;
+        for (route, sent) in [("many.v1", 409), ("fine", 202)] {
+            let body = json!({"title": "Try it", "model_route": route});
+            let (status, made) = call(
+                f,
+                Method::POST,
+                "/api/v1/conversations",
+                &cookie,
+                (Some(body), Some(route)),
+            )
+            .await?;
+            assert_eq!(status, 201, "{made}");
+            let id = made["id"].as_str().ok_or("id")?;
+            let path = format!("/api/v1/conversations/{id}/messages");
+            let key = format!("say-{route}");
+            let hello = json!({"text": "Hello"});
+            let (status, answer) =
+                call(f, Method::POST, &path, &cookie, (Some(hello), Some(&key))).await?;
+            assert_eq!(status, sent, "{route}: {answer}");
+            let (sandboxes, messages): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM sandbox_instances WHERE conversation_id=$1::uuid), \
+                 (SELECT count(*) FROM idempotency WHERE conversation_id=$1::uuid)",
+            )
+            .bind(id)
+            .fetch_one(&f.pool)
+            .await?;
+            if sent == 202 {
+                assert_eq!((sandboxes, messages), (1, 1), "{route}");
+                continue;
+            }
+            let error = &answer["error"];
+            assert_eq!(error["code"], "model_settings_invalid", "{answer}");
+            assert_eq!(error["retryable"], false);
+            assert_eq!(
+                error["details"],
+                json!([{"field": "many.v1.reasoning", "reason": "reasoning_invalid"}])
+            );
+            assert_eq!((sandboxes, messages), (0, 0), "{route}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-601
+/// A model that a task only falls back to can't stop it: the runtime gets the ones it can use, in their order, or none, and
+/// the task runs on its own model.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_601_a_fallback_no_task_can_start_on_is_left_out(pool: PgPool) -> TestResult {
+    support::run_configured(pool, Some(one_that_cannot_start()?), "", async |f| {
+        let (_, cookie) = f.admin().await?;
+        for (route, left) in [("leans", vec![]), ("mixed", vec!["fine"])] {
+            let config = session(f, &cookie, route).await?;
+            assert_eq!(config["route"]["name"], route);
+            let given: Vec<&str> = config["fallback_routes"]
+                .as_array()
+                .map(|routes| routes.iter().filter_map(|r| r["name"].as_str()).collect())
+                .unwrap_or_default();
+            assert_eq!(given, left, "{route}: {config}");
+        }
+        // And its message is taken as any other.
+        let (status, made) = call(
+            f,
+            Method::POST,
+            "/api/v1/conversations",
+            &cookie,
+            (
+                Some(json!({"title": "Try it", "model_route": "leans"})),
+                Some("make"),
+            ),
+        )
+        .await?;
+        assert_eq!(status, 201, "{made}");
+        let path = format!(
+            "/api/v1/conversations/{}/messages",
+            made["id"].as_str().ok_or("id")?
+        );
+        let hello = json!({"text": "Hello"});
+        let (status, answer) =
+            call(f, Method::POST, &path, &cookie, (Some(hello), Some("say"))).await?;
+        assert_eq!(status, 202, "{answer}");
+        Ok(())
+    })
+    .await
+}
