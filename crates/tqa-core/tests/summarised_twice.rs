@@ -359,3 +359,20 @@ async fn core_e_046_a_complete_file_is_left_alone() -> TestResult {
     assert_eq!(next.filed, changed);
     Ok(())
 }
+
+// TEST: CORE-E-046
+/// A summary wrote its section and stopped before it was journaled; the one made instead replaces more turns.
+#[tokio::test]
+async fn core_e_046_a_section_without_its_summary_does_not_stay() -> TestResult {
+    let mut events = Vec::new();
+    turn_of(&mut events, "start the report", 1, true)?;
+    turn_of(&mut events, WORD, 2, true)?;
+    turn_of(&mut events, "write the first part", 25, true)?;
+    let stopped = run(events.clone(), Some("go on"), None, true).await?;
+    turn_of(&mut events, "write the next part", 2, true)?;
+    let next = run(events, Some("go on"), Some(&stopped.filed), true).await?;
+    assert_ne!(sections(&next.filed), sections(&stopped.filed));
+    assert_eq!(sections(&next.filed).len(), 1, "{}", next.filed);
+    assert_eq!(next.filed.matches(WORD).count(), 1);
+    Ok(())
+}

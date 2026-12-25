@@ -19,7 +19,7 @@ use support::frames;
 use tqa_context::{
     COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, filed_through, history_path,
     history_section, plan_compaction, plan_compaction_keeping, project, recorded_history,
-    summarised_through, write_history,
+    write_history,
 };
 use tqa_types::COMPACT_KEEP_TURNS;
 use tqa_types::{CompactionSource, Event, FinishReason, ToolStatus};
@@ -309,6 +309,16 @@ fn said(index: usize) -> String {
     format!("message-{index}-of-the-person")
 }
 
+/// Adds a summary as [`summarise_keeping`]; the section the loop writes for it, nothing when there is nothing to replace.
+fn section_keeping(events: &mut Vec<Event>, keep: usize) -> Result<String, Box<dyn Error>> {
+    let before = events.len();
+    let text = summarise_keeping(events, keep)?;
+    Ok(match events.get(before) {
+        Some(Event::Compaction { through_seq, .. }) => history_section(*through_seq, &text),
+        _ => String::new(),
+    })
+}
+
 /// As [`played`], but the journal and the file's sections as the loop adds them.
 fn filed(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(Vec<Event>, String), Box<dyn Error>> {
     let (mut events, mut sections) = (Vec::new(), String::new());
@@ -320,12 +330,7 @@ fn filed(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(Vec<Event>, String), Box<
         });
         for number in 1..=*steps {
             for (_, keep) in summaries.iter().filter(|(before, _)| *before == number) {
-                let before = summarised_through(&frames(events.clone()));
-                let text = summarise_keeping(&mut events, *keep)?;
-                let through = summarised_through(&frames(events.clone()));
-                if let Some(through) = through.filter(|_| through != before) {
-                    sections += &history_section(through, &text);
-                }
+                sections += &section_keeping(&mut events, *keep)?;
             }
             let path = format!("{run_id}-{number}.md");
             events.extend(step(number, "read_file", json!({"path": path}), &path)?);
@@ -353,6 +358,11 @@ fn ctx_u_032_the_file_says_how_far_it_is_complete() -> TestResult {
         text,
         format!("# Title\n{odd}<!-- complete through_seq 1234567 -->\n")
     );
+    // The last of two such lines counts, however close they stand.
+    write_history(&place, "<!-- complete through_seq 1 -->\n", false, 7.into())?;
+    assert_eq!(filed_through(&place)?, Some(7.into()));
+    std::fs::write(&path, "<!-- complete through_seq 7 -->\nmore\n")?;
+    assert_eq!(filed_through(&place)?, None, "something stands behind it");
     // Anything behind that line, as an earlier version adds it after a downgrade, and the file isn't complete any more.
     std::fs::write(
         &path,
