@@ -236,8 +236,7 @@ async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() ->
 }
 
 // TEST: CORE-E-045
-/// A task without a file (a full workspace then, or a task from before there was one) gets it too: the summary that stands
-/// now doesn't name it, the next one will.
+/// A task without a file (a full workspace then, or a task from before there was one) gets it too.
 #[tokio::test]
 async fn core_e_045_without_a_history_file_one_is_made() -> TestResult {
     let mut events = Vec::new();
@@ -308,8 +307,23 @@ async fn core_e_046_the_next_run_brings_it_without_a_summary() -> TestResult {
             let left = left.map(first_section);
             let next = run(second.events.clone(), Some("go on"), left.as_deref(), false).await?;
             assert_eq!(next.filed, open.filed, "{closed:?}");
+            // The summary that stands was made without the file, and is the only one to tell the model of it.
+            assert!(
+                next.given.contains(HISTORY),
+                "{closed:?}: the file is there, and nothing sends the model to it"
+            );
         }
     }
+    Ok(())
+}
+
+// TEST: CORE-E-046
+/// Nothing sends the model to a file that still can't be written.
+#[tokio::test]
+async fn core_e_046_a_file_that_is_still_not_there_is_not_named() -> TestResult {
+    let (_, second) = twice([true, true]).await?;
+    let next = run(second.events, Some("go on"), Some(CLOSED), false).await?;
+    assert!(!next.given.contains(HISTORY));
     Ok(())
 }
 
