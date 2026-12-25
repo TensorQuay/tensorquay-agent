@@ -35,6 +35,11 @@ for (const [width, name] of [
       await expect(table.getByRole("row", { name: /Kept on/ })).toContainText(
         "You",
       );
+      // WEB-U-775: a watching sandbox has no hour at which it ends.
+      await expect(
+        table.getByRole("row", { name: /Runs until its watcher is stopped/ }),
+      ).toContainText("Idle");
+      await expect(table).not.toContainText("Stops in about");
       // No horizontal scroll at 390: the rows are cards.
       if (width === 390)
         expect(

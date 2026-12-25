@@ -119,6 +119,21 @@ describe("WEB-U-041 limits", () => {
     ).toBeVisible();
   });
 
+  // WEB-U-775 (decided on 25 Dec 2026): the longest life ends neither a watching task nor a desktop someone holds.
+  it("says what the longest environment life doesn't end, in its row and its dialog", async () => {
+    show(fakeLimits().api);
+    const table = await screen.findByRole("table", { name: "Limits" });
+    expect(
+      within(table).getByRole("row", { name: /^Longest environment life/ }),
+    ).toHaveTextContent("Not while a task watches or is taken over");
+    edit("Longest environment life");
+    expect(
+      within(dialog()).getByText(
+        "This limit doesn't end a task while one of its watchers runs or someone has taken over its desktop.",
+      ),
+    ).toBeVisible();
+  });
+
   // At load the gateway moves a stored value the file's bounds no longer allow to the nearest bound and keeps the old
   // one in clamped_from: the row shows the bound, and the note says what it was. Memory has no ceiling, so never moves.
   it("says in words what the gateway moved into range, or what the file set below what can be set here", async () => {

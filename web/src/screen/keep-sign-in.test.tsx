@@ -121,6 +121,31 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
     expect(screen.getByText(/installation's time limit\.$/)).toBeVisible();
   });
 
+  // WEB-U-775 (decided on 25 Dec 2026): while a watcher runs, the installation's limit doesn't end the desktop.
+  it("names no hour at which the desktop ends while a watcher runs", async () => {
+    const { ScreenPanel } = await import("./ScreenPanel");
+    render(
+      <ScreenPanel
+        conversationId="task-1"
+        working={false}
+        keepSignIn={{
+          on: true,
+          pending: false,
+          failed: false,
+          lifetimeSeconds: 8 * 3600,
+          watching: true,
+          onChange: vi.fn(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The desktop keeps running meanwhile. The sign-in ends when its sign-ins are cleared, this is turned off or the task is deleted. The installation's time limit counts again once no watcher runs.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/8 hours/)).toBeNull();
+  });
+
   // The 18.0 candidate's screens (WEB-E2E-125, 16 Nov 2026): in control with the switch on, the panel said both that
   // the sign-in is kept until its ends and how long a sign-in lasts without the switch. Only the switch's own line is true.
   it("in control, says a sign-in lasts while the desktop runs while the switch is off, and never while it is on", async () => {
@@ -189,7 +214,7 @@ describe("WEB-U-475 keep the sign-in for this task", () => {
         "conversation",
         task.id,
       ]);
-      const keep = useKeepSignIn(current ?? task);
+      const keep = useKeepSignIn(current ?? task, false);
       return (
         <button onClick={() => keep.onChange(!keep.on)}>
           {keep.on ? "on" : "off"}

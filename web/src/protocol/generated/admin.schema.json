@@ -1753,6 +1753,9 @@
         "kept_on": {
           "type": "boolean"
         },
+        "watching": {
+          "type": "boolean"
+        },
         "size": {
           "$ref": "#/definitions/AdminSandboxSize"
         },
@@ -1802,6 +1805,7 @@
         "last_activity_at",
         "stops_at",
         "kept_on",
+        "watching",
         "size",
         "usage",
         "can_stop",

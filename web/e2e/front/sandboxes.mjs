@@ -38,6 +38,7 @@ const seed = [
     can_stop: false,
     stop_refusal: "working",
     screen_held: false,
+    watching: false,
     backend: "docker",
   },
   {
@@ -57,6 +58,7 @@ const seed = [
     can_stop: false,
     stop_refusal: "starting",
     screen_held: false,
+    watching: false,
     backend: "docker",
   },
   {
@@ -69,13 +71,14 @@ const seed = [
     state: "idle",
     started_at: "2026-11-10T07:40:00Z",
     last_activity_at: "2026-11-10T08:52:00Z",
-    stops_at: "2026-11-10T09:02:00Z",
+    stops_at: null,
     kept_on: false,
     size: { cpu_millicores: 1000, memory_bytes: 2 * GIB, pids: 512 },
     usage: { cpu_millicores: 20, memory_bytes: Math.round(0.4 * GIB), pids: 7 },
     can_stop: true,
     stop_refusal: null,
     screen_held: false,
+    watching: true,
     backend: "docker",
   },
   {
@@ -96,6 +99,7 @@ const seed = [
     can_stop: true,
     stop_refusal: null,
     screen_held: false,
+    watching: false,
     backend: "docker",
   },
 ];
@@ -255,6 +259,7 @@ export async function sandboxesRoute(url, method, key, request, answer) {
     can_stop: false,
     stop_refusal: "stopping",
     screen_held: false,
+    watching: false,
     backend: "docker",
     stops_at: null,
   });

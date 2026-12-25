@@ -54,6 +54,7 @@ function row(
     last_activity_at: "2026-11-17T01:20:00Z",
     stops_at: "2026-11-17T01:30:00Z",
     kept_on: false,
+    watching: false,
     size: { cpu_millicores: 2000, memory_bytes: 4 * GIB, pids: 512 },
     usage: { cpu_millicores: 200, memory_bytes: 0.4 * GIB, pids: 7 },
     can_stop: true,
@@ -330,6 +331,30 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     expect(rows[4]).toHaveTextContent("Kept on");
     expect(rows[4]).toHaveTextContent("Desktop");
     expect(screen.queryByRole("region", { name: "Left behind" })).toBeNull();
+  });
+
+  // WEB-U-775 (decided on 25 Dec 2026): a watcher runs until it is stopped, so its sandbox has no hour at which it ends.
+  it("says that a watching sandbox runs until its watcher is stopped, kept on or not, and still offers Stop now", async () => {
+    const data = listing();
+    const watching = { ...IDLE, watching: true, stops_at: null };
+    const both = { ...KEPT, watching: true, stops_at: null };
+    show(fake([{ ...data, items: [watching, both] }]));
+    const rows = within(
+      await screen.findByRole("table", { name: "Running sandboxes" }),
+    ).getAllByRole("row");
+    for (const at of [1, 2]) {
+      expect(rows[at]).toHaveTextContent("Idle");
+      expect(rows[at]).toHaveTextContent("Runs until its watcher is stopped");
+      expect(rows[at]).not.toHaveTextContent(/Stops in|Kept on/);
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: /^More actions.*ben@example\.org/ }),
+    );
+    expect(
+      screen.getByRole("menuitem", {
+        name: "Stop ben@example.org's sandbox now",
+      }),
+    ).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("says the install is full, and how many wait", async () => {
