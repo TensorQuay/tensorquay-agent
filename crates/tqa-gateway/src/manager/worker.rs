@@ -209,7 +209,9 @@ impl SandboxManager {
         // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
         idle.held(crate::screen::taken_over(id));
         self.keep_lease(id, idle).await?;
-        match self.standing(id, idle, &activity.timers).await? {
+        // Nor does one end a sandbox whose watcher runs (ADR-0042 section 5, GW-I-605). That watcher's start may lie pages
+        // back in a journal still being read: `mark_past_lifetime` refuses until it is read to its end.
+        match idle.lifetime(activity.timers.max_lifetime) {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
@@ -262,25 +264,6 @@ impl SandboxManager {
             return Ok(true);
         }
         Ok(false)
-    }
-
-    /// Where the sandbox stands against its lifetime. One past it is asked about its watchers in the store too: the journal
-    /// is read a page a pass, so after a start of the gateway a watcher's own start may not have been read yet.
-    async fn standing(
-        &self,
-        id: &ConversationId,
-        idle: &mut super::idle::Idle,
-        timers: &Timers,
-    ) -> Result<Lifetime, GatewayError> {
-        let standing = idle.lifetime(timers.max_lifetime);
-        if standing == Lifetime::Within {
-            return Ok(standing);
-        }
-        let conversation = crate::conversations::uuid(id)?;
-        let watched = self
-            .bounded(crate::watchers::watching(&self.services.pool, conversation))
-            .await?;
-        Ok(if watched { Lifetime::Within } else { standing })
     }
 
     /// Retires `handle`'s sandbox if it was asked to go, and says whether it did.

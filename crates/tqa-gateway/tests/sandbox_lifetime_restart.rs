@@ -481,7 +481,8 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                     command: "tail -f chat.log".into(),
                 };
                 runtime.send(&now_at(1, watching)?).await?;
-                f.until_sequence(&task.id, 1).await?;
+                runtime.send(&support::started(2, "woken")?).await?;
+                f.until_sequence(&task.id, 2).await?;
             } else if n > 2 {
                 runtime.send(&support::started(1, "long")?).await?;
                 f.until_sequence(&task.id, 1).await?;
@@ -503,7 +504,14 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                 "task {n}'s, at work"
             );
         }
-        // The one with a watcher stands in no line and takes a message.
+        // The one with a watcher stands in no line, though it is at work, and takes a message.
+        let done = |run: &str| -> Result<Event, tqa_types::InvalidId> {
+            Ok(Event::RunCompleted {
+                run_id: run.parse()?,
+            })
+        };
+        links[5].send(&now_at(3, done("woken")?)?).await?;
+        f.until_sequence(&tasks[5].id, 3).await?;
         post(f, &cookie, &tasks[5].id, "Still there?").await?;
         assert_eq!(
             support::runtime::expected_turn(&mut links[5])
@@ -511,12 +519,9 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                 .as_deref(),
             Some("Still there?")
         );
-        links[5].send(&support::started(2, "short")?).await?;
-        let done = Event::RunCompleted {
-            run_id: "short".parse()?,
-        };
-        links[5].send(&now_at(3, done)?).await?;
-        f.until_sequence(&tasks[5].id, 3).await?;
+        links[5].send(&support::started(4, "short")?).await?;
+        links[5].send(&now_at(5, done("short")?)?).await?;
+        f.until_sequence(&tasks[5].id, 5).await?;
 
         // The oldest at work has the first turn, with its whole grace; nothing else goes until its replacement is up.
         f.clock.advance(GRACE);

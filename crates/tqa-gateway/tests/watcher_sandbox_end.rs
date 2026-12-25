@@ -156,10 +156,11 @@ async fn lose(f: &Fixture, runtime: support::runtime::Runtime) -> TestResult {
 async fn past_the_lifetime(f: &Fixture) -> TestResult {
     f.clock.observed().await?;
     f.clock.observed().await?;
-    f.clock.advance(LIFETIME + Duration::from_secs(1));
+    // A lifetime counts from the last watcher's end as a pass sees it, which may be after the first step of the clock.
     tokio::time::timeout(support::liveness(), async {
         while f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            tokio::task::yield_now().await;
+            f.clock.advance(LIFETIME + Duration::from_secs(1));
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await?;
