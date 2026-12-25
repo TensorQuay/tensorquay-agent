@@ -1,7 +1,8 @@
 //! CORE-E-044 (found on 25 Dec 2026 by reading): a person's message whose own run was summarised while it went is pinned
 //! by that summary, whole beside it. The next summary, in a later run, pins another one: the message then has to be in what
 //! the model gets, or in the task's history file, where the summary sends the model for anything earlier. Both summaries
-//! are the loop's own, on a small window.
+//! are the loop's own, on a small window. CORE-E-045: a task that lost such a message before that was cured gets it back
+//! into the file with its next run.
 mod support;
 use serde_json::json;
 use std::{error::Error, path::Path};
@@ -93,14 +94,25 @@ struct Ran {
     filed: String,
 }
 
-/// Goes on with `events`, a run still going or a new message, on a window that needs one summary first.
-async fn run(events: Vec<Event>, message: Option<&str>, filed: Option<&str>) -> Fallible<Ran> {
+/// Goes on with `events`, a run still going or a new message, on a window that needs one summary first or, not
+/// `summarised`, still has room; `filed` is the history file it finds.
+async fn run(
+    events: Vec<Event>,
+    message: Option<&str>,
+    filed: Option<&str>,
+    summarised: bool,
+) -> Fallible<Ran> {
     let frames: Vec<ServerFrame> = history(events)?;
     let summary = serde_json::to_string(&CompactionSummary {
         goal: "write the report".into(),
         ..CompactionSummary::default()
     })?;
-    let mut h = Harness::new(vec![text_reply(&summary), answer()], ToolRegistry::new())?;
+    let mut script = vec![answer()];
+    if summarised {
+        script.insert(0, text_reply(&summary));
+    }
+    let asked = script.len();
+    let mut h = Harness::new(script, ToolRegistry::new())?;
     h.deps.route.context_window = Some(8192);
     h.deps.route.max_output = Some(1024);
     h.deps.limits.max_output_tokens = 1_000_000;
@@ -132,12 +144,16 @@ async fn run(events: Vec<Event>, message: Option<&str>, filed: Option<&str>) -> 
         .await?;
     assert_eq!(outcome, RunOutcome::Completed);
     let requests = provider.requests();
-    assert_eq!(requests.len(), 2, "one summary, then the step");
-    let filed = std::fs::read_to_string(directory.path().join(HISTORY))?;
+    assert_eq!(
+        requests.len(),
+        asked,
+        "a summary where one is due, then the step"
+    );
+    let filed = std::fs::read_to_string(directory.path().join(HISTORY)).unwrap_or_default();
     Ok(Ran {
         events: sink.events(),
         summarising: text_of(&requests[0]),
-        given: text_of(&requests[1]),
+        given: text_of(&requests[asked - 1]),
         filed,
     })
 }
@@ -148,14 +164,20 @@ async fn core_e_044_a_message_is_not_forgotten_after_the_second_summary() -> Tes
     let mut events = Vec::new();
     turn_of(&mut events, "start the report", 1, true)?;
     turn_of(&mut events, WORD, 25, false)?;
-    let first = run(events, None, None).await?;
+    let first = run(events, None, None, true).await?;
     // Pinned by the first summary: whole in what the model gets, so neither summarised nor filed.
     assert!(first.given.contains(WORD), "gone after the first summary");
     assert!(!first.summarising.contains(WORD) && !first.filed.contains(WORD));
 
     let mut events = first.events;
     turn_of(&mut events, "go on with the next part", 25, true)?;
-    let second = run(events, Some("what was the code word?"), Some(&first.filed)).await?;
+    let second = run(
+        events,
+        Some("what was the code word?"),
+        Some(&first.filed),
+        true,
+    )
+    .await?;
     let found = [
         ("what the model is given", &second.given),
         ("what it is asked to summarise", &second.summarising),
@@ -169,5 +191,56 @@ async fn core_e_044_a_message_is_not_forgotten_after_the_second_summary() -> Tes
         "the person's message after the second summary: {found:?}"
     );
     assert_eq!(second.filed.matches(WORD).count(), 1, "filed once");
+    Ok(())
+}
+
+// TEST: CORE-E-045
+#[tokio::test]
+async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() -> TestResult {
+    let mut events = Vec::new();
+    turn_of(&mut events, "start the report", 1, true)?;
+    turn_of(&mut events, WORD, 25, false)?;
+    let first = run(events, None, None, true).await?;
+    let mut events = first.events;
+    turn_of(&mut events, "go on with the next part", 25, true)?;
+    let second = run(events, Some("and the next"), Some(&first.filed), true).await?;
+    // As an earlier version left it: everything but that message.
+    let lost = second
+        .filed
+        .replace(&format!("### Person\n\n{WORD}\n\n"), "");
+    assert!(!lost.contains(WORD) && lost.len() < second.filed.len());
+
+    let third = run(
+        second.events,
+        Some("what was the code word?"),
+        Some(&lost),
+        false,
+    )
+    .await?;
+    assert!(!third.given.contains(WORD), "the model has it by itself");
+    assert!(
+        third.given.contains(HISTORY),
+        "the summary doesn't send the model to the file"
+    );
+    assert_eq!(third.filed.matches(WORD).count(), 1, "{}", third.filed);
+    assert!(third.filed.starts_with(&lost), "what was there has changed");
+
+    // Once is enough, and a file that lacks nothing isn't touched.
+    let fourth = run(third.events, Some("thanks"), Some(&third.filed), false).await?;
+    assert_eq!(fourth.filed, third.filed);
+    Ok(())
+}
+
+// TEST: CORE-E-045
+/// Nobody made a file here (a full workspace then, or a task from before there was one): the summary names none, so
+/// nothing is written that the model wouldn't look for.
+#[tokio::test]
+async fn core_e_045_without_a_history_file_none_is_made() -> TestResult {
+    let mut events = Vec::new();
+    turn_of(&mut events, "start the report", 1, true)?;
+    turn_of(&mut events, WORD, 25, true)?;
+    let first = run(events, Some("go on"), None, true).await?;
+    let next = run(first.events, Some("and on"), None, false).await?;
+    assert_eq!(next.filed, "");
     Ok(())
 }
