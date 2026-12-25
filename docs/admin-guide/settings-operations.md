@@ -47,9 +47,10 @@ key at the next restart after its owner removes one. Neither stops tasks from st
 <!-- The Sandboxes page design note (docs/design/sandboxes-page.md); its test rows are claimed after v18.0.0. -->
 Sandboxes lists every running sandbox across people: who owns it, its environment, whether it is **Starting**,
 **Working** (a run is going), **Idle** or **Stopping…**, what it uses of what it was given ("0.2 of 2 cores", "0.4 of 4
-GB"; "Measuring…" for the first ten seconds, "Not available" when the engine gives no figures), when it started and when
+GB"; "Measuring…" for the first ten seconds, "Use not measured" when the engine gives no figures), when it started and when
 it was last active. An idle row says when it stops ("Stops in about 6 min"); one its owner keeps running says **Kept
-on**. Under the page's name one muted line sums up the whole install ("4 of 6 running · Desktops 1 of 2 · 1.6 of 8 cores ·
+on**, and one whose task watches something says "Runs while it watches": it stops when its watcher is stopped, not by a
+limit ([Watchers](../user-guide/watchers-and-task-messages.md)). Under the page's name one muted line sums up the whole install ("4 of 6 running · Desktops 1 of 2 · 1.6 of 8 cores ·
 5.4 of 16 GB set aside", with "· full" when every slot is taken, and the desktops only where a Desktop environment
 exists), then how many tasks wait for a sandbox. A starting sandbox shows what it was given ("1 core · 2 GB set
 aside"). On a phone each sandbox is a card: its owner and state, then its environment and last activity, then its use.

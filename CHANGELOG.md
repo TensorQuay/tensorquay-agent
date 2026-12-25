@@ -8,11 +8,11 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 ## 18.6.1 (27 December 2026)
 
 A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves
-that a model sees and hears. A damaged picture or sound no longer ends a task. A task whose sandbox lost its network
-answers again by itself, Stop works also when the connection to the sandbox had just ended, and a message never waits
-hours for a sandbox that can't be reached. After a restart or an upgrade of the server, open pages come back by
-themselves or offer their reload. No database migration. The runtime protocol is revision 18 (17 in 18.6.0), and
-earlier runtimes go on working.
+that a model sees and hears. A watcher runs until it is stopped. A damaged picture or sound no longer ends a task. A task
+whose sandbox lost its network answers again by itself, Stop works also when the connection to the sandbox had just
+ended, and a message never waits hours for a sandbox that can't be reached. After a restart or an upgrade of the server,
+open pages come back by themselves or offer their reload. No database migration. The runtime protocol is revision 18 (17
+in 18.6.0), and earlier runtimes go on working.
 
 ### Added
 
@@ -24,7 +24,8 @@ earlier runtimes go on working.
   own model. An administrator switches on "This model can hear" in Settings > Models and then runs Check route. On a
   server that speaks Chat Completions, WAV and MP3 are taken; for another format the agent is told to convert the file
   first. A model that can't hear says so and what you can do, where the agent used to see only "binary file". The page
-  says it too, before you send the message. An environment built before this version hears nothing until it is updated.
+  says it too, before you send the message. Opened in Files, a sound file says that it is one and to download it. An
+  environment built before this version hears nothing until it is updated.
 
 - **Check route now proves that a model sees and hears (GW-U-314, WEB-U-769).** Some servers accept pictures or sound and
   leave them out without a word. For a model that is set to see, the check now sends a small picture and asks for its
@@ -33,14 +34,17 @@ earlier runtimes go on working.
 
 ### Fixed
 
-- **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood still
-  after eight hours at the latest: the longest life of an environment ended its sandbox, and whatever the watcher held only
-  in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its watchers
-  runs, also after a restart of the server. **Stop watchers**, the agent and an administrator end it, as before. After a
-  crash or a restart of the computer the agent is woken to start it again. A watching task keeps its place among the tasks
-  running at once, and its workspace: another task on the same workspace waits until the watcher has ended, where it used
-  to end it without a word (GW-I-606). The waiting task says which task watches. **Settings > Sandboxes** and a Desktop's
-  screen say that a watching task runs until its watcher is stopped, and no longer name an hour (WEB-U-775, WEB-U-776).
+- **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood
+  still after eight hours at the latest: the longest life of an environment ended its sandbox, and whatever the watcher
+  held only in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its
+  watchers runs, also after a restart of the server. **Stop watchers**, the agent and an administrator end it, as
+  before. After a crash or a restart of the computer the agent is woken to start it again. A watching task keeps its
+  place among the tasks running at once, and its workspace: another task on the same workspace waits until the watcher
+  has ended, where it used to end it without a word (GW-I-606). The waiting task says which of your tasks watches, or
+  that another person's does (WEB-U-776). No page names an hour any more at which a watching task ends (WEB-U-775):
+  **Settings > Sandboxes** says "Runs while it watches"; point at these words, tap them or reach them with the Tab key,
+  and they say the whole sentence (WEB-U-777). **Settings > Limits** says "Not while watching" at **Longest environment
+  life**, and the whole rule stands in that limit's **Edit** window.
 
 - **Pictures reach a model on vLLM through Responses (LLM-C-003, LLM-U-052).** vLLM refused every request with a picture there
   ("Field required"), as the picture didn't say in what detail to read it. Now it says `auto`, which is the default anyway.
@@ -51,9 +55,9 @@ earlier runtimes go on working.
   is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
   The same holds for sound files.
 
-- **A model server's reason for a refusal reaches you from more servers (LLM-U-061).** Some servers send the reason in another
-  place of their streamed answer. The page then said only "Code: protocol". Now it shows the server's own words, for
-  example that a picture couldn't be read.
+- **A model server's reason for a refusal reaches you from more servers (LLM-U-061, WEB-U-773).** Some servers send the
+  reason in another place of their streamed answer. The page then said only "Code: protocol". Now it shows the server's
+  own words, for example that a picture couldn't be read.
 
 - **A step that was asked again says the right reason (WEB-U-774).** After the model's server had refused a request, for
   example over a damaged picture, the step said that the model's reply couldn't be read. Now it says that the model server
@@ -73,13 +77,13 @@ earlier runtimes go on working.
   the same identifier. When the agent had read several pictures or PDFs there, an older result could show the file it had
   read last. Now each result keeps its own.
 
-- **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312).** Such a model could be saved, and its
-  check passed, but every task on it ended before its first message, with "runtime exited before registration: code 2".
-  Now a level named twice counts once. A model saved like that before works after the upgrade without being saved again.
-  Save and Check route now also refuse what no task could start on: more than 16 levels, a level longer than 64 bytes, and
-  a model name longer than 256 bytes.
+- **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312, WEB-U-758).** Such a model could be
+  saved, and its check passed, but every task on it ended before its first message, with "runtime exited before
+  registration: code 2". Now a level named twice counts once. A model saved like that before works after the upgrade
+  without being saved again. Save and Check route now also refuse what no task could start on: more than 16 levels, a
+  level longer than 64 bytes, and a model name longer than 256 bytes.
 
-- **A model that no task can start with says so (GW-I-600, GW-I-601, WEB-U-759, WEB-E2E-248).** If a model's settings can't
+- **A model that no task can start with says so (GW-I-600 to GW-I-602, WEB-U-759, WEB-E2E-248).** If a model's settings can't
   work, the message you send isn't lost in a sandbox that ends: it is refused at once, and the page says that this
   model's settings aren't valid. You can choose another model or ask an administrator. An administrator reads which
   setting to check, with a link to the model. If only a fallback model is wrong, the task runs without it, and the
@@ -121,7 +125,7 @@ earlier runtimes go on working.
   opened again, at worst until the server was restarted.
 
 - **What failed while the server restarted comes back by itself (WEB-U-743, WEB-E2E-239).** Behind a proxy, Channels and
-  Settings › Models stayed on "could not be loaded" after the server was back, until you pressed **Try again**.
+  Settings > Models stayed on "could not be loaded" after the server was back, until you pressed **Try again**.
 
 - **A page left open over an upgrade offers its reload (WEB-U-744, WEB-E2E-236).** A panel opened for the first time after
   the upgrade said "This panel could not be displayed.", and **Try again** could never help. After one more try it now
@@ -193,7 +197,7 @@ earlier runtimes go on working.
   now counts from the start, also after a dropped line. When your computer's clock is set right while a task is open, the
   time follows after a few more words from the agent.
 
-- **A limit's range is said once (WEB-U-733).** After a value outside it, Settings › Limits said the allowed range in the
+- **A limit's range is said once (WEB-U-733).** After a value outside it, Settings > Limits said the allowed range in the
   message and again in the line below. Now the message alone says it.
 
 - **Take over no longer jumps away as you press it (WEB-U-334, WEB-E2E-234).** When you opened a Desktop's screen, the
