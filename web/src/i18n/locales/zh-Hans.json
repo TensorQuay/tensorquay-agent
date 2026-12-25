@@ -604,6 +604,8 @@
     "live.changingEnvironment": "正在更改环境…",
     "composer.replyOnceStarted": "开始后即可回复。",
     "composer.workspaceWait": "另一个任务正在使用此工作区；那个任务完成后，此任务才会开始。开始后即可回复。",
+    "composer.workspaceWatched": "“{task}”正在此工作区中监视；它的监视器停止后，此任务才会开始。开始后即可回复。",
+    "composer.workspaceWatchedOther": "其他人的任务正在此工作区中监视；它的监视器停止后，此任务才会开始。开始后即可回复。",
     "composer.desktopWait": "{ahead, plural, =0 {} other {前面还有 # 个任务。}}其他任务正在使用全部桌面；另一个任务完成后不久，就会空出一个。任务开始后即可回复。",
     "composer.running": "智能体正在工作。停止它才能发送新消息。",
     "composer.sendAfter": "完成后发送",

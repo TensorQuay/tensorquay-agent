@@ -75,6 +75,7 @@ import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
 import { useKeyUses, withKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
+import { useWorkspaceWatched } from "./use-workspace-watched";
 
 // The watchers' bar (ADR-0042): only a task with a running watcher loads it and its copy, off the first load of every
 // other task page (WEB-U-014). Where its code can't load (a tab older than an upgrade, a dropped connection), the bar
@@ -301,8 +302,14 @@ export function LiveConversation({
     filesWait: now.queue?.reason === "workspace",
   });
   const teamLines = team.outputs.lines;
-  // A wait for the workspace in a team is a turn on the lead's files, in the team's words (WEB-U-410).
-  const teamWait = inTeam ? team.outputs.workspaceWait : undefined;
+  // Another task's watchers keep the workspace until they are stopped (WEB-U-776), a lead's too. Otherwise a wait for it
+  // in a team is a turn on the lead's files, in the team's words (WEB-U-410).
+  const watchedWait = useWorkspaceWatched(
+    conversation.workspace_id,
+    now.queue?.reason === "workspace",
+  );
+  const workspaceWait =
+    watchedWait ?? (inTeam ? team.outputs.workspaceWait : undefined);
   const lines = useMemo(
     () =>
       screenLines.length === 0
@@ -639,7 +646,7 @@ export function LiveConversation({
                       false,
                       t,
                       now.queue,
-                      teamWait,
+                      workspaceWait,
                     ) !== null,
                   )}
                 />
@@ -728,7 +735,7 @@ export function LiveConversation({
             ended={!working && now.run.status === "running"}
             sandbox={now.sandbox}
             queue={now.queue}
-            teamWait={teamWait}
+            workspaceWait={workspaceWait}
             sending={actions.sending}
             cancelling={actions.cancelling}
             disabledReason={switching ? t("live.changingEnvironment") : null}

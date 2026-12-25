@@ -604,6 +604,8 @@
     "live.changingEnvironment": "環境を変更しています…",
     "composer.replyOnceStarted": "開始後に返信できます。",
     "composer.workspaceWait": "別のタスクがこのワークスペースを使用しています。そのタスクが完了すると、このタスクが開始されます。開始後に返信できます。",
+    "composer.workspaceWatched": "“{task}” のウォッチャーがこのワークスペースで実行中です。そのウォッチャーが停止されると、このタスクが開始されます。開始後に返信できます。",
+    "composer.workspaceWatchedOther": "別のユーザーのタスクのウォッチャーがこのワークスペースで実行中です。そのウォッチャーが停止されると、このタスクが開始されます。開始後に返信できます。",
     "composer.desktopWait": "{ahead, plural, =0 {} other {このタスクより # 件先。 }}すべてのデスクトップが他のタスクで使用中です。別のタスクが完了すると、すぐに空きが出ます。開始後に返信できます。",
     "composer.running": "エージェントが作業中です。新しいメッセージを送るには停止してください。",
     "composer.sendAfter": "この後に送信",

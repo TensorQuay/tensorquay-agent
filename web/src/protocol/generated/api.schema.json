@@ -1248,7 +1248,8 @@
                 "conversation_id",
                 "title",
                 "running",
-                "pinned"
+                "pinned",
+                "watching"
               ],
               "properties": {
                 "conversation_id": {
@@ -1265,6 +1266,9 @@
                   "type": "boolean"
                 },
                 "pinned": {
+                  "type": "boolean"
+                },
+                "watching": {
                   "type": "boolean"
                 }
               }

@@ -1,5 +1,6 @@
 import type { Translate } from "../i18n/translate";
 import type { Conversation, TeamMessage } from "../protocol/generated/api";
+import { clipped } from "../transcript/presentation";
 import type { CarriesOn } from "../transcript/team-slot";
 import "./catalogue";
 
@@ -88,12 +89,4 @@ export function teamWaitWords(
   return holder
     ? t("team.workspaceWaitHelperTask", { task: clipped(holder) })
     : t("team.workspaceWaitHelper");
-}
-
-/** A task's title in a sentence: up to 60 characters, a longer one cut to 59 and an ellipsis (WEB-U-419). */
-function clipped(title: string): string {
-  const points = Array.from(title);
-  return points.length <= 60
-    ? title
-    : `${points.slice(0, 59).join("").trimEnd()}…`;
 }

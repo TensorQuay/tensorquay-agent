@@ -603,6 +603,8 @@
     "live.changingEnvironment": "Cambiando el entorno…",
     "composer.replyOnceStarted": "Puedes responder una vez que comience.",
     "composer.workspaceWait": "Otra tarea está usando este espacio de trabajo; esta comienza cuando esa termine. Puedes responder una vez que comience.",
+    "composer.workspaceWatched": "«{task}» está observando en este espacio de trabajo; esta tarea comienza cuando se detengan sus observadores. Puedes responder una vez que comience.",
+    "composer.workspaceWatchedOther": "La tarea de otra persona está observando en este espacio de trabajo; esta tarea comienza cuando se detengan sus observadores. Puedes responder una vez que comience.",
     "composer.desktopWait": "{ahead, plural, =0 {} other {# por delante de esta tarea. }}Otras tareas están usando todos los escritorios; uno se libera pronto cuando otra tarea termina. Puedes responder una vez que comience.",
     "composer.running": "El agente está trabajando. Detenlo para enviar un mensaje nuevo.",
     "composer.sendAfter": "Enviar después de esto",

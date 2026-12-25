@@ -604,6 +604,8 @@
     "live.changingEnvironment": "Đang đổi môi trường…",
     "composer.replyOnceStarted": "Bạn có thể trả lời khi nó bắt đầu.",
     "composer.workspaceWait": "Một tác vụ khác đang sử dụng không gian làm việc này; tác vụ này sẽ bắt đầu khi tác vụ đó kết thúc. Bạn có thể trả lời khi nó bắt đầu.",
+    "composer.workspaceWatched": "“{task}” đang theo dõi trong không gian làm việc này; tác vụ này sẽ bắt đầu khi các trình theo dõi của tác vụ đó bị dừng. Bạn có thể trả lời khi nó bắt đầu.",
+    "composer.workspaceWatchedOther": "Tác vụ của người khác đang theo dõi trong không gian làm việc này; tác vụ này sẽ bắt đầu khi các trình theo dõi của tác vụ đó bị dừng. Bạn có thể trả lời khi nó bắt đầu.",
     "composer.desktopWait": "{ahead, plural, =0 {} other {# tác vụ trước tác vụ này. }}Các tác vụ khác đang sử dụng mọi máy tính để bàn; một máy sẽ trống ngay sau khi một tác vụ khác kết thúc. Bạn có thể trả lời khi nó bắt đầu.",
     "composer.running": "Tác tử đang làm việc. Hãy dừng nó để gửi tin nhắn mới.",
     "composer.sendAfter": "Gửi sau tác vụ này",

@@ -63,8 +63,11 @@ type Props = {
   sandbox: SandboxState;
   /** What a queued task waits for: a desktop wait says when one frees. */
   queue?: Transcript["queue"] | undefined;
-  /** A team's words for a wait for the workspace, a turn on the lead's files; null until its layer has loaded, undefined in no team (WEB-U-410). */
-  teamWait?: string | null | undefined;
+  /**
+   * The words for a wait for the workspace: a team's, a turn on the lead's files, null until its layer has loaded
+   * (WEB-U-410); or a watching holder's (WEB-U-776). Undefined: the general ones.
+   */
+  workspaceWait?: string | null | undefined;
   sending: boolean;
   cancelling: boolean;
   onSend: (text: string) => Promise<boolean>;
@@ -176,7 +179,7 @@ export function Composer({
   run,
   sandbox,
   queue = null,
-  teamWait,
+  workspaceWait,
   sending,
   cancelling,
   onSend,
@@ -249,7 +252,7 @@ export function Composer({
     disabledReason ??
     (holds || ended
       ? null
-      : composerReason(run, sandbox, sending, t, queue, teamWait));
+      : composerReason(run, sandbox, sending, t, queue, workspaceWait));
   const attachable = attachments && !sending && reason === null;
   const drop = useDrop(attachable ? attachments.add : null);
   // A screenshot or a file pasted anywhere in the card attaches as a dropped one does; text pastes as text.

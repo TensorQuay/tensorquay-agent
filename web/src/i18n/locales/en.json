@@ -606,6 +606,8 @@
     "live.changingEnvironment": "Changing the environment…",
     "composer.replyOnceStarted": "You can reply once it starts.",
     "composer.workspaceWait": "Another task is using this workspace; this one starts when that one finishes. You can reply once it starts.",
+    "composer.workspaceWatched": "“{task}” is watching in this workspace; this task starts once its watchers are stopped. You can reply once it starts.",
+    "composer.workspaceWatchedOther": "Another person's task is watching in this workspace; this task starts once its watchers are stopped. You can reply once it starts.",
     "composer.desktopWait": "{ahead, plural, =0 {} other {# ahead of this task. }}Other tasks are using every desktop; one frees soon after another task finishes. You can reply once it starts.",
     "composer.running": "The agent is working. Stop it to send a new message.",
     "composer.sendAfter": "Send after this",

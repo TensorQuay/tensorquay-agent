@@ -604,6 +604,8 @@
     "live.changingEnvironment": "환경을 변경하는 중…",
     "composer.replyOnceStarted": "시작되면 답장할 수 있습니다.",
     "composer.workspaceWait": "다른 작업이 이 워크스페이스를 사용 중입니다. 해당 작업이 끝나면 시작됩니다. 시작되면 답장할 수 있습니다.",
+    "composer.workspaceWatched": "“{task}”의 감시자가 이 워크스페이스에서 실행 중입니다. 그 감시자가 중지되면 이 작업이 시작됩니다. 시작되면 답장할 수 있습니다.",
+    "composer.workspaceWatchedOther": "다른 사용자의 작업의 감시자가 이 워크스페이스에서 실행 중입니다. 그 감시자가 중지되면 이 작업이 시작됩니다. 시작되면 답장할 수 있습니다.",
     "composer.desktopWait": "{ahead, plural, =0 {} other {이 작업보다 #개 앞. }}다른 작업이 모든 데스크톱을 사용 중입니다. 다른 작업이 끝나면 곧 하나가 비어집니다. 시작되면 답장할 수 있습니다.",
     "composer.running": "에이전트가 작업 중입니다. 새 메시지를 보내려면 중지하세요.",
     "composer.sendAfter": "이 작업 후 보내기",

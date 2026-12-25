@@ -36,7 +36,7 @@ export function composerReason(
   sending: boolean,
   t: Translate = english,
   queue: Transcript["queue"] = null,
-  teamWait?: string | null,
+  workspaceWait?: string | null,
 ): string | null {
   if (sending) return null;
   if (sandbox === "creating") return t("composer.starting");
@@ -49,9 +49,9 @@ export function composerReason(
     return queue?.reason === "desktop_sessions"
       ? t("composer.desktopWait", { ahead: queue.ahead })
       : queue?.reason === "workspace"
-        ? teamWait === undefined
+        ? workspaceWait === undefined
           ? t("composer.workspaceWait")
-          : (teamWait ?? t("composer.replyOnceStarted"))
+          : (workspaceWait ?? t("composer.replyOnceStarted"))
         : t("composer.replyOnceStarted");
   if (run.status === "running") return t("composer.running");
   return null;
@@ -88,4 +88,12 @@ export function stoppedBefore(
     started === undefined ||
     Date.parse(started) <= Date.parse(stop.at)
   );
+}
+
+/** A task's title in a sentence: up to 60 characters, a longer one cut to 59 and an ellipsis (WEB-U-419). */
+export function clipped(title: string): string {
+  const points = Array.from(title);
+  return points.length <= 60
+    ? title
+    : `${points.slice(0, 59).join("").trimEnd()}…`;
 }

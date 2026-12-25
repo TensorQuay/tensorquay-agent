@@ -604,6 +604,8 @@
     "live.changingEnvironment": "Menukar persekitaran…",
     "composer.replyOnceStarted": "Anda boleh membalas setelah ia bermula.",
     "composer.workspaceWait": "Tugasan lain sedang menggunakan ruang kerja ini; yang ini akan bermula apabila yang itu selesai. Anda boleh membalas setelah ia bermula.",
+    "composer.workspaceWatched": "“{task}” sedang memerhati dalam ruang kerja ini; tugasan ini bermula setelah pemerhatinya dihentikan. Anda boleh membalas setelah ia bermula.",
+    "composer.workspaceWatchedOther": "Tugasan orang lain sedang memerhati dalam ruang kerja ini; tugasan ini bermula setelah pemerhatinya dihentikan. Anda boleh membalas setelah ia bermula.",
     "composer.desktopWait": "{ahead, plural, =0 {} other {# di hadapan tugasan ini. }}Tugasan lain sedang menggunakan semua desktop; satu akan terbebas tidak lama selepas tugasan lain selesai. Anda boleh membalas setelah ia bermula.",
     "composer.running": "Ejen sedang bekerja. Hentikannya untuk menghantar mesej baharu.",
     "composer.sendAfter": "Hantar selepas ini",
