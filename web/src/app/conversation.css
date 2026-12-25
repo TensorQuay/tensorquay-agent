@@ -111,7 +111,9 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  overflow: auto;
+  /* Up and down only: what is wide scrolls in its own box, and a finger never pushes the conversation aside
+     (WEB-E2E-269). */
+  overflow: hidden auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
   scroll-behavior: auto;
@@ -265,6 +267,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: var(--measure);
+}
+/* The quiet lines that carry a name or an address (a file made, a watcher, another task, a model, the files of a
+   message that wasn't sent) break it where the line ends: without a space it stood out and widened every line of the
+   transcript on a phone (WEB-E2E-269). */
+.transcript-notice,
+.turn-summary,
+.origin-label,
+.user-message > p {
+  overflow-wrap: anywhere;
 }
 .assistant-step {
   min-width: 0;

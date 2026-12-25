@@ -39,6 +39,12 @@ in 18.6.0), and earlier runtimes go on working.
 
 ### Fixed
 
+- **On a phone, a conversation no longer slides sideways (WEB-E2E-269).** A long file name in the line under an answer
+  ("Created …"), or a long address or name in a notice or above a message, stood out of its line and made the whole
+  conversation wider than the screen. A finger could then push every line aside, and it stayed there. These lines now
+  break where the screen ends, and the conversation moves only up and down. Wide code and tables still scroll in their
+  own box.
+
 - **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood
   still after eight hours at the latest: the longest life of an environment ended its sandbox, and whatever the watcher
   held only in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its

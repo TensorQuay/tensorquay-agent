@@ -4,6 +4,12 @@ import { appendFileSync } from "node:fs";
 import { admissionStatus, advanceQueue, queueMessage } from "./admission.mjs";
 import { withContext } from "./context.mjs";
 import { driftLog } from "./contract.mjs";
+import {
+  EVERY_ITEM,
+  everyItemFrames,
+  everyLiveFrame,
+  unsentMessage,
+} from "./every-item.mjs";
 import { agentWork, snapshot } from "./files.mjs";
 import {
   frame,
@@ -372,6 +378,22 @@ function beginRun(conversation, text, message = null) {
       emit(conversation, { ...value, seq: offset + value.seq });
     // Its runs are run-1 to run-100: the next one is a new run.
     conversation.runs = 100;
+    return;
+  }
+  // Every kind of item with words longer than a phone is wide (WEB-E2E-269); its last run goes on.
+  if (text === EVERY_ITEM) {
+    const offset = conversation.history.length;
+    const { frames, runs } = everyItemFrames(frame);
+    for (const value of frames)
+      emit(conversation, { ...value, seq: offset + value.seq });
+    conversation.runs = runs;
+    conversation.run = `run-${runs}`;
+    for (const value of everyLiveFrame(conversation.run)) {
+      checked(value);
+      notify(conversation, value);
+    }
+    (conversation.held ??= []).push(unsentMessage());
+    publishHeld(conversation);
     return;
   }
   // Three turns at fixed moments, for the times beside them (WEB-E2E-200).
