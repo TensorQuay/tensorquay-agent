@@ -18,7 +18,7 @@ import { bootstrap, signIn } from "./ux/flow";
 // WEB-E2E-122 (18.0 previews for real sites, GW-I-321 and WEB-U-470): on the previews stack the agent writes, beside the
 // previews, the owner's sg-weather-map (six files), a built-shape module-script site, the two freeze pages of 12 Nov
 // 2026 and a page that reaches for the witness. Each page is framed from its folder served as a site by a pass, so its
-// own styles and scripts load; a built site's route answers its page; what the page would load from outside is named
+// own styles and scripts load; a built site's route answers its page; the outside host the page asked for is named
 // as blocked by the network setting; a page that keeps the frame busy or retries without pause never slows the app, and
 // Stop scripts reloads it inert (in WebKit, which runs the frame on the app's thread, a busy page's first run holds the
 // app once; the preview then comes back inert, says why and offers its own tab, and opens that way again); nothing a
@@ -107,7 +107,7 @@ test("WEB-E2E-122 real sites in the Files panel: the owner's map, a built site, 
   await panel.getByRole("button", { name: "Refresh files" }).click();
 
   await step(
-    "the owner's weather map: framed from its folder, styled, its outside hosts named as blocked",
+    "the owner's weather map: framed from its folder, styled, the outside host it asked for named as blocked",
   );
   const map = await openSite(panel, ["site", "sg-weather-map"], "index.html");
   const frame = map.getByTitle("Preview of index.html");
@@ -130,8 +130,11 @@ test("WEB-E2E-122 real sites in the Files panel: the owner's map, a built site, 
       ),
     )
     .toBe(5);
+  // Only what it asked for (WEB-U-748): its import map holds unpkg.com too, loaded only with a Google Maps key and map ID.
   await expect(
-    map.getByText(/^Blocked by the network setting: .*unpkg\.com/),
+    map.getByText("Blocked by the network setting: api-open.data.gov.sg", {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     map.getByText("Scripts are running in a sandbox", { exact: true }),
