@@ -14,6 +14,10 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   first message was never lost. A task that lost a message this way finds it again in that file from its next run on
   (CORE-E-045). Found on 25 December 2026.
 
+- **A very long message is never answered twice (GW-I-633).** When a task's sandbox was lost just after it had taken a
+  message of about 64 KiB, and before its run had started, the message was sent again although the next sandbox answered
+  it anyway, so its work could be done twice. Such a message is now recognised whatever its size.
+
 ## 18.6.1 (26 December 2026)
 
 A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves

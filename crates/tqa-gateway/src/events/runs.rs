@@ -1,7 +1,10 @@
 //! Run activity is a projection of stored lifecycle events, never a stored status (ADR-0016).
 use super::EventStore;
-use crate::GatewayError;
-use tqa_types::{ConversationId, SandboxState};
+use crate::{GatewayError, storage::Storage};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use tqa_types::{ConversationId, Event, SandboxState, ServerFrame};
+use uuid::Uuid;
 
 /// The lifecycle position of a conversation's latest run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,23 +55,108 @@ pub(crate) async fn run_activity(
     })
 }
 
-/// Whether the journal ends in a message no run was started for, as a runtime that resumes asks it
-/// (`tqa_context`, GW-I-559): its next runtime starts that run.
+/// When the gateway stored each message of `task` after one place in its journal and before another, in order, whoever
+/// sent it: the one way to know a message whatever its size (GW-I-633). An event over the size kept in the table, or with
+/// a zero byte, is a file there, and the row doesn't say what it is; such files are read, but only of events outside any
+/// run, as a message always is. One that can't be read counts as a message: answered late is better than done twice.
 ///
 /// # Errors
-/// Fails on a storage error.
-pub(crate) async fn unanswered(
-    executor: impl sqlx::PgExecutor<'_>,
-    id: uuid::Uuid,
-) -> Result<bool, GatewayError> {
-    Ok(sqlx::query_scalar!(
-        "SELECT EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=$1 \
-         AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s \
-         WHERE s.conversation_id=$1 AND s.lifecycle='run.started'),0)) AS \"unanswered!\"",
-        id
+/// Fails on a storage error of the database.
+pub(crate) async fn messages(
+    connection: &mut PgConnection,
+    storage: &Storage,
+    task: Uuid,
+    (after, before): (i64, Option<i64>),
+) -> Result<Vec<OffsetDateTime>, GatewayError> {
+    let rows = sqlx::query!(
+        "SELECT seq, created_at, blob_key FROM events WHERE conversation_id=$1 AND seq>$2 \
+         AND ($3::bigint IS NULL OR seq<$3) AND (frame->'event'->>'type'='message.user' \
+         OR (frame IS NULL AND run_id IS NULL)) ORDER BY seq",
+        task,
+        after,
+        before
     )
-    .fetch_one(executor)
-    .await?)
+    .fetch_all(connection)
+    .await?;
+    let mut found = Vec::new();
+    for row in rows {
+        if let Some(key) = row.blob_key {
+            match is_message(storage, task, row.seq, &key).await {
+                Some(true) => {}
+                Some(false) => continue,
+                None => tracing::warn!(conversation_id = %task, seq = row.seq,
+                    "an event kept as a file can't be read; it counts as a message"),
+            }
+        }
+        found.push(row.created_at);
+    }
+    Ok(found)
+}
+
+/// Whether the event kept as the file `key` is a message; `None` when it can't be read.
+async fn is_message(storage: &Storage, task: Uuid, seq: i64, key: &str) -> Option<bool> {
+    let bytes = storage.read_blob(task, seq, key).await.ok()?;
+    let frame = ServerFrame::parse(&bytes).ok()?;
+    Some(matches!(
+        frame,
+        ServerFrame::Event {
+            event: Event::MessageUser { .. },
+            ..
+        }
+    ))
+}
+
+/// When the gateway stored each message at the journal's end that no run was started for, as a runtime that resumes asks
+/// it (`tqa_context`, GW-I-559): its next runtime starts that run.
+///
+/// # Errors
+/// As [`messages`].
+pub(crate) async fn unanswered(
+    connection: &mut PgConnection,
+    storage: &Storage,
+    task: Uuid,
+) -> Result<Vec<OffsetDateTime>, GatewayError> {
+    let started = sqlx::query_scalar!(
+        "SELECT MAX(seq) FROM events WHERE conversation_id=$1 AND lifecycle='run.started'",
+        task
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    messages(connection, storage, task, (started.unwrap_or(0), None)).await
+}
+
+/// Of `tasks`, those whose unanswered message may be kept as a file. For the admission pass, which asks often: it reads one
+/// file a task at most, and none for a task without such an event after its last run's start. A task with several counts
+/// unread: at worst its next sandbox finds nothing to do and goes when idle.
+///
+/// # Errors
+/// As [`messages`].
+pub(crate) async fn unanswered_files(
+    connection: &mut PgConnection,
+    storage: &Storage,
+    tasks: &[Uuid],
+) -> Result<Vec<Uuid>, GatewayError> {
+    let rows = sqlx::query!(
+        "SELECT t.id AS \"id!\", MIN(e.seq) AS \"first!\", COUNT(*) AS \"files!\" FROM UNNEST($1::uuid[]) AS t(id) \
+         JOIN events e ON e.conversation_id=t.id AND e.frame IS NULL AND e.run_id IS NULL \
+         AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s WHERE s.conversation_id=t.id \
+         AND s.lifecycle='run.started'),0) GROUP BY t.id",
+        tasks
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut found = Vec::new();
+    for row in rows {
+        let only = (row.first - 1, Some(row.first + 1));
+        if row.files > 1
+            || !messages(&mut *connection, storage, row.id, only)
+                .await?
+                .is_empty()
+        {
+            found.push(row.id);
+        }
+    }
+    Ok(found)
 }
 
 impl EventStore {
@@ -118,3 +206,7 @@ impl EventStore {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "runs_tests.rs"]
+mod tests;

@@ -6,7 +6,7 @@ mod outside;
 mod persist;
 mod read;
 mod runs;
-pub(crate) use runs::{RunActivity, run_activity, unanswered};
+pub(crate) use runs::{RunActivity, run_activity, unanswered, unanswered_files};
 
 use crate::{GatewayConfig, GatewayError, storage::Storage, telemetry::Telemetry};
 use async_trait::async_trait;

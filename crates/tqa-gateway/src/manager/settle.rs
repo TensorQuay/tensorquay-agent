@@ -10,12 +10,13 @@
 //! or a runtime broken in just that way would cost a sandbox for ever. Which were put back is known in memory only, so a
 //! restart gives one more try.
 use super::{Teardown, access::Turn};
-use crate::GatewayError;
+use crate::{GatewayError, storage::Storage};
 use sqlx::PgConnection;
 use std::{
     collections::HashMap,
     sync::{Mutex, PoisonError},
 };
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// The messages put back when a task's last sandbox ended, by task. Each settling of a task replaces what it held, so it
@@ -101,6 +102,7 @@ pub(super) struct Settled {
 /// Storage failure.
 pub(super) async fn settle(
     connection: &mut PgConnection,
+    storage: &Storage,
     task: Uuid,
     ending: Ending,
     before: &[Turn],
@@ -109,10 +111,7 @@ pub(super) async fn settle(
     // runtime's own rule for a resume (`tqa_context`): a user message after the last run's start; asked for each
     // message, as an older one that was never answered says nothing about a newer one.
     let left = sqlx::query!(
-        "SELECT i.key, i.user_id, i.ordinal, i.route, i.route LIKE '%/messages' AS \"message!\", \
-         EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=$1 AND e.frame->'event'->>'type'='message.user' \
-         AND e.created_at>=i.created_at AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s \
-         WHERE s.conversation_id=$1 AND s.lifecycle='run.started'),0)) AS \"taken!\" \
+        "SELECT i.key, i.user_id, i.ordinal, i.route, i.created_at, i.route LIKE '%/messages' AS \"message!\" \
          FROM idempotency i LEFT JOIN LATERAL (SELECT e.lifecycle, e.created_at FROM events e \
          WHERE e.conversation_id=$1 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
          WHERE i.conversation_id=$1 AND i.team_copy_seq IS NULL AND ((i.route LIKE '%/messages' \
@@ -128,12 +127,20 @@ pub(super) async fn settle(
     if left.is_empty() || ending == Ending::Over && left.iter().all(|row| row.message) {
         return Ok(Settled::default());
     }
+    let journaled = if left.iter().any(|row| row.message) {
+        crate::events::unanswered(&mut *connection, storage, task).await?
+    } else {
+        Vec::new()
+    };
+    let is_taken = |sent: OffsetDateTime| journaled.iter().any(|at| *at >= sent);
     let last_stop = left
         .iter()
         .rev()
         .find(|row| !row.message)
         .map(|row| row.ordinal);
-    let unanswered = left.iter().any(|row| row.message && row.taken);
+    let unanswered = left
+        .iter()
+        .any(|row| row.message && is_taken(row.created_at));
     let (mut again, mut taken, mut failed, mut ended) = (vec![], vec![], vec![], vec![]);
     // A Stop with nothing to stop is dropped: no sandbox starts only to be told.
     let stops = ending == Ending::GoesOn
@@ -148,7 +155,7 @@ pub(super) async fn settle(
             (true, Ending::Over) => {}
             // In the transcript, and answered by the next runtime, whenever its person has one again: told as not sent, with
             // Send again beside it, it would be answered twice.
-            (true, _) if row.taken => taken.push(turn),
+            (true, _) if is_taken(row.created_at) => taken.push(turn),
             (true, Ending::Fails) => failed.push(turn),
             // Its person stopped it before anyone took it.
             (true, Ending::GoesOn) if last_stop.is_some_and(|stop| stop > row.ordinal) => {
