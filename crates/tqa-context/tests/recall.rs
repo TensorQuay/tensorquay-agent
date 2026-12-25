@@ -2,16 +2,23 @@
 //! tool): a compaction plan renders the turns it replaces as readable text, for the task's history file; and the
 //! summary names that file, with a clause to search it before answering about anything earlier, only when its
 //! `key_paths` hold one.
+//! CTX-U-031 (found on 25 Dec 2026): no message of a person may be in neither what the model gets nor that file, however
+//! often the task was summarised.
 #[allow(
     dead_code,
     reason = "This suite uses only the frame builder from the shared vocabulary."
 )]
 #[path = "support/history.rs"]
 mod support;
+use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::error::Error;
 use support::frames;
-use tqa_context::{COMPACTION_SUMMARY_PREFIX, history_path, plan_compaction, project};
+use tqa_context::{
+    COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, history_path, plan_compaction,
+    plan_compaction_keeping, project,
+};
+use tqa_types::COMPACT_KEEP_TURNS;
 use tqa_types::{CompactionSource, Event, FinishReason, ToolStatus};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -182,4 +189,145 @@ fn ctx_u_023_the_summary_names_the_history_file_only_when_there_is_one() -> Test
     assert!(without.ends_with(']'), "{without}");
     assert!(!without.contains("history.md"), "{without}");
     Ok(())
+}
+
+const WORD: &str = "the code word is ORCHID-7";
+
+/// One run: its message, `steps` steps that each read a file, and an answer; `summarised` puts a summary before that step,
+/// made as the loop makes it, and gives what went into the task's history file with it.
+fn whole_run(
+    events: &mut Vec<Event>,
+    text: &str,
+    steps: u32,
+    summarised: Option<u32>,
+) -> Result<String, Box<dyn Error>> {
+    let run_id: tqa_types::RunId = format!("r-{}", events.len() + 1).parse()?;
+    let mut filed = String::new();
+    events.push(user(text));
+    events.push(Event::RunStarted {
+        run_id: run_id.clone(),
+    });
+    for number in 1..=steps {
+        if summarised == Some(number) {
+            filed = summarise(events)?;
+        }
+        let path = format!("{run_id}-{number}.md");
+        events.extend(step(
+            number,
+            "read_file",
+            json!({"path": path}),
+            &format!("text of {path}"),
+        )?);
+    }
+    events.push(Event::RunCompleted { run_id });
+    Ok(filed)
+}
+
+/// Adds the summary that the loop would make now (its own fallback); the replaced turns as the history file gets them.
+fn summarise(events: &mut Vec<Event>) -> Result<String, Box<dyn Error>> {
+    let plan = plan_compaction(&frames(events.clone()))?.ok_or("nothing to compact")?;
+    let filed = plan.replaced_text();
+    events.push(Event::Compaction {
+        through_seq: plan.through_seq,
+        source: CompactionSource::Fallback,
+        version: tqa_types::COMPACTION_VERSION,
+        summary: plan.fallback,
+    });
+    Ok(filed)
+}
+
+fn given(events: &[Event]) -> Result<String, Box<dyn Error>> {
+    Ok(project(&frames(events.to_vec()))?
+        .into_iter()
+        .map(|message| message.text + "\n")
+        .collect())
+}
+
+// TEST: CTX-U-031
+/// A person's message whose own run was long enough to be summarised is pinned then: whole in what the model gets, and in
+/// neither the summary nor the history file. The next summary, made in a later run, doesn't pin it any more, so it has to
+/// take it up.
+#[test]
+fn ctx_u_031_a_message_pinned_by_one_summary_is_taken_up_by_the_next() -> TestResult {
+    let mut events = Vec::new();
+    whole_run(&mut events, "start the report", 1, None)?;
+    let mut filed = whole_run(&mut events, WORD, 30, Some(20))?;
+    // As it should be until then: pinned, so the model has it whole.
+    assert!(
+        given(&events)?.contains(WORD),
+        "gone after the first summary"
+    );
+    assert!(!filed.contains(WORD), "pinned, so not replaced either");
+
+    filed += &whole_run(&mut events, "go on with the next part", 30, Some(20))?;
+    let messages = given(&events)?;
+    assert!(
+        messages.contains(WORD) || filed.contains(WORD),
+        "after the second summary the person's message is in neither what the model gets nor the history file.\n\
+         == the model gets\n{messages}\n== the history file\n{filed}"
+    );
+    Ok(())
+}
+
+/// A task as chance has it: each run's number of steps, and before which of them a summary is made, keeping how many turns.
+fn any_task() -> impl Strategy<Value = Vec<(u32, Vec<(u32, usize)>)>> {
+    let summaries = prop::collection::vec(
+        (1_u32..30, COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS),
+        0..4,
+    );
+    prop::collection::vec((0_u32..30, summaries), 1..7)
+}
+
+/// Plays `runs`; every person's message, what the model gets in the end, and all that went into the history file.
+fn played(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(usize, String, String), Box<dyn Error>> {
+    let (mut events, mut filed) = (Vec::new(), String::new());
+    for (index, (steps, summaries)) in runs.iter().enumerate() {
+        let run_id: tqa_types::RunId = format!("r-{}", events.len() + 1).parse()?;
+        events.push(user(&said(index)));
+        events.push(Event::RunStarted {
+            run_id: run_id.clone(),
+        });
+        for number in 1..=*steps {
+            for (_, keep) in summaries.iter().filter(|(before, _)| *before == number) {
+                let Some(plan) = plan_compaction_keeping(&frames(events.clone()), *keep)? else {
+                    continue;
+                };
+                filed += &plan.replaced_text();
+                events.push(Event::Compaction {
+                    through_seq: plan.through_seq,
+                    source: CompactionSource::Fallback,
+                    version: tqa_types::COMPACTION_VERSION,
+                    summary: plan.fallback,
+                });
+            }
+            let path = format!("{run_id}-{number}.md");
+            events.extend(step(number, "read_file", json!({"path": path}), "text")?);
+        }
+        events.push(Event::RunCompleted { run_id });
+    }
+    Ok((runs.len(), given(&events)?, filed))
+}
+
+fn said(index: usize) -> String {
+    format!("message-{index}-of-the-person")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    // TEST: CTX-U-031
+    #[test]
+    fn ctx_u_031_every_message_is_with_the_model_or_in_the_history_file(runs in any_task()) {
+        let (messages, given, filed) =
+            played(&runs).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        for index in 0..messages {
+            let text = format!("{}\n", said(index));
+            prop_assert!(
+                given.contains(&text) || filed.contains(&text),
+                "message {index} is in neither"
+            );
+            // Taken up once: a message that the file holds twice was replaced twice.
+            prop_assert!(filed.matches(&text).count() <= 1, "message {index} was filed twice");
+        }
+    }
 }
