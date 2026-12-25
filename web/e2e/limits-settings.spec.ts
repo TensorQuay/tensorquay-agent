@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { picker } from "./choices";
 import { signIn } from "./session";
 import { axe, capture, fitsColumn } from "./settings-page";
@@ -113,73 +115,86 @@ test("WEB-U-041 members see no Limits section", async ({ page }) => {
 
 // WEB-U-775 (25 Dec 2026): on an ordinary installation ("file-limits"), the longest life's note is the only
 // long one in its table, so its words alone decide whether the rows are cards. They never do, and are never cut.
-test("WEB-U-775 the longest life's note never turns the limits into cards", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await resetFront(page.request, ["file-limits"]);
-  await signIn(page);
-  // The language is kept by the page's own address: it must be open first.
-  await page.goto("/settings/limits");
-  const table = page.locator(".data-table-scroll").first();
-  for (const language of [
-    "en",
-    "es",
-    "fr",
-    "ja",
-    "ko",
-    "ms",
-    "ta",
-    "th",
-    "vi",
-    "zh-Hans",
-  ]) {
-    await page.evaluate(
-      (value) => localStorage.setItem("tensorquay-language", value),
-      language,
-    );
+for (const by of ["the file", "hand"])
+  test(`WEB-U-775 the longest life's note never turns the limits into cards, set by ${by}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await resetFront(page.request, ["file-limits"]);
+    await signIn(page);
+    if (by === "hand") {
+      // Seven days, set here: what an administrator does whose watchers ended overnight.
+      const set = await page.request.put(
+        "/api/v1/admin/limits/sandbox.max_lifetime_seconds",
+        {
+          data: { value: 604_800, version: 1 },
+          headers: { "Idempotency-Key": randomUUID() },
+        },
+      );
+      expect(set.status()).toBe(200);
+    }
+    // The language is kept by the page's own address: it must be open first.
     await page.goto("/settings/limits");
-    const note = table.locator(".cell-note");
-    await expect(note).toHaveCount(1);
-    await page.evaluate(() => document.fonts.ready);
-    /** At each width: a table or cards, and whether the note is cut. */
-    const forms = async () => {
-      const seen: { width: number; cards: boolean; cut: boolean }[] = [];
-      for (const width of [1024, 1224, 1280, 1366, 1440]) {
-        await page.setViewportSize({ width, height: 900 });
-        seen.push(
-          await table.evaluate(async (area, at) => {
-            for (let frame = 0; frame < 3; frame += 1)
-              await new Promise(requestAnimationFrame);
-            const words = area.querySelector(".cell-note");
-            return {
-              width: at,
-              cards: area.hasAttribute("data-cards"),
-              cut: words !== null && words.scrollWidth > words.clientWidth,
-            };
-          }, width),
-        );
-      }
-      return seen;
-    };
-    const withNote = await forms();
-    await note.evaluate((words) => {
-      (words as HTMLElement).style.display = "none";
-    });
-    const without = await forms();
-    const cards = (seen: typeof withNote) =>
-      seen.filter((form) => form.cards).map((form) => form.width);
-    console.log(
-      `WEB-U-775 limits ${language}: cards at ${JSON.stringify(cards(withNote))}, without the note ${JSON.stringify(cards(without))}`,
-    );
-    expect
-      .soft(cards(withNote), `${language}: where the limits are cards`)
-      .toEqual(cards(without));
-    expect
-      .soft(
-        withNote.filter((form) => form.cut),
-        `${language}: the note cut`,
-      )
-      .toEqual([]);
-  }
-});
+    const table = page.locator(".data-table-scroll").first();
+    for (const language of [
+      "en",
+      "es",
+      "fr",
+      "ja",
+      "ko",
+      "ms",
+      "ta",
+      "th",
+      "vi",
+      "zh-Hans",
+    ]) {
+      await page.evaluate(
+        (value) => localStorage.setItem("tensorquay-language", value),
+        language,
+      );
+      await page.goto("/settings/limits");
+      const note = table.locator(".cell-note");
+      await expect(note).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      /** At each width: a table or cards, and whether the note is cut. */
+      const forms = async () => {
+        const seen: { width: number; cards: boolean; cut: boolean }[] = [];
+        for (const width of [1024, 1224, 1280, 1366, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          seen.push(
+            await table.evaluate(async (area, at) => {
+              for (let frame = 0; frame < 3; frame += 1)
+                await new Promise(requestAnimationFrame);
+              const words = area.querySelector(".cell-note");
+              return {
+                width: at,
+                cards: area.hasAttribute("data-cards"),
+                cut: words !== null && words.scrollWidth > words.clientWidth,
+              };
+            }, width),
+          );
+        }
+        return seen;
+      };
+      const words = await note.textContent();
+      const withNote = await forms();
+      await note.evaluate((line) => {
+        (line as HTMLElement).style.display = "none";
+      });
+      const without = await forms();
+      const cards = (seen: typeof withNote) =>
+        seen.filter((form) => form.cards).map((form) => form.width);
+      console.log(
+        `WEB-U-775 limits, set by ${by}, ${language}: "${words}", cards at ${JSON.stringify(cards(withNote))}, without the note ${JSON.stringify(cards(without))}, cut at ${JSON.stringify(withNote.filter((form) => form.cut).map((form) => form.width))}`,
+      );
+      expect
+        .soft(cards(withNote), `${language}: where the limits are cards`)
+        .toEqual(cards(without));
+      expect
+        .soft(
+          withNote.filter((form) => form.cut),
+          `${language}: the note cut`,
+        )
+        .toEqual([]);
+    }
+  });
