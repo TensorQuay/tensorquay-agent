@@ -125,7 +125,7 @@ describe("WEB-U-041 limits", () => {
     const table = await screen.findByRole("table", { name: "Limits" });
     expect(
       within(table).getByRole("row", { name: /^Longest environment life/ }),
-    ).toHaveTextContent("Not while a task watches or is taken over");
+    ).toHaveTextContent("Not while watching");
     edit("Longest environment life");
     expect(
       within(dialog()).getByText(
