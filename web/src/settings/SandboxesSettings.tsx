@@ -424,7 +424,12 @@ function Row({
         >
           {pending ? t("sandboxes.stateStopping") : t(STATE_LABEL[row.state])}
         </span>
-        {row.kept_on ? (
+        {/* A running watcher keeps its sandbox until it is stopped: no hour, and no other reason, is as true (WEB-U-775). */}
+        {row.watching ? (
+          <span className="cell-note sandboxes-detail sandboxes-watching">
+            {t("sandboxes.watching")}
+          </span>
+        ) : row.kept_on ? (
           <span className="cell-note sandboxes-detail">
             {t("sandboxes.keptOn")}
           </span>

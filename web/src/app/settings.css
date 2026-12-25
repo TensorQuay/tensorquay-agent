@@ -1531,6 +1531,16 @@ tr[data-expired] td:not(.data-cell-action) {
   display: inline;
   margin-inline-start: var(--space-2);
 }
+/* A sentence, not two words: whole lines of its own under the pill, small and muted (WEB-U-775). */
+:where(.data-table-scroll[data-cards])
+  .data-table.sandboxes-table
+  .sandboxes-detail.sandboxes-watching {
+  display: block;
+  margin-inline-start: 0;
+  color: var(--muted);
+  font-size: var(--small-size);
+  line-height: var(--small-leading);
+}
 :where(.data-table-scroll[data-cards])
   .data-table.sandboxes-table
   .sandboxes-use {

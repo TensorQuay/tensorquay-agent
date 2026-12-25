@@ -26,6 +26,7 @@
     "screen.keepSignInFailed": "The setting didn't change. Try again.",
     "screen.keepSignInEnds": "The desktop keeps running meanwhile. The sign-in ends when its sign-ins are cleared, this is turned off, the task is deleted, or the desktop reaches the installation's limit of {hours} hours.",
     "screen.keepSignInEndsUnknown": "The desktop keeps running meanwhile. The sign-in ends when its sign-ins are cleared, this is turned off, the task is deleted, or the desktop reaches the installation's time limit.",
+    "screen.keepSignInEndsWatching": "The desktop keeps running meanwhile. The sign-in ends when its sign-ins are cleared, this is turned off or the task is deleted. The installation's time limit counts again once no watcher runs.",
     "screen.noticeSignInKept": "The desktop browser's sign-in is kept for this task.",
     "screen.noticeSignInReleased": "The desktop browser's sign-in is no longer kept: its sign-ins are cleared now, or when the current run ends.",
     "screen.signOutTitle": "Clear the desktop browser's sign-ins?",

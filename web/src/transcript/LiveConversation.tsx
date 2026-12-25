@@ -237,14 +237,14 @@ export function LiveConversation({
     (choice) => choice.id === conversation.template,
   );
   const desktop = screenOffered(environment, conversation, session?.id ?? null);
-  // The task's "keep the sign-in" switch (ADR-0039 §6, amended for 18.0), offered on a desktop task's Screen tab.
-  const keepSignIn = useKeepSignIn(conversation);
   // Read again on each watcher notice and sandbox change (ADR-0042), so the header's count is the sandbox's own.
   const watchers = useWatchers(
     conversation.id,
     `${transcript.watcherEvents}:${transcript.sandbox}`,
     transcript.watcherEvents > 0,
   );
+  // The task's "keep the sign-in" switch (ADR-0039 §6, amended for 18.0), offered on a desktop task's Screen tab.
+  const keepSignIn = useKeepSignIn(conversation, watchers.length > 0);
   // WEB-U-422: the Desktop tool's step words load as a Desktop task's page opens (its environment says so, whoever
   // views it), or at the first computer step; until then a Desktop task's desktop steps have a line without words, so
   // none shows a stand-in label. Only they wait: the answer is a step's text too (WEB-U-754).

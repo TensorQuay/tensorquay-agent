@@ -37,6 +37,11 @@ export const NAMES: Readonly<Record<LimitKey, MessageKey>> = {
 export const APPLIES: Partial<
   Readonly<Record<LimitKey, { short: MessageKey; whole: MessageKey }>>
 > = {
+  // Not when it applies but what it leaves alone: a watching task, and a desktop someone holds (ADR-0042, ADR-0039 §6).
+  "sandbox.max_lifetime_seconds": {
+    short: "limits.lifetimeSpares",
+    whole: "limits.lifetimeSparesWhole",
+  },
   "desktop.max_sessions": {
     short: "limits.appliesNextTask",
     whole: "limits.appliesNextTaskWhole",

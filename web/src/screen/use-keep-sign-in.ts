@@ -17,6 +17,8 @@ export type KeepSignIn = {
   failed: boolean;
   /** How long a task's desktop may run at most, from the signed-in answer; undefined before it is read. */
   lifetimeSeconds?: number | undefined;
+  /** A watcher runs: that limit doesn't end the desktop meanwhile (ADR-0042; WEB-U-775). */
+  watching?: boolean;
   onChange: (on: boolean) => void;
 };
 
@@ -25,7 +27,10 @@ export type KeepSignIn = {
  * press, the task's record replaced by the answer so every reader of it follows, and a failure leaves the switch as
  * it was. One request at a time: a press while one is in flight does nothing.
  */
-export function useKeepSignIn(conversation: Conversation): KeepSignIn {
+export function useKeepSignIn(
+  conversation: Conversation,
+  watching: boolean,
+): KeepSignIn {
   const cache = useQueryClient();
   const request = useRequest();
   const action = useRef<Action<Conversation> | null>(null);
@@ -35,6 +40,7 @@ export function useKeepSignIn(conversation: Conversation): KeepSignIn {
     pending: request.pending,
     failed: request.error !== null,
     lifetimeSeconds,
+    watching,
     onChange: (on) => {
       if (request.pending) return;
       action.current = api.updateConversation(conversation.id, {

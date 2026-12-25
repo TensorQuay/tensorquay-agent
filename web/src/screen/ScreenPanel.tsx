@@ -555,11 +555,13 @@ export function ScreenPanel({
   // lifetime in hours when the signed-in answer gave it.
   const kept = keepSignIn?.on && (
     <p className="type-small muted">
-      {keepSignIn.lifetimeSeconds
-        ? t("screen.keepSignInEnds", {
-            hours: Math.round(keepSignIn.lifetimeSeconds / 3600),
-          })
-        : t("screen.keepSignInEndsUnknown")}
+      {keepSignIn.watching
+        ? t("screen.keepSignInEndsWatching")
+        : keepSignIn.lifetimeSeconds
+          ? t("screen.keepSignInEnds", {
+              hours: Math.round(keepSignIn.lifetimeSeconds / 3600),
+            })
+          : t("screen.keepSignInEndsUnknown")}
     </p>
   );
   const notes = (
