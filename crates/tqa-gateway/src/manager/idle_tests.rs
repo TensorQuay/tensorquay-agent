@@ -230,6 +230,22 @@ async fn gw_u_315_a_running_watcher_keeps_its_sandbox_past_the_lifetime()
     tokio::time::advance(cap).await;
     assert_eq!(idle.lifetime(cap), Lifetime::Retire, "a lifetime after it");
     assert!(idle.past_lifetime());
+
+    // Found running at a start, its age counts the watcher's end already: reading the journal again adds nothing to it.
+    let mut found = fresh();
+    found.adopted(cap, cap, 1.into());
+    found.observe(&frame(watcher("w1")))?;
+    assert_eq!(
+        found.lifetime(cap),
+        Lifetime::Within,
+        "read so far: it runs"
+    );
+    found.observe(&frame(ended("w1")))?;
+    assert_eq!(
+        found.lifetime(cap),
+        Lifetime::Retire,
+        "it ended long before"
+    );
     Ok(())
 }
 
@@ -241,7 +257,7 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     use super::{LIFETIME_GRACE, Lifetime};
     let cap = Duration::from_hours(1);
     let mut idle = fresh();
-    idle.adopted(Duration::from_mins(40), cap);
+    idle.adopted(Duration::from_mins(40), cap, Seq::ZERO);
     assert!(!idle.past_lifetime());
     tokio::time::advance(Duration::from_mins(19)).await;
     assert_eq!(idle.lifetime(cap), Lifetime::Within);
@@ -249,7 +265,7 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     assert_eq!(idle.lifetime(cap), Lifetime::Retire);
 
     let mut busy = fresh();
-    busy.adopted(cap * 5, cap);
+    busy.adopted(cap * 5, cap, Seq::ZERO);
     assert!(
         busy.past_lifetime(),
         "it would take new work in the first pass"

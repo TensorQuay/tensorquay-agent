@@ -557,7 +557,8 @@ impl SandboxManager {
     }
 
     /// The age of a sandbox that the gateway's start found running, read once from its record by the database's clock,
-    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1). Never below 0, should that clock have been set back.
+    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1): since its start, or since its last watcher ended,
+    /// from which its lifetime counts (GW-I-605). Never below 0, should that clock have been set back.
     /// One at work past its lifetime takes it when its turn comes, and works on as if within it until then.
     async fn take_age(
         &self,
@@ -574,7 +575,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 Ok(sqlx::query!(
-                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-started_at)::float8 AS \"age!\",max_lifetime_seconds FROM sandbox_instances WHERE conversation_id=$1",
+                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-GREATEST(s.started_at,(SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')))::float8 AS \"age!\",s.max_lifetime_seconds,COALESCE((SELECT max(e.seq) FROM events e WHERE e.conversation_id=s.conversation_id),0) AS \"journal!\" FROM sandbox_instances s WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -584,7 +585,8 @@ impl SandboxManager {
         let current = self.services.settings.current().limits.max_lifetime_seconds;
         let lifetime = admitted_with(row.max_lifetime_seconds, current);
         let age = Duration::try_from_secs_f64(row.age.max(0.0)).unwrap_or(lifetime);
-        idle.adopted(age, lifetime);
+        let journal = u64::try_from(row.journal).map_err(|_| GatewayError::StoreUnavailable)?;
+        idle.adopted(age, lifetime, journal.into());
         slot.adopted.store(false, Ordering::Release);
         Ok(())
     }

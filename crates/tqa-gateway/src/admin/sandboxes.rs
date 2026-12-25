@@ -206,13 +206,13 @@ pub(crate) fn item_state(phase: &str, run_active: bool) -> State {
     }
 }
 
-/// When an idle sandbox stops: its window's end from the last activity, or, kept on, its lifetime's end from the
-/// start; nothing for a working, starting or stopping one. The row's own timers win over the current limits.
+/// When an idle sandbox stops: its window's end from the last activity, or, kept on, its lifetime's end from
+/// `lives_from`; nothing for a working, starting or stopping one. The row's own timers win over the current limits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stops_at(
     state: State,
     kept_on: bool,
-    started_at: OffsetDateTime,
+    lives_from: OffsetDateTime,
     last_activity_at: OffsetDateTime,
     row_idle: Option<u32>,
     row_lifetime: Option<u32>,
@@ -223,7 +223,7 @@ pub(crate) fn stops_at(
         return None;
     }
     Some(if kept_on {
-        started_at + Duration::seconds(i64::from(row_lifetime.unwrap_or(max_lifetime_seconds)))
+        lives_from + Duration::seconds(i64::from(row_lifetime.unwrap_or(max_lifetime_seconds)))
     } else {
         last_activity_at + Duration::seconds(i64::from(row_idle.unwrap_or(idle_seconds)))
     })
@@ -290,6 +290,8 @@ struct Row {
     conversation_id: uuid::Uuid,
     state: State,
     started_at: OffsetDateTime,
+    /// From where its lifetime counts: its start, or its last watcher's end (GW-I-605).
+    lives_from: OffsetDateTime,
     last_action_at: OffsetDateTime,
     idle_seconds: Option<i32>,
     max_lifetime_seconds: Option<i32>,
@@ -314,7 +316,10 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         let mut transaction = state.pool.begin().await?;
         let mut rows: Vec<Row> = sqlx::query!(
 
-            "SELECT s.conversation_id, s.phase, s.started_at, s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, \
+            "SELECT s.conversation_id, s.phase, s.started_at, \
+             GREATEST(s.started_at, (SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id \
+                      AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')) AS \"lives_from!\", \
+             s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, \
              s.cpu_millicores, s.memory_bytes, s.pids, c.owner_id, u.email::text AS \"email!\", c.template, \
              COALESCE(t.display_name, c.template) AS \"display_name!\", \
              COALESCE('desktop'=ANY(t.capabilities), false) AS \"desktop!\", c.pinned, c.keep_sign_in, \
@@ -333,6 +338,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
             conversation_id: row.conversation_id,
             state: item_state(&row.phase, row.working),
             started_at: row.started_at,
+            lives_from: row.lives_from,
             last_action_at: row.last_action_at,
             idle_seconds: row.idle_seconds,
             max_lifetime_seconds: row.max_lifetime_seconds,
@@ -406,7 +412,7 @@ fn item(
         stops_at: stops_at(
             item_state,
             kept_on,
-            row.started_at,
+            row.lives_from,
             row.last_action_at,
             row.idle_seconds.and_then(|n| u32::try_from(n).ok()),
             row.max_lifetime_seconds.and_then(|n| u32::try_from(n).ok()),
