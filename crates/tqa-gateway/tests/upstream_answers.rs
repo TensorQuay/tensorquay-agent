@@ -96,12 +96,8 @@ fn failed(status: StatusCode, key: &str) -> Response {
         "{{\"error\":{{\"message\":\"{}\",\"type\":\"invalid_request_error\"}}}}",
         words(key)
     );
-    let cache = format!("private, x={}", URL_SAFE_NO_PAD.encode(key));
-    let headers = [
-        ("content-type", "application/json"),
-        ("retry-after", "7"),
-        ("cache-control", cache.as_str()),
-    ];
+    let kind = format!("application/json; x={}", URL_SAFE_NO_PAD.encode(key));
+    let headers = [("content-type", kind.as_str()), ("retry-after", "7")];
     (status, headers, body).into_response()
 }
 
@@ -252,9 +248,9 @@ async fn store_keys(f: &Fixture) -> TestResult {
     Ok(())
 }
 
-async fn token(f: &Fixture, id: &ConversationId, name: &str) -> Result<SecretString> {
+async fn token(f: &Fixture, id: &ConversationId) -> Result<SecretString> {
     let peer = std::net::Ipv4Addr::LOCALHOST.into();
-    let sandbox = format!("answers-{name}").parse()?;
+    let sandbox = format!("answers-{id}").parse()?;
     Ok(f.gateway.runtime_tokens().mint(id, &sandbox, peer).await?)
 }
 
@@ -268,7 +264,7 @@ struct Sandbox<'a> {
 impl<'a> Sandbox<'a> {
     async fn on(f: &'a Fixture, owner: uuid::Uuid, route: &'a str) -> Result<Self> {
         let task = f.gateway.create_for_user(owner, "Answers", route).await?;
-        let token = token(f, &task.id, route).await?;
+        let token = token(f, &task.id).await?;
         Ok(Self { f, route, token })
     }
 
@@ -316,12 +312,9 @@ async fn gw_i_609_no_relayed_answer_holds_the_routes_credential(pool: PgPool) ->
                 let parsed: Value = serde_json::from_str(body)?;
                 assert_eq!(parsed["error"]["type"], "invalid_request_error", "{at}");
                 assert_eq!(headers["retry-after"], "7", "{at}");
-                let cache = headers["cache-control"].to_str()?;
-                assert!(cache.starts_with("private, x="), "{at}: {cache}");
-                assert!(
-                    !cache.contains(&URL_SAFE_NO_PAD.encode(KEY)),
-                    "{at}: {cache}"
-                );
+                let kind = headers["content-type"].to_str()?;
+                assert!(kind.starts_with("application/json; x="), "{at}: {kind}");
+                assert!(!kind.contains(&URL_SAFE_NO_PAD.encode(KEY)), "{at}: {kind}");
             }
             let (status, _, body) = sandbox.asks("stream").await?;
             let body = std::str::from_utf8(&body)?;
@@ -465,7 +458,7 @@ async fn gw_i_610_no_connectors_or_engines_answer_holds_its_credential(pool: PgP
             .bind(uuid::Uuid::now_v7())
             .execute(&f.pool)
             .await?;
-        let token = token(f, &task.id, "tools").await?;
+        let token = token(f, &task.id).await?;
         for (connector, case, expected) in [
             ("tracker", "mcpjson", 200),
             ("tracker", "mcpstream", 200),

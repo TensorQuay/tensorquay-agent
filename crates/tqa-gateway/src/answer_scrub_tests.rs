@@ -111,7 +111,11 @@ fn gw_u_317_a_keys_own_backslash_and_percent_sign_are_read_every_way() -> TestRe
     for key in ["ab%2Fcd\\ef%gh\\\\ij", "%%%%\\\\\\\\%%%%\\\\\\\\"] {
         let credential = credential(key)?;
         let json = serde_json::to_string(key)?;
-        let percent: String = key.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        let percent = key
+            .bytes()
+            .map(|byte| format!("%{byte:02X}"))
+            .collect::<Vec<_>>()
+            .concat();
         for spelling in [key, &json[1..json.len() - 1], &percent] {
             let body = format!("<{spelling}>");
             for cut in 0..=body.len() {
@@ -255,7 +259,11 @@ fn gw_u_318_the_keys_beginning_at_every_pieces_end_lets_nothing_grow() -> TestRe
     let credential = credential(KEY)?;
     // Escaped as long as it can be, it is the longest thing that ever waits.
     let longest = KEY.len() * (super::MAX_ESCAPES + "u0000".len());
-    let escaped: String = KEY.bytes().map(|byte| format!("\\u{byte:04x}")).collect();
+    let escaped = KEY
+        .bytes()
+        .map(|byte| format!("\\u{byte:04x}"))
+        .collect::<Vec<_>>()
+        .concat();
     for end in [
         "plum-tree/47+garden=",
         &escaped[..escaped.len() - 1],

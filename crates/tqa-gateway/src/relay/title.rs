@@ -434,11 +434,7 @@ async fn name(state: &State, id: &ConversationId) -> Result<(), GatewayError> {
         () = waiter => return Ok(()),
         answer = answer(&state.relay.client, idle, &route, secret.as_ref(), &mut asked) => answer?,
     };
-    let (mut answer, usage) = answer;
-    let credential = Credential::of(secret.as_ref()).and_then(|credential| credential.within(true));
-    if let Some(credential) = credential {
-        answer.text = credential.text(&answer.text);
-    }
+    let (answer, usage) = answer;
     record(state, conversation, &route.name, usage.as_ref()).await?;
     let Some(title) = usable(id, &route.name, &task.title, &answer) else {
         return Ok(());
@@ -605,9 +601,14 @@ async fn complete(
         Arc::new(tqa_llm::TokioSleeper),
         CancellationToken::new(),
     );
-    tqa_llm::collect(stream, StreamLimits::RECOMMENDED)
+    let mut answer = tqa_llm::collect(stream, StreamLimits::RECOMMENDED)
         .await
-        .map_err(|_| GatewayError::Io)
+        .map_err(|_| GatewayError::Io)?;
+    let credential = Credential::of(secret).and_then(|credential| credential.within(true));
+    if let Some(credential) = credential {
+        answer.text = credential.text(&answer.text);
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]
