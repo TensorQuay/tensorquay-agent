@@ -291,6 +291,15 @@ async fn core_u_101_a_sound_counts_by_its_length_and_never_fails_the_run_for_roo
         text.contains("\"/workspace/uploads/longer.ogg\": over 20 minutes"),
         "{text}"
     );
+    // Half the window at most: 10 minutes take 19,200 tokens, which the whole window would hold; 8 take 15,360.
+    for (seconds, sent_sounds) in [(600, 0), (480, 1)] {
+        let h = harness("openai_responses", true, vec![answer()])?;
+        upload(&h, "talk.ogg", &voice(seconds, 1))?;
+        let sent = requests(h, turn(&["talk.ogg"])).await?;
+        let (text, sounds) = heard(&sent[0], Role::User).pop().ok_or("no message")?;
+        assert_eq!(sounds.len(), sent_sounds, "{seconds}: {text}");
+        assert_eq!(text.contains("no room for it"), sent_sounds == 0, "{text}");
+    }
     // The route's request budget bounds it as well: 1 MiB when the gateway names none.
     let h = harness("openai_responses", true, vec![answer()])?;
     let mut heavy = vec![0; 900_000];

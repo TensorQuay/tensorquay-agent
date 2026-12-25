@@ -2,6 +2,7 @@
 pub(crate) mod background;
 mod capture;
 pub(crate) mod group;
+mod memory;
 use super::{arguments, file_io, specification};
 use crate::{StoppedOutput, Tool, ToolContext, ToolError, ToolLimits, ToolOutput, ToolSpec};
 use async_trait::async_trait;
@@ -24,6 +25,8 @@ pub struct Shell {
     ca_bundle: Option<std::path::PathBuf>,
     /// A Desktop session: screen input is the computer tool's (TOOL-U-064).
     desktop: bool,
+    /// Whether the system ended a program for memory is read here (TOOL-U-175).
+    memory: memory::MemoryGroup,
 }
 impl Shell {
     /// Constructs the builtin shell schema.
@@ -34,6 +37,7 @@ impl Shell {
             host_keys: crate::HostKeyEnv::default(),
             ca_bundle: None,
             desktop: false,
+            memory: memory::MemoryGroup::default(),
             spec: ToolSpec {
                 // A success may have changed files: a repeated failure counts afresh after it (CORE-E-041).
                 changes_workspace: true,
@@ -72,6 +76,12 @@ impl Shell {
              tool: input sent from the shell isn't checked, counted or shown to the person.",
             self.spec.description
         );
+        self
+    }
+    /// Reads the environment's memory counters in `directory`, not in the container's own place.
+    #[must_use]
+    pub fn with_memory_group(mut self, directory: std::path::PathBuf) -> Self {
+        self.memory = memory::MemoryGroup::at(directory);
         self
     }
     /// Gives every command the run's host keys (ADR-0037 §3): each key's variable and git's settings for it.
@@ -170,6 +180,7 @@ impl Tool for Shell {
             proxy_variables(&mut command, proxy);
         }
         cx.check()?;
+        let kills = self.memory.kills();
         let mut group = ProcessGroup::spawn(&mut command)?;
         let result = tokio::select! {
             biased;
@@ -177,6 +188,9 @@ impl Tool for Shell {
             result = collect(&mut group, cx.limits.shell_output_bytes, limit.reached(cx), &limit) => result,
         };
         let mut output = outcome(result, group.finish(cx.sleeper.as_ref()).await)?;
+        if let Some(note) = self.memory.note(kills, &output.text, output.exit_code) {
+            output.text.push_str(&note);
+        }
         if screen_input {
             output.text.push_str(SCREEN_INPUT_NOTE);
         }
