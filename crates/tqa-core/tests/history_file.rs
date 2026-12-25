@@ -266,7 +266,7 @@ async fn core_e_043_the_path_does_not_make_a_large_summary_too_large() -> Result
     large.done.push("d".into());
     assert!(large.validate().is_err(), "as large as one may be");
     large.done.pop();
-    let frames = long_history(20)?;
+    let frames = long_history(40)?;
     let mut h = Harness::new(
         vec![text_reply(&serde_json::to_string(&large)?), answer()],
         ToolRegistry::new(),
