@@ -3,7 +3,12 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.6.2 (27 December 2026)
+
+A fix release for long tasks. The agent no longer forgets a message of yours when a long task is summarised more than once, and
+a task that lost one gets it back. A very long message is never answered twice. A model server's answer goes on without the
+key it was asked with. No database migration, no protocol change (revision 18, as in 18.6.1). A task gets what is new for its
+memory with its next environment; the [upgrade notes](deploy/README.md) say how a task that watches gets one.
 
 ### Changed
 

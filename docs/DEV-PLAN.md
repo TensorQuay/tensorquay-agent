@@ -298,7 +298,8 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.1 (26 Dec): a model that hears gets voice messages itself, a watcher runs until it is
+**Done since 4 Dec 2026:** 18.6.2 (27 Dec), a fix release: a long task no longer forgets a message, and one that did gets it
+back. 18.6.1 (26 Dec): a model that hears gets voice messages itself, a watcher runs until it is
 stopped, and tasks, Desktops and open pages find their way back after a cut line or a restart. 18.6.0 (25 Dec): a thinking level for each task, passwords people change and
 reset themselves, times on a task's page, and one block for waiting messages. 18.5.2 (21 Dec), a fix release: a model
 route's page keeps every setting. 18.5.1 (20 Dec), a fix release: a Desktop someone takes over stays theirs until they hand it
@@ -415,11 +416,12 @@ request carries the release notes and the evidence of steps 1 to 5, so the PO ca
 - **A feature release** (a new capability, a migration, a protocol change) keeps every step above, 1 to 5.
 - **A fix release** (fixes only: no new capability, no migration, no protocol change) may ship the same day. It needs
   step 1 for the crates and images it changes and every repository gate, the first-hour check when a page or the
-  Desktop changes, step 4, and the audit of the TEST-PLAN IDs it touches. The 24-hour soak (step 3) is required only
-  when it changes the gateway's connection handling, the runtime link, the sandbox lifecycle or the event store.
+  Desktop changes, step 4, and the audit of the TEST-PLAN IDs it touches. It takes no 24-hour soak (step 3; decided
+  on 25 Dec 2026): instead, every case related to what it changes is run on its final images, with an hour of idle
+  connections (PERF-021) and five minutes under load with faults on purpose. Its release page says so.
   **Exception:** a fix release may change a capability or the protocol when its first lines in the changelog say so; it
   then takes every step of a feature release. 18.6.1 is the first: voice messages were a gap in what the agent already
-  did with files (decided on 25 Dec 2026). It goes out without step 3, the 24-hour soak, by a decision of the same day:
+  did with files (decided on 25 Dec 2026). It went out without step 3, the 24-hour soak, by a decision of the same day:
   18.6.0's had passed that morning, and what 18.6.1 changes in the runtime link and the sandbox lifecycle is tested case
   by case on its images. Its release page says so.
 
