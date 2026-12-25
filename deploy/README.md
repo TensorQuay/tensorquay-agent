@@ -501,8 +501,8 @@ release made it":
 
 **Without restoring the database,** and so without losing anything, only where the newer release's upgrade notes say so: it
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
-its gateway doesn't start and its log says "a stored model route has an invalid record". From 18.6.1 to 18.6.0 that is
-**This model can hear**. With the gateway stopped, take it out of every model:
+its gateway doesn't start and its log says "a stored model route has an invalid record". From 18.6.2 to 18.6.1 there is
+none. From 18.6.2 or 18.6.1 to 18.6.0 it is **This model can hear**. With the gateway stopped, take it out of every model:
 
 ```sh
 compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
@@ -963,6 +963,27 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.2: a task remembers all your messages once its environment is new
+No migration, no new setting. The new gateway's own fixes hold for every task from its first start on: a very long
+message is never answered twice, and a model server's answer goes on without the key it was asked with.
+
+What keeps a long task from forgetting a message is in its environment. A task gets it with its next environment: once
+the present one has gone to sleep (after 10 idle minutes, if you haven't changed that) and you write again. With its
+first run there the task also gets back, in the file where it looks up what was summarised, the messages that an earlier
+version had lost. An environment you built yourself has it once you have built it again from this release's images.
+
+- **A task whose watcher runs never goes to sleep, so it stays on its old environment and may go on forgetting**, for
+  days. The same holds, for as long as it lasts, for a task that is kept on and a Desktop that somebody has taken over.
+  An administrator finds the watching ones in **Settings › Sandboxes**, marked "Runs while it watches". While such a task
+  isn't working, choose **Stop now** in its row's ⋯ menu. The task isn't told, and its watchers don't start again by
+  themselves: write to it, for example "Your environment was renewed. Start your watchers again." What a watcher held
+  only in memory, such as a password you typed for it, it asks for again.
+- **To go back to 18.6.1** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release). Environments of 18.6.2 that still run go on working with
+  the earlier gateway. The file with the summarised turns is plain text: 18.6.1 leaves in it what 18.6.2 put back, the
+  agent can still read it, and later summaries are added below. But a message can be lost again from then on, as before,
+  and a very long one be answered twice. Upgrading again puts back what was lost meanwhile, once.
 
 ### The Git relay, `git_push`, Git credentials, `repositories` and `git_url` are removed (ADR-0037 §7)
 Back up the database first: migration 0088 removes data and can't be undone.
