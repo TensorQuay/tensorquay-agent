@@ -571,7 +571,7 @@ async fn gw_i_199_a_kept_idle_environment_is_retired_for_a_delete_and_an_active_
         // A run going refuses it, as before; the lease says why.
         assert_eq!(
             lease(f, &cookie, &id).await?,
-            json!({"conversation_id": bound.as_str(), "title": "Task", "running": true, "pinned": false})
+            json!({"conversation_id": bound.as_str(), "title": "Task", "running": true, "pinned": false, "watching": false})
         );
         assert_eq!(
             code(call(f, &cookie, Method::DELETE, &with_tasks).send().await?).await?,
