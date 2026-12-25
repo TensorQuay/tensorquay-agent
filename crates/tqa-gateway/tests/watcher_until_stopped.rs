@@ -152,7 +152,7 @@ async fn gw_i_605_a_sandbox_lives_as_long_as_its_watcher(pool: PgPool) -> TestRe
 
 // TEST: GW-I-605
 /// A gateway that starts and finds a watcher's sandbox long past its lifetime leaves it, also when the watcher's start
-/// lies many pages back in the journal. One whose watcher had ended goes as any idle one.
+/// lies many pages back in the journal. One whose watcher had ended has at most a lifetime from that start.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool) -> TestResult {
@@ -183,6 +183,8 @@ async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool)
         .await?;
         f.restart_keeping_clock().await?;
         let mut runtime = f.runtime(&watching).await?;
+        tokio::time::sleep(QUIET).await;
+        f.clock.advance(LIFETIME);
         retired(f, "though its watcher had ended before the start").await?;
         advance(f, LIFETIME * 9).await?;
         assert_eq!(destroyed(f), 1, "the start ended a watcher's sandbox");

@@ -299,6 +299,46 @@ async fn gw_i_305_a_running_or_pinned_desktop_or_a_failed_reset_keeps_its_place(
     .await
 }
 
+// TEST: GW-I-605
+/// A Desktop whose watcher runs keeps its place for as long as it does, though its browser's profile is known empty; once
+/// the watcher ended it gives way.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_605_a_desktop_whose_watcher_runs_keeps_its_place(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, CONFIG, async |f| {
+        let (first, mut runtime, second, cookie) = two_desktops(f).await?;
+        pin(f, &first, true).await?;
+        ran_and_reset(f, &mut runtime, &first, (1, "r-1"), true).await?;
+        let watching = Event::WatcherStarted {
+            watcher: "w1".into(),
+            command: "watch".into(),
+        };
+        // Stamped now: one journaled before its sandbox started is an earlier one's (GW-U-248).
+        runtime
+            .send(&ServerFrame::Event {
+                seq: 3.into(),
+                run_id: None,
+                step: None,
+                ts: time::OffsetDateTime::now_utc()
+                    .format(&time::format_description::well_known::Rfc3339)?,
+                event: watching,
+            })
+            .await?;
+        f.until_sequence(&first, 3).await?;
+        message(f, &second, &cookie, "second").await?;
+        pin(f, &first, false).await?;
+        keeps_its_place(f, &second, "its watcher runs").await?;
+        let ended = Event::WatcherEnded {
+            watcher: "w1".into(),
+            reason: tqa_types::WatcherEndReason::StoppedByPerson,
+            status: None,
+        };
+        event(f, &mut runtime, &first, (4, "r-1"), ended).await?;
+        gives_way(f, &second).await
+    })
+    .await
+}
+
 // TEST: GW-I-308
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
