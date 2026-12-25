@@ -31,6 +31,8 @@ export function retryWords(reason: string): MessageKey {
   const code = reason.split(/[ :]/, 1)[0] ?? "";
   switch (code) {
     case "http":
+    // A refusal the server put inside its answer (CORE-U-102).
+    case "protocol":
       return "retry.http";
     case "rate_limited":
       return "retry.rateLimited";
@@ -40,7 +42,7 @@ export function retryWords(reason: string): MessageKey {
       return "retry.timeout";
     case "stream_cut":
       return "retry.streamCut";
-    case "protocol":
+    case "malformed":
     case "tool_args_invalid":
     case "tool_args_cut":
     case "fallback_parse":
