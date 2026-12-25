@@ -11,7 +11,10 @@ use tqa_core::{RunOutcome, Runner, UserTurn};
 use tqa_llm::{FinishReason, StreamChunk};
 use tqa_testkit::ProviderReply;
 use tqa_tools::ToolRegistry;
-use tqa_types::{CompactionSummary, Event, FinishReason as WireFinish, ServerFrame, ToolStatus};
+use tqa_types::{
+    CompactionSummary, Event, FinishReason as WireFinish, MAX_COMPACTION_ITEM_CHARS, ServerFrame,
+    ToolStatus,
+};
 
 const HISTORY: &str = ".tqa/conversation/history.md";
 const RESULT_BYTES: usize = 1050;
@@ -245,5 +248,59 @@ async fn core_e_043_a_history_that_cannot_be_written_leaves_the_compaction_as_be
         vec![model_summary()],
         "no history path named"
     );
+    Ok(())
+}
+
+// TEST: CORE-E-043
+/// A summary as large as one may be: with the path it would be larger, and the journal takes none such, so the task could
+/// never go on.
+#[tokio::test]
+async fn core_e_043_the_path_does_not_make_a_large_summary_too_large() -> Result<(), Box<dyn Error>>
+{
+    let mut large = CompactionSummary {
+        goal: "g".repeat(MAX_COMPACTION_ITEM_CHARS),
+        done: vec!["d".repeat(MAX_COMPACTION_ITEM_CHARS); 31],
+        ..CompactionSummary::default()
+    };
+    assert_eq!(large.validate(), Ok(()));
+    large.done.push("d".into());
+    assert!(large.validate().is_err(), "as large as one may be");
+    large.done.pop();
+    let frames = long_history(20)?;
+    let mut h = Harness::new(
+        vec![text_reply(&serde_json::to_string(&large)?), answer()],
+        ToolRegistry::new(),
+    )?;
+    h.deps.route.context_window = Some(16_384);
+    h.deps.route.max_output = Some(8192);
+    h.deps.limits.max_output_tokens = 1_000_000;
+    h.sink_with(MemorySink::new(&frames));
+    let sink = h.sink.clone();
+    let Harness {
+        directory: _directory,
+        deps,
+        ..
+    } = h;
+    let turn = UserTurn {
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: None,
+        text: "go on".into(),
+        attachments: vec![],
+    };
+    let outcome = Runner::new(deps)?
+        .run(
+            &frames,
+            Some(turn),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let written = summaries(&sink.events());
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0].validate(), Ok(()));
+    assert_eq!(written[0].key_paths, vec![HISTORY.to_owned()]);
     Ok(())
 }
