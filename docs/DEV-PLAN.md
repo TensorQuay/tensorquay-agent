@@ -298,7 +298,7 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.1 (27 Dec): a model that hears gets voice messages itself, a watcher runs until it is
+**Done since 4 Dec 2026:** 18.6.1 (26 Dec): a model that hears gets voice messages itself, a watcher runs until it is
 stopped, and tasks, Desktops and open pages find their way back after a cut line or a restart. 18.6.0 (25 Dec): a thinking level for each task, passwords people change and
 reset themselves, times on a task's page, and one block for waiting messages. 18.5.2 (21 Dec), a fix release: a model
 route's page keeps every setting. 18.5.1 (20 Dec), a fix release: a Desktop someone takes over stays theirs until they hand it
@@ -419,7 +419,9 @@ request carries the release notes and the evidence of steps 1 to 5, so the PO ca
   when it changes the gateway's connection handling, the runtime link, the sandbox lifecycle or the event store.
   **Exception:** a fix release may change a capability or the protocol when its first lines in the changelog say so; it
   then takes every step of a feature release. 18.6.1 is the first: voice messages were a gap in what the agent already
-  did with files (decided on 25 Dec 2026).
+  did with files (decided on 25 Dec 2026). It goes out without step 3, the 24-hour soak, by a decision of the same day:
+  18.6.0's had passed that morning, and what 18.6.1 changes in the runtime link and the sandbox lifecycle is tested case
+  by case on its images. Its release page says so.
 
 **Amended 9 Nov 2026 (the repository is public): releases are tags; `main` is where development happens.**
 Reviewed pull requests reach `main` as they are ready, each with the required checks green; the steps above now

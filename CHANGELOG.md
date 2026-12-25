@@ -5,7 +5,7 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
-## 18.6.1 (27 December 2026)
+## 18.6.1 (26 December 2026)
 
 A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves
 that a model sees and hears. A watcher runs until it is stopped. A damaged picture or sound no longer ends a task. A task
