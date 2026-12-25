@@ -82,7 +82,8 @@ is busy, for example with a download, we saw it take a minute; the page doesn't 
 
 - [Add the desktop](../deploy/README.md#adding-desktop-or-workstation-to-an-installation): the installer doesn't bring
   it; two commands do.
-- [Forgot the administrator's password?](admin-guide/settings-people.md#reset-a-password) One command makes a new link.
+- [Forgot the administrator's password, or its address?](admin-guide/settings-people.md#get-back-in-as-the-administrator)
+  One command makes a new link.
 - [The user guide](user-guide/README.md): tasks, files, workspaces, sharing, channels, the desktop and helpers.
 - [The administrator's guide](admin-guide/README.md): people, models, internet access, limits and upgrades.
 - [Your first API call](developers/first-api-call.md): start a task from a script.
