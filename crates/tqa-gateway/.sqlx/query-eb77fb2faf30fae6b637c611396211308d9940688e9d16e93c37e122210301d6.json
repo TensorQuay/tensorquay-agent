@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.conversation_id, s.phase, s.started_at, s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, s.cpu_millicores, s.memory_bytes, s.pids, c.owner_id, u.email::text AS \"email!\", c.template, COALESCE(t.display_name, c.template) AS \"display_name!\", COALESCE('desktop'=ANY(t.capabilities), false) AS \"desktop!\", c.pinned, c.keep_sign_in, COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'), false) AS \"working!\", EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\", c.backend FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id LEFT JOIN templates t ON t.name=c.template ORDER BY s.started_at, s.conversation_id LIMIT $1",
+  "query": "SELECT s.conversation_id, s.phase, s.started_at, GREATEST(s.started_at, (SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')) AS \"lives_from!\", s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, s.cpu_millicores, s.memory_bytes, s.pids, c.owner_id, u.email::text AS \"email!\", c.template, COALESCE(t.display_name, c.template) AS \"display_name!\", COALESCE('desktop'=ANY(t.capabilities), false) AS \"desktop!\", c.pinned, c.keep_sign_in, COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=s.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'), false) AS \"working!\", EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id=s.conversation_id AND i.execution_status IN ('queued','sending')) AS \"work_waiting!\", c.backend FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id JOIN users u ON u.id=c.owner_id LEFT JOIN templates t ON t.name=c.template ORDER BY s.started_at, s.conversation_id LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,12 @@
       },
       {
         "ordinal": 3,
+        "name": "lives_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
         "name": "last_action_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -48,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "idle_seconds",
         "type_info": "Int4",
         "origin": {
@@ -59,7 +65,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "max_lifetime_seconds",
         "type_info": "Int4",
         "origin": {
@@ -70,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "cpu_millicores",
         "type_info": "Int4",
         "origin": {
@@ -81,7 +87,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "memory_bytes",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +98,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "pids",
         "type_info": "Int4",
         "origin": {
@@ -103,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "owner_id",
         "type_info": "Uuid",
         "origin": {
@@ -114,13 +120,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "email!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "template",
         "type_info": "Text",
         "origin": {
@@ -131,19 +137,19 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "display_name!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "desktop!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "pinned",
         "type_info": "Bool",
         "origin": {
@@ -154,7 +160,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "keep_sign_in",
         "type_info": "Bool",
         "origin": {
@@ -165,19 +171,19 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "working!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "work_waiting!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "backend",
         "type_info": "Text",
         "origin": {
@@ -197,6 +203,7 @@
       false,
       false,
       false,
+      null,
       false,
       true,
       true,
@@ -215,5 +222,5 @@
       false
     ]
   },
-  "hash": "024f755cf64e02e7eebbafa46ea70a690782393c2539a729f7bdb75483ce9010"
+  "hash": "eb77fb2faf30fae6b637c611396211308d9940688e9d16e93c37e122210301d6"
 }

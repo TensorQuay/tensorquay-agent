@@ -64,6 +64,8 @@ pub(super) struct Idle {
     instance: Option<time::OffsetDateTime>,
     /// Where the sandbox's own watchers begin in the journal (`watchers_after`): one up to here was an earlier one's.
     after: Seq,
+    /// The journal's end when the age of a sandbox found running was read: that age counts a watcher's end up to here.
+    aged_at: Seq,
     clock: std::sync::Arc<dyn super::IdleClock>,
 }
 
@@ -86,6 +88,7 @@ impl Idle {
             renewal_owed: false,
             instance: None,
             after: Seq::ZERO,
+            aged_at: Seq::ZERO,
             clock,
         }
     }
@@ -186,7 +189,7 @@ impl Idle {
             }
             Event::WatcherEnded { watcher, .. } if self.watching.remove(watcher).is_some() => {
                 self.since = self.clock.now();
-                if self.watching.is_empty() {
+                if self.watching.is_empty() && *seq > self.aged_at {
                     self.lifetime_from_now();
                 }
             }
@@ -243,8 +246,7 @@ impl Idle {
     }
 
     /// The last watcher ended: the lifetime, which nothing counted while one ran, counts from here. Else a sandbox that
-    /// had watched for days would be cut as its run stops a watcher to start another. A start of the gateway reads the
-    /// journal anew, so there an earlier end counts as now.
+    /// had watched for days would be cut as its run stops a watcher to start another.
     fn lifetime_from_now(&mut self) {
         self.started = self.clock.now();
         self.before = std::time::Duration::ZERO;
@@ -260,9 +262,16 @@ impl Idle {
         self.watching.clear();
     }
 
-    /// The sandbox was found running at the gateway's start, `age` old. One past its lifetime reaches it now: a busy one
-    /// gets the whole grace, and it takes no new work from this worker's first pass on.
-    pub fn adopted(&mut self, age: std::time::Duration, lifetime: std::time::Duration) {
+    /// The sandbox was found running at the gateway's start, `age` old when the journal ended at `aged_at`: since its start
+    /// or its last watcher's end. One past its lifetime reaches it now: a busy one gets the whole grace, and it takes no
+    /// new work from this worker's first pass on.
+    pub fn adopted(
+        &mut self,
+        age: std::time::Duration,
+        lifetime: std::time::Duration,
+        aged_at: Seq,
+    ) {
+        self.aged_at = aged_at;
         self.started = self.clock.now();
         self.before = age.min(lifetime);
         self.cap = Some(lifetime);

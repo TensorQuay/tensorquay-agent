@@ -69,6 +69,8 @@ pub(crate) struct Lease {
     running: bool,
     /// The holder's keep-alive pin: its environment is never retired for someone else or for a delete (GW-I-199).
     pinned: bool,
+    /// One of the holder's watchers runs: it keeps the workspace until that has ended (GW-I-606).
+    watching: bool,
 }
 
 #[derive(Serialize)]
@@ -287,6 +289,7 @@ async fn leases(
         let task = tasks.iter().find(|task| task.id == held.holder);
         let running = crate::events::run_activity(&mut *connection, held.holder).await?
             == crate::events::RunActivity::Active;
+        let watching = crate::watchers::runs(&mut *connection, held.holder).await?;
         leases.insert(
             held.workspace,
             Lease {
@@ -296,6 +299,7 @@ async fn leases(
                     .map(|task| task.title.clone()),
                 running,
                 pinned: held.pinned,
+                watching,
             },
         );
     }

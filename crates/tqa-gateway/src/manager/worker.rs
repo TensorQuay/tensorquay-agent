@@ -297,7 +297,7 @@ impl SandboxManager {
             return Ok(false);
         };
         if ask.is_for(&handle.id) {
-            return self.retire_switched(id, slot, ask.reason).await;
+            return self.retire_switched(id, slot, &handle.id, ask.reason).await;
         }
         // It was for the one this sandbox replaced: an eviction it was may be another's now (GW-I-593).
         self.admission.release_eviction(id);
@@ -436,6 +436,7 @@ impl SandboxManager {
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
+        sandbox: &str,
         reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
         if self.gives_way_later(id, reason).await? {
@@ -469,7 +470,17 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        if let Err(error) = self.retire(id, slot, why).await {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
+        // again, as after any end that isn't its person's (GW-I-606).
+        let watched = if matches!(why, super::Teardown::HandOver | super::Teardown::Eviction) {
+            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
+                .await
+        } else {
+            None
+        };
+        let retired = self.retire(id, slot, why).await;
+        self.tell_watched(watched);
+        if let Err(error) = retired {
             // An evicted sandbox is idle, so its failed destroy is nobody's failure: retried in the background, and
             // released once found gone, instead of a second destroy on the spot and a slot left for a restart. Its
             // eviction is no longer the one in flight, so admission evicts another meanwhile (GW-I-310, a live check
@@ -557,7 +568,8 @@ impl SandboxManager {
     }
 
     /// The age of a sandbox that the gateway's start found running, read once from its record by the database's clock,
-    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1). Never below 0, should that clock have been set back.
+    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1): since its start, or since its last watcher ended,
+    /// from which its lifetime counts (GW-I-605). Never below 0, should that clock have been set back.
     /// One at work past its lifetime takes it when its turn comes, and works on as if within it until then.
     async fn take_age(
         &self,
@@ -574,7 +586,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 Ok(sqlx::query!(
-                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-started_at)::float8 AS \"age!\",max_lifetime_seconds FROM sandbox_instances WHERE conversation_id=$1",
+                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-GREATEST(s.started_at,(SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')))::float8 AS \"age!\",s.max_lifetime_seconds,COALESCE((SELECT max(e.seq) FROM events e WHERE e.conversation_id=s.conversation_id),0) AS \"journal!\" FROM sandbox_instances s WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -584,7 +596,8 @@ impl SandboxManager {
         let current = self.services.settings.current().limits.max_lifetime_seconds;
         let lifetime = admitted_with(row.max_lifetime_seconds, current);
         let age = Duration::try_from_secs_f64(row.age.max(0.0)).unwrap_or(lifetime);
-        idle.adopted(age, lifetime);
+        let journal = u64::try_from(row.journal).map_err(|_| GatewayError::StoreUnavailable)?;
+        idle.adopted(age, lifetime, journal.into());
         slot.adopted.store(false, Ordering::Release);
         Ok(())
     }
