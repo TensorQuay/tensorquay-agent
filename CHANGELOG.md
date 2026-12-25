@@ -30,9 +30,10 @@ memory with its next environment; the [upgrade notes](deploy/README.md) say how 
   in a closed folder, those messages were in neither the conversation nor the file, and they stayed lost when there was
   room again. The file is now made from the task's own record, which holds everything: as soon as it can be written, before
   the next summary or the next run, it is complete again. Found on 26 December 2026.
-- **A very long summary no longer ends a task (CORE-E-043).** When a model wrote a summary that just fitted the size allowed,
-  the name of that file made it too large, and the task could not go on, whatever was sent to it. The summary's oldest
-  items now make room. Found on 26 December 2026.
+- **A very long summary no longer stops a task (CORE-E-043).** When a model wrote a summary that just fitted the size allowed,
+  the name of that file made it too large. The task then stopped without a word, and writing to it helped only if the model's
+  next summary was shorter. The summary's oldest items now make room. If a task still stands like this after the upgrade, press
+  Stop and write to it again; nothing in it is lost. Found on 26 December 2026.
 - **A very long message is never answered twice (GW-I-633).** When a task's sandbox was lost just after it had taken a
   message of about 64 KiB, and before its run had started, the message was sent again although the next sandbox answered
   it anyway, so its work could be done twice. Such a message is now recognised whatever its size.
