@@ -209,10 +209,8 @@ async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() ->
     let mut events = first.events;
     turn_of(&mut events, "go on with the next part", 25, true)?;
     let second = run(events, Some("and the next"), Some(&first.filed), true).await?;
-    // As an earlier version left it: everything but that message.
-    let lost = second
-        .filed
-        .replace(&format!("### Person\n\n{WORD}\n\n"), "");
+    // As an earlier version left it: everything but that message, and no line that says how far it is complete.
+    let lost = unmarked(&second.filed).replace(&format!("### Person\n\n{WORD}\n\n"), "");
     assert!(!lost.contains(WORD) && lost.len() < second.filed.len());
 
     let third = run(
@@ -228,7 +226,8 @@ async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() ->
         "the summary doesn't send the model to the file"
     );
     assert_eq!(third.filed.matches(WORD).count(), 1, "{}", third.filed);
-    assert!(third.filed.starts_with(&lost), "what was there has changed");
+    // In its place, in order: behind a later word, an earlier one would read as the last.
+    assert_eq!(third.filed, second.filed);
 
     // Once is enough, and a file that lacks nothing isn't touched.
     let fourth = run(third.events, Some("thanks"), Some(&third.filed), false).await?;
@@ -237,16 +236,17 @@ async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() ->
 }
 
 // TEST: CORE-E-045
-/// Nobody made a file here (a full workspace then, or a task from before there was one): the summary names none, so
-/// nothing is written that the model wouldn't look for.
+/// A task without a file (a full workspace then, or a task from before there was one) gets it too: the summary that stands
+/// now doesn't name it, the next one will.
 #[tokio::test]
-async fn core_e_045_without_a_history_file_none_is_made() -> TestResult {
+async fn core_e_045_without_a_history_file_one_is_made() -> TestResult {
     let mut events = Vec::new();
     turn_of(&mut events, "start the report", 1, true)?;
-    turn_of(&mut events, WORD, 25, true)?;
+    turn_of(&mut events, "write the first part", 25, true)?;
     let first = run(events, Some("go on"), None, true).await?;
     let next = run(first.events, Some("and on"), None, false).await?;
-    assert_eq!(next.filed, "");
+    assert!(!first.filed.is_empty());
+    assert_eq!(next.filed, first.filed);
     Ok(())
 }
 

@@ -13,6 +13,11 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   the file where it looks up what was summarised. It is now taken into the next summary and into that file. A task's
   first message was never lost. A task that lost a message this way finds it again in that file from its next run on
   (CORE-E-045). Found on 25 December 2026.
+- **A full disk no longer costs a long task its past (CORE-E-046, CTX-U-032).** What a summary replaces goes into a file in
+  the task's workspace, where the agent looks up earlier messages. When that file could not be written, on a full disk or
+  in a closed folder, those messages were in neither the conversation nor the file, and they stayed lost when there was
+  room again. The file is now made from the task's own record, which holds everything: as soon as it can be written, before
+  the next summary or the next run, it is complete again. Found on 26 December 2026.
 
 ## 18.6.1 (26 December 2026)
 

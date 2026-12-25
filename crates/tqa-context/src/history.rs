@@ -24,8 +24,8 @@ pub(crate) struct History {
     pub(crate) active: Option<RunId>,
     pub(crate) last_seq: Seq,
     pub(crate) compacted: Option<Compacted>,
-    /// The message each summary kept whole beside it, in order, each once: all but the last may have left the model's view.
-    pub(crate) kept_beside: Vec<usize>,
+    /// Every summary so far, in order: the last sequence it replaced, and the message it kept whole beside it.
+    pub(crate) summaries: Vec<(Seq, Option<usize>)>,
     /// Attachment paths of user entries that have any, keyed by entry index.
     pub(crate) attachments: std::collections::BTreeMap<usize, Vec<String>>,
     /// The text of the latest successful `write_notes` call (ADR-0024).
@@ -71,7 +71,7 @@ impl History {
             active: None,
             last_seq: Seq::ZERO,
             compacted: None,
-            kept_beside: Vec::new(),
+            summaries: Vec::new(),
             attachments: std::collections::BTreeMap::new(),
             notes: None,
             pending_act: None,

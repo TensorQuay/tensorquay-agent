@@ -634,7 +634,9 @@ pub trait ModelProvider: Send + Sync {
   the size of the rest). The journaled summary then names that file in `key_paths`, and its projection adds one fixed
   sentence: search it (grep, then read_file) before answering about anything earlier, never guess. No new tool, no
   protocol change. A task that never compacts writes nothing and sends what it did before; a history that can't be
-  written leaves the compaction as it was (CTX-U-023, CORE-E-043, E2E-RECALL-001).
+  written leaves the compaction as it was (CTX-U-023, CORE-E-043, E2E-RECALL-001). The file is made from the journal,
+  which holds everything: its last line says how far it is complete, and before each summary and before a run's first
+  step a file that is behind, has a gap or is gone is written anew (18.6.2; CTX-U-032, CORE-E-046).
 - **Dedupe**: a tool result whose content hash equals an earlier result (the same file read twice) replaces the
   earlier copy with a one-line stub pointing at the latest. Small-window local models gain the most from this.
 - Tool result cap: `max_bytes` per result (default 64 KiB, overridable per route), and never more than half of the input

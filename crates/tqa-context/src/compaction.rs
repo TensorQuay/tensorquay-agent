@@ -3,12 +3,12 @@
 use crate::{
     Message, ProjectionError, Role,
     history::{Call, Entry, History},
-    projection::{entry_messages, is_replaced},
+    projection::entry_messages,
 };
 use serde_json::{Value, json};
 use tqa_types::{
-    COMPACT_KEEP_TURNS, CompactionSummary, InvalidCompactionSummary, MAX_COMPACTION_ITEM_CHARS,
-    MAX_COMPACTION_ITEMS, Seq, ServerFrame,
+    COMPACT_KEEP_TURNS, CompactionSummary, Event, InvalidCompactionSummary,
+    MAX_COMPACTION_ITEM_CHARS, MAX_COMPACTION_ITEMS, Seq, ServerFrame,
 };
 
 /// The label that opens a summary message; the rest is the summary as JSON data and `]`.
@@ -351,93 +351,116 @@ pub fn history_path(conversation: &tqa_types::ConversationId) -> String {
     format!(".tqa/{}/history.md", conversation.as_str())
 }
 
-/// Appends one compaction's replaced turns to the history file in `directory` (the task's `.tqa/<id>`), once per
-/// `through_seq`: a section already there (a retried compaction) is left as it is. The file is replaced atomically, so
-/// a reader never sees half a section (CORE-E-043).
-///
-/// # Errors
-/// Any I/O error reading or writing the file; the caller then names no history file.
-pub fn append_history(
-    directory: &std::path::Path,
-    through_seq: Seq,
-    text: &str,
-) -> std::io::Result<()> {
-    let mut existing = match std::fs::read_to_string(directory.join("history.md")) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    let marker = format!("<!-- through_seq {through_seq} -->");
-    if existing.lines().any(|line| line == marker) {
-        return Ok(());
-    }
-    if existing.is_empty() {
-        existing.push_str(
-            "# The task's summarised turns\n\nEach section below is the text of turns a summary replaced, oldest \
-             first.\n",
-        );
-    }
-    {
-        use std::fmt::Write as _;
-        let _ = write!(
-            existing,
-            "\n{marker}\n## Turns summarised through event {through_seq}\n\n{text}"
-        );
-    }
-    put_history(directory, &existing)
+const HISTORY_HEADER: &str = "# The task's summarised turns\n\nEach section below is the text of turns a summary \
+                              replaced, oldest first.\n";
+/// The file's last line begins so, then comes the last event the file is complete through.
+const COMPLETE: &str = "<!-- complete through_seq ";
+const COMMENT_END: &str = " -->\n";
+/// More than that last line ever has.
+const COMPLETE_BYTES: u64 = 64;
+
+/// One summary's replaced turns, `text`, as a section of the history file.
+#[must_use]
+pub fn history_section(through: Seq, text: &str) -> String {
+    format!(
+        "\n<!-- through_seq {through} -->\n## Turns summarised through event {through}\n\n{text}"
+    )
 }
 
-/// Puts `content` in the history file's place, so that a reader never sees half of it.
-fn put_history(directory: &std::path::Path, content: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(directory)?;
-    let staged = directory.join(".history.md.tmp");
-    std::fs::write(&staged, content)?;
-    std::fs::rename(&staged, directory.join("history.md"))
+/// The last sequence that the newest summary in `frames` replaced: how far the history file should be complete.
+#[must_use]
+pub fn summarised_through(frames: &[ServerFrame]) -> Option<Seq> {
+    frames.iter().rev().find_map(|frame| match frame {
+        ServerFrame::Event {
+            event: Event::Compaction { through_seq, .. },
+            ..
+        } => Some(*through_seq),
+        _ => None,
+    })
 }
 
-/// The messages that a summary had kept whole beside it and that have left the model's view since, as the history file has
-/// them. Before 18.6.2 they went into neither (CTX-U-031): [`restore_history`] puts such a one back. At most one for each
-/// summary, however many messages the task has.
+/// The history file as the summaries in `frames` make it, a section for each, from the journal alone (CTX-U-032): what
+/// could not be written at the time (a full disk), what an earlier version left out (CTX-U-031) and a file that is gone
+/// are all in it, each turn once and in order.
 ///
 /// # Errors
 /// Rejects an invalid history, as [`crate::project`] does.
-pub fn replaced_messages(frames: &[ServerFrame]) -> Result<Vec<String>, ProjectionError> {
+pub fn recorded_history(frames: &[ServerFrame]) -> Result<String, ProjectionError> {
     let history = History::parse(frames)?;
-    let Some(compacted) = &history.compacted else {
-        return Ok(Vec::new());
-    };
-    Ok(history
-        .kept_beside
-        .iter()
-        .filter(|&&index| is_replaced(&history, compacted, index))
-        .filter_map(|&index| match &history.entries[index] {
-            Entry::User(message) => Some(readable(std::slice::from_ref(message))),
-            _ => None,
-        })
-        .collect())
+    let first = pinned_users(&history).first().copied();
+    let mut text = HISTORY_HEADER.to_owned();
+    let mut previous: Option<(Seq, Option<usize>)> = None;
+    for &(through, beside) in &history.summaries {
+        let mut replaced = Vec::new();
+        for (index, (start, _)) in history.starts.iter().enumerate() {
+            // As the summary's plan chose them: what came since the one before it, and the message that one had kept.
+            let due = previous.is_none_or(|(end, kept)| *start > end || kept == Some(index));
+            if due && *start <= through && Some(index) != first && Some(index) != beside {
+                replaced.extend(entry_messages(&history, index)?);
+            }
+        }
+        text.push_str(&history_section(through, &readable(&replaced)));
+        previous = Some((through, beside));
+    }
+    Ok(text)
 }
 
-/// Adds those of `messages` ([`replaced_messages`]) that the history file in `directory` lacks behind what it holds. A
-/// file that lacks none isn't touched, and where there is none, none is made: no summary names it.
+/// How far the history file in `directory` says it is complete, read from its last line alone: a task that is woken all
+/// day looks here with every run. `None` without a file or without that line, as before 18.6.2.
 ///
 /// # Errors
-/// Any I/O error reading or writing the file.
-pub fn restore_history(directory: &std::path::Path, messages: &[String]) -> std::io::Result<()> {
-    let mut existing = match std::fs::read_to_string(directory.join("history.md")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        read => read?,
+/// Any other I/O error.
+pub fn filed_through(directory: &std::path::Path) -> std::io::Result<Option<Seq>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = match std::fs::File::open(directory.join("history.md")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        opened => opened?,
     };
-    let lost: String = messages
-        .iter()
-        .filter(|message| !existing.contains(message.as_str()))
-        .map(String::as_str)
-        .collect();
-    if lost.is_empty() {
-        return Ok(());
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(COMPLETE_BYTES)))?;
+    let mut end = Vec::new();
+    file.take(COMPLETE_BYTES).read_to_end(&mut end)?;
+    // The cut may fall inside a character; the line itself is ASCII.
+    let end = String::from_utf8_lossy(&end);
+    Ok(end
+        .rsplit_once(COMPLETE)
+        .and_then(|(_, line)| line.strip_suffix(COMMENT_END))
+        .and_then(|number| number.parse::<u64>().ok())
+        .map(Seq::from))
+}
+
+/// Writes the history file in `directory` (the task's `.tqa/<id>`), complete through `through`: `text` whole, or, to
+/// `append`, behind what the file holds. It is replaced atomically, so a reader never sees half of it (CORE-E-043).
+///
+/// # Errors
+/// Any I/O error; the file is then as it was.
+pub fn write_history(
+    directory: &std::path::Path,
+    text: &str,
+    append: bool,
+    through: Seq,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(directory)?;
+    let path = directory.join("history.md");
+    let before = if append {
+        std::fs::read_to_string(&path)?
+    } else {
+        String::new()
+    };
+    let before = before
+        .rfind(COMPLETE)
+        .map_or(before.as_str(), |line| &before[..line]);
+    let staged = directory.join(".history.md.tmp");
+    let written = std::fs::write(
+        &staged,
+        format!("{before}{text}{COMPLETE}{through}{COMMENT_END}"),
+    )
+    .and_then(|()| std::fs::rename(&staged, path));
+    if written.is_err() {
+        // On a full disk the half that fitted would only take the room.
+        let _ = std::fs::remove_file(&staged);
     }
-    existing.push_str("\n## Earlier messages that were missing above\n\n");
-    existing.push_str(&lost);
-    put_history(directory, &existing)
+    written
 }
 
 /// Whether `path` is a task's history file as [`history_path`] makes it.

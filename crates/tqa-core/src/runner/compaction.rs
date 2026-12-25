@@ -110,8 +110,8 @@ impl Execution<'_> {
             None => (CompactionSource::Fallback, plan.fallback.clone()),
         };
         // The replaced turns go to the task's history file first, so the summary can name it and the model can search
-        // it later (CORE-E-043). A write that fails names nothing: the compaction is then as before.
-        if self.write_history(plan).await? {
+        // it later (CORE-E-043). A write that fails names nothing; the next one brings what is missing (CORE-E-046).
+        if self.keep_history(Some(plan)).await? {
             name_history(
                 &mut summary.key_paths,
                 tqa_context::history_path(&self.runner.conversation_id),
@@ -127,46 +127,51 @@ impl Execution<'_> {
         Ok(())
     }
 
-    /// Before a run's first step: a message that an earlier version lost to a second summary goes back into the task's
-    /// history file (CORE-E-045). A file that can't be read or written leaves the task as it was.
-    pub(super) async fn restore_history(&mut self) -> Result<(), Stop> {
-        let messages = tqa_context::replaced_messages(&self.frames)?;
-        let Some(directory) = self
-            .runner
-            .spill_dir
-            .parent()
-            .filter(|_| !messages.is_empty())
-            .map(std::path::Path::to_path_buf)
-        else {
-            return Ok(());
-        };
-        let restored = self
-            .watch()
-            .wait(tokio::task::spawn_blocking(move || {
-                tqa_context::restore_history(&directory, &messages)
-            }))
-            .await?;
-        if let Ok(Err(error)) = restored {
-            tracing::warn!(%error, "the history file could not be completed");
-        }
-        Ok(())
-    }
-
-    /// Appends `plan`'s replaced turns to the task's history file beside the spill folder; whether it was written.
-    async fn write_history(&mut self, plan: &CompactionPlan) -> Result<bool, Stop> {
-        let Some(directory) = self
-            .runner
-            .spill_dir
-            .parent()
-            .map(std::path::Path::to_path_buf)
+    /// Keeps the task's history file, beside the spill folder, complete: through `plan`'s replaced turns, or, before a
+    /// run's first step, through the last summary's. Whether it is. A file that is complete already isn't touched, one
+    /// that is complete through the summary before gets this one's section, and any other is written anew from the
+    /// journal: it was never made, could not be written, or is an earlier version's, which left messages out (CORE-E-045,
+    /// CORE-E-046). One that still can't be written leaves the task as it was; the next summary or run tries again.
+    pub(super) async fn keep_history(
+        &mut self,
+        plan: Option<&CompactionPlan>,
+    ) -> Result<bool, Stop> {
+        let summarised = tqa_context::summarised_through(&self.frames);
+        let wanted = plan.map(|plan| plan.through_seq).or(summarised);
+        let parent = self.runner.spill_dir.parent();
+        let Some((through, directory)) = wanted.zip(parent.map(std::path::Path::to_path_buf))
         else {
             return Ok(false);
         };
-        let (through, text) = (plan.through_seq, plan.replaced_text());
+        let place = directory.clone();
+        let filed = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || {
+                tqa_context::filed_through(&place)
+            }))
+            .await?;
+        // One that can't be read is written anew, or not at all.
+        let filed = filed.ok().and_then(Result::ok).flatten();
+        // Ahead of the journal: a summary wrote its section and stopped before it was journaled.
+        if filed == Some(through) || (plan.is_none() && filed > summarised) {
+            return Ok(true);
+        }
+        let append = plan.is_some() && filed.is_some() && filed == summarised;
+        let mut text = if append {
+            String::new()
+        } else {
+            tqa_context::recorded_history(&self.frames)?
+        };
+        if let Some(plan) = plan {
+            text.push_str(&tqa_context::history_section(
+                through,
+                &plan.replaced_text(),
+            ));
+        }
         let written = self
             .watch()
             .wait(tokio::task::spawn_blocking(move || {
-                tqa_context::append_history(&directory, through, &text)
+                tqa_context::write_history(&directory, &text, append, through)
             }))
             .await?;
         match written {
