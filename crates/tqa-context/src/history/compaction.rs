@@ -48,6 +48,9 @@ impl History {
             .entries
             .iter()
             .rposition(|entry| matches!(entry, Entry::User(_)));
+        if self.kept_beside.last().copied() != current_user {
+            self.kept_beside.extend(current_user);
+        }
         self.compacted = Some(Compacted {
             through,
             summary: summary.clone(),

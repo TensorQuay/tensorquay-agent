@@ -5,6 +5,15 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
+### Fixed
+
+- **A long task no longer forgets one of your messages (CTX-U-031, CORE-E-044).** When a task grows long, its earlier part
+  is summarised, and the message the agent is working on is kept whole beside the summary. If a later message led to a
+  second summary, that earlier message was lost: the agent had it neither in its conversation nor in the summary, nor in
+  the file where it looks up what was summarised. It is now taken into the next summary and into that file. A task's
+  first message was never lost. A task that lost a message this way finds it again in that file from its next run on
+  (CORE-E-045). Found on 25 December 2026.
+
 ## 18.6.1 (26 December 2026)
 
 A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves

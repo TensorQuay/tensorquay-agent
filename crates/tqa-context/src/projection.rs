@@ -90,7 +90,7 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
 
 /// Replaced entries start at or before the boundary and are neither the first user message
 /// nor the latest user message at the compaction.
-fn is_replaced(history: &History, compacted: &Compacted, index: usize) -> bool {
+pub(crate) fn is_replaced(history: &History, compacted: &Compacted, index: usize) -> bool {
     let first_user = history
         .entries
         .iter()

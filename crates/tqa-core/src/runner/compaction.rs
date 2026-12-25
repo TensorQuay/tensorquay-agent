@@ -127,6 +127,31 @@ impl Execution<'_> {
         Ok(())
     }
 
+    /// Before a run's first step: a message that an earlier version lost to a second summary goes back into the task's
+    /// history file (CORE-E-045). A file that can't be read or written leaves the task as it was.
+    pub(super) async fn restore_history(&mut self) -> Result<(), Stop> {
+        let messages = tqa_context::replaced_messages(&self.frames)?;
+        let Some(directory) = self
+            .runner
+            .spill_dir
+            .parent()
+            .filter(|_| !messages.is_empty())
+            .map(std::path::Path::to_path_buf)
+        else {
+            return Ok(());
+        };
+        let restored = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || {
+                tqa_context::restore_history(&directory, &messages)
+            }))
+            .await?;
+        if let Ok(Err(error)) = restored {
+            tracing::warn!(%error, "the history file could not be completed");
+        }
+        Ok(())
+    }
+
     /// Appends `plan`'s replaced turns to the task's history file beside the spill folder; whether it was written.
     async fn write_history(&mut self, plan: &CompactionPlan) -> Result<bool, Stop> {
         let Some(directory) = self
