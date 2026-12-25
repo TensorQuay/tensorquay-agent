@@ -7,6 +7,12 @@ use tqa_types::{ErrorCode, ServerFrame};
 fn workspace_cases() -> Vec<(GatewayError, &'static str, u16, bool)> {
     vec![
         (
+            GatewayError::UpstreamCompressed,
+            "upstream_compressed",
+            502,
+            false,
+        ),
+        (
             GatewayError::UpstreamInvalid,
             "upstream_invalid",
             502,

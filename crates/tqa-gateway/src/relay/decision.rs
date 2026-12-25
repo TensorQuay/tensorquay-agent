@@ -16,7 +16,9 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tqa_types::{DecisionExposure, DecisionPoint, decision_v1};
 
 use crate::{
-    GatewayError, app,
+    GatewayError,
+    answer_scrub::{self, Credential},
+    app,
     connectors::Scheme,
     decision_engines::{EngineDocument, EngineProtocol},
     secrets::reads::{ConsumerKind, ReadContext},
@@ -216,6 +218,7 @@ async fn forward(
     let mut request = client
         .post(url)
         .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT_ENCODING, "identity")
         .body(body);
     if let Some(credential) = &credential {
         request = match (document.auth.scheme, document.auth.header.as_deref()) {
@@ -231,6 +234,9 @@ async fn forward(
             .map_err(|_| GatewayError::UpstreamUnavailable)?;
         if !upstream.status().is_success() {
             return Err(GatewayError::UpstreamUnavailable);
+        }
+        if answer_scrub::compressed(upstream.headers()) {
+            return Err(GatewayError::EngineInvalid);
         }
         let content_type = upstream.headers().get(header::CONTENT_TYPE).cloned();
         let mut answer = Vec::new();
@@ -248,12 +254,22 @@ async fn forward(
         () = state.cancel.cancelled() => return Err(GatewayError::Cancelled),
         outcome = tokio::time::timeout(deadline, exchange) => outcome.map_err(|_| GatewayError::Timeout)??,
     };
+    // Only a success gets here. Its answer goes on without the engine's credential.
+    let credential =
+        Credential::of(credential.as_ref()).and_then(|credential| credential.within(true));
+    let answer = match &credential {
+        Some(credential) => credential.bytes(&answer),
+        None => answer,
+    };
     let mut response = Response::new(Body::from(answer));
     *response.status_mut() = StatusCode::OK;
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         content_type.unwrap_or_else(|| HeaderValue::from_static("application/json")),
     );
+    if let Some(credential) = credential {
+        credential.headers(response.headers_mut());
+    }
     Ok(response)
 }
 

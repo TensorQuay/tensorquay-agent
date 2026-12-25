@@ -6,7 +6,7 @@
 //! the task cancels it at once. Off with the file's
 //! `[tasks] auto_title = false`.
 use super::request::{self, Operation};
-use crate::{GatewayError, app::State};
+use crate::{GatewayError, answer_scrub::Credential, app::State};
 use secrecy::SecretString;
 use serde_json::Value;
 use std::{
@@ -601,9 +601,14 @@ async fn complete(
         Arc::new(tqa_llm::TokioSleeper),
         CancellationToken::new(),
     );
-    tqa_llm::collect(stream, StreamLimits::RECOMMENDED)
+    let mut answer = tqa_llm::collect(stream, StreamLimits::RECOMMENDED)
         .await
-        .map_err(|_| GatewayError::Io)
+        .map_err(|_| GatewayError::Io)?;
+    let credential = Credential::of(secret).and_then(|credential| credential.within(true));
+    if let Some(credential) = credential {
+        answer.text = credential.text(&answer.text);
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

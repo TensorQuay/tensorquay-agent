@@ -311,6 +311,8 @@
     "fail.gwUpstream": "Pelayan model tidak dapat dicapai",
     "fail.gwUpstreamNext": "Cuba lagi sebentar; jika ia terus berlaku, minta pengurus menyemak pelayan model.",
     "fail.gwUpstreamCheckNext": "Cuba lagi sebentar. Jika ia terus berlaku, pelayan ejen tidak dapat mencapai pelayan model: pengurus boleh menjalankan Semak pada model ini dalam Tetapan › Pentadbiran › Model, yang menyatakan sebabnya.",
+    "fail.gwCompressed": "Jawapan pelayan model tidak dapat dibaca",
+    "fail.gwCompressedNext": "Cuba lagi sebentar, atau pilih model lain. Jika ia terus berlaku, minta pengurus: pelayan model, atau proksi di hadapannya, memampatkan jawapannya dan perlu menghantarnya tanpa pemampatan.",
     "fail.gwTimeout": "Model mengambil masa terlalu lama untuk menjawab",
     "fail.gwConfiguration": "Tetapan model tidak lengkap",
     "fail.gwConfigurationNext": "Minta pentadbir untuk memeriksa alamat model dalam Tetapan.",

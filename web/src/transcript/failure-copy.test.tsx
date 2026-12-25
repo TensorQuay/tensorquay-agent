@@ -277,6 +277,7 @@ describe("WEB-U-016 every failure in plain words", () => {
     ["secret_unavailable", 503],
     ["key_use_unrecorded", 503],
     ["upstream_unavailable", 502],
+    ["upstream_compressed", 502],
     ["timeout", 504],
     ["configuration", 500],
   ])("words the model relay's own %s", (code, status) => {
@@ -294,6 +295,20 @@ describe("WEB-U-016 every failure in plain words", () => {
     if (code.includes("_")) expect(failureReason(run)).not.toContain(code);
     expect(failureCode(run)).toBeNull();
     expect(failureProvider(run)).toBeNull();
+  });
+
+  // TEST: WEB-U-782
+  it("WEB-U-782 says what a model server that compresses its answers must do", () => {
+    const known = knownFailure(
+      "provider_error",
+      "gateway.upstream_compressed 502",
+    );
+    expect(words(known?.reason ?? "")).toBe(
+      "The model server's answer couldn't be read",
+    );
+    expect(words(known?.next ?? "")).toBe(
+      "Try again in a moment, or choose another model. If it keeps happening, ask an administrator: the model server, or a proxy in front of it, compresses its answers and has to send them uncompressed.",
+    );
   });
 
   // TEST: WEB-U-561

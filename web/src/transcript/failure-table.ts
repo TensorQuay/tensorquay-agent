@@ -182,6 +182,11 @@ const GATEWAY_COPY: Readonly<Record<string, Failure>> = {
     reason: "fail.gwUpstream",
     next: "fail.gwUpstreamCheckNext",
   },
+  // It compressed its answer unasked: trying again rarely helps, another model does (WEB-U-782).
+  upstream_compressed: {
+    reason: "fail.gwCompressed",
+    next: "fail.gwCompressedNext",
+  },
   timeout: { reason: "fail.gwTimeout", next: "fail.gwUpstreamNext" },
   configuration: {
     reason: "fail.gwConfiguration",

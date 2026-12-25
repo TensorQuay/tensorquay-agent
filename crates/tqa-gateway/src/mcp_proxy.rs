@@ -30,6 +30,7 @@ use secrecy::ExposeSecret;
 
 use crate::{
     ConnectorFailure, EgressResolver, GatewayError, InvalidReason,
+    answer_scrub::{self, Credential},
     app::State,
     connectors::{ConnectorDocument, CredentialSource, Scheme, credentials},
 };
@@ -212,6 +213,7 @@ async fn relay_call(
         session.as_ref().map(|(_, remote)| remote.clone()),
         credential.clone(),
     );
+    let sent = Credential::of(credential.as_ref().map(|credential| &credential.value));
     let answer = forward(
         state,
         connector,
@@ -237,7 +239,7 @@ async fn relay_call(
         source,
     )?;
     let list_ids = messages.tools_list_ids();
-    let mut response = relay_answer(connector, answer, list_ids, (permits, cancel));
+    let mut response = relay_answer((connector, sent), answer, list_ids, (permits, cancel));
     set_session_header(&mut response, opaque.as_deref());
     Ok(response)
 }
@@ -245,7 +247,7 @@ async fn relay_call(
 /// The remote's answer for the runtime: a JSON answer filtered at once, or an event stream relayed event by event while
 /// the permits and the cancel guard stay held.
 fn relay_answer(
-    connector: &ConnectorDocument,
+    (connector, sent): (&ConnectorDocument, Option<Credential>),
     answer: Upstream,
     list_ids: Vec<serde_json::Value>,
     (permits, mut cancel): (Permits, CancelOnDrop),
@@ -256,13 +258,14 @@ fn relay_answer(
             if let Some(answer) = answer.as_mut() {
                 jsonrpc::filter_answer(answer, &list_ids, connector.tools.as_ref());
             }
-            respond(status, &answer_headers, answer.as_ref())
+            respond(status, &answer_headers, (answer.as_ref(), sent))
         }
         Upstream::Stream(status, answer_headers, response) => stream(
             (status, &answer_headers, response),
             Filtering {
                 list_ids,
                 filter: connector.tools.clone(),
+                credential: sent.and_then(|sent| sent.within(status.is_success())),
             },
             Held {
                 _permits: Some(permits),
@@ -403,7 +406,8 @@ async fn forward(
     }
     let source = credential.as_ref().map(|credential| credential.source);
     if let Some(credential) = credential {
-        request = inject(request, connector, &credential.value)?;
+        request = inject(request, connector, &credential.value)?
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
     }
     let response = request.send().await.map_err(|error| {
         if error.is_timeout() {
@@ -421,7 +425,8 @@ async fn forward(
     if refuses_own_credential(source, status) {
         return Err(failure(ConnectorFailure::CredentialRejected));
     }
-    if status.is_server_error() {
+    // A compressed answer was never readable here: as JSON it isn't any, and as a stream it is noise.
+    if status.is_server_error() || answer_scrub::compressed(response.headers()) {
         return Err(unavailable());
     }
     let answer_headers = response.headers().clone();
@@ -518,15 +523,22 @@ async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, GatewayErr
     Ok(bytes)
 }
 
-/// The runtime's answer: the remote's status, its protocol headers only, and the (filtered) JSON.
+/// The runtime's answer: the remote's status, its protocol headers only, and the (filtered) JSON without the
+/// credential `sent` with the call.
 fn respond(
     status: StatusCode,
     headers: &HeaderMap,
-    answer: Option<&serde_json::Value>,
+    (answer, sent): (Option<&serde_json::Value>, Option<Credential>),
 ) -> Response {
-    let mut response = match answer {
-        Some(answer) => (status, axum::Json(answer)).into_response(),
-        None => status.into_response(),
+    let credential = sent.and_then(|sent| sent.within(status.is_success()));
+    let mut response = match (answer, credential) {
+        (Some(answer), Some(credential)) => {
+            let json = HeaderValue::from_static("application/json");
+            let answer = credential.text(&answer.to_string());
+            (status, [(reqwest::header::CONTENT_TYPE, json)], answer).into_response()
+        }
+        (Some(answer), None) => (status, axum::Json(answer)).into_response(),
+        (None, _) => status.into_response(),
     };
     for (name, value) in headers {
         if jsonrpc::forward_answer_header(name.as_str()) && name != reqwest::header::CONTENT_TYPE {
@@ -536,10 +548,11 @@ fn respond(
     response
 }
 
-/// What an event-stream answer is filtered by.
+/// What an event-stream answer is filtered by, and the credential no event of it may hold.
 struct Filtering {
     list_ids: Vec<serde_json::Value>,
     filter: Option<crate::connectors::ToolFilter>,
+    credential: Option<Credential>,
 }
 
 /// What a relayed stream keeps alive until it ends: the in-flight permits, the session's stream mark, the cancel
@@ -631,7 +644,11 @@ fn relay_event(mut event: sse::Event, filtering: &Filtering) -> String {
         jsonrpc::filter_answer(&mut message, &filtering.list_ids, filtering.filter.as_ref());
         event.data = message.to_string();
     }
-    event.encode()
+    let event = event.encode();
+    match &filtering.credential {
+        Some(credential) => credential.text(&event),
+        None => event,
+    }
 }
 
 /// How long a server stream may stay quiet before the proxy ends it.

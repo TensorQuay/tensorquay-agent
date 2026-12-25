@@ -5,6 +5,13 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
+### Changed
+
+- **Answers go on without the key they were asked with (GW-U-317, GW-U-318, GW-I-609, GW-I-610).** The gateway takes
+  the key it sent with a request out of the answer of a model server, a connector or a decision engine. Use keys of at
+  least 16 characters where you choose them yourself; the administrator's guide says why. A model server that
+  compresses its answers unasked, which no task can read, is refused with words that say so.
+
 ### Fixed
 
 - **A long task no longer forgets one of your messages (CTX-U-031, CORE-E-044).** When a task grows long, its earlier part

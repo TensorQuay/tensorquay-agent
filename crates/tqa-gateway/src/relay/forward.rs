@@ -1,5 +1,9 @@
 use super::{meter::Meter, tap::UsageTap};
-use crate::{GatewayError, app};
+use crate::{
+    GatewayError,
+    answer_scrub::{self, Credential},
+    app,
+};
 use axum::{
     body::{Body, Bytes},
     response::Response,
@@ -26,6 +30,8 @@ struct Forward {
     route: String,
     /// When the response began, for the line an early end gets.
     started: tokio::time::Instant,
+    /// Takes the route's credential out of what goes on; none for a route without one, or where it isn't looked for.
+    scrub: Option<answer_scrub::Stream>,
 }
 /// The upstream headers the runtime sees: an allowlist, so nothing else, including a forged
 /// [`super::throttle::HEADER`], passes through.
@@ -47,7 +53,7 @@ pub(super) fn forwarded(upstream: &axum::http::HeaderMap) -> axum::http::HeaderM
 
 pub(super) async fn send(
     state: Arc<app::State>,
-    request: reqwest::RequestBuilder,
+    (request, secret): (reqwest::RequestBuilder, Option<&secrecy::SecretString>),
     route: &tqa_llm::Route,
     meter: Option<Meter>,
     permit: Option<tqa_llm::LimiterPermit>,
@@ -73,7 +79,17 @@ pub(super) async fn send(
     .await?;
     reach.reached(&route.name);
     let status = upstream.status();
-    let headers = forwarded(upstream.headers());
+    // Nothing can be found in a compressed answer, and the runtime couldn't read it either.
+    if secret.is_some() && answer_scrub::compressed(upstream.headers()) {
+        tracing::warn!(route = %route.name, "the model server compressed its answer unasked; refused");
+        return Err(GatewayError::UpstreamCompressed);
+    }
+    let mut headers = forwarded(upstream.headers());
+    let credential =
+        Credential::of(secret).and_then(|credential| credential.within(status.is_success()));
+    if let Some(credential) = &credential {
+        credential.headers(&mut headers);
+    }
     let content_type = headers
         .get("content-type")
         .and_then(|value| value.to_str().ok());
@@ -97,6 +113,7 @@ pub(super) async fn send(
         undecided: Vec::new(),
         route: route.name.clone(),
         started: tokio::time::Instant::now(),
+        scrub: credential.map(Credential::stream),
     };
     let body = Body::from_stream(futures::stream::unfold(pending, |mut pending| async move {
         let next = pending.next().await?;
@@ -108,7 +125,32 @@ pub(super) async fn send(
     Ok(response)
 }
 impl Forward {
+    /// The next piece for the runtime: as it came, or without the route's credential. A piece held back whole is
+    /// followed by the next one, never sent empty.
     async fn next(&mut self) -> Option<Result<Bytes, io::Error>> {
+        loop {
+            let piece = self.read().await;
+            let Some(scrub) = &mut self.scrub else {
+                return piece;
+            };
+            let out = match piece {
+                Some(Ok(bytes)) => scrub.push(&bytes),
+                Some(Err(error)) => {
+                    scrub.broken();
+                    return Some(Err(error));
+                }
+                None => {
+                    let rest = scrub.finish();
+                    return (!rest.is_empty()).then(|| Ok(rest.into()));
+                }
+            };
+            if !out.is_empty() {
+                return Some(Ok(out.into()));
+            }
+        }
+    }
+    /// The upstream's next piece, metered as it came.
+    async fn read(&mut self) -> Option<Result<Bytes, io::Error>> {
         if self.finished {
             return None;
         }

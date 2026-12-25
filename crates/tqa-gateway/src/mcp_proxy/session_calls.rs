@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
     ConnectorFailure, GatewayError,
+    answer_scrub::Credential,
     app::State,
     connectors::{ConnectorDocument, credentials},
 };
@@ -92,6 +93,7 @@ pub(crate) async fn listen(
         reqwest::header::ACCEPT,
         HeaderValue::from_static("text/event-stream"),
     );
+    let sent = Credential::of(call.credential.as_ref().map(|credential| &credential.value));
     let mut response = match forward(
         &state,
         &call.connector,
@@ -105,6 +107,7 @@ pub(crate) async fn listen(
             Filtering {
                 list_ids: Vec::new(),
                 filter: call.connector.tools.clone(),
+                credential: sent.and_then(|sent| sent.within(status.is_success())),
             },
             Held {
                 _permits: None,
@@ -115,7 +118,7 @@ pub(crate) async fn listen(
         ),
         // A server without a stream answers 405; nothing to hold open.
         Upstream::Json(status, answer_headers, answer) => {
-            respond(status, &answer_headers, answer.as_ref())
+            respond(status, &answer_headers, (answer.as_ref(), sent))
         }
     };
     set_session_header(&mut response, Some(&call.opaque));

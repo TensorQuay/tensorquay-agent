@@ -148,7 +148,14 @@ async fn complete(
         .await
         .map_err(store_deadline)?
         .with_prompt_estimate(prompt);
-    forward::send(state, request, &caller.route, Some(meter), Some(permit)).await
+    forward::send(
+        state,
+        (request, secret.as_ref()),
+        &caller.route,
+        Some(meter),
+        Some(permit),
+    )
+    .await
 }
 
 /// The wait a route limiter's refusal asks for, in whole seconds rounded up and never zero; cancellation is not a
@@ -217,7 +224,7 @@ pub(crate) async fn models(
         Operation::Models,
         secret.as_ref(),
     )?;
-    forward::send(state, request, &caller.route, None, None).await
+    forward::send(state, (request, secret.as_ref()), &caller.route, None, None).await
 }
 /// Authentication and metering wait only on the store, so their deadline is a store outage: 503, retryable.
 fn store_deadline(error: GatewayError) -> GatewayError {

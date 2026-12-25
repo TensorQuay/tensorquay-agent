@@ -75,7 +75,7 @@ the service's answer.
 | 429 | `rate_limited` | The task owner's relay rate is spent; `Retry-After` says when |
 | 409 | `decision_engine_budget_spent` | The engine's budget for the period is used up; nothing was sent |
 | 503 | `secret_unavailable` | The engine's key has no value |
-| 502 | `decision_engine_invalid` | A multiple-choice service's answer was unusable or it refused the question as invalid, or the question's state would be over 16 KiB (then nothing was sent) |
+| 502 | `decision_engine_invalid` | The engine compressed its answer (it is asked not to), or a multiple-choice service's answer was unusable or it refused the question as invalid, or the question's state would be over 16 KiB (then nothing was sent) |
 | 502 | `upstream_unavailable` | The engine failed, refused (for a multiple-choice service, also its key refused or the service overloaded), or answered with more than 64 KiB |
 | 504 | `timeout` | The engine didn't answer within `timeout_ms` |
 
