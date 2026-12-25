@@ -1,9 +1,14 @@
 """SOAK-002: reproducible fault coverage and bounded namespace helpers."""
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
+import soak_growth
 from soak_audit import AuditError
-from soak_chaos import (DATABASE_QUERY, STALE_SECONDS, database_sample, observer_arguments, process_sample,
-                        restart_times, runtime_identity, schedule)
+from soak_chaos import (DATABASE_QUERY, PROCESS_HELPER, STALE_SECONDS, database_sample, observer_arguments,
+                        process_sample, restart_times, runtime_identity, schedule)
 
 
 class ChaosTests(unittest.TestCase):
@@ -69,12 +74,36 @@ class ChaosTests(unittest.TestCase):
                                                                 restarts=restart_times(7200, rehearsal=False)))
 
     def test_one_observer_run_reports_rss_and_open_descriptors(self):
-        # Resident memory, the part of it that is file pages, and the open descriptors.
-        self.assertEqual(process_sample("81234 30000 57\n"),
+        # Resident memory, the file pages in it, what is swapped out, and the open descriptors.
+        self.assertEqual(process_sample("81234 30000 0 57\n"),
                          {"gateway_rss_bytes": 81234 * 1024, "gateway_private_bytes": 51234 * 1024, "open_fds": 57})
-        for bad in ("", "81234", "81234 57", "0 0 57", "81234 30000 0", "x 1 57", "81234 81234 57", "81234 90000 57"):
+        self.assertEqual(process_sample("81234 30000 1700 57\n"),
+                         {"gateway_rss_bytes": 81234 * 1024, "gateway_private_bytes": 52934 * 1024, "open_fds": 57})
+        for bad in ("", "81234", "81234 57", "81234 30000 57", "0 0 0 57", "81234 30000 0 0", "x 1 0 57", "81234 1 x 57",
+                    "81234 81234 0 57", "81234 90000 0 57"):
             with self.subTest(bad), self.assertRaises(AuditError):
                 process_sample(bad)
+
+    def test_the_observer_reads_a_status_with_and_without_a_swap_line(self):
+        status = "Name:\tgateway\nVmRSS:\t   41304 kB\nRssAnon:\t   11960 kB\nRssFile:\t   29344 kB\n"
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "fd").mkdir()
+            (Path(directory) / "fd" / "0").touch()
+            helper = PROCESS_HELPER.replace("/proc/1", directory)
+            for swap, private in (("", 11960), ("VmSwap:\t    1700 kB\n", 13660)):
+                (Path(directory) / "status").write_text(status + swap)
+                line = subprocess.run([sys.executable, "-c", helper], capture_output=True, text=True, check=True).stdout
+                self.assertEqual(process_sample(line), {"gateway_rss_bytes": 41304 * 1024,
+                                                        "gateway_private_bytes": private * 1024, "open_fds": 1})
+
+    def test_memory_that_leaves_for_the_swap_still_counts_as_growth(self):
+        # The RSS stays level for 12 h while 2.5 MB are swapped out.
+        lines = [(second, "41304 29344 {} 57".format(int(2441 * second / 43200))) for second in range(0, 43201, 60)]
+        samples = [{"at": float(second), **process_sample(line)} for second, line in lines]
+        result = soak_growth.judge_metric(samples, "gateway_rss_bytes")
+        self.assertAlmostEqual(result["growth"], 0.0)
+        self.assertFalse(result["private"]["passed"], result)
+        self.assertFalse(result["passed"])
 
     def test_one_query_reports_database_size_and_connections(self):
         self.assertEqual(database_sample("123456|11|10|3|0\n"),
