@@ -18,6 +18,9 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   in a closed folder, those messages were in neither the conversation nor the file, and they stayed lost when there was
   room again. The file is now made from the task's own record, which holds everything: as soon as it can be written, before
   the next summary or the next run, it is complete again. Found on 26 December 2026.
+- **A very long summary no longer ends a task (CORE-E-043).** When a model wrote a summary that just fitted the size allowed,
+  the name of that file made it too large, and the task could not go on, whatever was sent to it. The summary's oldest
+  items now make room. Found on 26 December 2026.
 
 ## 18.6.1 (26 December 2026)
 

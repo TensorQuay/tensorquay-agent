@@ -20,7 +20,7 @@ use tqa_llm::{
 use tqa_types::{
     COMPACT_AT_PERCENT, COMPACT_KEEP_TURNS, COMPACT_LOW_WATER_PERCENT,
     COMPACTION_DEFAULT_OUTPUT_TOKENS, COMPACTION_OUTPUT_TOKENS, COMPACTION_VERSION,
-    CompactionSource, CompactionSummary, Event,
+    CompactionSource, CompactionSummary, Event, ServerFrame,
 };
 
 /// Opens the data block that carries the conversation to the summary call.
@@ -113,7 +113,7 @@ impl Execution<'_> {
         // it later (CORE-E-043). A write that fails names nothing; the next one brings what is missing (CORE-E-046).
         if self.keep_history(Some(plan)).await? {
             name_history(
-                &mut summary.key_paths,
+                &mut summary,
                 tqa_context::history_path(&self.runner.conversation_id),
             );
         }
@@ -124,6 +124,26 @@ impl Execution<'_> {
             summary,
         })
         .await?;
+        Ok(())
+    }
+
+    /// Before a run's first step: completes the history file, and names it in the newest summary, which was perhaps made
+    /// without one, or nothing would send the model there before the next summary. Only in what this run works with; the
+    /// journal stays as it is, and the next run does the same (CORE-E-046).
+    pub(super) async fn catch_up_history(&mut self) -> Result<(), Stop> {
+        if self.keep_history(None).await? {
+            let path = tqa_context::history_path(&self.runner.conversation_id);
+            let newest = self.frames.iter_mut().rev().find_map(|frame| match frame {
+                ServerFrame::Event {
+                    event: Event::Compaction { summary, .. },
+                    ..
+                } => Some(summary),
+                _ => None,
+            });
+            if let Some(summary) = newest {
+                name_history(summary, path);
+            }
+        }
         Ok(())
     }
 
@@ -364,13 +384,29 @@ fn parse_summary(text: &str) -> Result<CompactionSummary, &'static str> {
 }
 
 /// Names the task's history file among a summary's key paths, once; a full list gives up its last path for it, since
-/// the history holds the text every other path came from (CORE-E-043).
-fn name_history(key_paths: &mut Vec<String>, path: String) {
-    if key_paths.contains(&path) {
+/// the history holds the text every other path came from (CORE-E-043). So does a summary that the path makes too large
+/// with its oldest items: the journal takes none larger.
+fn name_history(summary: &mut CompactionSummary, path: String) {
+    if summary.key_paths.contains(&path) {
         return;
     }
-    if key_paths.len() >= tqa_types::MAX_COMPACTION_ITEMS {
-        key_paths.pop();
+    if summary.key_paths.len() >= tqa_types::MAX_COMPACTION_ITEMS {
+        summary.key_paths.pop();
     }
-    key_paths.push(path);
+    summary.key_paths.push(path);
+    while summary.validate().is_err() {
+        let lists = [
+            &mut summary.done,
+            &mut summary.open_errors,
+            &mut summary.decisions,
+            &mut summary.pending,
+            &mut summary.key_paths,
+        ];
+        // Never a list's newest: one item in each is far below the bound.
+        let longest = lists.into_iter().max_by_key(|list| list.len());
+        let Some(list) = longest.filter(|list| list.len() > 1) else {
+            return;
+        };
+        list.remove(0);
+    }
 }

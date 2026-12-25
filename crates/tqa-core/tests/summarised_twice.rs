@@ -236,8 +236,7 @@ async fn core_e_045_a_message_lost_before_is_put_back_into_the_history_file() ->
 }
 
 // TEST: CORE-E-045
-/// A task without a file (a full workspace then, or a task from before there was one) gets it too: the summary that stands
-/// now doesn't name it, the next one will.
+/// A task without a file (a full workspace then, or a task from before there was one) gets it too.
 #[tokio::test]
 async fn core_e_045_without_a_history_file_one_is_made() -> TestResult {
     let mut events = Vec::new();
