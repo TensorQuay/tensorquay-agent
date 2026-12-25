@@ -305,12 +305,7 @@ async fn core_e_046_the_next_run_brings_it_without_a_summary() -> TestResult {
         let (_, second) = twice(closed).await?;
         // The second run found no file at all, or the one the first had left.
         for left in [None, Some(open.filed.as_str())] {
-            let left = left.map(|text| {
-                text.split("\n<!-- through_seq ")
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join("\n<!-- through_seq ")
-            });
+            let left = left.map(first_section);
             let next = run(second.events.clone(), Some("go on"), left.as_deref(), false).await?;
             assert_eq!(next.filed, open.filed, "{closed:?}");
         }
@@ -341,10 +336,15 @@ async fn core_e_046_a_gap_in_the_middle_is_filled_in_order() -> TestResult {
 /// A history file as an earlier version left it: without the line that says how far it is complete.
 fn unmarked(filed: &str) -> String {
     filed
-        .lines()
+        .split_inclusive('\n')
         .filter(|line| !line.starts_with("<!-- complete through_seq "))
-        .map(|line| format!("{line}\n"))
         .collect()
+}
+
+/// A history file up to the end of its first section.
+fn first_section(filed: &str) -> String {
+    let end = filed.rfind("\n<!-- through_seq ").unwrap_or(filed.len());
+    filed[..end].to_owned()
 }
 
 // TEST: CORE-E-046
