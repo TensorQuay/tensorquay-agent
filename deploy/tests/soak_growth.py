@@ -6,10 +6,11 @@ of restarts, so M5 is judged on that one 12 h lifetime:
 - a least-squares slope over the lifetime after the warm-up, projected to 24 h, must also stay under 5 %, so a slow
   leak can't hide between two close hours.
 
-That 5 % rule judges the gateway's RSS, and once more its private memory, the RSS without file pages: the kernel takes
-those back when it likes, and in the runs of 17 and 24 Dec 2026 it dropped 3 to 4 MB of the gateway's own program, which
-would have hidden a leak of that size (judge_memory; decided on 25 Dec 2026). Open descriptors and database connections are judged by what they are
-(the c15 soaks of 6 and 8 Oct 2026 failed both on noise; TEST-PLAN SOAK-001; decided on 9 Oct 2026,
+That 5 % rule judges the gateway's RSS, and once more its private memory: the RSS without file pages, and with what is
+swapped out. The kernel takes both from the RSS when it likes. In the runs of 17 and 24 Dec 2026 it dropped 3 to 4 MB of
+the gateway's own program, which would have hidden a leak of that size (judge_memory; decided on 25 Dec 2026).
+
+Open descriptors and database connections are judged by what they are (the c15 soaks of 6 and 8 Oct 2026 failed both on noise; TEST-PLAN SOAK-001; decided on 9 Oct 2026,
 PRD §12 item 25):
 - open_fds without the database connections (each is a socket): the fds other than DB sockets stayed at 50 every hour
   while the pool's 4-16 swings moved open_fds, so those fds take the 5 % rule (judge_fds);
@@ -90,7 +91,7 @@ def judge(lifetime, metric, warm_up=WARM_UP, window=HOUR, min_lifetime=MIN_LIFET
 
 def judge_memory(lifetime, **judging):
     """The gateway's memory, or None under the minimum lifetime. Its RSS by the 5 % rule (`judge`'s, with its keywords),
-    and, as `private`, the RSS without file pages by the same rule, its growth as a share of the RSS: the same bytes are
+    and, as `private`, its private memory (soak_chaos.process_sample) by the same rule, its growth as a share of the RSS: the same bytes are
     allowed, and dropped file pages hide none. Both must pass. Samples without the private part are judged by their RSS
     alone, and say so."""
     result = judge(lifetime, "gateway_rss_bytes", **judging)
@@ -101,7 +102,7 @@ def judge_memory(lifetime, **judging):
     private = judge(lifetime, "gateway_private_bytes", **judging)
     share = private["baseline"] / result["baseline"]
     private.update(growth=private["growth"] * share, projected_24h=private["projected_24h"] * share,
-                   judged_as="private memory (RSS without file pages), growth as a share of the RSS")
+                   judged_as="private memory (RSS without file pages, with swap), growth as a share of the RSS")
     private["passed"] = private["growth"] < LIMIT and private["projected_24h"] < LIMIT
     return dict(result, judged_as="RSS", private=private, passed=result["passed"] and private["passed"])
 

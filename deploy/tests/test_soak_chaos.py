@@ -95,6 +95,9 @@ class ChaosTests(unittest.TestCase):
                 line = subprocess.run([sys.executable, "-c", helper], capture_output=True, text=True, check=True).stdout
                 self.assertEqual(process_sample(line), {"gateway_rss_bytes": 41304 * 1024,
                                                         "gateway_private_bytes": private * 1024, "open_fds": 1})
+            # Without the file pages' line nothing can be told apart: no quiet zero.
+            (Path(directory) / "status").write_text(status.replace("RssFile", "Other"))
+            self.assertNotEqual(subprocess.run([sys.executable, "-c", helper], capture_output=True).returncode, 0)
 
     def test_memory_that_leaves_for_the_swap_still_counts_as_growth(self):
         # The RSS stays level for 12 h while 2.5 MB are swapped out.

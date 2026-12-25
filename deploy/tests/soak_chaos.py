@@ -85,11 +85,12 @@ def runtime_identity(record, network):
             "credential_binding": record["Config"]["Labels"].get("tqa.token_id")}
 
 
-# The gateway's resident memory and the file pages in it (KiB), and its open descriptors, read in its PID namespace by
-# the observer.
+# The gateway's resident memory, the file pages in it and what is swapped out (KiB; 0 without a line for it), and
+# its open descriptors, read in its PID namespace by the observer.
 PROCESS_HELPER = ("import os; from pathlib import Path; status = dict(line.split(':', 1) for line in "
                   "Path('/proc/1/status').read_text().splitlines()); "
-                  "print(status['VmRSS'].split()[0], status['RssFile'].split()[0], len(os.listdir('/proc/1/fd')))")
+                  "print(status['VmRSS'].split()[0], status['RssFile'].split()[0], "
+                  "status.get('VmSwap', '0').split()[0], len(os.listdir('/proc/1/fd')))")
 # The database's size, every backend on it (this probe and autovacuum workers included: the count before 9 Oct 2026),
 # and every client backend but the probe's own: today, the gateway's (SOAK-001's rule judges it as the gateway's).
 # Then, of those, the oldest idle one's age in seconds, and how many have been so for over STALE_SECONDS (9 Oct 2026): a
@@ -109,13 +110,15 @@ DATABASE_QUERY = ("select pg_database_size(current_database()), "
 
 
 def process_sample(text):
-    """The observer's `<rss KiB> <file pages KiB> <open fds>` line; an empty or zero reading fails. The private memory is
-    the rest of the RSS: the kernel can't take it back (soak_growth)."""
+    """The observer's `<rss KiB> <file pages KiB> <swapped out KiB> <open fds>` line; an empty or zero reading fails. The
+    private memory is the RSS without the file pages, which the kernel takes back when it likes, and with what it moved
+    to the swap (soak_growth)."""
     parts = text.split()
-    require(len(parts) == 3 and all(part.isdigit() for part in parts) and int(parts[0]) > int(parts[1])
-            and int(parts[2]) > 0, "empty process measurement")
-    rss, file_pages, fds = map(int, parts)
-    return {"gateway_rss_bytes": rss * 1024, "gateway_private_bytes": (rss - file_pages) * 1024, "open_fds": fds}
+    require(len(parts) == 4 and all(part.isdigit() for part in parts) and int(parts[0]) > int(parts[1])
+            and int(parts[3]) > 0, "empty process measurement")
+    rss, file_pages, swapped, fds = map(int, parts)
+    return {"gateway_rss_bytes": rss * 1024, "gateway_private_bytes": (rss - file_pages + swapped) * 1024,
+            "open_fds": fds}
 
 
 def database_sample(text):
