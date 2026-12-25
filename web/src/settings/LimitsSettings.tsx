@@ -248,7 +248,11 @@ function LimitRow({
           <span>{display(t, item.unit, item.value)}</span>
           {/* One muted line (17.3): where it was set, when a change applies, and its notes; its Edit dialog says
               each in full. */}
-          {words && <CellNote>{words}</CellNote>}
+          {words && (
+            <CellNote ownWidth={item.key === "sandbox.max_lifetime_seconds"}>
+              {words}
+            </CellNote>
+          )}
         </div>
       </td>
       <td className="data-cell-action">

@@ -2319,7 +2319,7 @@
     "limits.perUser": "每人运行的任务数",
     "limits.idle": "空闲多久后休眠",
     "limits.lifetime": "环境最长存活时间",
-    "limits.lifetimeSpares": "任务正在监视或被接管时不适用",
+    "limits.lifetimeSpares": "监视期间不适用",
     "limits.lifetimeSparesWhole": "任务的监视器仍在运行，或有人接管了它的桌面时，此上限不会结束该任务。",
     "limits.sandboxes": "{count, plural, other {# 个任务}}",
     "limits.processes": "{count, plural, other {# 个进程}}",

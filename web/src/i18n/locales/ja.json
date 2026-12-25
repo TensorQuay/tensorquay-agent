@@ -2309,7 +2309,7 @@
     "limits.perUser": "1人あたりの実行中タスク数",
     "limits.idle": "アイドル後のスリープ",
     "limits.lifetime": "環境の最大寿命",
-    "limits.lifetimeSpares": "ウォッチャーの実行中と操作の引き継ぎ中は対象外",
+    "limits.lifetimeSpares": "監視中は対象外",
     "limits.lifetimeSparesWhole": "タスクのウォッチャーが実行中の間、または誰かがデスクトップを操作している間は、この上限によってタスクの環境が終了することはありません。",
     "limits.sandboxes": "{count, plural, other {# タスク}}",
     "limits.processes": "{count, plural, other {# プロセス}}",

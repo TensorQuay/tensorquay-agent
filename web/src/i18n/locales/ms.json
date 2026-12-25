@@ -2311,7 +2311,7 @@
     "limits.perUser": "Tugasan berjalan per orang",
     "limits.idle": "Tidur selepas terbiar",
     "limits.lifetime": "Hayat persekitaran paling lama",
-    "limits.lifetimeSpares": "Bukan semasa tugasan memerhati atau diambil alih",
+    "limits.lifetimeSpares": "Bukan semasa memerhati",
     "limits.lifetimeSparesWhole": "Had ini tidak menamatkan tugasan semasa salah satu pemerhatinya berjalan atau seseorang telah mengambil alih desktopnya.",
     "limits.sandboxes": "{count, plural, other {# tugasan}}",
     "limits.processes": "{count, plural, other {# proses}}",

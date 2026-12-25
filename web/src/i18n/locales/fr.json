@@ -2303,7 +2303,7 @@
     "limits.perUser": "Tâches en cours par personne",
     "limits.idle": "Mise en veille après inactivité",
     "limits.lifetime": "Durée de vie maximale de l’environnement",
-    "limits.lifetimeSpares": "Pas tant qu’une tâche observe ou que quelqu’un a le contrôle",
+    "limits.lifetimeSpares": "Sauf en observation",
     "limits.lifetimeSparesWhole": "Cette limite ne met pas fin à une tâche tant qu’un de ses observateurs est actif ou que quelqu’un a pris le contrôle de son bureau.",
     "limits.sandboxes": "{count, plural, one {# tâche} other {# tâches}}",
     "limits.processes": "{count, plural, one {# processus} other {# processus}}",

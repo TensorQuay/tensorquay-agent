@@ -2311,7 +2311,7 @@
     "limits.perUser": "사용자별 실행 중인 작업",
     "limits.idle": "유휴 후 수면",
     "limits.lifetime": "환경 최대 수명",
-    "limits.lifetimeSpares": "작업이 감시 중이거나 누군가 제어 중일 때는 제외",
+    "limits.lifetimeSpares": "감시 중에는 제외",
     "limits.lifetimeSparesWhole": "작업의 감시자가 실행 중이거나 누군가 데스크톱의 제어권을 가져온 동안에는 이 제한으로 작업 환경이 종료되지 않습니다.",
     "limits.sandboxes": "{count, plural, other {# 작업}}",
     "limits.processes": "{count, plural, other {# 프로세스}}",

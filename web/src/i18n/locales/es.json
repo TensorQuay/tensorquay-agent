@@ -2308,7 +2308,7 @@
     "limits.perUser": "Tareas en ejecución por persona",
     "limits.idle": "Suspender tras inactividad",
     "limits.lifetime": "Vida máxima del entorno",
-    "limits.lifetimeSpares": "No mientras una tarea observa o alguien tiene el control",
+    "limits.lifetimeSpares": "No mientras observa",
     "limits.lifetimeSparesWhole": "Este límite no termina una tarea mientras uno de sus observadores esté en ejecución o alguien haya tomado el control de su escritorio.",
     "limits.sandboxes": "{count, plural, one {# tarea} other {# tareas}}",
     "limits.processes": "{count, plural, one {# proceso} other {# procesos}}",

@@ -2312,7 +2312,7 @@
     "limits.perUser": "Tác vụ đang chạy cho mỗi người",
     "limits.idle": "Ngủ sau khi nhàn rỗi",
     "limits.lifetime": "Tuổi thọ môi trường dài nhất",
-    "limits.lifetimeSpares": "Không áp dụng khi tác vụ đang theo dõi hoặc được tiếp quản",
+    "limits.lifetimeSpares": "Trừ khi đang theo dõi",
     "limits.lifetimeSparesWhole": "Giới hạn này không kết thúc tác vụ khi một trình theo dõi của tác vụ đang chạy hoặc có người đã tiếp quản máy để bàn của tác vụ.",
     "limits.sandboxes": "{count, plural, other {# tác vụ}}",
     "limits.processes": "{count, plural, other {# quy trình}}",
