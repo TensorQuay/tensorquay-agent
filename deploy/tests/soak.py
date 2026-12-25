@@ -815,6 +815,7 @@ class Soak:
                 "model": self.stack.verify_model() if self.options.model == "fake" else {"real": self.stack.model_route},
                 "samples": len(self.samples),
                 "gateway_rss_high_water_bytes": max(sample["gateway_rss_bytes"] for sample in self.samples),
+                "gateway_private_high_water_bytes": max(sample["gateway_private_bytes"] for sample in self.samples),
                 "database_high_water_bytes": max(sample["database_bytes"] for sample in self.samples),
                 "open_fds_high_water": max(sample["open_fds"] for sample in self.samples),
                 "database_connections_high_water": max(sample["database_connections"] for sample in self.samples)}

@@ -336,13 +336,21 @@ class PrivateMemory(unittest.TestCase):
         self.assertTrue(result["private"]["passed"])
 
     def test_the_allowance_is_a_share_of_the_whole_rss(self):
-        # 1 MB in 12 h is 9 % of the private 11 MB and 2.5 % of the RSS, projected to 5 % a day; half of it passes.
-        for grown, passed in ((1_000_000, False), (500_000, True)):
+        # 1.2 MB in 12 h is 3 % of the RSS, 6 % in 24 h; 0.6 MB is 5 % of the private 11 MB, but only 3 % of the RSS in 24 h.
+        for grown, passed in ((1_200_000, False), (600_000, True)):
             samples = [{"at": s, "gateway_rss_bytes": 40_000_000 + grown * s / (12 * HOUR),
                         "gateway_private_bytes": 11_000_000 + grown * s / (12 * HOUR)}
                        for s in range(0, 12 * HOUR + 1, 30)]
             result = soak_growth.judge_metric(samples, "gateway_rss_bytes")
             self.assertEqual(result["private"]["passed"], passed, result)
+
+    def test_another_measurement_may_leave_the_private_part_out(self):
+        samples = [{"at": s, "gateway_rss_bytes": 40_000_000, "gateway_private_bytes": 11_000_000 + 100 * s}
+                   for s in range(0, 12 * HOUR + 1, 30)]
+        self.assertFalse(soak_growth.judge_metric(samples, "gateway_rss_bytes")["passed"])
+        result = soak_growth.judge_metric(samples, "gateway_rss_bytes", private=False)
+        self.assertTrue(result["passed"])
+        self.assertNotIn("private", result)
 
     def test_samples_without_the_private_part_are_judged_as_before_and_say_so(self):
         for some in (False, True):
