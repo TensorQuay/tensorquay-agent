@@ -32,6 +32,11 @@ in 18.6.0), and earlier runtimes go on working.
   colours; for one that is set to hear, a few beeps to count. Only a right answer passes. A model whose check fails for
   its pictures still works for tasks in text.
 
+### Changed
+
+- **The guide says how the only administrator gets back in.** [Settings: people](docs/admin-guide/settings-people.md#get-back-in-as-the-administrator)
+  has a section of its own now: check the address, list the administrators' addresses, make the link, step by step.
+
 ### Fixed
 
 - **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood
