@@ -190,7 +190,7 @@ fn gw_u_317_headers_lose_the_key_and_the_length() -> TestResult {
         ("identity", false),
         ("Identity", false),
         ("gzip", true),
-        ("", true),
+        ("", false),
     ] {
         headers.insert("content-encoding", HeaderValue::from_static(encoding));
         assert_eq!(compressed(&headers), expected, "{encoding}");
@@ -276,6 +276,29 @@ fn gw_u_318_the_keys_beginning_at_every_pieces_end_lets_nothing_grow() -> TestRe
         assert!(
             out == format!("{}.", piece.repeat(20_000)).into_bytes(),
             "{end}"
+        );
+    }
+    Ok(())
+}
+
+// TEST: GW-U-318
+#[test]
+fn gw_u_318_a_megabyte_of_one_character_is_read_in_under_a_second() -> TestResult {
+    let credential = credential(KEY)?;
+    for one in ["\\", "%", "p"] {
+        let body = one.repeat(1 << 20);
+        let started = std::time::Instant::now();
+        assert!(credential.text(&body) == body, "{one}: the text changed");
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{one}: {took:?}");
+    }
+    // A key right after a long run is still found, whatever escapes its first character.
+    let run = "\\".repeat(20);
+    for first in ["p", "\\u0070"] {
+        let out = credential.text(&format!("{run}{first}{}", &KEY[1..]));
+        assert!(
+            out.ends_with("[redacted]") && out.len() <= run.len() + "[redacted]".len(),
+            "{out}"
         );
     }
     Ok(())

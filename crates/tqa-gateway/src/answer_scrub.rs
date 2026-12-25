@@ -102,12 +102,14 @@ impl Credential {
     }
 }
 
-/// Whether an answer is compressed, so nothing in it can be found. No client here asks for that, and none can read it.
+/// Whether an answer is compressed, so nothing in it can be found; an empty header names no compression. No client
+/// here asks for that, and none can read it.
 pub(crate) fn compressed(headers: &HeaderMap) -> bool {
     headers
         .get_all(header::CONTENT_ENCODING)
         .iter()
-        .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"))
+        .map(HeaderValue::as_bytes)
+        .any(|value| !value.is_empty() && !value.eq_ignore_ascii_case(b"identity"))
 }
 
 /// One body's pieces, and the end of the last one while it is the beginning of a match.
@@ -190,7 +192,12 @@ impl Patterns {
     fn find(&self, text: &[u8]) -> Found {
         let mut found = Found::default();
         let first = text.first();
-        let escape = matches!(first, Some(b'\\' | b'%'));
+        // Most percent signs and long runs of backslashes escape nothing: seen once here, not for each pattern.
+        let escape = match first {
+            Some(b'%') => text[1..].iter().take(2).all(u8::is_ascii_hexdigit),
+            Some(b'\\') => backslashes(text, MAX_ESCAPES + 1) <= MAX_ESCAPES,
+            _ => false,
+        };
         for pattern in &self.each {
             if !escape && first != pattern.first() {
                 continue;
@@ -292,7 +299,7 @@ fn escaped(wanted: u8, text: &[u8]) -> Escape {
     if text.first() == Some(&b'%') {
         return numbered(&number, &text[1..], 1);
     }
-    let run = text.iter().take_while(|byte| **byte == b'\\').count();
+    let run = backslashes(text, MAX_ESCAPES + 1);
     if run == 0 || run > MAX_ESCAPES {
         return Escape::None;
     }
@@ -310,6 +317,13 @@ fn escaped(wanted: u8, text: &[u8]) -> Escape {
         Some(next) if *next == wanted && matches!(wanted, b'/' | b'"') => Escape::Whole(run + 1),
         Some(_) => Escape::None,
     }
+}
+
+/// How many backslashes `text` begins with, counted up to `most`: a body can hold a million in a row, and this is asked
+/// again at each of them.
+fn backslashes(text: &[u8], most: usize) -> usize {
+    let first = &text[..most.min(text.len())];
+    first.iter().take_while(|byte| **byte == b'\\').count()
 }
 
 /// Whether `text` begins with the hexadecimal `digits`, in either case, after `before` bytes of the escape.
