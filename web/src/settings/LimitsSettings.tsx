@@ -232,8 +232,10 @@ function LimitRow({
   // A value set here is the only one to name its source (its reset is in the edit dialog); the rest come from the file.
   const setHere = item.last_set_by === "admin";
   const applies = APPLIES[item.key];
+  // The longest life's row always says what it spares, whole in every language (WEB-U-775): its dialog says "Set here".
+  const spares = item.key === "sandbox.max_lifetime_seconds";
   const words = [
-    setHere ? t("limits.setHere") : null,
+    setHere && !spares ? t("limits.setHere") : null,
     applies ? t(applies.short) : null,
     ...limitNoteWords(item, t),
     note,
@@ -248,11 +250,7 @@ function LimitRow({
           <span>{display(t, item.unit, item.value)}</span>
           {/* One muted line (17.3): where it was set, when a change applies, and its notes; its Edit dialog says
               each in full. */}
-          {words && (
-            <CellNote ownWidth={item.key === "sandbox.max_lifetime_seconds"}>
-              {words}
-            </CellNote>
-          )}
+          {words && <CellNote ownWidth={spares}>{words}</CellNote>}
         </div>
       </td>
       <td className="data-cell-action">
