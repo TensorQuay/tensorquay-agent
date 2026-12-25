@@ -4,6 +4,8 @@
 //! `key_paths` hold one.
 //! CTX-U-031 (found on 25 Dec 2026): no message of a person may be in neither what the model gets nor that file, however
 //! often the task was summarised.
+//! CTX-U-032 (found on 26 Dec 2026): that file can be made from the journal alone, so nothing that kept a summary's turns
+//! out of it, such as a full disk, keeps them out for good.
 #[allow(
     dead_code,
     reason = "This suite uses only the frame builder from the shared vocabulary."
@@ -15,8 +17,9 @@ use serde_json::{Value, json};
 use std::error::Error;
 use support::frames;
 use tqa_context::{
-    COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, history_path, plan_compaction,
-    plan_compaction_keeping, project, replaced_messages,
+    COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, filed_through, history_path,
+    history_section, plan_compaction, plan_compaction_keeping, project, recorded_history,
+    write_history,
 };
 use tqa_types::COMPACT_KEEP_TURNS;
 use tqa_types::{CompactionSource, Event, FinishReason, ToolStatus};
@@ -306,46 +309,85 @@ fn said(index: usize) -> String {
     format!("message-{index}-of-the-person")
 }
 
-// TEST: CORE-E-045
-/// A task that watches for days: each line that wakes it is a message as well. Only one that a summary had kept beside it
-/// can have been lost, so only those are looked for in the history file, at every run's start.
-#[test]
-fn core_e_045_only_messages_kept_beside_a_summary_are_looked_for() -> TestResult {
-    const WAKES: usize = 2_000;
-    const SUMMARIES: usize = 12;
-    let mut events = Vec::new();
-    whole_run(&mut events, "watch the inbox", 1, None)?;
-    let mut lost = String::new();
-    for wake in 1..=WAKES {
-        // Now and then a run long enough to be summarised while it goes; its message is the one kept beside.
-        let summarised = wake % (WAKES / SUMMARIES + 1) == 100;
-        let (steps, at) = if summarised {
-            (12, Some(10))
-        } else {
-            (1, None)
-        };
-        if summarised && lost.is_empty() {
-            lost = said(wake);
+/// Adds a summary as [`summarise_keeping`]; the section the loop writes for it, nothing when there is nothing to replace.
+fn section_keeping(events: &mut Vec<Event>, keep: usize) -> Result<String, Box<dyn Error>> {
+    let before = events.len();
+    let text = summarise_keeping(events, keep)?;
+    Ok(match events.get(before) {
+        Some(Event::Compaction { through_seq, .. }) => history_section(*through_seq, &text),
+        _ => String::new(),
+    })
+}
+
+/// As [`played`], but the journal and the file's sections as the loop adds them.
+fn filed(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(Vec<Event>, String), Box<dyn Error>> {
+    let (mut events, mut sections) = (Vec::new(), String::new());
+    for (index, (steps, summaries)) in runs.iter().enumerate() {
+        let run_id: tqa_types::RunId = format!("r-{}", events.len() + 1).parse()?;
+        events.push(user(&said(index)));
+        events.push(Event::RunStarted {
+            run_id: run_id.clone(),
+        });
+        for number in 1..=*steps {
+            for (_, keep) in summaries.iter().filter(|(before, _)| *before == number) {
+                sections += &section_keeping(&mut events, *keep)?;
+            }
+            let path = format!("{run_id}-{number}.md");
+            events.extend(step(number, "read_file", json!({"path": path}), &path)?);
         }
-        whole_run(&mut events, &said(wake), steps, at)?;
+        events.push(Event::RunCompleted { run_id });
     }
-    let summaries = events
-        .iter()
-        .filter(|event| matches!(event, Event::Compaction { .. }))
-        .count();
-    assert_eq!(summaries, SUMMARIES);
-    let looked_for = replaced_messages(&frames(events))?;
-    assert!(
-        looked_for.len() <= SUMMARIES,
-        "{} messages",
-        looked_for.len()
+    Ok((events, sections))
+}
+
+// TEST: CTX-U-032
+#[test]
+fn ctx_u_032_the_file_says_how_far_it_is_complete() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let place = directory.path().join("task");
+    assert_eq!(filed_through(&place)?, None, "no file");
+    write_history(&place, "# Title\n", false, 7.into())?;
+    assert_eq!(filed_through(&place)?, Some(7.into()));
+    // A person's own words may look like that line, and characters longer than a byte stand where the end is cut.
+    let odd = format!("<!-- complete through_seq 99 -->\n{}\n", "漢".repeat(40));
+    write_history(&place, &odd, true, 1_234_567.into())?;
+    assert_eq!(filed_through(&place)?, Some(1_234_567.into()));
+    let path = place.join("history.md");
+    let text = std::fs::read_to_string(&path)?;
+    assert_eq!(
+        text,
+        format!("# Title\n{odd}<!-- complete through_seq 1234567 -->\n")
     );
-    assert!(
-        looked_for.iter().any(|text| text.contains(&lost)),
-        "{lost} isn't among {looked_for:?}"
-    );
-    // The last one still stands beside its summary, so nothing is missing of it.
-    assert_eq!(looked_for.len(), SUMMARIES - 1);
+    // The last of two such lines counts, however close they stand.
+    write_history(&place, "<!-- complete through_seq 1 -->\n", false, 7.into())?;
+    assert_eq!(filed_through(&place)?, Some(7.into()));
+    std::fs::write(&path, "<!-- complete through_seq 7 -->\nmore\n")?;
+    assert_eq!(filed_through(&place)?, None, "something stands behind it");
+    // Anything behind that line, as an earlier version adds it after a downgrade, and the file isn't complete any more.
+    std::fs::write(
+        &path,
+        format!("{text}\n<!-- through_seq 1234600 -->\nmore\n"),
+    )?;
+    assert_eq!(filed_through(&place)?, None);
+    std::fs::write(&path, "")?;
+    assert_eq!(filed_through(&place)?, None, "an empty file");
+    Ok(())
+}
+
+// TEST: CTX-U-032
+#[test]
+fn ctx_u_032_a_file_that_cannot_be_written_stays_as_it_was() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("history.md");
+    std::fs::create_dir(&path)?;
+    assert!(write_history(directory.path(), "text", false, 7.into()).is_err());
+    assert!(path.is_dir());
+    let left = std::fs::read_dir(directory.path())?.count();
+    assert_eq!(left, 1, "the half that was written takes no room");
+    // Nothing is behind what isn't there.
+    let empty = tempfile::tempdir()?;
+    assert!(write_history(empty.path(), "text", true, 7.into()).is_err());
+    assert_eq!(filed_through(empty.path())?, None);
     Ok(())
 }
 
@@ -366,5 +408,17 @@ proptest! {
             // Taken up once: a message that the file holds twice was replaced twice.
             prop_assert!(filed.matches(&text).count() <= 1, "message {index} was filed twice");
         }
+    }
+
+    // TEST: CTX-U-032
+    /// From the journal alone the file is what the loop's summaries wrote one by one, at whichever of them it is made.
+    #[test]
+    fn ctx_u_032_the_journal_alone_makes_the_same_file(runs in any_task()) {
+        let (events, sections) =
+            filed(&runs).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let made = recorded_history(&frames(events))
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let body = made.find("\n<!-- through_seq ").map_or("", |at| &made[at..]);
+        prop_assert_eq!(body, sections);
     }
 }

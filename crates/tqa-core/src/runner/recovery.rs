@@ -86,7 +86,7 @@ impl Execution<'_> {
                 (step, self.current_attempt()?.number, true)
             }
         };
-        self.restore_history().await?;
+        self.keep_history(None).await?;
         self.advance_steps(step, attempt, tools).await
     }
     async fn advance_steps(
