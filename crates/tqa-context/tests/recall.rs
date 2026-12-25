@@ -209,7 +209,7 @@ fn whole_run(
     });
     for number in 1..=steps {
         if summarised == Some(number) {
-            filed = summarise(events)?;
+            filed = summarise_keeping(events, COMPACT_KEEP_TURNS)?;
         }
         let path = format!("{run_id}-{number}.md");
         events.extend(step(
@@ -223,9 +223,12 @@ fn whole_run(
     Ok(filed)
 }
 
-/// Adds the summary that the loop would make now (its own fallback); the replaced turns as the history file gets them.
-fn summarise(events: &mut Vec<Event>) -> Result<String, Box<dyn Error>> {
-    let plan = plan_compaction(&frames(events.clone()))?.ok_or("nothing to compact")?;
+/// Adds the summary that the loop would make now (its own fallback), keeping `keep` turns; the replaced turns as the
+/// history file gets them, nothing when there is nothing to replace.
+fn summarise_keeping(events: &mut Vec<Event>, keep: usize) -> Result<String, Box<dyn Error>> {
+    let Some(plan) = plan_compaction_keeping(&frames(events.clone()), keep)? else {
+        return Ok(String::new());
+    };
     let filed = plan.replaced_text();
     events.push(Event::Compaction {
         through_seq: plan.through_seq,
@@ -289,16 +292,7 @@ fn played(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(usize, String, String), 
         });
         for number in 1..=*steps {
             for (_, keep) in summaries.iter().filter(|(before, _)| *before == number) {
-                let Some(plan) = plan_compaction_keeping(&frames(events.clone()), *keep)? else {
-                    continue;
-                };
-                filed += &plan.replaced_text();
-                events.push(Event::Compaction {
-                    through_seq: plan.through_seq,
-                    source: CompactionSource::Fallback,
-                    version: tqa_types::COMPACTION_VERSION,
-                    summary: plan.fallback,
-                });
+                filed += &summarise_keeping(&mut events, *keep)?;
             }
             let path = format!("{run_id}-{number}.md");
             events.extend(step(number, "read_file", json!({"path": path}), "text")?);

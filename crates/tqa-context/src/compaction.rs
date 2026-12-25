@@ -24,7 +24,9 @@ pub struct CompactionPlan {
     /// The deterministic summary, used when the model summary is unusable.
     pub fallback: CompactionSummary,
     previous: Option<CompactionSummary>,
-    replaced: Vec<Message>,
+    replaced: Box<[Message]>,
+    /// The first of `replaced` is the message that the earlier summary had kept whole beside it.
+    kept_beside: bool,
 }
 
 impl CompactionPlan {
@@ -41,22 +43,32 @@ impl CompactionPlan {
         text
     }
     /// Renders the earlier summary and the replaced messages as one JSON array of data,
-    /// keeping the earlier summary and then the newest messages that fit in `max_bytes`.
+    /// keeping the earlier summary, the person's message it had kept beside it, and then the newest messages that fit in
+    /// `max_bytes`.
     #[must_use]
     pub fn input_text(&self, max_bytes: usize) -> String {
         let Some(mut budget) = max_bytes.checked_sub(2) else {
             return String::new();
         };
-        let mut head = None;
+        let mut head = Vec::new();
         if let Some(summary) = &self.previous {
             let text = json!({"earlier_summary": summary}).to_string();
             if text.len() <= budget {
                 budget -= text.len();
-                head = Some(text);
+                head.push(text);
+            }
+        }
+        // No summary knows it yet, and as the oldest it would be the first to go (CORE-E-044).
+        let (beside, replaced) = self.replaced.split_at(usize::from(self.kept_beside));
+        for message in beside {
+            let text = message_data(message).to_string();
+            if text.len() < budget {
+                budget -= text.len() + 1;
+                head.push(text);
             }
         }
         let mut newest = Vec::new();
-        for message in self.replaced.iter().rev() {
+        for message in replaced.iter().rev() {
             let text = message_data(message).to_string();
             // One separator per message over-counts by at most one byte.
             let cost = text.len() + 1;
@@ -106,11 +118,19 @@ pub fn plan_compaction_keeping(
         return Ok(None);
     };
     let pinned = pinned_users(&history);
+    // The message the last summary kept whole beside it lies before that summary's end. It leaves the model's view with
+    // this one, unless it is still pinned, so it is replaced with the rest: nothing else would hold it (CTX-U-031).
+    let kept_beside = history
+        .compacted
+        .as_ref()
+        .and_then(|done| done.current_user);
     let candidates: Vec<usize> = (0..first_kept)
-        .filter(|&index| after_previous(index) && !pinned.contains(&index))
+        .filter(|&index| after_previous(index) || Some(index) == kept_beside)
+        .filter(|index| !pinned.contains(index))
         .collect();
     if !candidates
         .iter()
+        .filter(|&&index| after_previous(index))
         .any(|&index| matches!(history.entries[index], Entry::User(_) | Entry::Step(_)))
     {
         return Ok(None);
@@ -125,7 +145,8 @@ pub fn plan_compaction_keeping(
         through_seq: history.starts[first_kept].1,
         fallback,
         previous: previous_summary,
-        replaced,
+        replaced: replaced.into(),
+        kept_beside: kept_beside.is_some_and(|index| candidates.contains(&index)),
     }))
 }
 
