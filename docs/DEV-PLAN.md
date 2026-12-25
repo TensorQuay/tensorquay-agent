@@ -416,6 +416,9 @@ request carries the release notes and the evidence of steps 1 to 5, so the PO ca
   step 1 for the crates and images it changes and every repository gate, the first-hour check when a page or the
   Desktop changes, step 4, and the audit of the TEST-PLAN IDs it touches. The 24-hour soak (step 3) is required only
   when it changes the gateway's connection handling, the runtime link, the sandbox lifecycle or the event store.
+  **Exception:** a fix release may change a capability or the protocol when its first lines in the changelog say so; it
+  then takes every step of a feature release. 18.6.1 is the first: voice messages were a gap in what the agent already
+  did with files (decided on 25 Dec 2026).
 
 **Amended 9 Nov 2026 (the repository is public): releases are tags; `main` is where development happens.**
 Reviewed pull requests reach `main` as they are ready, each with the required checks green; the steps above now

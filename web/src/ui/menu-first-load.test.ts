@@ -96,7 +96,7 @@ describe("WEB-U-014 a menu's open state is off the task page's first load", () =
   });
 });
 
-// WEB-U-749 (18.6.2): every task's page carried what only a Desktop's task shows: the notices of its screen, their
+// WEB-U-749 (18.6.1): every task's page carried what only a Desktop's task shows: the notices of its screen, their
 // twenty sentences, and the Screen tab's opening by itself. They load with the first such task or notice.
 describe("WEB-U-749 a Desktop's notices are off the task page's first load", () => {
   it("reaches neither their code nor, in the first catalogue, their words", () => {

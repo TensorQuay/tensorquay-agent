@@ -1,6 +1,6 @@
 //! A sandbox that runs, but whose runtime has had no link for two minutes while work waits, counts as lost (GW-I-588). Its
 //! runtime dials again within seconds of any cut (RT-I-095); one that hasn't by then can't: it hangs, it is gone while
-//! its container runs on, or it is from before 18.6.2 and never noticed that its connection had ended. A sandbox that is
+//! its container runs on, or it is from before 18.6.1 and never noticed that its connection had ended. A sandbox that is
 //! only starting never comes here: passes begin once its runtime has registered, which `[sandbox] ready_seconds` bounds.
 use super::{SandboxManager, idle::Idle, lease};
 use crate::GatewayError;

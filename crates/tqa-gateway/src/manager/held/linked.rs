@@ -22,7 +22,7 @@ impl Turns {
 
 impl SandboxManager {
     /// `409 sandbox_not_ready` while the runtime isn't linked, asked before anything is done for a hand-over. Until
-    /// 18.6.2 every pass, four a second, claimed the message, minted its keys and tried its snapshot (which a microVM's
+    /// 18.6.1 every pass, four a second, claimed the message, minted its keys and tried its snapshot (which a microVM's
     /// workspace can't give without the link), then put it back, with a log line each.
     pub(super) async fn linked(
         &self,

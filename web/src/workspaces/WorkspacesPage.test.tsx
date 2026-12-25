@@ -575,7 +575,7 @@ describe("WEB-U-025 deleting a workspace", () => {
     ).toBeInTheDocument();
   });
 
-  // WEB-U-742 (18.6.2): deleted meanwhile in another tab, or by somebody it is shared with. It is gone, as asked: the
+  // WEB-U-742 (18.6.1): deleted meanwhile in another tab, or by somebody it is shared with. It is gone, as asked: the
   // dialog closes, the list is read again and the focus goes to the heading; never "Something went wrong".
   it("WEB-U-742 takes a workspace that is gone already as deleted, and reads the list again", async () => {
     const value = workspace({ name: "Old notes" });

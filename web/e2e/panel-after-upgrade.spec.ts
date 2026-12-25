@@ -3,7 +3,7 @@ import { openFilesPanel } from "./files-panel";
 import { createConversation, signIn } from "./session";
 import { expect, test } from "./test";
 
-// WEB-E2E-236 (backs WEB-U-744, 18.6.2): a task page left open over an upgrade. The new version no longer has the code
+// WEB-E2E-236 (backs WEB-U-744, 18.6.1): a task page left open over an upgrade. The new version no longer has the code
 // files the page asks for, so its Files panel can't open; after one more try the page offers its own reload, and the
 // message being written is still there after it.
 for (const [width, height] of [

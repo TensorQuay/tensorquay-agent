@@ -16,7 +16,7 @@ const answering = (value: unknown) =>
       Promise.resolve(value).then(parse),
   }) as unknown as ApiClient;
 
-// WEB-U-749 (18.6.2): every task page fetched the code that checks key uses, and most tasks have none.
+// WEB-U-749 (18.6.1): every task page fetched the code that checks key uses, and most tasks have none.
 describe("WEB-U-749 a task without key uses loads nothing to check them", () => {
   it("takes the empty answer as it is, and checks every other", async () => {
     expect(

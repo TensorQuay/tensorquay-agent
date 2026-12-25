@@ -797,7 +797,7 @@ async fn handed_to_one_cut_off(
 }
 
 // TEST: GW-I-574
-/// Each sandbox takes the message and is lost before it journals it. As before 18.6.2 it is tried again, quietly, with each
+/// Each sandbox takes the message and is lost before it journals it. As before 18.6.1 it is tried again, quietly, with each
 /// replacement; only the loss that ends the replacing (the fifth in ten minutes, GW-I-114) tells its person, once.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]

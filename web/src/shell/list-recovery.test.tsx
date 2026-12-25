@@ -167,7 +167,7 @@ it("WEB-U-711 a list nobody looks at any more is not asked for", async () => {
   expect([asked("a"), asked("b")]).toEqual([1, 2]);
 });
 
-// WEB-U-743 (18.6.2): behind a proxy, or with its database away, a server that is gone still answers: 502, 503 or 504.
+// WEB-U-743 (18.6.1): behind a proxy, or with its database away, a server that is gone still answers: 502, 503 or 504.
 // Channels and Settings › Models stayed on "could not be loaded" after it was back, until Try again was pressed.
 it("WEB-U-743 a list answered with 502, 503 or 504 comes by itself once the server is back", async () => {
   does.set("/list/a", 502);

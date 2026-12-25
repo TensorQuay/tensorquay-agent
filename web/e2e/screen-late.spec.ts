@@ -7,7 +7,7 @@ import { settled } from "./motion";
 import { signIn } from "./session";
 import { expect, resetFront, test, type Page } from "./test";
 
-// WEB-E2E-244 (backs WEB-U-749, 18.6.2): a Desktop's notices load after the page, and only they say that somebody holds
+// WEB-E2E-244 (backs WEB-U-749, 18.6.1): a Desktop's notices load after the page, and only they say that somebody holds
 // the Desktop. On a slow line the message box must not say meanwhile that a waiting message goes when the agent
 // finishes; nothing moves when they come; and where their code can't load, the page shows no failure in its middle.
 // The person holds the Desktop in one tab and opens the task in another: a page that is reloaded gives its hold up, by

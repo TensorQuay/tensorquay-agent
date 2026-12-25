@@ -67,7 +67,7 @@ describe("WEB-U-007 deleting a task", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] });
   });
 
-  // WEB-U-747 (18.6.2): deleted in another tab, the task is gone, which is what was asked for; any other refusal is said.
+  // WEB-U-747 (18.6.1): deleted in another tab, the task is gone, which is what was asked for; any other refusal is said.
   it.each([
     [404, "not_found", true],
     [403, "forbidden", false],

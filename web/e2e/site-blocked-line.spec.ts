@@ -4,7 +4,7 @@ import { settled } from "./motion";
 import { createConversation, signIn } from "./session";
 import { expect, test } from "./test";
 
-// WEB-E2E-243 (backs WEB-U-748 and WEB-U-500, 18.6.2): the lines that name refused sites and files at the server's root
+// WEB-E2E-243 (backs WEB-U-748 and WEB-U-500, 18.6.1): the lines that name refused sites and files at the server's root
 // come while a person looks at the page. They must not push the page down, and must be seen without scrolling. The fake
 // front serves no site: the pass and the page, with two reports of its own after it has drawn, are this test's; the
 // gateway's reporter itself runs in WEB-E2E-032.

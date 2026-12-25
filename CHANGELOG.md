@@ -1,9 +1,18 @@
 # Changelog
 
-Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
-([DEV-PLAN §7](docs/DEV-PLAN.md)).
+Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
+unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
+
+## 18.6.1 (27 December 2026)
+
+A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves
+that a model sees and hears. A damaged picture or sound no longer ends a task. A task whose sandbox lost its network
+answers again by itself, Stop works also when the connection to the sandbox had just ended, and a message never waits
+hours for a sandbox that can't be reached. After a restart or an upgrade of the server, open pages come back by
+themselves or offer their reload. No database migration. The runtime protocol is revision 18 (17 in 18.6.0), and
+earlier runtimes go on working.
 
 ### Added
 
