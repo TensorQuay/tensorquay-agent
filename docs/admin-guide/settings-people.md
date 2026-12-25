@@ -67,35 +67,33 @@ choose their password, and their current password keeps working until they use t
 You are an administrator, you can't sign in, and nobody else can make you a link. Whoever can use the computer the agent
 is installed on can always get back in.
 
-**1. Check the address first.** Browsers fill in an address and a password they saved, sometimes another account's, and
-the page then says only "Email or password is incorrect". Empty both fields, type them by hand, and look at the password
-with the eye. After ten tries in a minute, wait a minute.
+1. Check the address first. Browsers fill in an address and a password they saved, sometimes another account's, and the
+   page then says only "Email or password is incorrect". Empty both fields, type them by hand, and look at the password
+   with the eye. After ten tries in a minute, wait a minute.
+2. Open a terminal on that computer, as the user who installed the agent, in the release's checkout. This line names the
+   installation's folder: change it if yours isn't the default one, which `deploy/install.sh` printed as "Created …":
 
-**2. Open a terminal on that computer,** as the user who installed the agent, in the release's checkout. The first line
-names the installation's folder: change it if yours isn't the default one, which `deploy/install.sh` printed as
-"Created …":
+   ```sh
+   export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
+   ```
 
-```sh
-export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
-```
+3. If you don't know the account's address any more, list the administrators' addresses. This only reads:
 
-**3. If you don't know the account's address any more,** list the administrators' addresses. This only reads:
+   ```sh
+   docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml exec -T postgres \
+     psql -U tqa -d gateway -Atc "SELECT email FROM users WHERE role = 'admin' AND disabled_at IS NULL"
+   ```
 
-```sh
-docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml exec -T postgres \
-  psql -U tqa -d gateway -Atc "SELECT email FROM users WHERE role = 'admin' AND disabled_at IS NULL"
-```
+4. Make the link, with that address in place of the example:
 
-**4. Make the link,** with that address in place of the example:
+   ```sh
+   deploy/install.sh --reset-password ana@example.com --install-dir "$TQA_INSTALL_DIR"
+   ```
 
-```sh
-deploy/install.sh --reset-password ana@example.com --install-dir "$TQA_INSTALL_DIR"
-```
+5. Open the link in a browser, choose the new password, and sign in with the account's address. If the browser offers to
+   update the saved password, accept it: otherwise it goes on filling in the old one.
 
-**5. Open the link** in a browser, choose the new password, and sign in with the address from step 3. If the browser
-offers to update the saved password, accept it: otherwise it goes on filling in the old one.
-
-To have a second way in, invite another administrator in **Settings › People**, or a second address of your own.
+To have a second way in, invite another administrator in Settings › People, or a second address of your own.
 
 The command prints a reset link for that account and nothing else, and changes nothing else. Open the
 link in a browser and choose the new password. It says so plainly when no active account uses that email, when the
