@@ -224,7 +224,7 @@ impl SandboxManager {
                 && (crate::events::run_activity(&mut **tx, id)
                     .await?
                     .unfinished()
-                    || !crate::events::unanswered(&mut **tx, &self.services.storage, id)
+                    || !crate::events::unanswered(tx, &self.services.storage, id)
                         .await?
                         .is_empty())))
     }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.key, i.user_id, i.ordinal, i.route, i.route LIKE '%/messages' AS \"message!\", EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=$1 AND e.frame->'event'->>'type'='message.user' AND e.created_at>=i.created_at AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s WHERE s.conversation_id=$1 AND s.lifecycle='run.started'),0)) AS \"taken!\" FROM idempotency i LEFT JOIN LATERAL (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true WHERE i.conversation_id=$1 AND i.team_copy_seq IS NULL AND ((i.route LIKE '%/messages' AND (i.execution_status='sending' OR (i.execution_status='delivered' AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz) AND COALESCE(latest.lifecycle,'') NOT IN ('run.started','run.resumed')))) OR (i.route LIKE '%/cancel' AND i.execution_status IN ('queued','sending'))) ORDER BY i.ordinal FOR UPDATE OF i",
+  "query": "SELECT i.key, i.user_id, i.ordinal, i.route, i.created_at, i.route LIKE '%/messages' AS \"message!\" FROM idempotency i LEFT JOIN LATERAL (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true WHERE i.conversation_id=$1 AND i.team_copy_seq IS NULL AND ((i.route LIKE '%/messages' AND (i.execution_status='sending' OR (i.execution_status='delivered' AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz) AND COALESCE(latest.lifecycle,'') NOT IN ('run.started','run.resumed')))) OR (i.route LIKE '%/cancel' AND i.execution_status IN ('queued','sending'))) ORDER BY i.ordinal FOR UPDATE OF i",
   "describe": {
     "columns": [
       {
@@ -49,13 +49,18 @@
       },
       {
         "ordinal": 4,
-        "name": "message!",
-        "type_info": "Bool",
-        "origin": "Expression"
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "created_at"
+          }
+        }
       },
       {
         "ordinal": 5,
-        "name": "taken!",
+        "name": "message!",
         "type_info": "Bool",
         "origin": "Expression"
       }
@@ -70,9 +75,9 @@
       false,
       false,
       false,
-      null,
+      false,
       null
     ]
   },
-  "hash": "1edbf6bf094072358dc1523f0772712e2ffa8995fca5f61ea2b471c50ecd9284"
+  "hash": "1ebc048a0d97ec6e223a5ec02fd58011ef89f88b9a9632888c77cea00c15159c"
 }
