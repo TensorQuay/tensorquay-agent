@@ -73,7 +73,11 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    also for one a start of the gateway finds past it, and eviction for queued work passes it by. What ends it is a
    person (Stop watchers, a delete, another environment, access taken away), its agent, an administrator, the
    workspace's quota, a crash or a restart of the computer. After the last one's end the lifetime counts from there, so
-   a run that stops a watcher to start another isn't cut (GW-I-605). The gateway reads this from the journal:
+   a run that stops a watcher to start another isn't cut (GW-I-605). Nor does its task hand its workspace over to another
+   task of the same workspace, whatever its lease says: between wakes no run sends heartbeats, so the lease has mostly
+   run out (GW-I-606; before, a message to the other task ended the watcher, and its task wasn't told). The other
+   task waits, and `lease.watching` on the workspace says why. Its own turns go to it meanwhile, though the other task's
+   turn is older: else each would wait for the other. The gateway reads this from the journal:
    watchers started in the current sandbox (with 30 s for the runtime's clock) and not ended. A watcher journaled
    before the sandbox started was an earlier sandbox's and keeps nothing.
 6. **The person sees and controls them.** The transcript shows each start and end. The task's header says

@@ -38,7 +38,8 @@ earlier runtimes go on working.
   in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its watchers
   runs, also after a restart of the server. **Stop watchers**, the agent and an administrator end it, as before. After a
   crash or a restart of the computer the agent is woken to start it again. A watching task keeps its place among the tasks
-  running at once.
+  running at once, and its workspace: another task on the same workspace waits until the watcher has ended, where it used
+  to end it without a word (GW-I-606).
 
 - **Pictures reach a model on vLLM through Responses (LLM-C-003, LLM-U-052).** vLLM refused every request with a picture there
   ("Field required"), as the picture didn't say in what detail to read it. Now it says `auto`, which is the default anyway.
@@ -197,11 +198,15 @@ earlier runtimes go on working.
 
 ### Upgrade notes
 
-- **No database migration, and nothing new to set.** Gateway, web and runtime move together, by [Upgrading to a new
-  release](deploy/README.md#upgrading-to-a-new-release). The runtime protocol is now revision 18; earlier runtimes go on
-  working.
+- **No database migration, and nothing new to set.** Gateway, web, runtime, Workstation and Desktop move together, by
+  [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release). The runtime protocol is now revision 18;
+  earlier runtimes go on working.
 - **A task hears once its environment is this release's.** A sandbox that is running at the upgrade keeps its earlier
-  runtime until it ends, and the agent then can't hear in it. A new task hears at once.
+  runtime until it ends, and the agent then can't hear in it. The same holds for every task in an environment whose image
+  wasn't updated.
+- **A task that watches keeps its earlier environment until its watchers are stopped.** Until now eight hours were the
+  limit. To give such a task this release's environment, press **Stop watchers** and ask the agent to start them again
+  once its environment has ended.
 - **Going back to 18.6.0 needs no restore, but the switch "This model can hear" has to go first.** 18.6.0 doesn't know
   it and doesn't start while a model has it: its log says "a stored model route has an invalid record". With the
   gateway stopped, [one command](deploy/README.md#upgrading-to-a-new-release) takes it out of every model ("Without

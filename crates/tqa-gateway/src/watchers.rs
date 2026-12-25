@@ -398,6 +398,17 @@ pub(crate) async fn end_here(
     Ok(ended)
 }
 
+/// As [`watching`], on a connection or in a transaction of the caller's.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn runs(
+    store: impl sqlx::PgExecutor<'_>,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(!running(store, conversation).await?.is_empty())
+}
+
 /// Whether the task's sandbox runs a watcher. Such a sandbox keeps its slot (ADR-0042).
 ///
 /// # Errors
@@ -406,7 +417,7 @@ pub(crate) async fn watching(
     pool: &sqlx::PgPool,
     conversation: uuid::Uuid,
 ) -> Result<bool, GatewayError> {
-    Ok(!running(pool, conversation).await?.is_empty())
+    runs(pool, conversation).await
 }
 
 /// `GET /api/v1/conversations/{id}/watchers`: `200 {"watchers": [{id, command, started_at}]}`, the watchers running

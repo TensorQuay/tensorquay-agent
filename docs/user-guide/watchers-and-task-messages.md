@@ -1,5 +1,5 @@
 # Watchers and task messages: a task that waits, and tasks that talk
-<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422. -->
+<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422, GW-I-605, GW-I-606. -->
 From 18.5.
 
 A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
@@ -22,6 +22,9 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
   need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
   environment stops them, and an administrator can stop the sandbox.
+- While a watcher runs, its task also keeps its workspace. Another task on the same workspace waits until the watchers have
+  ended, so start such a task on a workspace of its own, or stop the watchers first. The same holds in a team: helpers that work on the
+  lead's own files wait while the lead watches. Helpers with their own copy don't.
 - When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
   after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
   The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop

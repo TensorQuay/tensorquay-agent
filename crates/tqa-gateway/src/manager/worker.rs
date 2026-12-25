@@ -297,7 +297,7 @@ impl SandboxManager {
             return Ok(false);
         };
         if ask.is_for(&handle.id) {
-            return self.retire_switched(id, slot, ask.reason).await;
+            return self.retire_switched(id, slot, &handle.id, ask.reason).await;
         }
         // It was for the one this sandbox replaced: an eviction it was may be another's now (GW-I-593).
         self.admission.release_eviction(id);
@@ -436,6 +436,7 @@ impl SandboxManager {
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
+        sandbox: &str,
         reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
         if self.gives_way_later(id, reason).await? {
@@ -469,7 +470,17 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        if let Err(error) = self.retire(id, slot, why).await {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
+        // again, as after any end that isn't its person's (GW-I-606).
+        let watched = if matches!(why, super::Teardown::HandOver | super::Teardown::Eviction) {
+            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
+                .await
+        } else {
+            None
+        };
+        let retired = self.retire(id, slot, why).await;
+        self.tell_watched(watched);
+        if let Err(error) = retired {
             // An evicted sandbox is idle, so its failed destroy is nobody's failure: retried in the background, and
             // released once found gone, instead of a second destroy on the spot and a slot left for a restart. Its
             // eviction is no longer the one in flight, so admission evicts another meanwhile (GW-I-310, a live check

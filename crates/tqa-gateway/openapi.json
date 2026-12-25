@@ -23576,7 +23576,8 @@
                   "conversation_id",
                   "title",
                   "running",
-                  "pinned"
+                  "pinned",
+                  "watching"
                 ],
                 "properties": {
                   "conversation_id": {
@@ -23597,6 +23598,10 @@
                   "pinned": {
                     "type": "boolean",
                     "description": "The holder's keep-alive pin (set by its owner): its environment is never retired for another task or for a delete."
+                  },
+                  "watching": {
+                    "type": "boolean",
+                    "description": "One of the holder's watchers runs: the workspace isn't handed over to another task until its watchers have ended."
                   }
                 }
               }
