@@ -38,6 +38,7 @@ fn gw_i_039_credentials_follow_each_declared_auth_scheme() -> Result<(), Box<dyn
         assert!(matches, "credential placement differed; values omitted");
         assert!(credential.is_sensitive());
         assert_eq!(request.headers()["x-extension"], "preserved");
+        assert_eq!(request.headers()["accept-encoding"], "identity");
         assert_eq!(request.url().path(), "/v1/chat/completions");
         assert_eq!(request.method(), reqwest::Method::POST);
         assert!(request.url().query().is_none());

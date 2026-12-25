@@ -6,7 +6,7 @@
 //! the task cancels it at once. Off with the file's
 //! `[tasks] auto_title = false`.
 use super::request::{self, Operation};
-use crate::{GatewayError, app::State};
+use crate::{GatewayError, answer_scrub::Credential, app::State};
 use secrecy::SecretString;
 use serde_json::Value;
 use std::{
@@ -434,7 +434,11 @@ async fn name(state: &State, id: &ConversationId) -> Result<(), GatewayError> {
         () = waiter => return Ok(()),
         answer = answer(&state.relay.client, idle, &route, secret.as_ref(), &mut asked) => answer?,
     };
-    let (answer, usage) = answer;
+    let (mut answer, usage) = answer;
+    let credential = Credential::of(secret.as_ref()).and_then(|credential| credential.within(true));
+    if let Some(credential) = credential {
+        answer.text = credential.text(&answer.text);
+    }
     record(state, conversation, &route.name, usage.as_ref()).await?;
     let Some(title) = usable(id, &route.name, &task.title, &answer) else {
         return Ok(());

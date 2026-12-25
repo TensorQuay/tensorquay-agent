@@ -221,6 +221,12 @@ pub enum GatewayError {
     /// The upstream model transport failed without exposing its URL or credentials.
     #[error("upstream model service is unavailable")]
     UpstreamUnavailable,
+    /// A model server compressed its answer unasked, on a route with a key: the answer can't be read, here or by the
+    /// runtime (which knows no compression either). Asking again brings the same.
+    #[error(
+        "the model server sent a compressed answer, which can't be read; have it answer without compression"
+    )]
+    UpstreamCompressed,
     /// A decision engine answered with something that isn't an answer, or refused the request the relay built (ADR-0013,
     /// the adapter amendment); the runtime records it as `invalid`.
     #[error("the decision engine's answer is not usable")]
@@ -424,6 +430,7 @@ impl GatewayError {
             Self::ChannelRate(_) => "channel_rate",
             Self::TaskMessageRate(_) => "task_messages_limit",
             Self::UpstreamUnavailable => "upstream_unavailable",
+            Self::UpstreamCompressed => "upstream_compressed",
             Self::UpstreamInvalid => "upstream_invalid",
             Self::EngineInvalid => "decision_engine_invalid",
             Self::FileChanged => "file_changed",
@@ -521,9 +528,10 @@ impl GatewayError {
             Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) | Self::TaskMessageRate(_) => {
                 StatusCode::TOO_MANY_REQUESTS
             }
-            Self::UpstreamUnavailable | Self::UpstreamInvalid | Self::EngineInvalid => {
-                StatusCode::BAD_GATEWAY
-            }
+            Self::UpstreamUnavailable
+            | Self::UpstreamCompressed
+            | Self::UpstreamInvalid
+            | Self::EngineInvalid => StatusCode::BAD_GATEWAY,
             Self::StoreUnavailable
             | Self::NewerDatabase { .. }
             | Self::EngineUnavailable
@@ -550,6 +558,7 @@ impl GatewayError {
                 ErrorCode::Busy
             }
             Self::UpstreamUnavailable
+            | Self::UpstreamCompressed
             | Self::UpstreamInvalid
             | Self::EngineInvalid
             | Self::EngineUnavailable

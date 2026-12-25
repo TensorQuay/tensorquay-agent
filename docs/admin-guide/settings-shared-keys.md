@@ -30,6 +30,9 @@ Each row has **Replace** and a … menu with **Reads**, **Who may use**, **Remin
   like a key itself (a key pasted into **Name**) is refused: "This looks like a key, not a name. Put the key under
   Value and give it a short name, such as openai." A key added earlier under such a name can still be replaced or
   deleted, but no route, connector or engine may use it.
+- **Use a key of at least 16 characters** where you choose it yourself, for your own model server for example. The
+  gateway takes a key out of every answer of the server it was sent to. A shorter one could be an ordinary word, such
+  as `lm-studio`: one of 8 to 15 characters is taken out of error messages only, and one below 8 not at all.
 - **Replace:** enter the **New value**, then **Replace key**. For a key from the configuration file, the page notes
   that your value stays until the file's value for it changes.
 - **Delete** (in the row's … menu): asks for confirmation (**Delete key**) and cannot be undone. A key that a route
