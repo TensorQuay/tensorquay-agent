@@ -460,8 +460,8 @@ async fn gw_i_555_a_message_in_flight_at_a_restart_reaches_the_replacement(
 }
 
 // TEST: GW-I-528
-/// Seven sandboxes past their lifetime at one start: the three idle ones go at once; the others, at work or with a
-/// running watcher, go oldest first, the next only when the one before has its replacement, and work on until then.
+/// Seven sandboxes past their lifetime at one start: the three idle ones go at once; those at work go oldest first, the
+/// next only when the one before has its replacement, and work on until then. The one whose watcher runs stays (GW-I-605).
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
@@ -481,7 +481,8 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                     command: "tail -f chat.log".into(),
                 };
                 runtime.send(&now_at(1, watching)?).await?;
-                f.until_sequence(&task.id, 1).await?;
+                runtime.send(&support::started(2, "woken")?).await?;
+                f.until_sequence(&task.id, 2).await?;
             } else if n > 2 {
                 runtime.send(&support::started(1, "long")?).await?;
                 f.until_sequence(&task.id, 1).await?;
@@ -503,7 +504,14 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                 "task {n}'s, at work"
             );
         }
-        // The one with a watcher waits for its turn and still takes a message.
+        // The one with a watcher stands in no line, though it is at work, and takes a message.
+        let done = |run: &str| -> Result<Event, tqa_types::InvalidId> {
+            Ok(Event::RunCompleted {
+                run_id: run.parse()?,
+            })
+        };
+        links[5].send(&now_at(3, done("woken")?)?).await?;
+        f.until_sequence(&tasks[5].id, 3).await?;
         post(f, &cookie, &tasks[5].id, "Still there?").await?;
         assert_eq!(
             support::runtime::expected_turn(&mut links[5])
@@ -511,12 +519,9 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
                 .as_deref(),
             Some("Still there?")
         );
-        links[5].send(&support::started(2, "short")?).await?;
-        let done = Event::RunCompleted {
-            run_id: "short".parse()?,
-        };
-        links[5].send(&now_at(3, done)?).await?;
-        f.until_sequence(&tasks[5].id, 3).await?;
+        links[5].send(&support::started(4, "short")?).await?;
+        links[5].send(&now_at(5, done("short")?)?).await?;
+        f.until_sequence(&tasks[5].id, 5).await?;
 
         // The oldest at work has the first turn, with its whole grace; nothing else goes until its replacement is up.
         f.clock.advance(GRACE);
@@ -535,16 +540,13 @@ async fn gw_i_528_sandboxes_at_work_past_their_lifetime_go_one_at_a_time(
         tokio::time::sleep(QUIET).await;
         assert_eq!(destroyed(f), 5, "the second turn isn't over");
         f.clock.advance(Duration::from_secs(1));
-        // The third has no run: it goes as soon as its turn comes, and its task is told about the watcher.
-        gone(f, 6, "once the second turn had lasted too long").await?;
-        assert_ne!(sandbox(f, &tasks[5].id).await?, before[5], "the third");
-        assert_eq!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
-        // The last turn begins now, or after the bound if the third's replacement is being started for that wake.
-        f.clock.advance(GRACE * 2);
+        // The last turn begins, with its own grace.
         tokio::time::sleep(QUIET).await;
+        assert_eq!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
         f.clock.advance(GRACE);
-        gone(f, 7, "after the last turn").await?;
+        gone(f, 6, "after the last turn").await?;
         assert_ne!(sandbox(f, &tasks[3].id).await?, before[3], "the youngest");
+        assert_eq!(sandbox(f, &tasks[5].id).await?, before[5], "a watcher's");
         Ok(())
     })
     .await

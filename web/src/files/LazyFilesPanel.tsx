@@ -34,7 +34,7 @@ export function LazyFilesPanel(props: ComponentProps<typeof Panel>) {
   return (
     <PanelBoundary
       // WEB-U-253: a panel that can't be shown keeps its frame, its name and its close.
-      fallback={(retry) => (
+      fallback={(retry, gone) => (
         <aside
           className="files-panel"
           id={FILES_PANEL_ID}
@@ -53,7 +53,7 @@ export function LazyFilesPanel(props: ComponentProps<typeof Panel>) {
             </Button>
           </div>
           <div className="files-body files-state">
-            <PanelFailure onRetry={retry} />
+            <PanelFailure onRetry={retry} gone={gone} />
           </div>
         </aside>
       )}

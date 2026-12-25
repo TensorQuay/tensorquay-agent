@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\" FROM workspaces w LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1) AND w.lease_conversation_id IS NOT NULL AND EXISTS(SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.lease_conversation_id)",
+  "query": "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\", s.sandbox_id FROM workspaces w JOIN sandbox_instances s ON s.conversation_id=w.lease_conversation_id LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -36,6 +36,17 @@
         "name": "pinned!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "sandbox_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sandbox_instances",
+            "name": "sandbox_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -47,8 +58,9 @@
       false,
       true,
       null,
-      null
+      null,
+      true
     ]
   },
-  "hash": "bc7bc1d2d1cbf67aed5bfa5915d91864d2b5605783aff5d2949cbef0fa8cb9a4"
+  "hash": "e5dfdab851ab1c42af2fcc7b7cb43f6ac2ceaf99379520d85322298a4f8318c4"
 }

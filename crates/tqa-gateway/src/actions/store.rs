@@ -47,6 +47,50 @@ pub(super) async fn dispatch_copying(
         .ok_or(GatewayError::Io)
 }
 
+/// Refuses a message to a task whose decision engine is gone or off, or whose model no task can start on.
+///
+/// # Errors
+/// `409 decision_engine_unavailable`, `409 model_settings_invalid`, storage failure.
+async fn brain_ready(
+    state: &State,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conversation: uuid::Uuid,
+) -> Result<(), GatewayError> {
+    // A profile's decision engine the install no longer has, or has disabled, is refused, never silently
+    // replaced by the model's own decisions (ADR-0013 point 6).
+    let engine = sqlx::query_scalar!(
+        "SELECT profile->>'decision_engine' FROM conversations WHERE id=$1",
+        conversation
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+    if let Some(name) = engine
+        && !state
+            .settings
+            .current()
+            .decision_engines
+            .iter()
+            .any(|stored| stored.name == name && stored.enabled)
+    {
+        return Err(GatewayError::Conflict("decision_engine_unavailable"));
+    }
+    // A model whose settings the runtime would refuse: said here, before a sandbox is made that could only end
+    // while it starts (GW-I-600).
+    if let Some(task) = sqlx::query!(
+        "SELECT owner_id,model_route FROM conversations WHERE id=$1 AND state='active'",
+        conversation
+    )
+    .fetch_optional(&mut **transaction)
+    .await?
+    {
+        crate::settings::route_reasons::task_can_start(
+            &state.settings.current().registry,
+            &task.model_route,
+        )?;
+    }
+    Ok(())
+}
+
 /// One pass of [`dispatch_copying`]: the files checked unless `checks` is off and the key has a record, then the
 /// transaction. `None` when the check was skipped for a record that the locked lookup no longer finds.
 async fn stored(
@@ -103,20 +147,12 @@ async fn stored(
             if workspace.size_bytes.and_then(|size| u64::try_from(size).ok()).is_some_and(|size| size > crate::workspaces::quota(&state.config, workspace.quota_bytes)) {
                 return Err(GatewayError::Conflict("workspace_quota"));
             }
-            // A profile's decision engine the install no longer has, or has disabled, is refused, never silently
-            // replaced by the model's own decisions (ADR-0013 point 6).
-            let engine = sqlx::query_scalar!("SELECT profile->>'decision_engine' FROM conversations WHERE id=$1", conversation)
-                .fetch_one(&mut *transaction).await?;
-            if let Some(name) = engine
-                && !state.settings.current().decision_engines.iter().any(|stored| stored.name == name && stored.enabled)
-            {
-                return Err(GatewayError::Conflict("decision_engine_unavailable"));
-            }
+            brain_ready(state, &mut transaction, conversation).await?;
         }
         // A new sandbox's slot comes with its admission and is held until its worker is scheduled (PERF-020).
         let (admission, _slot) = state.manager.admit(&mut transaction,conversation).await?;
         // `refuse`: a task that would wait for another task's running sandbox on its workspace is refused.
-        if let crate::manager::Admission::WaitingForWorkspace(block) = admission
+        if let crate::manager::Admission::WaitingForWorkspace(block) = &admission
             && !block.handoff
             && !action.always_wait
             && state.config.workspaces.busy_policy == crate::config::BusyPolicy::Refuse

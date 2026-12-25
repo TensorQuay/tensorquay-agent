@@ -104,13 +104,32 @@ describe("WEB-U-016 a model retry is part of its step, not a transcript notice",
     },
   );
 
+  // WEB-U-774 (found on 25 Dec 2026 on a real installation): after a picture the server refused, the finished step said
+  // that the model's reply couldn't be read.
+  it.each([
+    ["protocol", /the model server had an error, retried once$/],
+    ["malformed", /the model's reply couldn't be read, retried once$/],
+  ])("the finished step tells %s for what it was", (reason, words) => {
+    show([
+      ...start,
+      retry(4, reason),
+      frame(5, { type: "text.delta", text: "Done." }),
+      frame(6, { type: "run.completed", run_id: runId }),
+    ]);
+    expect(
+      screen.getByRole("button", { name: /Worked for/ }),
+    ).toHaveTextContent(words);
+  });
+
   it.each([
     ["http 503", "The model server answered with an error"],
     ["rate_limited", "The model server asked to slow down"],
     ["unavailable", "The model server was unavailable"],
     ["timeout", "The model took too long to answer"],
     ["stream_cut", "The model's answer was cut off"],
-    ["protocol", "The model's reply couldn't be read"],
+    // The server refused the request inside its answer (CORE-U-102); an answer that can't be read is `malformed`.
+    ["protocol", "The model server answered with an error"],
+    ["malformed", "The model's reply couldn't be read"],
     ["tool_args_invalid", "The model's reply couldn't be read"],
     ["io", "The model server couldn't be reached"],
     // CORE-U-065: the server hid a tool call; the step asks again with the tools declared.

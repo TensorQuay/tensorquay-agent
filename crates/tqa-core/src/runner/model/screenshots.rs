@@ -10,6 +10,7 @@ use serde_json::Value;
 use tqa_llm::{CompletionRequest, ContentPart, Role};
 use tqa_types::{IMAGE_TOKENS, ImageMediaType, ToolCallId};
 
+use super::held_media::Carried;
 use crate::SENT_SCREENSHOTS;
 use crate::runner::session::{Execution, Stop};
 
@@ -24,11 +25,14 @@ impl Execution<'_> {
     /// The request as it is sent: the turn's attached images first, then the run's latest screenshots in the room the
     /// text and those images leave. With it, the image tokens it carries, the screenshots' included: they're images in
     /// the request like any other, so the route's density reads them out of the prompt too (CORE-U-084).
+    /// Last, which files it carries.
     pub(super) async fn with_images(
         &self,
         built: super::request::Built,
-    ) -> Result<(CompletionRequest, u64), Stop> {
+    ) -> Result<(CompletionRequest, u64, Carried), Stop> {
         let (needed, capacity) = (built.needed, built.capacity);
+        let current = built.current.clone();
+        let at = current.as_ref().map(|(index, _)| *index);
         let (request, attached) = self.attach_images(built).await?;
         let (request, screenshots) = self
             .attach_screenshots(request, needed.saturating_add(attached), capacity)
@@ -47,12 +51,14 @@ impl Execution<'_> {
             .saturating_add(screenshots)
             .saturating_add(pictures);
         let (request, pages) = self.attach_pdf_pages(request, used, capacity).await?;
+        // Last the sounds, attached or read, in the room left (CORE-U-101).
+        let used = used.saturating_add(pages);
+        let (request, sounds) = self.attach_sounds(request, current, used, capacity).await?;
+        let carried = self.carried(&request, at);
         Ok((
             request,
-            attached
-                .saturating_add(screenshots)
-                .saturating_add(pictures)
-                .saturating_add(pages),
+            used.saturating_sub(needed).saturating_add(sounds),
+            carried,
         ))
     }
 

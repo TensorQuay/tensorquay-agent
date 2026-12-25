@@ -35,6 +35,9 @@ A link works once and for a limited time; if it says it can't be used, ask for a
 afterwards your account page (Settings › Account) says that your password was changed with a reset link, who made it
 and when, until you choose **Dismiss**.
 
+You are the administrator, and there is no other one to ask? One command on the computer the agent is installed on makes
+the link: [Get back in as the administrator](../admin-guide/settings-people.md#get-back-in-as-the-administrator).
+
 To change your password while you know it, open Settings › Account and go to **Password**: enter your current password
 and the new one twice, then choose **Change password**. The page says "Your password was changed. You’re signed out
 everywhere else." You stay signed in where you are; every other browser and device where you were signed in has to

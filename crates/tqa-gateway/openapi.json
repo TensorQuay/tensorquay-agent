@@ -2148,7 +2148,7 @@
             }
           },
           "409": {
-            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still forking or failed), workspace_quota (the workspace is over its quota), or workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), or decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled)",
+            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still forking or failed), workspace_quota (the workspace is over its quota), or workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled), or model_settings_invalid (no task can start on the conversation's model until its settings are changed; details names the model and its setting, as model.setting)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21876,9 +21876,10 @@
                 "enum": [
                   "unreachable",
                   "disk_full",
-                  "newer_database"
+                  "newer_database",
+                  "slow"
                 ],
-                "description": "Present on 503 `store_unavailable`: what kind of trouble it is, so a page that can't reach the database can say why, with no sign-in. `unreachable`: no connection to the database could be made or kept. `disk_full`: the database said in the last ten minutes that its disk is full. `newer_database`: a newer release has opened the database. Never the database's own text."
+                "description": "Present on 503 `store_unavailable`: what kind of trouble it is, so a page that can't reach the database can say why, with no sign-in. `unreachable`: no connection to the database could be made or kept. `disk_full`: the database said in the last ten minutes that its disk is full. `newer_database`: a newer release has opened the database. `slow`: the database runs, and ended a statement in the last ten seconds because it took or waited too long. Never the database's own text."
               },
               "supported": {
                 "type": "array",
@@ -21941,6 +21942,7 @@
                             "schema_keywords_invalid",
                             "instructions_role_invalid",
                             "first_response_invalid",
+                            "hearing_unsupported",
                             "fallback_invalid",
                             "route_invalid",
                             "display_name_invalid",
@@ -22783,6 +22785,10 @@
           "vision": {
             "type": "boolean"
           },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears a sound file; absent when it doesn't."
+          },
           "native_tools": {
             "type": "boolean",
             "description": "Whether the route takes structured tool calls; without them the runtime uses its text fallback."
@@ -23570,7 +23576,8 @@
                   "conversation_id",
                   "title",
                   "running",
-                  "pinned"
+                  "pinned",
+                  "watching"
                 ],
                 "properties": {
                   "conversation_id": {
@@ -23591,6 +23598,10 @@
                   "pinned": {
                     "type": "boolean",
                     "description": "The holder's keep-alive pin (set by its owner): its environment is never retired for another task or for a delete."
+                  },
+                  "watching": {
+                    "type": "boolean",
+                    "description": "One of the holder's watchers runs: the workspace isn't handed over to another task until its watchers have ended."
                   }
                 }
               }
@@ -24371,11 +24382,15 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Idle: the window's end from the last activity; kept on: the lifetime's end; else null. About, by one worker pass."
+            "description": "Idle: the window's end from the last activity; kept on: the lifetime's end; else, and while a watcher runs, null. About, by one worker pass."
           },
           "kept_on": {
             "type": "boolean",
             "description": "Pinned, or keeping a desktop sign-in; stoppable, with a warning."
+          },
+          "watching": {
+            "type": "boolean",
+            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable, and its watchers end with it."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"
@@ -24430,6 +24445,7 @@
           "last_activity_at",
           "stops_at",
           "kept_on",
+          "watching",
           "size",
           "usage",
           "can_stop",
@@ -25538,6 +25554,10 @@
             ],
             "description": "Where the merged instructions go; absent is the protocol's default. Chat: system (default) or developer. Responses: top_level (the instructions field, default) or developer. Messages: top_level only."
           },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears: a sound file attached to a message or read by the agent goes to it as sound. Off when absent. Refused on anthropic_messages, which has no sound."
+          },
           "first_response_secs": {
             "type": "integer",
             "minimum": 5,
@@ -25830,6 +25850,10 @@
               "top_level"
             ],
             "description": "Where the merged instructions go; absent is the protocol's default. Chat: system (default) or developer. Responses: top_level (the instructions field, default) or developer. Messages: top_level only."
+          },
+          "hearing": {
+            "type": "boolean",
+            "description": "Whether the model hears: a sound file attached to a message or read by the agent goes to it as sound. Off when absent. Refused on anthropic_messages, which has no sound."
           },
           "first_response_secs": {
             "type": "integer",
@@ -26570,6 +26594,24 @@
             ],
             "description": "Whether a strict tool's string argument keeps its line breaks; not_run on a route that sends no strict tool. Absent from probes stored before this check."
           },
+          "pictures": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run"
+            ],
+            "description": "Whether the model named the two colours of a small picture the check sent. Absent on a route without vision, and from probes stored before this check."
+          },
+          "sound": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run"
+            ],
+            "description": "Whether the model counted the beeps of a short sound the check sent. Absent on a route without hearing, and from probes stored before this check."
+          },
           "usage": {
             "type": "object",
             "additionalProperties": false,
@@ -26659,7 +26701,9 @@
                       "upstream_error",
                       "usage_refused",
                       "context_too_small",
-                      "endpoint_missing"
+                      "endpoint_missing",
+                      "pictures_not_seen",
+                      "sound_not_heard"
                     ]
                   },
                   "status": {

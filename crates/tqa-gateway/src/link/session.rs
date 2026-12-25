@@ -134,7 +134,7 @@ pub(super) async fn encode(
         .map(|engine| decision_engine(&settings.decision_engines, &engine))
         .transpose()?;
     let level = record.reasoning_level.as_deref();
-    let (route, fallback_routes) = snapshots_at(state, &settings.registry, &name, level)?;
+    let (route, fallback_routes) = snapshots_at(state, &settings.registry, &name, level, revision)?;
     let last_stored_seq = state.events.watermark(conversation).await?;
     // A workspace created from git is cloned by the runtime into the empty workspace.
     let workspace = crate::io::bounded(
@@ -212,7 +212,8 @@ fn decision_engine(
 }
 
 /// The route's admin-declared fallbacks (074), in order, each as the runtime sees any route: its relay path and
-/// the same request limit. The registry has already refused unknown names, cycles and more than three.
+/// the same request limit. The registry has already refused unknown names, cycles and more than three. One whose settings
+/// the runtime would refuse is left out, said in the log: it must not stop a task whose own model works (GW-I-601).
 ///
 /// # Errors
 /// Fails when a fallback is no longer registered or uses an unsupported protocol.
@@ -225,12 +226,23 @@ pub(crate) fn fallback_snapshots(
     route
         .fallbacks
         .iter()
+        .filter(|fallback| {
+            let broken = registry
+                .get(fallback)
+                .and_then(|route| task_rules(route).err());
+            if let Some(error) = &broken {
+                tracing::warn!(route = %name, %fallback, field = %error.path, rule = %error.detail,
+                    "a task runs without this fallback model until its settings are changed");
+            }
+            broken.is_none()
+        })
         .map(|fallback| route_snapshot(state, registry, fallback))
         .collect()
 }
 
 /// The task's route and its fallbacks as the runtime sees them, each with the task's reasoning level in place of its
-/// default where it allows that level (ADR-0047).
+/// default where it allows that level (ADR-0047). `revision` is the runtime's: one below 18 can't read `hearing`, so it
+/// isn't told, and its model hears nothing until its environment is built again.
 ///
 /// # Errors
 /// As [`route_snapshot`] and [`fallback_snapshots`].
@@ -239,13 +251,21 @@ pub(crate) fn snapshots_at(
     registry: &tqa_llm::Registry,
     name: &str,
     level: Option<&str>,
+    revision: u16,
 ) -> Result<(RouteSnapshot, Vec<RouteSnapshot>), GatewayError> {
-    let route = with_level(route_snapshot(state, registry, name)?, level);
+    let as_read = |route| for_revision(with_level(route, level), revision);
+    let route = as_read(route_snapshot(state, registry, name)?);
     let fallbacks = fallback_snapshots(state, registry, name)?
         .into_iter()
-        .map(|fallback| with_level(fallback, level))
+        .map(as_read)
         .collect();
     Ok((route, fallbacks))
+}
+
+/// The snapshot without what a runtime announcing `revision` would refuse as unknown.
+pub(crate) fn for_revision(mut route: RouteSnapshot, revision: u16) -> RouteSnapshot {
+    route.hearing &= revision >= tqa_types::HEARING_REVISION;
+    route
 }
 
 /// The snapshot with `level` as its reasoning default when the route allows it (ADR-0047); a level it doesn't allow,
@@ -270,16 +290,37 @@ pub(crate) fn route_snapshot(
     name: &str,
 ) -> Result<RouteSnapshot, GatewayError> {
     let route = registry.get(name).ok_or(GatewayError::StoreUnavailable)?;
-    let mut relay = state.config.public_origin.clone();
-    relay
-        .path_segments_mut()
-        .map_err(|()| GatewayError::StoreUnavailable)?
-        .clear()
-        .extend(["relay", "r", &route.name]);
     // The relay refuses a larger body; the runtime keeps its requests (images included) within it (071).
     let max_request_bytes = u32::try_from(state.config.relay.body_bytes)
         .map_err(|_| GatewayError::Configuration("relay body limit exceeds the protocol range"))?;
-    snapshot(route, relay.path().to_owned(), max_request_bytes)
+    let snapshot = snapshot(route, max_request_bytes)?;
+    snapshot.validate().map_err(|error| {
+        tracing::error!(route = %route.name, field = %error.path, rule = %error.detail,
+            "this model's settings are refused by a task's runtime; no task can start on it");
+        GatewayError::Configuration("invalid runtime route snapshot")
+    })?;
+    Ok(snapshot)
+}
+
+/// What a task's start asks of `route`, asked before one starts: at Save, by Check route, and when the stored routes are
+/// read (GW-I-599). It is the runtime's own check of the snapshot it would be sent, so the two can't differ.
+///
+/// # Errors
+/// The runtime's rule the route breaks, with its field. A protocol no runtime speaks is the registry's to refuse.
+pub(crate) fn task_rules(route: &tqa_llm::Route) -> Result<(), tqa_types::FrameError> {
+    snapshot(route, tqa_types::DEFAULT_MAX_REQUEST_BYTES)
+        .map_or(Ok(()), |snapshot| snapshot.validate())
+}
+
+/// The relay's path for a route, its name as one segment.
+fn relay_path(name: &str) -> Result<String, GatewayError> {
+    let mut relay = url::Url::parse("http://gateway/").map_err(|_| GatewayError::Io)?;
+    relay
+        .path_segments_mut()
+        .map_err(|()| GatewayError::Io)?
+        .clear()
+        .extend(["relay", "r", name]);
+    Ok(relay.path().to_owned())
 }
 
 /// The route's first-response bound in whole seconds: its setting, else 300 for a local route and 60 otherwise.
@@ -292,11 +333,8 @@ pub(crate) fn first_response_secs(route: &tqa_llm::Route) -> u32 {
     .unwrap_or(u32::MAX)
 }
 
-fn snapshot(
-    route: &tqa_llm::Route,
-    relay_path: String,
-    max_request_bytes: u32,
-) -> Result<RouteSnapshot, GatewayError> {
+/// The runtime's view of `route`, not yet checked by the runtime's rules.
+fn snapshot(route: &tqa_llm::Route, max_request_bytes: u32) -> Result<RouteSnapshot, GatewayError> {
     let protocol = match route.protocol {
         tqa_llm::Protocol::OpenAiChat => WireProtocol::OpenAiChat,
         tqa_llm::Protocol::OpenAiResponses => WireProtocol::OpenAiResponses,
@@ -307,11 +345,11 @@ fn snapshot(
             ));
         }
     };
-    let snapshot = RouteSnapshot {
+    Ok(RouteSnapshot {
         name: route.name.clone(),
         protocol,
         model: route.model.clone(),
-        relay_path,
+        relay_path: relay_path(&route.name)?,
         context_window: route.limits.context_window,
         max_output: route.limits.max_output,
         native_tools: route.native_tools,
@@ -329,11 +367,8 @@ fn snapshot(
         first_response_secs: Some(first_response_secs(route)),
         // The administrator's route setting arrives with the gateway's half of ADR-0039; off until then.
         pixel_grounding: false,
-    };
-    snapshot
-        .validate()
-        .map_err(|_| GatewayError::Configuration("invalid runtime route snapshot"))?;
-    Ok(snapshot)
+        hearing: route.hearing,
+    })
 }
 
 /// The keys of a run in progress, newly minted for the runtime registering now, which gives them to the run when it

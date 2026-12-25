@@ -49,6 +49,31 @@ describe("WEB-U-039 route form text", () => {
     );
   });
 
+  // WEB-U-758: a model whose levels named one twice was saved, and then no task on it could start.
+  it("WEB-U-758 saves a level that was typed twice only once, in the order typed", () => {
+    const allowed = (typed: string) =>
+      fromDraft({ ...toDraft("qwen", full), reasoningAllowed: typed }).fields
+        .reasoning?.allowed;
+    expect(allowed("low, high, max, max")).toEqual(["low", "high", "max"]);
+    expect(allowed("max,low , max,, low")).toEqual(["max", "low"]);
+    // A model stored so already is tidied by the next save.
+    const stored: RouteFields = {
+      ...full,
+      reasoning: {
+        field: "reasoning_effort",
+        allowed: ["high", "max", "max"],
+        default: "max",
+      },
+    };
+    expect(fromDraft(toDraft("qwen", stored))).toEqual({
+      fields: {
+        ...stored,
+        reasoning: { ...stored.reasoning, allowed: ["high", "max"] },
+      },
+      problems: {},
+    });
+  });
+
   it("names each problem at its field and keeps the rest", () => {
     const draft = {
       ...toDraft("qwen", full),

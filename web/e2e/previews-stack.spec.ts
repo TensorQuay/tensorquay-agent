@@ -157,11 +157,38 @@ test("WEB-E2E-032 the agent's page, PDFs and spreadsheets in the Files panel", a
     "3 decisions",
   );
   await expect(notes.getByText(sandboxed, { exact: true })).toBeVisible();
+  // Past any report: a refused site's comes at once, an empty page's 2 s after its load.
+  await page.waitForTimeout(3_000);
   await expect(notes.getByText(/^Previews run offline/)).toHaveCount(0);
   await expect(notes.getByText(/^Blocked by the network setting/)).toHaveCount(
     0,
   );
   await capture(page, "previews-self-contained");
+
+  await step("a page whose script only holds addresses names none of them");
+  const holds = await open(panel, "holds.html");
+  await expect(holds.frameLocator("iframe").locator("#held")).toHaveText(
+    "Holds 2 addresses",
+  );
+  await page.waitForTimeout(3_000);
+  await expect(holds.getByText(/^Blocked by the network setting/)).toHaveCount(
+    0,
+  );
+
+  await step("a site asked for only later is named then, and nothing moves");
+  const later = await open(panel, "later.html");
+  const asked = later.frameLocator("iframe").locator("#asked");
+  await expect(asked).toHaveText("Not yet");
+  await expect(later.getByText(/^Blocked by the network setting/)).toHaveCount(
+    0,
+  );
+  const place = await later.locator("iframe").boundingBox();
+  await expect(asked).toHaveText("Asked", { timeout: 10_000 });
+  await expect(
+    later.getByText(blocked("late.example.org"), { exact: true }),
+  ).toBeVisible();
+  expect((await later.locator("iframe").boundingBox())?.y).toBe(place?.y);
+  await capture(page, "previews-asked-later");
 
   await step("opened on its own, the page is still sandboxed");
   const direct = await context.newPage();

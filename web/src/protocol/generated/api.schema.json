@@ -23,7 +23,8 @@
               "enum": [
                 "unreachable",
                 "disk_full",
-                "newer_database"
+                "newer_database",
+                "slow"
               ]
             },
             "supported": {
@@ -617,6 +618,9 @@
           "minimum": 1
         },
         "vision": {
+          "type": "boolean"
+        },
+        "hearing": {
           "type": "boolean"
         },
         "native_tools": {
@@ -1244,7 +1248,8 @@
                 "conversation_id",
                 "title",
                 "running",
-                "pinned"
+                "pinned",
+                "watching"
               ],
               "properties": {
                 "conversation_id": {
@@ -1261,6 +1266,9 @@
                   "type": "boolean"
                 },
                 "pinned": {
+                  "type": "boolean"
+                },
+                "watching": {
                   "type": "boolean"
                 }
               }

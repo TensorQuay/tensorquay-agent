@@ -22,6 +22,14 @@ with `OLLAMA_HOST=0.0.0.0:11434` so that it listens there (by default it listens
 reaches) ([Install](../../deploy/README.md#1-choose-the-settings),
 [Models](../admin-guide/settings-models.md#models)).
 
+**Can people on other computers use it?** Yes, once a web server with HTTPS stands in front of it: a new installation
+answers on its own computer only, and each browser must trust that web server's certificate
+([HTTPS for people's browsers](../admin-guide/README.md#https-for-peoples-browsers)).
+
+**I'm the administrator and forgot my password.** On the computer it is installed on, in the release's checkout,
+`deploy/install.sh --reset-password <your email>` prints a link to choose a new one
+([Reset a password](../admin-guide/settings-people.md#reset-a-password)).
+
 **How do I upgrade?** Read the release's notes first, then follow
 [Upgrading to a new release](../../deploy/README.md#upgrading-to-a-new-release); the administrator's guide lists what
 each upgrade needs ([Upgrading](../admin-guide/README.md#upgrading)).

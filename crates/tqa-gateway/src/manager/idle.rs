@@ -24,6 +24,16 @@ pub(super) enum Lifetime {
     RetireBusy,
 }
 
+/// A running sandbox without a link, by the manager clock.
+#[derive(Clone, Copy)]
+struct Unlinked {
+    since: std::time::Duration,
+    /// When a pass last found it so.
+    last: std::time::Duration,
+    /// When a pass last asked whether work waits.
+    asked: Option<std::time::Duration>,
+}
+
 pub(super) struct Idle {
     pub sequence: Seq,
     pub action: Option<time::OffsetDateTime>,
@@ -39,8 +49,10 @@ pub(super) struct Idle {
     pub losses: super::losses::Losses,
     /// When a pass first saw the sandbox run without an address on its network, until one sees it back.
     off_network: Option<std::time::Duration>,
+    /// How long the passes have found the running sandbox without a link.
+    unlinked: Option<Unlinked>,
     /// The sandbox's watchers that started and haven't ended (ADR-0042), each with its start's place in the journal:
-    /// while one runs, the sandbox isn't idle.
+    /// while one runs, the sandbox isn't idle and isn't past its lifetime (GW-I-605).
     watching: std::collections::BTreeMap<String, Seq>,
     /// Whether a person holds the sandbox's screen (Take over): while they do, the sandbox isn't idle.
     held: bool,
@@ -52,6 +64,8 @@ pub(super) struct Idle {
     instance: Option<time::OffsetDateTime>,
     /// Where the sandbox's own watchers begin in the journal (`watchers_after`): one up to here was an earlier one's.
     after: Seq,
+    /// The journal's end when the age of a sandbox found running was read: that age counts a watcher's end up to here.
+    aged_at: Seq,
     clock: std::sync::Arc<dyn super::IdleClock>,
 }
 
@@ -67,12 +81,14 @@ impl Idle {
             cap: None,
             losses: super::losses::Losses::default(),
             off_network: None,
+            unlinked: None,
             watching: std::collections::BTreeMap::new(),
             held: false,
             renewed: None,
             renewal_owed: false,
             instance: None,
             after: Seq::ZERO,
+            aged_at: Seq::ZERO,
             clock,
         }
     }
@@ -89,6 +105,40 @@ impl Idle {
     /// The sandbox has its address (again).
     pub fn on_network(&mut self) {
         self.off_network = None;
+    }
+
+    /// The running sandbox has no link now. Whether this pass asks if work waits for it: once passes at most `every` apart
+    /// have found it so for `wait`, and no person holds the screen; the first such pass does, then one in `every`.
+    pub fn asks_if_work_waits(
+        &mut self,
+        wait: std::time::Duration,
+        every: std::time::Duration,
+        held: bool,
+    ) -> bool {
+        let now = self.now();
+        let (since, mut asked) = match self.unlinked {
+            Some(Unlinked { since, last, asked }) if now.saturating_sub(last) <= every => {
+                (since, asked)
+            }
+            _ => (now, None),
+        };
+        let asks = !held
+            && now.saturating_sub(since) >= wait
+            && asked.is_none_or(|asked| now.saturating_sub(asked) >= every);
+        if asks {
+            asked = Some(now);
+        }
+        self.unlinked = Some(Unlinked {
+            since,
+            last: now,
+            asked,
+        });
+        asks
+    }
+
+    /// The sandbox's runtime is linked.
+    pub fn linked(&mut self) {
+        self.unlinked = None;
     }
 
     /// The manager clock's current reading.
@@ -139,6 +189,9 @@ impl Idle {
             }
             Event::WatcherEnded { watcher, .. } if self.watching.remove(watcher).is_some() => {
                 self.since = self.clock.now();
+                if self.watching.is_empty() && *seq > self.aged_at {
+                    self.lifetime_from_now();
+                }
             }
             _ => {}
         }
@@ -192,17 +245,33 @@ impl Idle {
         self.watching.retain(|_, started| *started > after);
     }
 
+    /// The last watcher ended: the lifetime, which nothing counted while one ran, counts from here. Else a sandbox that
+    /// had watched for days would be cut as its run stops a watcher to start another.
+    fn lifetime_from_now(&mut self) {
+        self.started = self.clock.now();
+        self.before = std::time::Duration::ZERO;
+    }
+
     /// The sandbox was replaced (a lost instance recreated): its lifetime starts again.
     pub fn started_now(&mut self) {
         self.started = self.clock.now();
+        // The lost one's link says nothing about the new one's.
+        self.linked();
         self.before = std::time::Duration::ZERO;
         self.cap = None;
         self.watching.clear();
     }
 
-    /// The sandbox was found running at the gateway's start, `age` old. One past its lifetime reaches it now: a busy one
-    /// gets the whole grace, and it takes no new work from this worker's first pass on.
-    pub fn adopted(&mut self, age: std::time::Duration, lifetime: std::time::Duration) {
+    /// The sandbox was found running at the gateway's start, `age` old when the journal ended at `aged_at`: since its start
+    /// or its last watcher's end. One past its lifetime reaches it now: a busy one gets the whole grace, and it takes no
+    /// new work from this worker's first pass on.
+    pub fn adopted(
+        &mut self,
+        age: std::time::Duration,
+        lifetime: std::time::Duration,
+        aged_at: Seq,
+    ) {
+        self.aged_at = aged_at;
         self.started = self.clock.now();
         self.before = age.min(lifetime);
         self.cap = Some(lifetime);
@@ -214,18 +283,20 @@ impl Idle {
             .saturating_add(self.clock.now().saturating_sub(self.started))
     }
 
-    /// Whether the last lifetime check found the sandbox past its cap (it then takes no new work).
+    /// Whether the last lifetime check found the sandbox past its cap (it then takes no new work); never while one of its
+    /// watchers runs, whose wakes go to it.
     pub fn past_lifetime(&self) -> bool {
-        self.cap.is_some_and(|cap| self.age() >= cap)
+        self.watching.is_empty() && self.cap.is_some_and(|cap| self.age() >= cap)
     }
 
     /// Where the sandbox stands against its max lifetime (ARCHITECTURE §4.4, reaper rule 1), measured from its start.
     /// An idle sandbox is retired; a busy one gets [`LIFETIME_GRACE`] to finish and is then retired while busy, its run
     /// resuming from the journal in a new sandbox. While a person holds the screen it is within: only they end a Take
-    /// over, and the next check after their hand-back retires it as before (GW-I-498).
+    /// over, and the next check after their hand-back retires it as before (GW-I-498). So it is while one of its watchers
+    /// runs, which only a person, its agent or an administrator ends (ADR-0042, amended 25 Dec 2026).
     pub fn lifetime(&mut self, lifetime: std::time::Duration) -> Lifetime {
         self.cap = Some(lifetime);
-        if self.held {
+        if self.held || !self.watching.is_empty() {
             return Lifetime::Within;
         }
         let age = self.age();

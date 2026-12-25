@@ -1,9 +1,236 @@
 # Changelog
 
-Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol
-([DEV-PLAN §7](docs/DEV-PLAN.md)).
+Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
+unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
+
+## 18.6.1 (26 December 2026)
+
+A fix release with one new ability: a model that hears listens to your voice messages itself, and Check route proves
+that a model sees and hears. A watcher runs until it is stopped. A damaged picture or sound no longer ends a task. A task
+whose sandbox lost its network answers again by itself, Stop works also when the connection to the sandbox had just
+ended, and a message never waits hours for a sandbox that can't be reached. After a restart or an upgrade of the server,
+open pages come back by themselves or offer their reload. No database migration. The runtime protocol is revision 18 (17
+in 18.6.0), and earlier runtimes go on working.
+
+### Added
+
+- **A model that hears gets your voice files (PROTO-U-054, LLM-C-033, CORE-U-101, TOOL-U-174, GW-I-603, GW-U-314,
+  RT-I-104, WEB-U-768, WEB-U-770 to WEB-U-772, WEB-E2E-252).** Attach a voice message or another sound file, or let the
+  agent read one from its workspace, and a model that hears listens to it itself: WAV, MP3, M4A and OGG, as messaging
+  apps save voice messages, up to 20 minutes and 10 MiB each. A recording whose file doesn't say how long it is goes to
+  the model's server, which then decides. No transcription service is involved, and the sound goes only to the task's
+  own model. An administrator switches on "This model can hear" in Settings > Models and then runs Check route. On a
+  server that speaks Chat Completions, WAV and MP3 are taken; for another format the agent is told to convert the file
+  first. A model that can't hear says so and what you can do, where the agent used to see only "binary file". The page
+  says it too, before you send the message. Opened in Files, a sound file says that it is one and to download it. An
+  environment built before this version hears nothing until it is updated.
+
+- **Check route now proves that a model sees and hears (GW-U-314, WEB-U-769).** Some servers accept pictures or sound and
+  leave them out without a word. For a model that is set to see, the check now sends a small picture and asks for its
+  colours; for one that is set to hear, a few beeps to count. Only a right answer passes. A model whose check fails for
+  its pictures still works for tasks in text.
+
+### Changed
+
+- **The guide says how the only administrator gets back in.** [Settings: people](docs/admin-guide/settings-people.md#get-back-in-as-the-administrator)
+  has a section of its own now: check the address, list the administrators' addresses, make the link, step by step.
+
+### Fixed
+
+- **On a phone, a conversation no longer slides sideways (WEB-E2E-269).** A long file name in the line under an answer
+  ("Created …"), or a long address or name in a notice or above a message, stood out of its line and made the whole
+  conversation wider than the screen. A finger could then push every line aside, and it stayed there. These lines now
+  break where the screen ends, and the conversation moves only up and down. Wide code and tables still scroll in their
+  own box.
+
+- **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood
+  still after eight hours at the latest: the longest life of an environment ended its sandbox, and whatever the watcher
+  held only in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its
+  watchers runs, also after a restart of the server. **Stop watchers**, the agent and an administrator end it, as
+  before. After a crash or a restart of the computer the agent is woken to start it again. A watching task keeps its
+  place among the tasks running at once, and its workspace: another task on the same workspace waits until the watcher
+  has ended, where it used to end it without a word (GW-I-606). The waiting task says which of your tasks watches, or
+  that another person's does (WEB-U-776). No page names an hour any more at which a watching task ends (WEB-U-775):
+  **Settings > Sandboxes** says "Runs while it watches"; point at these words, tap them or reach them with the Tab key,
+  and they say the whole sentence (WEB-U-777). **Settings > Limits** says "Not while watching" at **Longest environment
+  life**, and the whole rule stands in that limit's **Edit** window.
+
+- **Pictures reach a model on vLLM through Responses (LLM-C-003, LLM-U-052).** vLLM refused every request with a picture there
+  ("Field required"), as the picture didn't say in what detail to read it. Now it says `auto`, which is the default anyway.
+  Chat and Messages on the same server were not affected.
+
+- **A damaged picture no longer ends a task (CORE-U-102).** Some model servers answer with an error to a picture they can't
+  decode. Such a picture went out again with every later message, so the task answered nothing any more. Now the request
+  is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
+  The same holds for sound files.
+
+- **A model server's reason for a refusal reaches you from more servers (LLM-U-061, WEB-U-773).** Some servers send the
+  reason in another place of their streamed answer. The page then said only "Code: protocol". Now it shows the server's
+  own words, for example that a picture couldn't be read.
+
+- **A step that was asked again says the right reason (WEB-U-774).** After the model's server had refused a request, for
+  example over a damaged picture, the step said that the model's reply couldn't be read. Now it says that the model server
+  had an error. A reply that really can't be read says so, where it said only that a request failed.
+
+- **The agent knows when a program was ended for memory (TOOL-U-175).** In a Docker environment with little memory, the
+  system can end a program that uses too much of it, or that writes a very large file quickly. The agent read only
+  "Killed" and had to guess. Now the command's result says that the environment ran out of its memory, how much it has, and
+  what helps: such a file in smaller parts, or more memory in Settings > Environments. MicroVMs don't report it yet.
+
+- **Going back to this version from a later one no longer stops the server (GW-I-604).** A model stored by a later version
+  can have a setting this one doesn't know. The server then didn't start. Now it uses the model without that setting, and
+  its log names the model and the setting. This helps from this version on: going back to 18.6.0 or older still needs the
+  step in the upgrade notes.
+
+- **An older picture is no longer mixed up with the latest one (CORE-U-103).** Some model servers give the tool calls of every step
+  the same identifier. When the agent had read several pictures or PDFs there, an older result could show the file it had
+  read last. Now each result keeps its own.
+
+- **A model whose allowed reasoning levels name one twice works (GW-I-599, GW-U-312, WEB-U-758).** Such a model could be
+  saved, and its check passed, but every task on it ended before its first message, with "runtime exited before
+  registration: code 2". Now a level named twice counts once. A model saved like that before works after the upgrade
+  without being saved again. Save and Check route now also refuse what no task could start on: more than 16 levels, a
+  level longer than 64 bytes, and a model name longer than 256 bytes.
+
+- **A model that no task can start with says so (GW-I-600 to GW-I-602, WEB-U-759, WEB-E2E-248).** If a model's settings can't
+  work, the message you send isn't lost in a sandbox that ends: it is refused at once, and the page says that this
+  model's settings aren't valid. You can choose another model or ask an administrator. An administrator reads which
+  setting to check, with a link to the model. If only a fallback model is wrong, the task runs without it, and the
+  server's log names it. When an agent stops while starting for another reason, the page no longer says to rebuild the
+  environment, but to look for the reason in the server's log.
+
+- **On a slow connection, a Desktop task shows the agent's answer at once (WEB-U-754, WEB-E2E-247).** Until the words for the
+  desktop's own steps had loaded, the page left out the answer with them, and showed only when it was given. Now the
+  answer and all other steps are there from the start, and each desktop step gets its words when they come.
+
+- **A task whose sandbox lost its network for a while answers again by itself (RT-I-095 to RT-I-097, GW-I-576).** After a cut
+  of about a minute or more, on Docker and in microVMs, an idle task's sandbox didn't notice that its connection had ended.
+  A message you sent then had no answer until the server was restarted. Now the sandbox asks after a minute of silence
+  whether the server is still there, and connects anew if it isn't answered. Your message goes out as soon as it is back.
+  This was a known issue of 18.6.0. A sandbox that was already running before the upgrade doesn't have this yet: if it
+  can't be reached, it is replaced after two minutes, once a message waits for it (below).
+
+- **A sandbox that can't be reached no longer holds your message for hours (GW-I-588, GW-I-589).** When a sandbox ran but
+  couldn't connect to the server at all, a message for it waited until the sandbox's longest running time was over, 8
+  hours by default. Now it is replaced after two minutes, and the new one gets the message; the task's files are kept. A
+  sandbox with a run still going is left alone, unless you had pressed Stop. A Desktop whose screen you hold stays until
+  you hand it back.
+
+- **Stop works also when the connection to the sandbox had just ended (GW-I-592, WEB-U-753, RT-I-099).** The page said that it
+  was stopping, but the run went on, and pressing Stop again on the same page did nothing. Now the Stop goes out again as
+  soon as the sandbox is connected, until the run has ended. If the sandbox is lost meanwhile, the run ends as stopped
+  instead of going on in the next one.
+
+- **What you write after pressing Stop is the next message (GW-I-130, GW-I-592).** A message sent in the moment between Stop and
+  the run's end was taken for one that had been waiting, and was said not to be sent. Now only what waited before you
+  pressed Stop is left out, as the page says; what comes after it goes to the agent as the next turn.
+
+- **A Desktop's screen that froze comes back (SBX-U-030).** The program that sends the picture could hang without ending, and the
+  screen then stood still for good. Now it is noticed within about 40 seconds and started again; what runs on the Desktop
+  goes on. This needs the new Desktop environment image.
+
+- **A Desktop's screen no longer runs out of places (GW-U-305, RT-I-098).** A view that ended in an unlucky moment, or whose
+  network was cut while the picture moved, kept one of a task's four places. With all four gone the screen could not be
+  opened again, at worst until the server was restarted.
+
+- **What failed while the server restarted comes back by itself (WEB-U-743, WEB-E2E-239).** Behind a proxy, Channels and
+  Settings > Models stayed on "could not be loaded" after the server was back, until you pressed **Try again**.
+
+- **A page left open over an upgrade offers its reload (WEB-U-744, WEB-E2E-236).** A panel opened for the first time after
+  the upgrade said "This panel could not be displayed.", and **Try again** could never help. After one more try it now
+  offers **Reload the page**; a message you were writing stays.
+
+- **The notice that the server can't be reached covers nothing any more (WEB-U-750, WEB-E2E-242).** It lay over the message
+  box and your account's name. It is a band under the task's header now, or at the top of the page, with the one
+  **Reload the page**; what you are reading stays where it is.
+
+- **"Watching" goes when its sandbox was lost while the server was away (WEB-U-745, WEB-E2E-240).** The page went on saying
+  it until a reload.
+
+- **A message waiting on a held Desktop no longer says that it goes when the agent finishes (WEB-U-749, WEB-E2E-244).**
+  For a moment after a task's page opened, longer on a slow line, the message box said so while somebody held the
+  Desktop. It now says when the message goes only once it knows.
+
+- **The clock before "Waiting to send" keeps its size and its place (WEB-E2E-245).** On a phone it shrank to about half its
+  size, and when the line beside it took two lines it hung below the words.
+
+- **An agent team says the right thing about its helpers (GW-I-590, GW-I-591, WEB-U-735).** A helper that joined in a later round
+  was told that its earlier work stands. One that had never started was said to have stopped before it reported. And when
+  a helper failed, its page often said only "failed." Now each is said as it was, with the reason.
+
+- **The preview names only sites that were really refused (WEB-U-748, GW-U-310).** "Blocked by the network setting" also
+  named addresses that a script only mentions, for an app that loads nothing from the internet. This line and
+  those about files a page asks for in vain stand under the page now, so their coming moves nothing.
+
+- **A slow database is called slow (GW-U-306, WEB-U-672).** When the database was running but took too long to answer, the page
+  said that the server can't reach it. It now says that it takes too long, and to try again shortly.
+
+- **A message caught by a lost sandbox reaches the next one at once (GW-I-574).** It used to wait up to a minute after the new
+  sandbox had started.
+
+- **A message that waits for a new sandbox starts one, not two (GW-I-593, GW-U-311).** In a rare moment on a busy server, a
+  sandbox that had just made room for another task was asked to go a second time. The task's next sandbox was then ended
+  as soon as it was made, and your message waited for one more start, and then went out.
+
+- **A deleted task gives its place back (GW-I-577).** If the task's sandbox had lost its connection, it ran on after you deleted
+  the task, and kept others waiting for a place until its longest running time was over.
+
+- **Deleting what another tab has already deleted is no error (WEB-U-742, WEB-U-747, WEB-E2E-238, WEB-E2E-241).** The task or
+  workspace simply goes from the list.
+
+- **The model reads each tool's name before its description (LLM-U-060, GW-I-587).** We sent a tool's description first and its
+  name after it. A model server that pastes this text into the prompt as it comes showed the model a description before
+  the name it belongs to. Now the type, the name and the description go out in this order. After the upgrade, the first
+  answer of a long task may take longer once, because the model's server reads the conversation anew.
+
+- **The built-in demonstration claims no work it didn't do (TK-U-061, TK-U-062).** Without a model of your own, each message
+  after the demonstration's end was answered as if a file had been changed again. The answer now says that the
+  demonstration is over. A task named after the first words of a longer message ends in "…".
+
+- **A long list of people leaves no empty window after it (WEB-E2E-235).**
+
+- **A page your browser cut off from the server says so, and offers the reload where you need it (WEB-U-728, WEB-U-729,
+  WEB-E2E-228).** When the server's self-made certificate was renewed, a task page left open went on showing what its
+  watcher printed, while **Stop watchers** only said "The watchers weren't stopped. Try again."; the notice that offers a
+  reload came late and stood at the page's far end. Now the page says within seconds that it can't reach the server any
+  more, and **Reload the page** stands in the place of **Try again** and **Stop watchers** until the server answers. An
+  error message is also read whole on a wide page, no longer cut to one line.
+
+- **What you type before a page is ready stays (WEB-U-730, WEB-U-731, WEB-E2E-229).** On a slow connection, an email and a
+  password typed or filled in early on the sign-in or setup page disappeared, and the button then asked for the email. The
+  same happened to a message typed early on **New task**. Now the text stays and is sent. A message you had begun there
+  before comes back too, with the new text below it.
+
+- **The time a task has worked goes on when its page is loaded again (WEB-U-732, WEB-U-734).** With a slow model, a page
+  loaded again in a quiet stretch counted from the reload ("Thinking… · 1 s" after minutes), until the next word came. It
+  now counts from the start, also after a dropped line. When your computer's clock is set right while a task is open, the
+  time follows after a few more words from the agent.
+
+- **A limit's range is said once (WEB-U-733).** After a value outside it, Settings > Limits said the allowed range in the
+  message and again in the line below. Now the message alone says it.
+
+- **Take over no longer jumps away as you press it (WEB-U-334, WEB-E2E-234).** When you opened a Desktop's screen, the
+  buttons stood where the picture was about to appear and dropped by its height when it came. A press on **Take over** in
+  that moment did nothing, and the page didn't say so. Now the picture's place is kept from the start and says "The
+  picture is coming…", so nothing under it moves.
+
+### Upgrade notes
+
+- **No database migration, and nothing new to set.** Gateway, web, runtime, Workstation and Desktop move together, by
+  [Upgrading to a new release](deploy/README.md#upgrading-to-a-new-release). The runtime protocol is now revision 18;
+  earlier runtimes go on working.
+- **A task hears once its environment is this release's.** A sandbox that is running at the upgrade keeps its earlier
+  runtime until it ends, and the agent then can't hear in it. The same holds for every task in an environment whose image
+  wasn't updated.
+- **A task that watches keeps its earlier environment until its watchers are stopped.** Until now eight hours were the
+  limit. To give such a task this release's environment, press **Stop watchers** and ask the agent to start them again
+  once its environment has ended.
+- **Going back to 18.6.0 needs no restore, but the switch "This model can hear" has to go first.** 18.6.0 doesn't know
+  it and doesn't start while a model has it: its log says "a stored model route has an invalid record". With the
+  gateway stopped, [one command](deploy/README.md#upgrading-to-a-new-release) takes it out of every model ("Without
+  restoring the database", at the end of "To go back"). To go back further, restore the backup.
 
 ## 18.6.0 (25 December 2026)
 

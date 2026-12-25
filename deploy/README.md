@@ -1,7 +1,7 @@
 # One-box Docker deployment
 
 The stack runs PostgreSQL, the gateway and the web application. Supply a content-pinned runtime image that
-implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 17). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
+implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 18). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
 uses that binary's `healthcheck` command. The integration suite uses Toybox only to test image presence, not to run
 an agent.
 
@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.1 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -499,6 +499,18 @@ release made it":
    `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway` says
    why; "a newer release made it" there means the database wasn't restored: go back to step 3.
 
+**Without restoring the database,** and so without losing anything, only where the newer release's upgrade notes say so: it
+must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
+its gateway doesn't start and its log says "a stored model route has an invalid record". From 18.6.1 to 18.6.0 that is
+**This model can hear**. With the gateway stopped, take it out of every model:
+
+```sh
+compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
+compose exec -T postgres psql -U tqa -d gateway -c "UPDATE model_routes SET document = document - 'hearing' WHERE document ? 'hearing'"
+```
+
+It answers `UPDATE` and the number of models it changed; `UPDATE 0` is right where no model was set to hear.
+
 #### To go back after an incomplete automatic return
 
 Use this section **instead of the general step 3 above** only when the upgrader reports an unverified
@@ -804,7 +816,8 @@ and after a restart of the computer (when Docker itself starts with it); a stop 
 `down`, and also `docker stop` or `docker kill`) is for good, until the guide's `up`. Each keeps at most 50 MB of log.
 While the database is gone, a page that can't go on without it says so in the words of the gateway's answer, a `503
 store_unavailable` whose `"reason"` is `unreachable` (the gateway can't reach it), `disk_full` (it said its disk is full
-in the last 10 minutes) or `newer_database` (a newer release migrated it). A page says it after about 5 seconds, the
+in the last 10 minutes), `newer_database` (a newer release migrated it) or `slow` (it runs, but ended a statement in the
+last 10 seconds because it took too long). A page says it after about 5 seconds, the
 pool's wait (`io_timeout`); plain `/readyz` answers 503 within 1 second. The gateway's log has one warning when it
 began, at most one every 10 minutes after that, and one line when it works again; never the database's own text.
 

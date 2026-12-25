@@ -15,7 +15,6 @@ import {
 
 import { api } from "../api/client";
 import { useSession } from "../auth/use-session";
-import { contextState } from "../context/context-state";
 import { ConversationControls } from "../conversations/ConversationControls";
 import { TaskChoices } from "../conversations/TaskChoices";
 import { useTemplates } from "../conversations/use-templates";
@@ -33,18 +32,16 @@ import {
   actedOnDesktop,
   actingOnDesktop,
   screenOffered,
-  useScreenAutoOpen,
-} from "../screen/auto-open";
-import {
-  signInMayRemain,
-  useScreenLines,
-  waitsAfterHandBack,
-} from "../screen/notices";
+} from "../screen/on-desktop";
+import { NO_SCREEN, UNREAD_SCREEN } from "../screen/outputs";
 import { ScreenToggle } from "../screen/ScreenToggle";
 import { useKeepSignIn } from "../screen/use-keep-sign-in";
+import { LostBand } from "../shell/LostBand";
+import { AskAgain } from "../ui/AskAgain";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { OverlayScrollbar } from "../ui/OverlayScrollbar";
 import { PanelBoundary } from "../ui/PanelBoundary";
+import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 import { useUnsent } from "../unsent/use-unsent";
 
@@ -70,15 +67,15 @@ import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
 import { isWorking, recordedRun, runEnded } from "./run-status";
 import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
-import { placeKeyUses } from "./stored-key-uses";
 import { useTeamSlot } from "./team-slot";
 import { TranscriptView } from "./TranscriptView";
 import { useActions } from "./use-actions";
 import { useFollow } from "./use-follow";
 import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
-import { useKeyUses } from "./use-key-uses";
+import { useKeyUses, withKeyUses } from "./use-key-uses";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
+import { useWorkspaceWatched } from "./use-workspace-watched";
 
 // The watchers' bar (ADR-0042): only a task with a running watcher loads it and its copy, off the first load of every
 // other task page (WEB-U-014). Where its code can't load (a tab older than an upgrade, a dropped connection), the bar
@@ -88,6 +85,11 @@ const WatchersBar = lazy(() =>
     ({ WatchersBar }) => ({ default: WatchersBar }),
     () => ({ default: () => null }),
   ),
+);
+
+// A Desktop's notices, and its Screen tab opening by itself: only such a task loads them (WEB-U-749).
+const ScreenLayer = part(() =>
+  import("../screen/ScreenLayer").then(({ ScreenLayer }) => ScreenLayer),
 );
 
 /** Wires one conversation's store and actions while keeping status announcements separate from text. */
@@ -107,7 +109,7 @@ export function LiveConversation({
   // ADR-0037: the task's stored key uses, on their steps or once for their run (a page opened later).
   const keyUses = useKeyUses(conversation.id);
   const placed = useMemo(
-    () => placeKeyUses(transcript, keyUses),
+    () => withKeyUses(transcript, keyUses),
     [transcript, keyUses],
   );
   const cache = useQueryClient();
@@ -236,18 +238,19 @@ export function LiveConversation({
     (choice) => choice.id === conversation.template,
   );
   const desktop = screenOffered(environment, conversation, session?.id ?? null);
-  // The task's "keep the sign-in" switch (ADR-0039 §6, amended for 18.0), offered on a desktop task's Screen tab.
-  const keepSignIn = useKeepSignIn(conversation);
   // Read again on each watcher notice and sandbox change (ADR-0042), so the header's count is the sandbox's own.
   const watchers = useWatchers(
     conversation.id,
     `${transcript.watcherEvents}:${transcript.sandbox}`,
     transcript.watcherEvents > 0,
   );
+  // The task's "keep the sign-in" switch (ADR-0039 §6, amended for 18.0), offered on a desktop task's Screen tab.
+  const keepSignIn = useKeepSignIn(conversation, watchers.length > 0);
   // WEB-U-422: the Desktop tool's step words load as a Desktop task's page opens (its environment says so, whoever
-  // views it), or at the first computer step; a Desktop task's steps wait for them, so none shows a stand-in label.
+  // views it), or at the first computer step; until then a Desktop task's desktop steps have a line without words, so
+  // none shows a stand-in label. Only they wait: the answer is a step's text too (WEB-U-754).
   const desktopTask = environment?.capabilities.includes("desktop") ?? false;
-  // Waiting holds a Desktop task's steps back; ready or failed shows them (failed with the general label, WEB-U-422).
+  // Ready or failed gives those lines their words (failed the general label, WEB-U-422).
   const words = useSyncExternalStore(
     onDesktopWords,
     desktopWordsState,
@@ -257,32 +260,18 @@ export function LiveConversation({
   useEffect(() => {
     if (wordsWanted) void loadDesktopWords();
   }, [wordsWanted]);
-  const shown = useMemo(
-    () =>
-      desktopTask && words === "waiting"
-        ? {
-            ...placed,
-            items: placed.items.filter((item) => item.kind !== "step"),
-          }
-        : { ...placed },
-    [placed, desktopTask, words],
-  );
-  // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6).
-  const screen = useScreenLines({
-    conversationId: conversation.id,
-    desktop,
-    notices: conversation.screen_notices === true,
-    live: transcript.screenNotices,
-    connection,
-  });
+  const wordsWait = desktopTask && words === "waiting";
+  // A new object when the words change: the transcript is memoised, and its labels are read as it renders.
+  const shown = useMemo(() => ({ ...placed, words }), [placed, words]);
+  // A desktop task's screen notices join the team's lines, in time order (ADR-0039 §6), from a lazily loaded layer:
+  // no other task loads its code or its words (WEB-U-749).
+  const [screenOutputs, setScreenOutputs] = useState(UNREAD_SCREEN);
+  const hasScreen =
+    desktop ||
+    conversation.screen_notices === true ||
+    transcript.screenNotices.length > 0;
+  const screen = hasScreen ? screenOutputs : NO_SCREEN;
   const screenLines = screen.lines;
-  useScreenAutoOpen({
-    conversationId: conversation.id,
-    desktop,
-    transcript,
-    docks,
-    panel,
-  });
   const me = session?.id ?? null;
   // ADR-0034 S6: a lead's strip and log, or a helper's place, from a lazily loaded layer; nothing of it, not even its
   // code, while teams are off or the task is in no team (WEB-U-228, WEB-U-014).
@@ -313,8 +302,14 @@ export function LiveConversation({
     filesWait: now.queue?.reason === "workspace",
   });
   const teamLines = team.outputs.lines;
-  // A wait for the workspace in a team is a turn on the lead's files, in the team's words (WEB-U-410).
-  const teamWait = inTeam ? team.outputs.workspaceWait : undefined;
+  // Another task's watchers keep the workspace until they are stopped (WEB-U-776), a lead's too. Otherwise a wait for it
+  // in a team is a turn on the lead's files, in the team's words (WEB-U-410).
+  const watchedWait = useWorkspaceWatched(
+    conversation.workspace_id,
+    now.queue?.reason === "workspace",
+  );
+  const workspaceWait =
+    watchedWait ?? (inTeam ? team.outputs.workspaceWait : undefined);
   const lines = useMemo(
     () =>
       screenLines.length === 0
@@ -558,8 +553,25 @@ export function LiveConversation({
           }
         />
         <div className="choices-row" ref={setChoicesRow} />
+        <LostBand under="header" />
         {inTeam && <div ref={setTeamBar} />}
         {team.layer}
+        {hasScreen && (
+          <PanelBoundary fallback={(retry) => <AskAgain retry={retry} />}>
+            <Suspense fallback={null}>
+              <ScreenLayer
+                conversationId={conversation.id}
+                desktop={desktop}
+                notices={conversation.screen_notices === true}
+                transcript={transcript}
+                connection={connection}
+                docks={docks}
+                panel={panel}
+                onOutputs={setScreenOutputs}
+              />
+            </Suspense>
+          </PanelBoundary>
+        )}
         {watchers.length > 0 && (
           <Suspense fallback={null}>
             <WatchersBar conversationId={conversation.id} watchers={watchers} />
@@ -617,6 +629,7 @@ export function LiveConversation({
               <DesktopSwitchContext.Provider value={desktopSwitch}>
                 <TranscriptView
                   transcript={shown}
+                  wordsWait={wordsWait}
                   conversationId={conversation.id}
                   viewer={me}
                   changedFiles={changedFiles}
@@ -633,7 +646,7 @@ export function LiveConversation({
                       false,
                       t,
                       now.queue,
-                      teamWait,
+                      workspaceWait,
                     ) !== null,
                   )}
                 />
@@ -676,6 +689,7 @@ export function LiveConversation({
                     status={actions.prompt.status}
                     failed={Boolean(actions.prompt.failure)}
                     message={actions.prompt.failure ?? undefined}
+                    error={actions.error}
                     onRetry={() => {
                       if (actions.prompt) void send(actions.prompt.text);
                     }}
@@ -721,13 +735,14 @@ export function LiveConversation({
             ended={!working && now.run.status === "running"}
             sandbox={now.sandbox}
             queue={now.queue}
-            teamWait={teamWait}
+            workspaceWait={workspaceWait}
             sending={actions.sending}
             cancelling={actions.cancelling}
             disabledReason={switching ? t("live.changingEnvironment") : null}
             value={actions.draft}
             onChange={actions.setDraft}
             attachments={attachments}
+            route={conversation.model_route}
             filesLost={cards.length > 0 ? null : filesLost}
             filesAlone={!team.outputs.asked}
             held={{
@@ -773,41 +788,14 @@ export function LiveConversation({
             target={panel.target}
             running={now.run.status === "running"}
             version={`${now.run.id ?? ""}:${now.run.status}`}
-            context={contextState(transcript)}
-            runs={transcript.items.flatMap((item) =>
-              item.kind === "user" && item.runId
-                ? [
-                    {
-                      id: item.runId,
-                      label: item.wake
-                        ? t("notice.wakeTeam")
-                        : item.channelWake
-                          ? t("notice.wakeChannel")
-                          : item.origin?.kind === "watcher"
-                            ? t("prompt.watcher", {
-                                watcher: item.origin.watcher,
-                              })
-                            : item.origin?.kind === "task"
-                              ? t("prompt.fromTask", {
-                                  title: item.origin.title,
-                                })
-                              : (item.text.split("\n")[0] ?? ""),
-                      startedAt: transcript.runs[item.runId]?.startedAt ?? null,
-                    },
-                  ]
-                : [],
-            )}
             tab={panel.tab}
             desktop={desktop}
             transcript={transcript}
             runStarts={runStarts}
             screenNotices={transcript.screenNotices}
-            signInMayRemain={signInMayRemain(screen.notices, transcript.runs)}
+            signInMayRemain={screen.signInMayRemain}
             keepSignIn={desktop ? keepSignIn : null}
-            screenHandedBack={waitsAfterHandBack(
-              screen.notices,
-              transcript.runs,
-            )}
+            screenHandedBack={screen.handedBack}
             onTab={panel.setTab}
             onClose={panel.close}
           />

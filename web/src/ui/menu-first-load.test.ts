@@ -95,3 +95,30 @@ describe("WEB-U-014 a menu's open state is off the task page's first load", () =
     expect(loader).toMatch(/import\("\.\/MenuSurfaces"\)/);
   });
 });
+
+// WEB-U-749 (18.6.1): every task's page carried what only a Desktop's task shows: the notices of its screen, their
+// twenty sentences, and the Screen tab's opening by itself. They load with the first such task or notice.
+describe("WEB-U-749 a Desktop's notices are off the task page's first load", () => {
+  it("reaches neither their code nor, in the first catalogue, their words", () => {
+    const first = reached(TASK_PAGE);
+    // What tells a Desktop's task from another stays on the page.
+    expect(first.has("src/screen/on-desktop.ts")).toBe(true);
+    for (const later of [
+      "src/screen/ScreenLayer.tsx",
+      "src/screen/notices.tsx",
+      "src/screen/auto-open.ts",
+      // What only an open files panel shows: the runs for its Changes tab, and the Context tab's state.
+      "src/files/run-choices.ts",
+      "src/context/context-state.ts",
+      // Where a task's stored key uses go: most tasks have none.
+      "src/transcript/stored-key-uses.ts",
+    ])
+      expect(first.has(later), later).toBe(false);
+    const { messages } = JSON.parse(
+      readFileSync("src/i18n/generated/en.core.json", "utf8"),
+    ) as { messages: Record<string, unknown> };
+    expect(
+      Object.keys(messages).filter((name) => name.startsWith("screen.notice")),
+    ).toEqual([]);
+  });
+});

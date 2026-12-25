@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-GREATEST(s.started_at,(SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')))::float8 AS \"age!\",s.max_lifetime_seconds,COALESCE((SELECT max(e.seq) FROM events e WHERE e.conversation_id=s.conversation_id),0) AS \"journal!\" FROM sandbox_instances s WHERE s.conversation_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "age!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "max_lifetime_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sandbox_instances",
+            "name": "max_lifetime_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "journal!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "97483788d3357614f898b83db94945d6aac7c20a7a31c03c71173c718b6a8c48"
+}

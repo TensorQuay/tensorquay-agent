@@ -166,3 +166,41 @@ it("WEB-U-711 a list nobody looks at any more is not asked for", async () => {
   await passes(60_000);
   expect([asked("a"), asked("b")]).toEqual([1, 2]);
 });
+
+// WEB-U-743 (18.6.1): behind a proxy, or with its database away, a server that is gone still answers: 502, 503 or 504.
+// Channels and Settings › Models stayed on "could not be loaded" after it was back, until Try again was pressed.
+it("WEB-U-743 a list answered with 502, 503 or 504 comes by itself once the server is back", async () => {
+  does.set("/list/a", 502);
+  does.set("/list/b", 503);
+  does.set("/list/c", 504);
+  open("a", "b", "c");
+  await passes(60_000);
+  expect([shows("a"), shows("b"), shows("c")]).toEqual([
+    "error",
+    "error",
+    "error",
+  ]);
+  // Asked now and then, never in a rush: 1, 2, 4, 8 s apart, then every 10 s.
+  expect(asked("a")).toBeGreaterThanOrEqual(5);
+  expect(asked("a")).toBeLessThanOrEqual(10);
+  does.clear();
+  await passes(10_000);
+  expect([shows("a"), shows("b"), shows("c")]).toEqual([
+    "rows",
+    "rows",
+    "rows",
+  ]);
+  const then = sent.length;
+  await passes(120_000);
+  expect(sent.length).toBe(then);
+});
+
+it("WEB-U-743 a refusal and a server's error are never asked again by themselves", async () => {
+  does.set("/list/refused", 403);
+  does.set("/list/gone", 404);
+  does.set("/list/broken", 500);
+  does.set("/list/away", 502);
+  open("refused", "gone", "broken", "away");
+  await passes(60_000);
+  expect([asked("refused"), asked("gone"), asked("broken")]).toEqual([1, 1, 1]);
+});

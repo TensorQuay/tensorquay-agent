@@ -140,7 +140,7 @@ let going = false;
  * is. Nothing in a box that held something: it was sent or emptied, so nothing stays.
  */
 export function keepBox(box: OpenBox): void {
-  if (going || !box.begun || !box.account) return;
+  if (going || !box.begun || !box.account || box.waits) return;
   const sending = box.sending !== null;
   const one = entry(
     box,
@@ -171,7 +171,31 @@ export function keepOpen(box: OpenBox): void {
 
 /** The field in which an input method is at work: its text can't be changed now. */
 let composing: EventTarget | null = null;
+/** A field taken away in the middle of a word never says that the word ended. */
+export const inputMethodBusy = () =>
+  composing instanceof Node && composing.isConnected;
 let signedOut = 0;
+
+/** Text comes before what the focused box holds: the caret stays at its place in the person's own words. */
+function keepCaret(box: OpenBox, now: string, next: string): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLTextAreaElement) || field.value !== now) return;
+  const { selectionStart, selectionEnd } = field;
+  const by = next.length - now.length;
+  const { changed } = box;
+  // Once the box shows the new text, before anything is drawn.
+  box.changed = () => {
+    box.changed = changed;
+    changed?.();
+    field.setSelectionRange(selectionStart + by, selectionEnd + by);
+  };
+}
+
+/** Puts `text` in its box in front of `now`, what the person wrote there. */
+export function setBefore(box: OpenBox, now: string, next: string): void {
+  keepCaret(box, now, next);
+  box.setText(next);
+}
 
 /**
  * Gives a text back that its person had sent and left, and that was refused: first in its box, before what they wrote
@@ -201,9 +225,7 @@ export function returnText(name: string, text: string, files: boolean): void {
     unsent.returned = true;
     return;
   }
-  // A field taken away in the middle of a word never says that the word ended.
-  const busy = composing instanceof Node && composing.isConnected;
-  if (busy || box.sending !== null) {
+  if (inputMethodBusy() || box.sending !== null) {
     const session = signedOut;
     setTimeout(() => {
       if (session === signedOut) returnText(name, text, files);
@@ -211,20 +233,7 @@ export function returnText(name: string, text: string, files: boolean): void {
     return;
   }
   const now = box.text;
-  const next = join(now);
-  const field = document.activeElement;
-  if (field instanceof HTMLTextAreaElement && field.value === now) {
-    const { selectionStart, selectionEnd } = field;
-    const by = next.length - now.length;
-    const { changed } = box;
-    // Once the box shows the new text, before anything is drawn.
-    box.changed = () => {
-      box.changed = changed;
-      changed?.();
-      field.setSelectionRange(selectionStart + by, selectionEnd + by);
-    };
-  }
-  box.setText(next);
+  setBefore(box, now, join(now));
   if (files) box.showLost(createElement(FilesLost));
 }
 
@@ -274,7 +283,7 @@ if (typeof document !== "undefined") {
     if (document.visibilityState !== "visible") return leave();
     going = false;
     for (const box of unsent.boxes) {
-      if (box.begun) dropUnsent(box.name);
+      if (box.begun && !box.waits) dropUnsent(box.name);
       if (box.making) dropUnsent(box.making);
     }
     sweepUnsent();

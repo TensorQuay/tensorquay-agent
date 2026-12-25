@@ -73,7 +73,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Ready** | Nothing is running; send a message to start |
 | **Sending…** | Your message is on its way |
 | **Not sent. …** | Your message didn't reach the task; it says what happened and what to do. Your text stays in the message box to send again. When the environment couldn't start, it stays in the conversation instead, with its files: choose **Send again** or **Dismiss** there |
-| **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room |
+| **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room. It takes a second or two on a quiet computer, and up to a minute or more on a busy one |
 | **Working…** | The agent is working; the elapsed time is shown |
 | **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |
@@ -136,7 +136,7 @@ written until you send the edit, which then waits at the end of the line. If the
 message as written, and when you send the edit the page says so; send it again to make it a new message. To send
 the waiting messages without waiting, choose **Stop and send now**: the run stops, as **Stop** does, and they go out at
 once as the agent's next instruction; what the agent already did is kept. If the run fails or you stop it with
-**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. Everyone working in the task sees what waits, even after a reload or from another browser.
+**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. What you write after pressing **Stop** goes to the agent next. Everyone working in the task sees what waits, even after a reload or from another browser.
 While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
 message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
 back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.
@@ -185,6 +185,11 @@ those minutes are spent again; an administrator can see, before restarting, how 
 If the server gives no answer at all for 8 seconds, a notice says so and offers **Reload the page**. It goes by itself once
 the server answers again. If it stays, reload: your browser then shows what is wrong, for example that it doesn't trust the
 server's certificate any more, which an open page can't show. A message you haven't sent yet is still there afterwards.
+
+A page left open can also be cut off while the server runs, for example when the server's certificate was renewed: new
+output still arrives, but nothing you press gets through. After about 3 seconds the page says "The server is running, but
+this page can’t reach it any more.", and **Reload the page** stands where **Try again** or **Stop watchers** was. Reload
+it, and accept the certificate again if your browser asks.
 
 ## Running without a GPU
 A local model on a computer without a suitable GPU works, slowly: the model server runs it on the processor. Measured on

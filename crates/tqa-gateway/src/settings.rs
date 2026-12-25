@@ -13,7 +13,7 @@ pub(crate) mod egress;
 pub(crate) mod egress_presets;
 pub(crate) mod limit_rows;
 pub(crate) mod limits;
-mod route_reasons;
+pub(crate) mod route_reasons;
 pub(crate) mod routes;
 mod template_results;
 pub(crate) mod templates;

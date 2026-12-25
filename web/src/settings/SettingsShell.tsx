@@ -28,10 +28,10 @@ import { APP_NAME } from "../lib/app";
 import type { User } from "../protocol/generated/api";
 import { NavigationButton } from "../shell/NavigationButton";
 import { TabTitle } from "../shell/TabTitle";
-import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/MenuButton";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import { GROUPS, SECTIONS, type SettingsSection } from "./sections";
@@ -216,14 +216,7 @@ function Shell({
         {session.isLoadingError ? (
           <div className="stack">
             <ErrorMessage error={session.error} />
-            <Button
-              variant="secondary"
-              onClick={() => {
-                void session.refetch();
-              }}
-            >
-              {t("common.tryAgain")}
-            </Button>
+            <RetryButton onRetry={() => void session.refetch()} />
           </div>
         ) : session.data ? (
           children(session.data)

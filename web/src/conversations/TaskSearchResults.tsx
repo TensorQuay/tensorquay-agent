@@ -8,6 +8,7 @@ import { useT } from "../i18n/I18nProvider";
 import type { Conversation } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import { groupTasks, sharedTitles } from "./task-groups";
@@ -30,9 +31,7 @@ export function TaskSearchResults({
     return (
       <>
         <ErrorMessage error={search.error} />
-        <Button variant="secondary" onClick={() => void search.refetch()}>
-          {t("common.tryAgain")}
-        </Button>
+        <RetryButton onRetry={() => void search.refetch()} />
       </>
     );
   if (!search.data) return <Skeleton label={t("list.searching")} />;

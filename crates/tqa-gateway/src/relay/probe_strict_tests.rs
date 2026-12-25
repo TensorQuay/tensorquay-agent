@@ -160,6 +160,29 @@ async fn gw_u_064_a_strict_refusal_keeps_its_suggestion() -> TestResult {
 }
 
 // TEST: GW-U-064
+/// A server that refuses the strict tool inside its stream: asked once more without strict, which works, so the check
+/// names the setting to change.
+#[tokio::test]
+async fn gw_u_064_a_strict_refusal_inside_the_stream_suggests_strict_off() -> TestResult {
+    let mut scripts = first_steps();
+    let event = r#"{"type":"error","error":{"message":"Invalid schema for function 'probe_lines'","type":"invalid_request_error","param":null,"code":null}}"#;
+    scripts.push(Script::new(vec![Scripted::RawJson(event.into())]));
+    scripts.extend(good().into_iter().skip(2).take(1));
+    let server = start_model(scripts).await?;
+    let route = route("openai_responses", server.base_url(), "")?;
+    let observed = probe(&route, limiter(&route)).await?;
+    assert_eq!(server.requests().len(), 4, "asked again without strict");
+    let failure = observed.failure.as_ref().ok_or("no failure")?;
+    assert_eq!(failure.code, "strict_line_breaks_lost");
+    assert_eq!(
+        failure.suggestion.as_ref().map(|hint| hint.value.as_ref()),
+        Some("off")
+    );
+    server.shutdown().await?;
+    Ok(())
+}
+
+// TEST: GW-U-064
 #[tokio::test]
 async fn gw_u_064_a_route_that_sends_no_strict_tool_is_not_checked() -> TestResult {
     for (protocol, extra, expected) in [

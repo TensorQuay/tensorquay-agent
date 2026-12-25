@@ -383,12 +383,15 @@ export function ScreenPanel({
     element.toggleAttribute("data-away", dimmed);
     element.toggleAttribute("data-control", typing);
     // No picture is drawn until the screen client connects, and none once it drops (it takes its canvas with it): no
-    // empty box then (a pass over the pages before 17.0; WEB-U-334).
+    // empty box then (a pass over the pages before 17.0); the slot keeps its room and says that it is coming (WEB-U-334).
     element.toggleAttribute("data-empty", !drawn);
   }, [label, state.kind, dimmed, typing, helpId, drawn]);
 
   // The screen stopped being live while expanded (the desktop stopped, a refusal): it goes back to the panel.
   const live = LIVE.has(state.kind);
+  // The picture's room is kept from the moment Take over is offered: a button that dropped by the picture's height as it
+  // came lost the press under way (WEB-U-334, WEB-E2E-234). Not once the screen is away for long: nothing is coming.
+  const roomed = live && !longAway;
   const closeSplit = split.close;
   useEffect(() => {
     if (expanded && !live) closeSplit();
@@ -552,11 +555,13 @@ export function ScreenPanel({
   // lifetime in hours when the signed-in answer gave it.
   const kept = keepSignIn?.on && (
     <p className="type-small muted">
-      {keepSignIn.lifetimeSeconds
-        ? t("screen.keepSignInEnds", {
-            hours: Math.round(keepSignIn.lifetimeSeconds / 3600),
-          })
-        : t("screen.keepSignInEndsUnknown")}
+      {keepSignIn.watching
+        ? t("screen.keepSignInEndsWatching")
+        : keepSignIn.lifetimeSeconds
+          ? t("screen.keepSignInEnds", {
+              hours: Math.round(keepSignIn.lifetimeSeconds / 3600),
+            })
+          : t("screen.keepSignInEndsUnknown")}
     </p>
   );
   const notes = (
@@ -670,12 +675,22 @@ export function ScreenPanel({
             runStarts={runStarts}
           />
         ) : (
-          <div ref={setSlot} className="screen-slot" />
+          <div
+            ref={setSlot}
+            className="screen-slot"
+            data-room={roomed || undefined}
+          >
+            {roomed && !drawn && (
+              <p className="screen-coming type-small muted">
+                {t("screen.pictureComing")}
+              </p>
+            )}
+          </div>
         )}
         <div className="screen-actions">
           {holdButtons}
           {/* Where the panel docks, as for a file: below it the panel already takes the column. */}
-          {split.docks && !expanded && live && drawn && (
+          {split.docks && !expanded && roomed && (
             <Button ref={expand} variant="ghost" onClick={split.expand}>
               <Icon glyph={Maximize2} size={16} />
               {t("screen.expand")}

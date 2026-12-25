@@ -135,3 +135,31 @@ async fn core_u_090_a_model_without_vision_is_told_and_sent_none() -> TestResult
     }
     Ok(())
 }
+
+// TEST: CORE-U-103
+/// Some servers give every step's call the same identifier: each result still shows its own file.
+#[tokio::test]
+async fn core_u_103_results_of_calls_with_one_identifier_keep_their_own_files() -> TestResult {
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(ReadFile::new()))?;
+    let mut script: Vec<_> = [1, 2]
+        .iter()
+        .map(|number| {
+            let path = format!(r#"{{"path":"{number}.png"}}"#);
+            calls(&[("call_0", "read_file", path.as_str())])
+        })
+        .collect();
+    script.push(answer());
+    let mut h = Harness::new(script, tools)?;
+    h.deps.route.vision = true;
+    for number in [1, 2] {
+        fs::write(
+            h.directory.path().join(format!("{number}.png")),
+            picture(number),
+        )?;
+    }
+    let sent = results(&last_request(h).await?);
+    let images: Vec<_> = sent.into_iter().map(|(_, images, _)| images).collect();
+    assert_eq!(images, [vec![picture(1)], vec![picture(2)]]);
+    Ok(())
+}

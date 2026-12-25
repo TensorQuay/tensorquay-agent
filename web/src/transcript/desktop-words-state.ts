@@ -4,7 +4,7 @@
 /**
  * The Desktop tool's step words (src/screen/desktop-words.ts, WEB-U-422): loaded as a Desktop task's page opens, or at
  * the first `computer` step anywhere; until then a step reads "Used the desktop", and a page that knows it is a
- * Desktop task waits for them before its steps render (LiveConversation).
+ * Desktop task gives its desktop steps no words before then (LiveConversation, WEB-U-754).
  */
 let desktopWords: typeof import("../screen/desktop-words") | null = null;
 /** The Desktop tool's words once they are here; null before. */

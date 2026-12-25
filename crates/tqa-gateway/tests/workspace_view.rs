@@ -209,12 +209,12 @@ async fn gw_i_030_a_card_shows_owner_quota_counts_and_the_lease(pool: PgPool) ->
             ))
             .await?;
         f.until_sequence(&task_id, 1).await?;
-        let lease = json!({"conversation_id": task_id, "title": "Owner task", "running": true, "pinned": false});
+        let lease = json!({"conversation_id": task_id, "title": "Owner task", "running": true, "pinned": false, "watching": false});
         assert_eq!(listed(f, &cookie, &id).await?["lease"], lease);
         // A share holder sees that it is in use, never the title of a task that is not theirs.
         assert_eq!(
             listed(f, &member_cookie, &id).await?["lease"],
-            json!({"conversation_id": task_id, "title": null, "running": true, "pinned": false})
+            json!({"conversation_id": task_id, "title": null, "running": true, "pinned": false, "watching": false})
         );
         runtime
             .send(&event(

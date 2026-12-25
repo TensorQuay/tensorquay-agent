@@ -53,6 +53,15 @@ pub(super) async fn steps_until(
     cancel: &CancellationToken,
     until: Duration,
 ) -> (Result<(), Failure>, bool) {
+    // A route no task could start on fails here too, whatever its server answers (GW-I-599).
+    if let Err(rule) = crate::link::task_rules(route) {
+        let detail = Some(format!("{}: {}", rule.path, rule.detail));
+        let failure = Failure {
+            detail,
+            ..fail("configuration")
+        };
+        return (Err(failure), false);
+    }
     tokio::select! {biased;
         () = cancel.cancelled() => (Err(fail("cancelled")), false),
         result = tokio::time::timeout(until, steps(route, probe, observed)) => match result {
@@ -78,11 +87,15 @@ pub(super) fn out_of_time_after_round_trip(
         && local_route(route)
         && observed.round_trip == Check::Passed
         && matches!(outcome, Err(failure) if failure.code == "timeout");
-    if out_of_time {
+    // A strict-lines step that ended before the deadline keeps what it found; a sense not reached stays not run.
+    if out_of_time && observed.strict_line_breaks != Check::Passed {
         observed.strict_line_breaks = Check::NotRun;
         if !observed.warnings.contains(&"line_breaks_unverified") {
             observed.warnings.push("line_breaks_unverified");
         }
+    }
+    if out_of_time {
+        observed.senses.unfinished();
         *outcome = Ok(());
     }
     out_of_time

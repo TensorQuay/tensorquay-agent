@@ -38,6 +38,17 @@ const name = (party: Party, t: Translate) =>
 /** A helper of the team, as the lead's page knows it: for a failed run's line to link to it and say how it is now. */
 export type LineHelper = { name: string; conversation: string; state: string };
 
+/**
+ * A helper's failure that no run's code names (WEB-U-735): the gateway's stored sentence tells which it was. Old
+ * messages say the same words, so they are told too.
+ */
+const WITHOUT_CODE: readonly (readonly [RegExp, MessageKey])[] = [
+  // copy-lint: not user copy (the gateway's stored sentences)
+  [/couldn't start: the copy of the lead task's files/, "team.noticeNoCopy"],
+  [/couldn't start: its brief couldn't reach it/, "team.noticeNoBrief"],
+  [/failed: its sandbox stopped \d+ times/, "team.noticeSandboxStops"],
+];
+
 /** States in which a helper that failed has started again (WEB-U-512): its old failure isn't news. */
 const AGAIN = new Set(["working", "queued", "starting", "stuck"]);
 
@@ -52,8 +63,11 @@ function failedWords(
   helperState?: string,
 ): string | null {
   const notice = message.notice;
-  if (notice?.kind !== "member_failed" || !notice.code || !notice.member)
-    return null;
+  if (notice?.kind !== "member_failed" || !notice.member) return null;
+  if (!notice.code) {
+    const known = WITHOUT_CODE.find(([words]) => words.test(message.text));
+    return known ? t(known[1], { member: notice.member }) : null;
+  }
   const runReason = message.text
     // copy-lint: not user copy (the gateway's stored sentence, parsed for the run's reason)
     .replace(`${notice.member} failed: `, "")

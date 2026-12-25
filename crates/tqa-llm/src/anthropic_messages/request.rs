@@ -89,7 +89,7 @@ pub(super) fn encode(route: &Route, request: &CompletionRequest) -> Result<Vec<u
         body["temperature"] = json!(temperature);
     }
     merge_absent(&mut body, &route.extra_body);
-    serde_json::to_vec(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
+    crate::encode_body(&body).map_err(|error| LlmError::Protocol(crate::redact(&error.to_string())))
 }
 
 /// Marks the latest message's last block for caching, unless it is a thinking block (which the
@@ -214,6 +214,10 @@ fn blocks(
                 return Err(protocol(
                     "image input is only sent in user messages and tool results",
                 ));
+            }
+            // Messages has no sound block, in a message or in a tool result.
+            ContentPart::Audio { .. } => {
+                return Err(protocol("the route's protocol has no sound input"));
             }
             ContentPart::Image { .. } if !vision => {
                 return Err(protocol("route does not accept image input"));

@@ -9,6 +9,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
 import {
@@ -60,9 +61,7 @@ export function FileList({
           </Button>
         ) : (
           mayLoadLater(failure.key) && (
-            <Button variant="secondary" onClick={() => void pages.refetch()}>
-              {t("common.tryAgain")}
-            </Button>
+            <RetryButton onRetry={() => void pages.refetch()} />
           )
         )}
       </div>

@@ -1367,6 +1367,9 @@
             "top_level"
           ]
         },
+        "hearing": {
+          "type": "boolean"
+        },
         "first_response_secs": {
           "type": "integer",
           "minimum": 5,
@@ -1617,6 +1620,9 @@
             "top_level"
           ]
         },
+        "hearing": {
+          "type": "boolean"
+        },
         "first_response_secs": {
           "type": "integer",
           "minimum": 5,
@@ -1747,6 +1753,9 @@
         "kept_on": {
           "type": "boolean"
         },
+        "watching": {
+          "type": "boolean"
+        },
         "size": {
           "$ref": "#/definitions/AdminSandboxSize"
         },
@@ -1796,6 +1805,7 @@
         "last_activity_at",
         "stops_at",
         "kept_on",
+        "watching",
         "size",
         "usage",
         "can_stop",
@@ -3568,6 +3578,22 @@
             "not_run"
           ]
         },
+        "pictures": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "not_run"
+          ]
+        },
+        "sound": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "not_run"
+          ]
+        },
         "usage": {
           "type": "object",
           "additionalProperties": false,
@@ -3656,7 +3682,9 @@
                     "upstream_error",
                     "usage_refused",
                     "context_too_small",
-                    "endpoint_missing"
+                    "endpoint_missing",
+                    "pictures_not_seen",
+                    "sound_not_heard"
                   ]
                 },
                 "status": {

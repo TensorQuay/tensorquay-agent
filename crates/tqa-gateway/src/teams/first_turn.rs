@@ -19,6 +19,17 @@ fn key(member: &ConversationId, round: i32) -> String {
     }
 }
 
+/// Whether `member` ever ran. New in this round, or brought back before it ever worked, it has no earlier work, whatever
+/// the round (GW-I-590).
+async fn has_worked(state: &State, member: Uuid) -> Result<bool, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM events WHERE conversation_id = $1 AND lifecycle = 'run.started') AS \"worked!\"",
+        member
+    )
+    .fetch_one(&state.pool)
+    .await?)
+}
+
 /// A brought-back helper's fixed frame: its round, its earlier work, and the new brief that follows (A3).
 fn round_frame(
     name: &str,
@@ -111,7 +122,7 @@ pub(crate) async fn send(state: &State, member: Uuid) -> Result<(), GatewayError
         .to_string()
         .parse()
         .map_err(|_| GatewayError::StoreUnavailable)?;
-    let text = if row.round > 1 {
+    let text = if row.round > 1 && has_worked(state, member).await? {
         let last_report = sqlx::query_scalar!(
             "SELECT max(seq) FROM channel_messages WHERE channel_id = $1 AND author_id = $2::text AND type = 'report'",
             row.channel_id,

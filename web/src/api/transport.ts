@@ -16,6 +16,8 @@ export type Environment = {
   redirect: (path: string, operation: string) => void;
   currentPath: () => string;
   sleep: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
+  /** Told of every answer's headers as it arrives, a refusal's too: they carry the server's time (WEB-U-732). */
+  heard?: (headers: Headers) => void;
 };
 export type RequestOptions = {
   parameters?: Record<string, string>;
@@ -93,6 +95,7 @@ export class Transport {
         },
       );
       answered();
+      this.environment.heard?.(response.headers);
       if (
         response.status === 401 &&
         this.sessionRedirect.permitsExpiry(name, session)
@@ -132,7 +135,7 @@ export class Transport {
     } catch (error) {
       this.sessionRedirect.failed(name);
       if (error instanceof ApiError) throw error;
-      if (timedOut || !options.signal?.aborted) unanswered();
+      if (timedOut || !options.signal?.aborted) unanswered(timedOut);
       if (timedOut)
         throw new ApiError(
           0,

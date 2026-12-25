@@ -38,6 +38,9 @@ pub(crate) const VNC: SocketAddr =
 /// The reason a bridge closes with when the VNC server isn't there; the panel says "The screen isn't available".
 pub(crate) const UNAVAILABLE: &str = "screen_unavailable";
 
+/// How long a bridge's last word may take.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+
 /// The bridge's timings, the ADR's by default; a test shortens them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pace {
@@ -266,7 +269,7 @@ async fn relay(mut socket: Socket, vnc: SocketAddr, pace: Pace, shutdown: Cancel
                 }
                 Ok(count) => {
                     let chunk = buffer.get(..count).unwrap_or_default().to_vec();
-                    if socket.send(Message::Binary(chunk.into())).await.is_err() {
+                    if !send(&mut socket, Message::Binary(chunk.into()), pace, &shutdown).await {
                         return;
                     }
                 }
@@ -288,7 +291,7 @@ async fn relay(mut socket: Socket, vnc: SocketAddr, pace: Pace, shutdown: Cancel
                 }
                 Err(_) => {
                     pinged = true;
-                    if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    if !send(&mut socket, Message::Ping(Vec::new().into()), pace, &shutdown).await {
                         return;
                     }
                 }
@@ -297,13 +300,28 @@ async fn relay(mut socket: Socket, vnc: SocketAddr, pace: Pace, shutdown: Cancel
     }
 }
 
+/// Sends one message, or gives the bridge up (`false`): the socket failed, the session ends, or the gateway took nothing
+/// for as long as a silent one gets (`idle`, twice). A write over a cut network stands until TCP gives up, a quarter of an
+/// hour, and with it one of the four places and the session's end (RT-I-098).
+async fn send(
+    socket: &mut Socket,
+    message: Message,
+    pace: Pace,
+    shutdown: &CancellationToken,
+) -> bool {
+    tokio::select! {biased;
+        () = shutdown.cancelled() => false,
+        sent = tokio::time::timeout(pace.idle * 2, socket.send(message)) => matches!(sent, Ok(Ok(()))),
+    }
+}
+
+/// Says why the bridge ends, if the gateway still takes it.
 async fn close(socket: &mut Socket, code: CloseCode, reason: &'static str) {
-    let _ = socket
-        .close(Some(CloseFrame {
-            code,
-            reason: reason.into(),
-        }))
-        .await;
+    let frame = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+    let _ = tokio::time::timeout(CLOSE_WAIT, socket.close(Some(frame))).await;
 }
 
 #[cfg(test)]

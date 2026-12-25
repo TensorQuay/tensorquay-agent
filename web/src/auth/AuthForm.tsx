@@ -10,6 +10,7 @@ import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
 import { usePageLive } from "../shell/live";
+import { useTypedEarly } from "../shell/typed-early";
 import { unanswered } from "../transcript/unanswered";
 import { BrandLockup } from "../ui/BrandLockup";
 import { Button } from "../ui/Button";
@@ -68,6 +69,14 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
   // browser then drops focus to the page: a pass over the pages before 17.0).
   const refocus = useRef<"token" | "password" | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useTypedEarly(() => {
+    const field = (name: string) =>
+      formRef.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    return [
+      [field("email"), setEmail],
+      [field("password"), setPassword],
+    ];
+  });
   const setup = mode === "setup";
   const state = useQuery({
     queryKey: ["setup-state"],

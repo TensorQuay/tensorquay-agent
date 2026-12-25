@@ -12,6 +12,7 @@ import { TabTitle } from "../shell/TabTitle";
 import { ConversationBar } from "./ConversationBar";
 import { RelativeTime } from "./RelativeTime";
 import { taskTitle } from "./task-title";
+import "../i18n/deferred-catalogue";
 
 /**
  * An administrator's view of another user's task (SEC-005): metadata only - no title, transcript, files or actions.

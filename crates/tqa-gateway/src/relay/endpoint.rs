@@ -94,7 +94,7 @@ async fn complete(
     }
     tqa_llm::relay_shaping::shape_request(&caller.route, &mut body)
         .map_err(|_| GatewayError::BadRequest("relay request violates route policy"))?;
-    let bytes = serde_json::to_vec(&body)?;
+    let bytes = tqa_llm::encode_body(&body)?;
     // Only if the server reports no usage (a step cancelled mid-reply): its prompt, estimated from what goes out.
     let prompt = super::meter::prompt_estimate(&body);
     if bytes.len() > state.config.relay.body_bytes {

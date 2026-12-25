@@ -15,7 +15,7 @@ DISK_RESUME_MARGIN_SECONDS = 180
 REPLACEMENT_BACKOFF_SECONDS = (0, 5, 15, 45)
 REPLACEMENT_WINDOW_SECONDS = 600
 FAULT_KINDS = ("client_sse", "runtime_link", "gateway_restart", "gateway_kill", "db_restart", "db_outage", "db_crash",
-               "engine_stall", "disk_full", "sandbox_kill", "link_cut")
+               "engine_stall", "disk_full", "sandbox_kill", "link_cut", "vm_link_cut")
 NO_SPACE = "No space left on device"
 # The failure codes a model's own call causes (tqa-tools ToolError::code): its arguments, a path, a tool it named, a
 # site the allow-list refuses. A real model makes these and goes on from the answer; the scripted model never does.

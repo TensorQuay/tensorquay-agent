@@ -23,7 +23,8 @@ pub(crate) use store::{purge_expired, read, uploaded};
 
 /// Every task's viewers, bridges and Take over in this process (conversation ids are unique, so one process-wide map
 /// serves every gateway in it).
-static SCREENS: LazyLock<viewers::Screens<WebSocket>> = LazyLock::new(viewers::Screens::default);
+static SCREENS: LazyLock<viewers::Screens<bridge::Lent<WebSocket>>> =
+    LazyLock::new(viewers::Screens::default);
 
 /// Whether someone holds `conversation`'s screen: no queued turn starts meanwhile (section 6).
 pub(crate) fn taken_over(conversation: &ConversationId) -> bool {

@@ -57,7 +57,8 @@ async fn llm_c_001_golden_requests_cover_tools_reasoning_and_extra_body()
         .await?;
         let records = server.requests();
         assert_eq!(records[case].body, expected);
-        assert_eq!(records[case].encoded_body, serde_json::to_vec(&expected)?);
+        // The bytes as this product writes a body; their order is pinned by hand in LLM-U-060.
+        assert_eq!(records[case].encoded_body, tqa_llm::encode_body(&expected)?);
         if case == 3 {
             assert!(records[case].headers.contains_key("x-feature"));
         }

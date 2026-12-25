@@ -26,6 +26,7 @@ import {
 } from "./preview-kinds";
 import { SheetPreview } from "./SheetPreview";
 import { SlotWait } from "./SlotWait";
+import { isSound } from "./sound";
 import { useSplit, type SplitMode } from "./split-context";
 import "./changes-catalogue";
 
@@ -171,7 +172,13 @@ export function FilePreview({
       />
     ) : file.binary || file.text === null ? (
       <p className="type-small muted files-state">
-        {t(isOldSpreadsheet(name) ? "files.oldXls" : "files.binary")}
+        {t(
+          isOldSpreadsheet(name)
+            ? "files.oldXls"
+            : isSound(name)
+              ? "files.sound"
+              : "files.binary",
+        )}
       </p>
     ) : file.text === "" ? (
       <p className="type-small muted files-state">{t("files.emptyFile")}</p>

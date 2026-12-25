@@ -27,7 +27,9 @@ export type Preset = {
     | "max_output"
     | "stream_usage"
     | "context_window"
-    | "base_url";
+    | "base_url"
+    /** Asked for by a link (WEB-U-771): the switch takes the focus, and its value stays the person's. */
+    | "hearing";
   value: string;
 };
 

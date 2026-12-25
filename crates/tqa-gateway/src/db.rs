@@ -619,7 +619,9 @@ impl Drop for ReadDone {
 /// process has a pool to read from and no read is due soon, its holders a moment later. Called from
 /// `From<sqlx::Error>`; the caller's error is unchanged (`store_unavailable`).
 pub(crate) fn report(error: &sqlx::Error) {
-    crate::db_disk_full::MARK.note_error(error, tokio::time::Instant::now());
+    let now = tokio::time::Instant::now();
+    crate::db_disk_full::MARK.note_error(error, now);
+    crate::db_slow::MARK.note_error(error, now);
     let Some(timeout) = LockTimeout::of(error) else {
         return;
     };

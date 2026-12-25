@@ -158,16 +158,18 @@ fn counts(usage: &Usage) -> Option<Counts> {
 
 /// The relay's estimate of a request's prompt tokens, for a step whose server reports no usage: the bytes of every key
 /// and string in the request the server renders into its prompt (messages, instructions, tool schemas), by the
-/// runtime's byte rule. An image's inline data (a `data:` URL, or a base64 source's `data`) is left out: a server
-/// counts images by size, not by their encoded bytes.
+/// runtime's byte rule. An image's or a sound's inline data (a `data:` URL, a base64 source's `data`, or the `data`
+/// beside a sound's `format`) is left out: a server counts images by size and sounds by length, not by their encoded
+/// bytes.
 pub(super) fn prompt_estimate(body: &serde_json::Value) -> u64 {
     fn walk(value: &serde_json::Value, bytes: &mut usize) {
         match value {
             serde_json::Value::String(text) if !text.starts_with("data:") => *bytes += text.len(),
             serde_json::Value::Array(items) => items.iter().for_each(|item| walk(item, bytes)),
             serde_json::Value::Object(fields) => {
-                let base64 =
-                    fields.get("type").and_then(serde_json::Value::as_str) == Some("base64");
+                let base64 = fields.get("type").and_then(serde_json::Value::as_str)
+                    == Some("base64")
+                    || (fields.len() == 2 && fields.contains_key("format"));
                 let rendered = fields.iter().filter(|(key, _)| !(base64 && *key == "data"));
                 for (key, field) in rendered {
                     *bytes += key.len();
@@ -272,5 +274,14 @@ mod tests {
             {"type":"image_url","image_url":{"url":""}},
             {"type":"image","source":{"type":"base64","media_type":"image/png"}}]}]});
         assert_eq!(prompt_estimate(&without), prompt_estimate(&with_images));
+        // A sound's bytes are left out as well, in both protocols' forms (GW-U-314).
+        let sound = |url: &str, data: &str| {
+            json!({"input":[{"type":"input_audio","audio_url":url},
+                {"type":"input_audio","input_audio":{"data":data,"format":"wav"}}]})
+        };
+        assert_eq!(
+            prompt_estimate(&sound("data:audio/ogg;base64,AAAA", &"A".repeat(40_000))),
+            prompt_estimate(&sound("data:", ""))
+        );
     }
 }

@@ -51,6 +51,8 @@ pub struct Backend {
     pub unreadable: Mutex<Vec<tqa_sandbox::Unreadable>>,
     /// The engine's networks the backend reports (ADR-0035 amendment); `None` answers as an unreachable engine.
     pub engine: Mutex<Option<tqa_sandbox::EngineNetworks>>,
+    /// How many sandboxes were made, by task.
+    made: Mutex<HashMap<ConversationId, usize>>,
 }
 
 impl Backend {
@@ -81,6 +83,7 @@ impl Backend {
             destroy_lies: AtomicBool::new(false),
             unreadable: Mutex::new(Vec::new()),
             engine: Mutex::new(Some(tqa_sandbox::EngineNetworks::default())),
+            made: Mutex::new(HashMap::new()),
         }
     }
     pub fn token(&self, id: &ConversationId) -> Option<SecretString> {
@@ -141,6 +144,12 @@ impl Backend {
             .ok()?
             .get(id)
             .and_then(|spec| spec.disk.map(tqa_sandbox::ByteSize::bytes))
+    }
+    /// How many sandboxes were made for `id` so far.
+    pub fn creates_of(&self, id: &ConversationId) -> usize {
+        self.made
+            .lock()
+            .map_or(0, |made| made.get(id).copied().unwrap_or(0))
     }
     /// The conversations that currently have a live sandbox.
     /// The runtime token of the sandbox the engine holds for `id` now, as that sandbox's runtime would dial with it:
@@ -240,6 +249,12 @@ impl SandboxBackend for Backend {
         if self.pool_exhausted.load(Ordering::SeqCst) {
             return Err(SandboxError::Capacity);
         }
+        *self
+            .made
+            .lock()
+            .map_err(|_| SandboxError::NotFound)?
+            .entry(spec.conversation_id.clone())
+            .or_default() += 1;
         let handle = self.inner.create(spec.clone(), cancel).await?;
         self.tokens
             .lock()

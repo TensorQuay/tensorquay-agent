@@ -145,6 +145,10 @@ pub struct RouteSnapshot {
     /// off, and an older gateway never writes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pixel_grounding: bool,
+    /// Whether the route's model hears: a sound file attached or read goes to it as sound (revision 18). Absent means
+    /// it doesn't, and it is sent only to a runtime announcing 18.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hearing: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -179,6 +183,8 @@ struct RouteFields {
     first_response_secs: Option<u32>,
     #[serde(default)]
     pixel_grounding: bool,
+    #[serde(default)]
+    hearing: bool,
 }
 impl TryFrom<RouteFields> for RouteSnapshot {
     type Error = FrameError;
@@ -198,6 +204,7 @@ impl TryFrom<RouteFields> for RouteSnapshot {
             cache_hint: fields.cache_hint,
             first_response_secs: fields.first_response_secs,
             pixel_grounding: fields.pixel_grounding,
+            hearing: fields.hearing,
         };
         value.validate()?;
         Ok(value)

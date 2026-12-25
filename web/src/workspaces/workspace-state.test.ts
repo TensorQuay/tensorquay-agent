@@ -38,6 +38,7 @@ describe("WEB-U-025 workspace state", () => {
             title: null,
             running: false,
             pinned: false,
+            watching: false,
           },
         }),
       ),
@@ -50,6 +51,7 @@ describe("WEB-U-025 workspace state", () => {
             title: "Mine",
             running: true,
             pinned: false,
+            watching: false,
           },
         }),
       ),
@@ -76,6 +78,7 @@ describe("WEB-U-025 workspace state", () => {
           title: "Mine",
           running,
           pinned: false,
+          watching: false,
         },
       });
     expect(deletePlan(held(true), 1)).toEqual({
@@ -96,6 +99,7 @@ describe("WEB-U-025 workspace state", () => {
             title: "Mine",
             running: false,
             pinned: true,
+            watching: false,
           },
         }),
         1,

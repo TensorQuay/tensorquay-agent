@@ -102,7 +102,10 @@ impl SandboxManager {
         {
             Ok(_) => {
                 idle.on_network();
-                return Ok(Recovery::Present);
+                if !self.link_lost(id, idle).await? {
+                    return Ok(Recovery::Present);
+                }
+                false
             }
             Err(SandboxError::NotFound) => false,
             Err(SandboxError::OffNetwork) => Self::may_come_back(id, idle),
@@ -287,7 +290,11 @@ impl SandboxManager {
             .watched(id, None, crate::watchers::SandboxEnd::Lost)
             .await;
         self.tell_watched(watched);
-        self.reset_record(crate::conversations::uuid(id)?).await?;
+        self.starts_anew(id).await?;
+        // Else the message settled just now waited out the lost sandbox's answer first, for three `io_timeout`s.
+        let slot = self.slot(id)?;
+        slot.busy.store(false, std::sync::atomic::Ordering::Release);
+        slot.turns.forget();
         self.recovery_notice(
             id,
             SandboxState::Creating,
@@ -472,8 +479,8 @@ impl SandboxManager {
         Ok(())
     }
 
-    /// The sandboxes that run past their lifetime with work going, a run or a watcher: they stand in a line before any
-    /// worker starts, oldest first by the database's clock. An idle one doesn't, and goes at once.
+    /// The sandboxes that run past their lifetime with a run going: they stand in a line before any worker starts, oldest
+    /// first by the database's clock. An idle one doesn't, and goes at once; one whose watcher runs stays (GW-I-605).
     async fn line_up_overdue(&self, known: &[(Found, Record)]) -> Result<(), GatewayError> {
         let lifetime = self.services.settings.current().limits.max_lifetime_seconds;
         let rows = self
@@ -492,8 +499,8 @@ impl SandboxManager {
                 record.conversation_id == row.conversation_id && matches!(found, Found::Running(_))
             });
             if runs
-                && (row.working
-                    || crate::watchers::watching(&self.services.pool, row.conversation_id).await?)
+                && row.working
+                && !crate::watchers::watching(&self.services.pool, row.conversation_id).await?
             {
                 line.push(
                     row.conversation_id
@@ -581,7 +588,7 @@ impl SandboxManager {
                     Err(GatewayError::Busy) => return self.give_up_record(&id).await,
                     slot => slot?,
                 };
-                self.reset_record(record.conversation_id).await?;
+                self.starts_anew(&id).await?;
                 (slot, None)
             }
         };

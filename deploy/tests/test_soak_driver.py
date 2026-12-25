@@ -68,7 +68,7 @@ class DriverTests(unittest.TestCase):
                                              logs=lambda container, since: "runtime session registered\n")
         driver.logged = []
         driver.log = lambda kind, **fields: driver.logged.append((kind, fields))
-        fault = {"kind": "link_cut", "target": 0, "restored": None, "resume_at": 1031.0, "deadline": 1031.0 + 180,
+        fault = {"kind": "link_cut", "target": 0, "seconds": 31, "restored": None, "resume_at": 1031.0, "deadline": 1031.0 + 180,
                  "timestamp": 4969.0, "cut": {"container": "c", "networks": {"n": "192.0.2.43"}}}
         driver.pending = [fault]
         patches = (mock.patch.object(soak.time, "monotonic", lambda: clock[0]),

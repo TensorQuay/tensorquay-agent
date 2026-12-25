@@ -51,7 +51,7 @@ FROM runtime-base AS clone-probe
 # This explicit test target is never selected by either production runtime target.
 COPY --from=clone-probe-build /probe/workspace-clone-probe /usr/local/bin/workspace-clone-probe
 # Must equal tqa_types::PROTOCOL_REVISION in every stage that copies the binary; SBX-U-001 fails when one differs.
-LABEL org.tensorquay.protocol-revision="17"
+LABEL org.tensorquay.protocol-revision="18"
 COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 ENTRYPOINT ["/usr/local/bin/workspace-clone-probe"]
 
@@ -180,7 +180,7 @@ FROM workstation-os AS workstation
 LABEL org.tensorquay.environment="workstation" \
       org.tensorquay.environment.name="Workstation" \
       org.tensorquay.environment.capabilities="shell,python,node,build,browser,data"
-LABEL org.tensorquay.protocol-revision="17"
+LABEL org.tensorquay.protocol-revision="18"
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
 COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
@@ -199,7 +199,7 @@ USER 1000:1000
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/tqa-desktop-init"]
 
 FROM desktop-spike-os AS desktop-spike
-LABEL org.tensorquay.protocol-revision="17"
+LABEL org.tensorquay.protocol-revision="18"
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
 COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
@@ -225,6 +225,7 @@ RUN apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::htt
 # xdotool is the computer tool's, off the sandbox user's PATH: screen input from the shell skips the tool's action cap,
 # settle check and step pictures (TOOL-U-064). dpkg-divert keeps it xdotool's file for dpkg and the SBOM.
 COPY --chmod=0755 images/runtime/desktop-init.sh /usr/local/bin/tqa-desktop-init
+COPY --chmod=0644 images/runtime/desktop-vnc-watch.py /usr/local/lib/tqa/desktop-vnc-watch.py
 # Every headed browser started by hand on the desktop uses the runtime's profile (ADR-0039 section 6).
 COPY --chmod=0644 images/runtime/chromium-desktop-profile.sh /etc/chromium.d/tqa-desktop-profile
 USER 1000:1000
@@ -234,7 +235,7 @@ FROM desktop-os AS desktop
 LABEL org.tensorquay.environment="desktop" \
       org.tensorquay.environment.name="Desktop" \
       org.tensorquay.environment.capabilities="shell,python,node,build,browser,data,desktop"
-LABEL org.tensorquay.protocol-revision="17"
+LABEL org.tensorquay.protocol-revision="18"
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
 COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime
 
@@ -271,6 +272,6 @@ FROM runtime-base AS base
 LABEL org.tensorquay.environment="minimal" \
       org.tensorquay.environment.name="Minimal" \
       org.tensorquay.environment.capabilities="shell,python"
-LABEL org.tensorquay.protocol-revision="17"
+LABEL org.tensorquay.protocol-revision="18"
 COPY --from=build /build/target/release/tqa-watch /usr/local/bin/tqa-watch
 COPY --from=build /build/target/release/tqa-runtime /usr/local/bin/tqa-runtime

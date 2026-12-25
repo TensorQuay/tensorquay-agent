@@ -17,6 +17,7 @@ mod probe_api;
 #[cfg(test)]
 mod probe_api_tests;
 mod probe_context;
+mod probe_failure;
 #[cfg(test)]
 mod probe_fake_model_tests;
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod probe_hints;
 mod probe_hints_tests;
 #[cfg(test)]
 mod probe_ollama_tests;
+mod probe_senses;
 mod probe_slow;
 #[cfg(test)]
 mod probe_slow_tests;

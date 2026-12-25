@@ -9,7 +9,7 @@ use uuid::Uuid;
 const START_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The outcome of admitting accepted work.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Admission {
     /// A sandbox exists or may be created now.
     Admitted,
@@ -28,6 +28,32 @@ impl SandboxManager {
                 .execute(&self.services.pool).await?;
             Ok(())
         }).await
+    }
+
+    /// The record is for the replacement now, and what its lost sandbox had been handed is settled as at any sandbox's end
+    /// (`settle`): its token is revoked and its removal confirmed, so nothing is left that could still take a message, and
+    /// one that never reached the journal is the replacement's first turn (GW-I-574). Each replacement gets it: how often a
+    /// task's sandbox may be lost is the limit there is (`losses`), so none counts as put back here.
+    pub(super) async fn starts_anew(&self, task: &ConversationId) -> Result<(), GatewayError> {
+        let id = crate::conversations::uuid(task)?;
+        let settled = self
+            .bounded(async {
+                let mut transaction = self.services.pool.begin().await?;
+                // As append takes it: what the sandbox journaled is stored, and nothing more comes.
+                sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id)
+                    .fetch_optional(&mut *transaction)
+                    .await?;
+                let ending = super::settle::Ending::GoesOn;
+                let settled = super::settle::settle(&mut transaction, id, ending, &[]).await?;
+                transaction.commit().await?;
+                Ok(settled)
+            })
+            .await?;
+        self.reset_record(id).await?;
+        if settled.changed {
+            self.notify_queue(task, None).await;
+        }
+        Ok(())
     }
 
     /// Admits accepted work for a conversation. While its sandbox is retiring the work is accepted and queued:
@@ -208,13 +234,15 @@ impl SandboxManager {
         self.close_when(id, Closing::Idle(idle)).await
     }
 
-    /// As [`Self::mark_closing`] for a sandbox picked to make room, unless it got a reason to be kept since.
+    /// As [`Self::mark_closing`] for a sandbox picked to make room, unless it got a reason to be kept since, a watcher
+    /// that started among them (GW-I-606).
     pub(super) async fn mark_evicted(&self, id: &ConversationId) -> Result<bool, GatewayError> {
         self.close_when(id, Closing::Evicted).await
     }
 
     /// As [`Self::mark_closing`] for a sandbox whose workspace another task waits for, unless a person holds its screen,
-    /// or pinned it while its lease runs: once that ran out it is taken for dead (GW-I-031).
+    /// or pinned it while its lease runs: once that ran out it is taken for dead (GW-I-031). Nor while its watcher runs,
+    /// whatever the lease says (GW-I-606).
     pub(super) async fn mark_handed_over(&self, id: &ConversationId) -> Result<bool, GatewayError> {
         self.close_when(id, Closing::HandedOver).await
     }
@@ -250,6 +278,7 @@ impl SandboxManager {
         let queued_waits = matches!(closing, Closing::PastLifetime(_));
         let unless_kept = matches!(closing, Closing::Idle(_) | Closing::Evicted);
         let handed_over = matches!(closing, Closing::HandedOver);
+        let unless_watching = matches!(closing, Closing::HandedOver | Closing::Evicted);
         let action = idle.and_then(|idle| idle.action);
         let sequence = idle
             .map(|idle| crate::wire::db_sequence(idle.sequence))
@@ -261,6 +290,10 @@ impl SandboxManager {
             // sign-in, which only the lifetime ends (GW-I-556, GW-I-557).
             sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id).fetch_one(&mut *tx).await?;
             crate::db::queue(&mut tx, crate::db::Queue::Key(74_271_012)).await?;
+            // Chosen for another task's sake before its watcher started: nothing of it is lost, and it stays.
+            if unless_watching && crate::watchers::runs(&mut *tx, id).await? {
+                return Ok(false);
+            }
             // Only a person ends their Take over (ADR-0039 section 6): asked last, and from here on none begins (GW-I-503).
             if !crate::screen::begin_closing(task, unless_held) {
                 return Ok(false);
@@ -335,12 +368,12 @@ enum Closing<'a> {
     Always,
     /// Only a person who holds its screen, as in each of the cases below (GW-I-503).
     UnlessHeld,
-    /// A pin, while its workspace's lease runs.
+    /// A pin, while its workspace's lease runs, or a running watcher.
     HandedOver,
     /// Work since `Idle` was read, a pin, or a kept desktop sign-in.
     Idle(&'a super::idle::Idle),
     /// Work since `Idle` was read, but not what is queued: that waits for the replacement.
     PastLifetime(&'a super::idle::Idle),
-    /// A pin, or a kept desktop sign-in.
+    /// A pin, a kept desktop sign-in or a running watcher.
     Evicted,
 }

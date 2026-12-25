@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
+import { answered, unanswered } from "../api/reach";
 import { frame } from "../test/frames";
 
 import { apply, emptyTranscript } from "./reducer";
@@ -54,11 +55,75 @@ describe("WEB-U-570 the watchers bar", () => {
     expect(state.watcherEvents).toBe(2);
   });
 
+  // WEB-U-745 (18.6.1): a sandbox lost while the server was away takes its watchers without a notice, and the page comes
+  // back to a sandbox as ready as the last. What it does get is the watcher's own last message, its end told: the list
+  // is read again for it, or the page went on saying "Watching" until a reload.
+  it("WEB-U-745 counts a watcher's message as a reason to read the list again, not a person's", () => {
+    const started = apply(
+      emptyTranscript(),
+      frame(1, { type: "watcher.started", watcher: "w1", command: "watch" }),
+    );
+    const told = apply(
+      started,
+      frame(2, {
+        type: "message.user",
+        text: "Ended: its sandbox is gone.",
+        attachments: [],
+        origin: { kind: "watcher", watcher: "w1" },
+      }),
+    );
+    expect(told.watcherEvents).toBe(started.watcherEvents + 1);
+    const typed = apply(
+      told,
+      frame(3, { type: "message.user", text: "Thanks", attachments: [] }),
+    );
+    expect(typed.watcherEvents).toBe(told.watcherEvents);
+  });
+
   it("shows nothing while no watcher runs", () => {
     const { container } = render(
       <WatchersBar conversationId={TASK} watchers={[]} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // WEB-U-729: the owner's screen of 23 Dec 2026, "Try again" beside a button that could never work.
+  it("offers the reload in place of Stop watchers once the page can't reach the server", async () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    const { href, origin, pathname, search } = window.location;
+    vi.stubGlobal("location", { href, origin, pathname, search, reload });
+    try {
+      stopSpy(vi.fn().mockRejectedValue(new Error("network")));
+      render(<WatchersBar conversationId={TASK} watchers={RUNNING} />);
+      fireEvent.click(screen.getByRole("button", { name: "Stop watchers" }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The watchers weren’t stopped. Try again.",
+      );
+      act(() => {
+        for (let ask = 0; ask < 4; ask += 1) {
+          unanswered();
+          vi.advanceTimersByTime(3_000);
+        }
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /^The watchers weren’t stopped\.$/,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Stop watchers" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
+      expect(reload).toHaveBeenCalledOnce();
+      act(() => answered());
+      expect(
+        screen.getByRole("button", { name: "Stop watchers" }),
+      ).toBeVisible();
+    } finally {
+      act(() => answered());
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("says what runs and stops every watcher", async () => {

@@ -29,6 +29,10 @@ export type OpenBox = {
   changed?: (() => void) | undefined;
   /** It has held something: only then does an empty box mean that nothing is left to keep. */
   begun?: boolean;
+  /** What it held as the page went live, typed while the box still looked empty; until the box is emptied. */
+  early?: string | undefined;
+  /** Its kept text waits for an input method at work in it: until then the storage holds that text. */
+  waits?: boolean;
   /** The text the person gave up, by signing out, New task, or with a task they deleted: not kept, unless they write on. */
   left?: string;
 };
@@ -38,6 +42,8 @@ export const unsent = {
   returned: false,
   /** Whose boxes they are. */
   account: undefined as string | undefined,
+  /** The message box's text as the page goes live, on its way to the box's `early` (use-unsent.ts). */
+  early: undefined as string | undefined,
 };
 
 /** What keeps and returns the texts. A box loads it when the person begins to write: later it may not load any more. */

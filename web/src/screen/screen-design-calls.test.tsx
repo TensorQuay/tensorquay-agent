@@ -60,10 +60,11 @@ describe("WEB-U-333 a late grant's line reads as a state to wait out", () => {
   });
 });
 
-// WEB-U-334 (a pass over the pages before 17.0): the picture box shows only while a picture is being drawn (the screen
-// client connected); with none (not connected yet, or the connection dropped) there is no empty box and no Expand.
-describe("WEB-U-334 no empty picture box, and Expand only with a picture", () => {
-  it("shows the box and Expand only while connected", async () => {
+// WEB-U-334 (a pass over the pages before 17.0; the picture's place since 18.6.1): from the moment the panel offers Take
+// over the picture has its room, and with none drawn the place says that it is coming, so nothing under it moves when it
+// comes and there is never an empty box. Before that, and once the screen isn't there any more, there is no place.
+describe("WEB-U-334 no empty picture box: its place says that the picture is coming", () => {
+  it("keeps the place from Watching on, and says so while no picture is drawn", async () => {
     FakeScreenClient.autoConnect = false;
     const { ScreenPanel } = await import("./ScreenPanel");
     const { container } = render(
@@ -71,17 +72,57 @@ describe("WEB-U-334 no empty picture box, and Expand only with a picture", () =>
         <ScreenPanel conversationId="task-1" working={false} />
       </SplitHarness>,
     );
+    const box = () => container.querySelector(".screen-picture");
+    const place = () => container.querySelector(".screen-slot[data-room]");
+    const coming = () => screen.queryByText("The picture is coming…");
+    expect(screen.getByRole("status")).toHaveTextContent(/^Connecting/);
+    expect(place()).toBeNull();
+    expect(coming()).toBeNull();
     act(() => socket().open());
     await settle();
-    const box = () => container.querySelector(".screen-picture");
+    expect(screen.getByRole("status")).toHaveTextContent(/^Watching\./);
+    expect(place()).not.toBeNull();
     expect(box()).toHaveAttribute("data-empty");
-    expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
-    act(() => clients.at(-1)?.emit("connect"));
-    expect(box()).not.toHaveAttribute("data-empty");
+    expect(coming()).toBeVisible();
     expect(screen.getByRole("button", { name: "Expand" })).toBeVisible();
+    act(() => clients.at(-1)?.emit("connect"));
+    expect(place()).not.toBeNull();
+    expect(box()).not.toHaveAttribute("data-empty");
+    expect(coming()).toBeNull();
     act(() => clients.at(-1)?.emit("disconnect"));
-    expect(box()).toHaveAttribute("data-empty");
+    expect(place()).not.toBeNull();
+    expect(coming()).toBeVisible();
+    act(() => socket().shut(4409, "sandbox_not_running"));
+    expect(place()).toBeNull();
+    expect(coming()).toBeNull();
     expect(screen.queryByRole("button", { name: "Expand" })).toBeNull();
+  });
+
+  it("promises no picture once the screen is away for long", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ScreenPanel, LONG_AWAY_MS } = await import("./ScreenPanel");
+      const { container } = render(
+        <ScreenPanel conversationId="task-1" working={false} />,
+      );
+      const place = () => container.querySelector(".screen-slot[data-room]");
+      act(() => socket().open());
+      await settle();
+      act(() => socket().shut(4409, "screen_unavailable"));
+      expect(place()).not.toBeNull();
+      expect(screen.getByText("The picture is coming…")).toBeVisible();
+      // Its retries find it no better.
+      for (let waited = 0; waited <= LONG_AWAY_MS; waited += 1000) {
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+        const again = socket();
+        if (again.readyState !== WebSocket.CLOSED)
+          act(() => again.shut(4409, "screen_unavailable"));
+      }
+      expect(place()).toBeNull();
+      expect(screen.queryByText("The picture is coming…")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM events WHERE conversation_id = $1 AND lifecycle = 'run.started') AS \"worked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "worked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3ec1ba01356de5a705ed1affb41ed572d14ed22090dd4823ef6b8bc8b8fdd316"
+}

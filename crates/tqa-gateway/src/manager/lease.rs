@@ -1,24 +1,28 @@
 //! The workspace write lease (GW-I-031). The lease is the workspace's one live
 //! sandbox: its holder is the conversation whose sandbox record exists. Another conversation of the same workspace
 //! waits; an idle (or dead: its lease lapsed without heartbeats) holder hands over at once; a holder with an active
-//! run, or a pinned one, is never interrupted.
+//! run, or a pinned one, is never interrupted, and one whose watcher runs keeps the workspace until that has ended.
 use crate::{GatewayError, events::RunActivity};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 /// Another conversation holds the workspace: who, and whether it may be retired for the waiter now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Block {
     pub holder: Uuid,
+    /// The holder's sandbox as it stands, `None` while it is being made.
+    pub sandbox: Option<String>,
     pub handoff: bool,
 }
 
 /// A workspace's lease as it stands: held only while its holder has a sandbox record (the one definition of "held",
 /// used by [`block`] and by the workspace view).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Held {
     pub workspace: Uuid,
     pub holder: Uuid,
+    /// Its sandbox, `None` while it is being made.
+    pub sandbox: Option<String>,
     /// No heartbeat within the lease's time to live.
     pub expired: bool,
     pub pinned: bool,
@@ -33,7 +37,7 @@ pub(crate) async fn held(
     workspaces: &[Uuid],
 ) -> Result<Vec<Held>, GatewayError> {
     let rows = sqlx::query!(
-        "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\" FROM workspaces w LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1) AND w.lease_conversation_id IS NOT NULL AND EXISTS(SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.lease_conversation_id)",
+        "SELECT w.id AS workspace, w.lease_conversation_id AS \"holder!\", COALESCE(w.lease_expires_at<=CURRENT_TIMESTAMP, true) AS \"expired!\", COALESCE(h.pinned, false) AS \"pinned!\", s.sandbox_id FROM workspaces w JOIN sandbox_instances s ON s.conversation_id=w.lease_conversation_id LEFT JOIN conversations h ON h.id=w.lease_conversation_id WHERE w.id = ANY($1)",
         workspaces
     )
     .fetch_all(&mut *connection)
@@ -43,6 +47,7 @@ pub(crate) async fn held(
         .map(|row| Held {
             workspace: row.workspace,
             holder: row.holder,
+            sandbox: row.sandbox_id,
             expired: row.expired,
             pinned: row.pinned,
         })
@@ -50,7 +55,8 @@ pub(crate) async fn held(
 }
 
 /// Whether `conversation` must wait for its workspace: another conversation holds it (see [`held`]); `handoff` when
-/// the holder may be retired for it now, never while a person holds the holder's screen (GW-I-499).
+/// the holder may be retired for it now, never while a person holds the holder's screen (GW-I-499) or while one of the
+/// holder's watchers runs (GW-I-606).
 ///
 /// # Errors
 /// A store failure.
@@ -80,15 +86,20 @@ pub(crate) async fn block(
     // heartbeats, so a Desktop with none has a lapsed lease soon, and it isn't dead: the hold ends with its sandbox's
     // bridge. The workspace's Delete, its owner's own act, asks `retirable`, which keeps its answer.
     let screen_held = holder_screen_held(held.holder);
+    // Nor does one whose watcher runs, whatever its lease says: only a stop ends a watcher (ADR-0042 section 5, amended
+    // 25 Dec 2026), and between its wakes no run sends heartbeats.
+    let handoff = !screen_held
+        && !crate::watchers::runs(&mut *connection, held.holder).await?
+        && may_hand_over(
+            &mut *connection,
+            &held,
+            (Some((conversation, caps)), caps.taken),
+        )
+        .await?;
     Ok(Some(Block {
         holder: held.holder,
-        handoff: !screen_held
-            && may_hand_over(
-                &mut *connection,
-                &held,
-                (Some((conversation, caps)), caps.taken),
-            )
-            .await?,
+        sandbox: held.sandbox,
+        handoff,
     }))
 }
 
@@ -214,6 +225,7 @@ pub(crate) async fn retirable(
         let held = Held {
             workspace,
             holder: row.id,
+            sandbox: None,
             expired: row.expired,
             pinned: row.pinned,
         };
@@ -299,7 +311,8 @@ async fn any_admitted(
 /// Whether `holder`, with no run going, should let a task that queued first on its workspace go before its own message
 /// turns: another task of the workspace, with no sandbox yet, has a turn accepted before `holder`'s oldest queued one
 /// on `route`, and whose owner's cap admits it (GW-I-258). Its worker then holds those turns and the admission pass
-/// hands the workspace over (GW-I-248).
+/// hands the workspace over (GW-I-248). Not while one of `holder`'s watchers runs: it hands nothing over then, and each
+/// would wait for the other (GW-I-606).
 ///
 /// # Errors
 /// A store failure.
@@ -320,7 +333,10 @@ pub(crate) async fn yields_to_waiter(
     )
     .fetch_all(&mut *connection)
     .await?;
-    any_admitted(connection, candidates, Some(holder), caps).await
+    Ok(
+        any_admitted(&mut *connection, candidates, Some(holder), caps).await?
+            && !crate::watchers::runs(connection, holder).await?,
+    )
 }
 
 /// Whether `conversation`, with no sandbox, must let a task that queued first on its workspace go before it: another

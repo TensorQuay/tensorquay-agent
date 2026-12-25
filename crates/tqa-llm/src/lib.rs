@@ -18,12 +18,15 @@ mod request;
 mod retry;
 mod route;
 mod sse;
+mod stored_route;
 mod stream;
+mod stream_error;
 mod time;
 pub mod tool_schemas;
 #[cfg(test)]
 mod tool_schemas_tests;
 mod transport;
+mod wire_body;
 
 pub use anthropic_messages::{MESSAGES_VERSION, MESSAGES_VERSION_HEADER};
 pub use codec::{decode_response, encode_request};
@@ -49,6 +52,7 @@ pub use time::{SystemClock, TokioSleeper};
 pub use tqa_types::MAX_FALLBACK_ROUTES;
 pub use tqa_types::redact;
 pub use transport::RUN_HEADER;
+pub use wire_body::encode_body;
 
 /// The reasoning-state item type that carries one Chat tool call's opaque extra (`extra_content`), kept as received
 /// and sent back on that call (ADR-0027).

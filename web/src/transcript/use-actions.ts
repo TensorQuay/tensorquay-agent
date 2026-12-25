@@ -132,8 +132,12 @@ export function useActions(
       if (last.current?.run !== goes)
         last.current = { run: goes, action: action(goes) };
       await last.current.action.execute();
-      // Send now starts the next run, which can be stopped at once.
-      if (request === cancel) setStopped(goes);
+      // Send now starts the next run, which can be stopped at once. A Stop that was answered is done with: pressed again,
+      // the run went on, and the first press's key would only get the first answer again (WEB-U-753).
+      if (request === cancel) {
+        setStopped(goes);
+        last.current = null;
+      }
       return goes;
     });
     if (!result.ok && result.error && request.left())

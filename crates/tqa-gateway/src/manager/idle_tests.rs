@@ -180,6 +180,75 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
     Ok(())
 }
 
+// TEST: GW-U-315
+/// No rule of the gateway's own ends a sandbox while one of its watchers runs, its lifetime no more than idle time
+/// (ADR-0042, amended 25 Dec 2026): idle or with a run, for days, and it goes on taking work. Once the last one ended the
+/// lifetime counts from there, so a run that stops its watcher to start another isn't cut.
+#[tokio::test(start_paused = true)]
+async fn gw_u_315_a_running_watcher_keeps_its_sandbox_past_the_lifetime()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{LIFETIME_GRACE, Lifetime};
+    let cap = Duration::from_hours(8);
+    let watcher = |name: &str| Event::WatcherStarted {
+        watcher: name.into(),
+        command: "watch".into(),
+    };
+    let ended = |name: &str| Event::WatcherEnded {
+        watcher: name.into(),
+        reason: tqa_types::WatcherEndReason::StoppedByAgent,
+        status: None,
+    };
+    let mut idle = fresh();
+    idle.observe(&frame(watcher("w1")))?;
+    idle.observe(&frame(watcher("w2")))?;
+    tokio::time::advance(cap * 9).await;
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "idle, its watchers run"
+    );
+    assert!(!idle.past_lifetime(), "what waits for it goes to it");
+    let run_id: tqa_types::RunId = "run-woken".parse()?;
+    idle.observe(&frame(Event::RunStarted {
+        run_id: run_id.clone(),
+    }))?;
+    tokio::time::advance(LIFETIME_GRACE * 2).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Within, "at work, they run");
+    idle.observe(&frame(ended("w1")))?;
+    assert_eq!(idle.lifetime(cap), Lifetime::Within, "the other one runs");
+
+    // The run stops the last one, to start another: neither cut nor in its grace.
+    idle.observe(&frame(ended("w2")))?;
+    tokio::time::advance(LIFETIME_GRACE * 2).await;
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "just after the last one"
+    );
+    assert!(!idle.past_lifetime());
+    idle.observe(&frame(Event::RunCompleted { run_id }))?;
+    tokio::time::advance(cap).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Retire, "a lifetime after it");
+    assert!(idle.past_lifetime());
+
+    // Found running at a start, its age counts the watcher's end already: reading the journal again adds nothing to it.
+    let mut found = fresh();
+    found.adopted(cap, cap, 1.into());
+    found.observe(&frame(watcher("w1")))?;
+    assert_eq!(
+        found.lifetime(cap),
+        Lifetime::Within,
+        "read so far: it runs"
+    );
+    found.observe(&frame(ended("w1")))?;
+    assert_eq!(
+        found.lifetime(cap),
+        Lifetime::Retire,
+        "it ended long before"
+    );
+    Ok(())
+}
+
 // TEST: GW-U-270
 /// A sandbox found running at the gateway's start goes on from the age it had, though the gateway's clock has only just
 /// begun; one past its lifetime reaches it now, so a busy one gets the whole grace; a replacement starts at 0 again.
@@ -188,7 +257,7 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     use super::{LIFETIME_GRACE, Lifetime};
     let cap = Duration::from_hours(1);
     let mut idle = fresh();
-    idle.adopted(Duration::from_mins(40), cap);
+    idle.adopted(Duration::from_mins(40), cap, Seq::ZERO);
     assert!(!idle.past_lifetime());
     tokio::time::advance(Duration::from_mins(19)).await;
     assert_eq!(idle.lifetime(cap), Lifetime::Within);
@@ -196,7 +265,7 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     assert_eq!(idle.lifetime(cap), Lifetime::Retire);
 
     let mut busy = fresh();
-    busy.adopted(cap * 5, cap);
+    busy.adopted(cap * 5, cap, Seq::ZERO);
     assert!(
         busy.past_lifetime(),
         "it would take new work in the first pass"
@@ -214,4 +283,37 @@ async fn gw_u_270_an_adopted_sandbox_keeps_its_age() -> Result<(), Box<dyn std::
     assert!(!busy.past_lifetime());
     assert_eq!(busy.lifetime(cap), Lifetime::Within, "a replacement is new");
     Ok(())
+}
+
+// TEST: GW-I-588
+/// A sandbox without a link may stand for hours with nothing waiting or a run open, and a pass comes four times a second:
+/// the database is asked at two minutes, then every 5 s.
+#[tokio::test(start_paused = true)]
+async fn gw_i_588_whether_work_waits_is_asked_every_five_seconds() {
+    let (pass, wait, every) = (
+        Duration::from_millis(250),
+        Duration::from_mins(2),
+        Duration::from_secs(5),
+    );
+    let mut idle = fresh();
+    let mut asked = Vec::new();
+    for at in 0..(10 * 60 * 4) {
+        if idle.asks_if_work_waits(wait, every, false) {
+            asked.push(pass * at);
+        }
+        tokio::time::advance(pass).await;
+    }
+    assert_eq!(asked.first(), Some(&wait), "at once when the time is over");
+    assert_eq!(asked.len(), (10 - 2) * 60 / 5, "{asked:?}");
+    // Held by a person, never; at the hand-back at once.
+    for _ in 0..40 {
+        assert!(!idle.asks_if_work_waits(wait, every, true));
+        tokio::time::advance(pass).await;
+    }
+    assert!(idle.asks_if_work_waits(wait, every, false));
+    // A replacement's time starts anew, though its link goes before the first pass that looks.
+    // The next question is due.
+    tokio::time::advance(every).await;
+    idle.started_now();
+    assert!(!idle.asks_if_work_waits(wait, every, false));
 }

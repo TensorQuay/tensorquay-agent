@@ -151,7 +151,7 @@ impl SandboxManager {
             tokio::select! {biased;
                 result=&mut ready=>return result,
                 ()=slot.notify.notified()=>{
-                    if slot.switch.load(Ordering::Acquire) || slot.refused.load(Ordering::Acquire) != 0 {return Ok(());}
+                    if slot.is_asked(&handle.id) || slot.refused.load(Ordering::Acquire) != 0 {return Ok(());}
                 }
             }
         }
@@ -164,7 +164,7 @@ impl SandboxManager {
         handle: &mut tqa_sandbox::SandboxHandle,
         idle: &mut super::idle::Idle,
     ) -> Result<bool, GatewayError> {
-        if slot.switch.swap(false, Ordering::AcqRel) && self.retire_switched(id, slot).await? {
+        if self.goes_as_asked(id, slot, handle).await? {
             return Ok(true);
         }
         if let Some(refused) = super::Refused::take(&slot.refused) {
@@ -189,10 +189,12 @@ impl SandboxManager {
         self.take_age(id, slot, idle).await?;
         // Past the lifetime too, so a message sent but never taken can't keep the sandbox from its retirement.
         self.take_back_held(id, slot).await?;
-        // A sandbox past its lifetime takes no new work: queued actions wait for its replacement.
-        if !idle.past_lifetime() {
-            // Boxed: holding and joining make this future large (clippy::large_futures).
-            Box::pin(self.deliver_held(id, slot)).await?;
+        // A sandbox past its lifetime takes no new work: queued actions wait for its replacement. Boxed: holding and joining
+        // make this future large (clippy::large_futures).
+        if !idle.past_lifetime() && Box::pin(self.deliver_held(id, slot)).await? {
+            // Its runtime may never hear of the delete, so the sandbox isn't left to end itself (GW-I-577).
+            self.retire(id, slot, super::Teardown::TaskDeleted).await?;
+            return Ok(true);
         }
         let activity = self.observe_activity(id, idle).await?;
         // Asked each pass, so a stop that got lost heals itself (GW-I-461).
@@ -207,6 +209,8 @@ impl SandboxManager {
         // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
         idle.held(crate::screen::taken_over(id));
         self.keep_lease(id, idle).await?;
+        // Nor does one end a sandbox whose watcher runs (ADR-0042 section 5, GW-I-605). That watcher's start may lie pages
+        // back in a journal still being read: `mark_past_lifetime` refuses until it is read to its end.
         match idle.lifetime(activity.timers.max_lifetime) {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
@@ -250,8 +254,8 @@ impl SandboxManager {
         }
         // A pinned sandbox is kept through idle up to its lifetime (keep-alive pin); the lifetime is checked above. So
         // is one whose task keeps a desktop sign-in (ADR-0039 section 6, amended for 18.0): the sign-in lives in the
-        // sandbox, and a person's pause between messages must not end it. So is one whose watcher runs (ADR-0042): the
-        // idle check counts no idle time while it does. So is a Desktop whose screen a person holds (Take over): its idle
+        // sandbox, and a person's pause between messages must not end it. One whose watcher runs is kept past both
+        // (ADR-0042): neither check counts any time while it does. So is a Desktop whose screen a person holds (Take over): its idle
         // time counts from the hand-back (GW-I-498).
         let due = !activity.pinned && !activity.keep_sign_in && idle.expired(activity.timers.idle);
         if due && self.mark_idle(id, idle).await? {
@@ -259,6 +263,25 @@ impl SandboxManager {
             self.after_retirement(id).await?;
             return Ok(true);
         }
+        Ok(false)
+    }
+
+    /// Retires `handle`'s sandbox if it was asked to go, and says whether it did.
+    async fn goes_as_asked(
+        self: &Arc<Self>,
+        id: &ConversationId,
+        slot: &Arc<Slot>,
+        handle: &tqa_sandbox::SandboxHandle,
+    ) -> Result<bool, GatewayError> {
+        let Some(ask) = slot.take_ask() else {
+            return Ok(false);
+        };
+        if ask.is_for(&handle.id) {
+            return self.retire_switched(id, slot, &handle.id, ask.reason).await;
+        }
+        // It was for the one this sandbox replaced: an eviction it was may be another's now (GW-I-593).
+        self.admission.release_eviction(id);
+        self.nudge_admission();
         Ok(false)
     }
 
@@ -318,12 +341,8 @@ impl SandboxManager {
     async fn gives_way_later(
         self: &Arc<Self>,
         id: &ConversationId,
-        slot: &Arc<Slot>,
+        reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
-        let reason = slot
-            .switch_reason
-            .lock()
-            .map_or(super::Teardown::EnvironmentSwitch, |why| *why);
         if !matches!(
             reason,
             super::Teardown::HandOver | super::Teardown::Eviction
@@ -397,16 +416,13 @@ impl SandboxManager {
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
+        sandbox: &str,
+        reason: super::Teardown,
     ) -> Result<bool, GatewayError> {
-        if self.gives_way_later(id, slot).await? {
+        if self.gives_way_later(id, reason).await? {
             return Ok(false);
         }
-        let reason = || {
-            slot.switch_reason
-                .lock()
-                .map_or(super::Teardown::EnvironmentSwitch, |why| *why)
-        };
-        let closes = match reason() {
+        let closes = match reason {
             super::Teardown::Eviction => self.mark_evicted(id).await?,
             super::Teardown::HandOver => self.mark_handed_over(id).await?,
             super::Teardown::RuntimeUpdate => self.mark_unless_held(id).await?,
@@ -421,8 +437,11 @@ impl SandboxManager {
             self.nudge_admission();
             return Ok(false);
         }
-        // Read again: its access may have ended meanwhile.
-        let why = reason();
+        // Asked again: its access may have ended meanwhile.
+        let why = slot
+            .take_ask()
+            .filter(|ask| ask.sandbox.is_none())
+            .map_or(reason, |ask| ask.reason);
         // Its access ended, even if it is back by now: the run ends for good, and none replaces it.
         if matches!(
             why,
@@ -431,7 +450,17 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        if let Err(error) = self.retire(id, slot, why).await {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
+        // again, as after any end that isn't its person's (GW-I-606).
+        let watched = if matches!(why, super::Teardown::HandOver | super::Teardown::Eviction) {
+            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
+                .await
+        } else {
+            None
+        };
+        let retired = self.retire(id, slot, why).await;
+        self.tell_watched(watched);
+        if let Err(error) = retired {
             // An evicted sandbox is idle, so its failed destroy is nobody's failure: retried in the background, and
             // released once found gone, instead of a second destroy on the spot and a slot left for a restart. Its
             // eviction is no longer the one in flight, so admission evicts another meanwhile (GW-I-310, a live check
@@ -519,7 +548,8 @@ impl SandboxManager {
     }
 
     /// The age of a sandbox that the gateway's start found running, read once from its record by the database's clock,
-    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1). Never below 0, should that clock have been set back.
+    /// which every gateway shares (ARCHITECTURE §4.4, reaper rule 1): since its start, or since its last watcher ended,
+    /// from which its lifetime counts (GW-I-605). Never below 0, should that clock have been set back.
     /// One at work past its lifetime takes it when its turn comes, and works on as if within it until then.
     async fn take_age(
         &self,
@@ -536,7 +566,7 @@ impl SandboxManager {
         let row = self
             .bounded(async {
                 Ok(sqlx::query!(
-                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-started_at)::float8 AS \"age!\",max_lifetime_seconds FROM sandbox_instances WHERE conversation_id=$1",
+                    "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP-GREATEST(s.started_at,(SELECT max(e.created_at) FROM events e WHERE e.conversation_id=s.conversation_id AND e.seq>s.watchers_after AND e.frame->'event'->>'type'='watcher.ended')))::float8 AS \"age!\",s.max_lifetime_seconds,COALESCE((SELECT max(e.seq) FROM events e WHERE e.conversation_id=s.conversation_id),0) AS \"journal!\" FROM sandbox_instances s WHERE s.conversation_id=$1",
                     conversation
                 )
                 .fetch_one(&self.services.pool)
@@ -546,7 +576,8 @@ impl SandboxManager {
         let current = self.services.settings.current().limits.max_lifetime_seconds;
         let lifetime = admitted_with(row.max_lifetime_seconds, current);
         let age = Duration::try_from_secs_f64(row.age.max(0.0)).unwrap_or(lifetime);
-        idle.adopted(age, lifetime);
+        let journal = u64::try_from(row.journal).map_err(|_| GatewayError::StoreUnavailable)?;
+        idle.adopted(age, lifetime, journal.into());
         slot.adopted.store(false, Ordering::Release);
         Ok(())
     }

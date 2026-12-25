@@ -247,3 +247,53 @@ for (const [width, colorScheme] of [
     await expect(bar.getByRole("status")).toHaveText("Done");
     await expect(mine).toHaveCount(2);
   });
+
+// WEB-U-776 (decided on 25 Dec 2026) in the browser: the longest title the sentence takes, whole above the message box on
+// a phone too.
+for (const width of [390, 1280])
+  test(`WEB-U-776 a wait for a watching task's workspace says what ends it ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    const path = await createConversation(page);
+    const id = path.slice("/c/".length);
+    await page.route(/\/api\/v1\/workspaces\/[^/?]+$/, async (route) => {
+      const response = await route.fetch();
+      const workspace = (await response.json()) as object;
+      await route.fulfill({
+        response,
+        json: {
+          ...workspace,
+          lease: {
+            conversation_id: "0195d8c0-0000-7000-8000-00000000c0aa",
+            title:
+              "Watch the shop's messages and answer the customers who ask about orders",
+            running: false,
+            pinned: false,
+            watching: true,
+          },
+        },
+      });
+    });
+    await page.goto(path);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Wait for the workspace");
+    await input.press("Enter");
+    const reason = page.getByText(
+      "“Watch the shop's messages and answer the customers who ask…” is watching in this workspace; this task starts once its watchers are stopped. You can reply once it starts.",
+    );
+    await expect(reason).toBeVisible();
+    expect(
+      await reason.evaluate(
+        (line) =>
+          line.scrollWidth <= line.clientWidth &&
+          line.scrollHeight <= line.clientHeight,
+      ),
+    ).toBe(true);
+    await expect(page.getByText(/when that one finishes/)).toHaveCount(0);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await capture(page, `watched-workspace-${width}`);
+    await advance(page, id);
+    await expect(reason).toHaveCount(0);
+  });

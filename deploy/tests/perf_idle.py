@@ -116,7 +116,7 @@ def growth(samples):
     """M5's rule over the hour (GROWTH_RULE), each metric by its own (SOAK-001): RSS and the fds other than DB
     connections under 5 %; the gateway's connections within the pool, not stuck at it (the floor, a 12 h test, isn't
     judged on an hour). One lifetime, since a restart is already a link fault."""
-    results = {metric: judge_metric(samples, metric, **GROWTH_RULE) for metric in GROWTH_METRICS}
+    results = {metric: judge_metric(samples, metric, private=False, **GROWTH_RULE) for metric in GROWTH_METRICS}
     if any(result is None for result in results.values()):
         return {"passed": False, "metrics": results,
                 "reason": "growth not judged: under {} minutes sampled".format(GROWTH_RULE["min_lifetime"] // MINUTE)}

@@ -38,6 +38,7 @@ const lease = {
   title: null,
   running: true,
   pinned: false,
+  watching: false,
 };
 
 // The workspace choice in the one-line task bar.

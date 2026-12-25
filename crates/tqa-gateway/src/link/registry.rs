@@ -79,7 +79,7 @@ impl LinkRegistry {
     ///
     /// # Errors
     /// `409 sandbox_not_ready` without a live link.
-    pub(super) fn link(
+    pub fn link(
         &self,
         conversation: &ConversationId,
     ) -> Result<(Uuid, CancellationToken), GatewayError> {

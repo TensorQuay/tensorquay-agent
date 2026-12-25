@@ -67,15 +67,24 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    after the session's first registration has journaled its environment, so a watcher started before that waits for
    it. At shutdown the runtime stops every watcher (`sandbox_end`) before its link closes; notices it couldn't send
    then stay in its journal and the next runtime of the workspace sends them.
-5. **A running watcher keeps its sandbox.** While one runs the sandbox isn't idle, and eviction for queued work passes
-   it by; the install's lifetime limit (8 hours by default) still applies. The gateway reads this from the journal:
+5. **A watcher runs until it is stopped** (amended on 25 Dec 2026, the Product Owner's decision; before, the install's
+   lifetime limit, 8 hours by default, ended its sandbox, and a task that watched a messenger overnight stood still in
+   the morning). While one runs, no rule of the gateway's own ends its sandbox: not idle time, not the lifetime limit,
+   also for one a start of the gateway finds past it, and eviction for queued work passes it by. What ends it is a
+   person (Stop watchers, a delete, another environment, access taken away), its agent, an administrator, the
+   workspace's quota, a crash or a restart of the computer. After the last one's end the lifetime counts from there, so
+   a run that stops a watcher to start another isn't cut (GW-I-605). Nor does its task hand its workspace over to another
+   task of the same workspace, whatever its lease says: between wakes no run sends heartbeats, so the lease has mostly
+   run out (GW-I-606; before, a message to the other task ended the watcher, and its task wasn't told). The other
+   task waits, and `lease.watching` on the workspace says why. Its own turns go to it meanwhile, though the other task's
+   turn is older: else each would wait for the other. The gateway reads this from the journal:
    watchers started in the current sandbox (with 30 s for the runtime's clock) and not ended. A watcher journaled
    before the sandbox started was an earlier sandbox's and keeps nothing.
 6. **The person sees and controls them.** The transcript shows each start and end. The task's header says
    "Watching: N" with the commands and **Stop watchers** (`GET` and `POST /api/v1/conversations/{id}/watchers[/stop]`;
    the stop sends `watchers.stop` to the runtime). Deleting the task or switching its environment ends the sandbox, and
-   with it the watchers. A sandbox that ends under running watchers without its runtime's word on them (the
-   lifetime limit, a loss, a gateway start without it) wakes the task once (amended 14 Dec 2026, the owner's decision
+   with it the watchers. A sandbox that ends under running watchers without its runtime's word on them (a
+   loss, a gateway start without it; until 25 Dec 2026 the lifetime limit too) wakes the task once (amended 14 Dec 2026, the owner's decision
    after SBX-F-043 found such watchers ending silently; GW-I-428): before its record goes the manager reads the
    watchers still running in it and the gateway sends one turn, marked as the first one's ("Your watcher w1 ended: its
    sandbox ..."), naming each with its command, why the sandbox ended and how to start them again; it counts against
@@ -168,8 +177,8 @@ themselves.
 - Protocol revision 17 (the watcher events `watcher.started`, `watcher.woke` and `watcher.ended`, `watchers.stop`,
   `origin`); runtime images carry `tqa-watch`
   and are labelled 17. An older runtime keeps working and simply gets none of it.
-- A watcher holds a slot while it runs, as a pinned task does, until the lifetime limit; administrators bound wakes and
-  task messages per hour.
+- A watcher holds a slot while it runs, for days if need be; administrators see it on their Sandboxes page and can stop
+  it, and bound wakes and task messages per hour.
 - Agents can hand work to each other by id, with files, as people do; a loop between two agents stops at the fourth
   message in a row.
 - The text a watcher prints comes from outside the person's control (a chat's strangers): it reaches the model only as

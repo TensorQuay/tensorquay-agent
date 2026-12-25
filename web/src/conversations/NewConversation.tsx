@@ -16,6 +16,7 @@ import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/MenuButton";
+import { RetryButton } from "../ui/RetryButton";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useUnsent } from "../unsent/use-unsent";
 import { useWorkspaces } from "../workspaces/use-workspaces";
@@ -276,6 +277,7 @@ export function NewConversation({
             <OptimisticMessage
               text={shown}
               failed={Boolean(action.error)}
+              error={action.error}
               message={
                 action.error ? requestFailureMessage(action.error) : undefined
               }
@@ -290,16 +292,13 @@ export function NewConversation({
         )}
         <ErrorMessage error={error} />
         {unread && (
-          <Button
-            variant="secondary"
-            onClick={() => {
+          <RetryButton
+            onRetry={() => {
               // Every list that never came, at once: a database that was gone failed them all (WEB-U-676).
               for (const query of [session, models, templates])
                 if (query.isLoadingError) void query.refetch();
             }}
-          >
-            {t("common.tryAgain")}
-          </Button>
+          />
         )}
         <Composer
           focusOnArrival={askFocus}
@@ -307,6 +306,7 @@ export function NewConversation({
           initial={!shown}
           keyHint={noTasksYet}
           attachments={attachments}
+          route={route}
           filesLost={filesLost}
           value={draft}
           onChange={setDraft}

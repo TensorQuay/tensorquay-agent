@@ -2,7 +2,9 @@ use super::*;
 use crate::ToolCall;
 
 #[test]
-fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text() -> Result<(), LlmError> {
+fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    let route = vision_route(false)?;
     for (stored, expected) in [
         (r#""{""#, "{"),
         (r#""[]""#, "[]"),
@@ -19,7 +21,7 @@ fn llm_u_011_chat_encoder_restores_raw_nonobject_argument_text() -> Result<(), L
             tool_call_id: None,
             name: None,
         };
-        let encoded = message(&input, false)?;
+        let encoded = message(&input, &route)?;
         assert_eq!(
             encoded["tool_calls"][0]["function"]["arguments"],
             json!(expected)
@@ -170,7 +172,7 @@ fn llm_u_019_chat_request_bytes_are_unchanged_by_the_deep_merge()
     let encoded = String::from_utf8(encode(route, &request)?)?;
     assert_eq!(
         encoded,
-        r#"{"chat_template_kwargs":{"enable_thinking":true},"max_tokens":64,"messages":[{"content":"Be brief.","role":"system"},{"content":"Reading.","name":"agent","role":"assistant","tool_calls":[{"function":{"arguments":"{\"path\":\"a\"}","name":"read_file"},"id":"call_1","type":"function"}]},{"content":"body","name":"read_file","role":"tool","tool_call_id":"call_1"}],"metadata":{"run":"r1"},"model":"m","parallel_tool_calls":true,"reasoning_effort":"high","stop":["END"],"stream":true,"stream_options":{"include_usage":true},"temperature":0.25,"tools":[{"function":{"description":"Read","name":"read_file","parameters":{"type":"object"},"strict":false},"type":"function"}],"top_k":20}"#
+        r#"{"chat_template_kwargs":{"enable_thinking":true},"max_tokens":64,"messages":[{"content":"Be brief.","role":"system"},{"content":"Reading.","name":"agent","role":"assistant","tool_calls":[{"function":{"arguments":"{\"path\":\"a\"}","name":"read_file"},"id":"call_1","type":"function"}]},{"content":"body","name":"read_file","role":"tool","tool_call_id":"call_1"}],"metadata":{"run":"r1"},"model":"m","parallel_tool_calls":true,"reasoning_effort":"high","stop":["END"],"stream":true,"stream_options":{"include_usage":true},"temperature":0.25,"tools":[{"type":"function","function":{"name":"read_file","description":"Read","parameters":{"type":"object"},"strict":false}}],"top_k":20}"#
     );
     Ok(())
 }

@@ -178,7 +178,7 @@ proptest! {
             let encoded = request::encode(&route, &request)?;
             prop_assert!(encoded.starts_with(prefix.as_bytes()));
             let expected = json!({"messages":[system_wire,{"content":user,"role":"user"}],"model":"test-model","parallel_tool_calls":false,"stream":true,"stream_options":{"include_usage":true},"tools":tools});
-            prop_assert_eq!(encoded, serde_json::to_vec(&expected)?);
+            prop_assert_eq!(encoded, crate::encode_body(&expected)?);
         }
     }
 }

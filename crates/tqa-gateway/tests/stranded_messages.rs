@@ -766,3 +766,152 @@ async fn gw_i_558_a_store_failure_as_the_record_goes_forgets_no_reason(pool: PgP
     })
     .await
 }
+
+/// The message is with the task's sandbox, which hasn't journaled it, and that sandbox is off its network.
+async fn handed_to_one_cut_off(
+    f: &Fixture,
+    cookie: &str,
+    task: &tqa_gateway::Conversation,
+) -> TestResult {
+    let mut runtime = f.runtime(task).await?;
+    posted(f, cookie, &task.id).await?;
+    assert_eq!(
+        support::runtime::expected_turn(&mut runtime)
+            .await
+            .as_deref(),
+        Some(TEXT)
+    );
+    until_delivered(f, &task.id).await?;
+    let live = f.backend.list().await?;
+    let cut = live
+        .iter()
+        .find(|s| s.conversation_id == task.id)
+        .ok_or("no sandbox")?;
+    f.backend
+        .without_address
+        .lock()
+        .map_err(|_| "lock")?
+        .insert(cut.id.clone());
+    drop(runtime);
+    Ok(())
+}
+
+// TEST: GW-I-574
+/// Each sandbox takes the message and is lost before it journals it. As before 18.6.1 it is tried again, quietly, with each
+/// replacement; only the loss that ends the replacing (the fifth in ten minutes, GW-I-114) tells its person, once.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_574_a_message_is_tried_with_each_replacement_until_the_replacing_ends(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        f.clock.freeze();
+        f.clock.observed().await?;
+        posted(f, &cookie, &task.id).await?;
+        let mut stream = f.stream(&task.id, &cookie, 0).await?;
+        for sandbox in 1..=5 {
+            let linked = tokio::time::Instant::now();
+            assert_eq!(
+                support::runtime::expected_turn(&mut runtime)
+                    .await
+                    .as_deref(),
+                Some(TEXT),
+                "sandbox {sandbox}"
+            );
+            let took = linked.elapsed();
+            assert!(
+                took < SHORT_IO * 3,
+                "sandbox {sandbox}: only after {took:?}"
+            );
+            until_delivered(f, &task.id).await?;
+            assert_eq!(record(f, &task.id).await?.1, None, "nothing is said of it");
+            let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+            f.backend.lose(&lost).await?;
+            drop(runtime);
+            if sandbox == 5 {
+                break;
+            }
+            by_seconds(f, "a lost sandbox was replaced", || {
+                f.backend.creates.load(Ordering::SeqCst) > sandbox
+            })
+            .await?;
+            runtime = replacement(f, &task.id, sandbox + 1).await?;
+            f.clock.observed().await?;
+        }
+        f.clock.advance(Duration::from_secs(1));
+        assert_eq!(
+            failed(f, &task.id).await?.as_deref(),
+            Some("sandbox_failed")
+        );
+        told(&mut stream).await?;
+        none_made(f, 5, "past the loss limit").await
+    })
+    .await
+}
+
+async fn until_delivered(f: &Fixture, id: &ConversationId) -> TestResult {
+    tokio::time::timeout(liveness(), async {
+        while record(f, id).await?.0 != "delivered" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await?
+}
+
+/// The replacement's first turn is the message, before the gateway could have wondered whether anyone took it (`reclaim`
+/// asks after three io timeouts).
+async fn taken_at_once(f: &Fixture, id: &ConversationId) -> TestResult {
+    let mut next = replacement(f, id, 2).await?;
+    let linked = tokio::time::Instant::now();
+    assert_eq!(
+        support::runtime::expected_turn(&mut next).await.as_deref(),
+        Some(TEXT)
+    );
+    let took = linked.elapsed();
+    assert!(took < SHORT_IO * 3, "only after {took:?}");
+    Ok(())
+}
+
+// TEST: GW-I-574
+/// A lost sandbox that is replaced at once keeps its task's record, so nothing "ends": the message it was handed and
+/// never journaled still goes to the replacement. Here the gateway restarts and finds the sandbox lost.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_574_a_message_handed_to_a_sandbox_lost_at_the_start_goes_to_its_replacement(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        handed_to_one_cut_off(f, &cookie, &task).await?;
+        f.restart().await?;
+        taken_at_once(f, &task.id).await
+    })
+    .await
+}
+
+// TEST: GW-I-574
+/// The same on a running gateway, which replaces the sandbox once it counts as lost.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_574_a_message_handed_to_a_sandbox_lost_meanwhile_goes_to_its_replacement(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        handed_to_one_cut_off(f, &cookie, &task).await?;
+        // It counts as lost after two minutes off its network.
+        f.clock.freeze();
+        by_seconds(f, "the sandbox off its network was replaced", || {
+            f.backend.creates.load(Ordering::SeqCst) >= 2
+        })
+        .await?;
+        taken_at_once(f, &task.id).await
+    })
+    .await
+}

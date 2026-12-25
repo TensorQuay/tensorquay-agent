@@ -193,7 +193,7 @@ impl SandboxManager {
                     () = self.services.cancel.cancelled() => return,
                 }
             }
-            if !slot.switch.swap(false, Ordering::AcqRel) {
+            if slot.take_ask().is_none() {
                 return;
             }
         }

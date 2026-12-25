@@ -5,8 +5,10 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Envelope {
-    choices: Vec<Choice>,
+    choices: Option<Vec<Choice>>,
     usage: Option<WireUsage>,
+    /// What a server sends in place of a chunk when it fails or refuses inside the stream (LLM-U-061).
+    error: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
 struct Choice {
@@ -161,8 +163,14 @@ pub(crate) fn decode(data: &str) -> Result<Vec<StreamChunk>, LlmError> {
 pub(crate) fn decode_in(data: &str, calls: &mut CallIndex) -> Result<Vec<StreamChunk>, LlmError> {
     let envelope: Envelope = serde_json::from_str(data)
         .map_err(|error| LlmError::Malformed(crate::redact(&error.to_string())))?;
+    let choices = match (envelope.choices, &envelope.error) {
+        (Some(choices), _) if !choices.is_empty() => choices,
+        (_, Some(error)) => return Err(crate::stream_error::nested(error)),
+        (Some(choices), None) => choices,
+        (None, None) => return Err(LlmError::Malformed("missing field `choices`".into())),
+    };
     let mut result = Vec::new();
-    for choice in envelope.choices {
+    for choice in choices {
         if choice.index != 0 {
             return Err(LlmError::Malformed(
                 "only a single completion choice is supported".into(),

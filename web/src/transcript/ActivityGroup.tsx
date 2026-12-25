@@ -37,10 +37,13 @@ function useNow(ticking: boolean): number {
 export function ActivityGroup({
   turn,
   viewer = null,
+  wordsWait = false,
 }: {
   turn: TurnView;
   /** Who is reading, by user id: host key names show only to the run's sender (least exposure). */
   viewer?: string | null;
+  /** The Desktop tool's step words are on their way: its lines keep their place and say nothing yet (WEB-U-754). */
+  wordsWait?: boolean;
 }) {
   const [choice, setChoice] = useKept<{ status: string; open: boolean }>(
     "groups",
@@ -164,6 +167,12 @@ export function ActivityGroup({
                   </summary>
                   <p className="message-text type-small muted">{item.text}</p>
                 </details>
+              </li>
+            ) : item.kind === "tool" &&
+              wordsWait &&
+              item.activity.tool.name === "computer" ? (
+              <li className="activity-line" aria-hidden="true" key={item.id}>
+                <div className="activity-toggle activity-wait type-small" />
               </li>
             ) : item.kind === "tool" ? (
               <ActivityLine

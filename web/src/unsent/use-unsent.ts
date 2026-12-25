@@ -15,7 +15,10 @@ import { late, unsent, wakeUnsent, type OpenBox } from "./boxes";
  * Answers the line that asks for the files again, when some were attached then.
  */
 export function useUnsent(
-  now: Omit<OpenBox, "showLost" | "changed" | "begun" | "left">,
+  now: Omit<
+    OpenBox,
+    "showLost" | "changed" | "begun" | "left" | "early" | "waits"
+  >,
 ): ReactNode {
   const [lost, showLost] = useState<ReactNode>(null);
   const box = useRef<OpenBox>({ ...now, showLost });
@@ -23,8 +26,14 @@ export function useUnsent(
   if (lost && (now.files || now.sending !== null)) showLost(null);
   const begun = now.text !== "" || now.files;
   useLayoutEffect(() => {
+    // Sent or emptied: what comes next is begun on a page that shows what it holds.
+    if (box.current.text && !now.text) box.current.early = undefined;
     Object.assign(box.current, now, begun && { begun }).changed?.();
   });
+  useLayoutEffect(() => {
+    if (unsent.early !== undefined) box.current.early = unsent.early;
+    unsent.early = undefined;
+  }, []);
   const { name, account } = now;
   useLayoutEffect(() => {
     const open = box.current;

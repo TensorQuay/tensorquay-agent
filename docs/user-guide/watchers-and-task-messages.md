@@ -1,5 +1,5 @@
 # Watchers and task messages: a task that waits, and tasks that talk
-<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422. -->
+<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422, GW-I-605, GW-I-606. -->
 From 18.5.
 
 A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
@@ -19,14 +19,30 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
   **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it. A watcher's wakes that
   wait together go to the agent as one turn, and those of a watcher that was stopped are dropped.
-- A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
-  your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
-- When the sandbox ends while watchers run, because it reached the lifetime limit, stopped unexpectedly or was gone
-  after a restart, the task wakes once with a message from the first of them saying which watchers stopped and why.
+- A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
+  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
+  environment stops them, and an administrator can stop the sandbox.
+- While a watcher runs, its task also keeps its workspace. Another task on the same workspace waits until the watchers have
+  ended, so start such a task on a workspace of its own, or stop the watchers first. The same holds in a team: helpers that work on the
+  lead's own files wait while the lead watches. Helpers with their own copy don't.
+- When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
+  after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
   The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop
   watchers**, a delete or a change of environment nothing wakes the task.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
   told once, and later wakes are dropped until the hour has passed.
+
+### A key your watcher needs, such as a chat bot's token
+A watcher that signs in somewhere needs its key again whenever it starts in a new sandbox. What it held only in memory is
+gone then, and the agent has to ask you for it each time. If you want it to go on by itself, ask the agent to keep the key
+in a file in the task's workspace, readable by its own user only, and to start the watcher again from it when the task is
+woken. Know what that means before you say yes:
+
+- Whoever can open the workspace can read the key and use it: people you share the workspace with, and the agents of
+  every task on it.
+- Use a key made for this one purpose, such as a bot's own token, never your own password. It must be one you can revoke;
+  revoke it when you no longer need the watcher, or if somebody else may have seen it.
+- A key under Settings › Keys can't be used here: it goes with the requests of a run, and a watcher isn't given it.
 
 ## Tasks that talk: task messages
 A task's agent can list your tasks and send one of them a message, with files from its workspace attached as your own

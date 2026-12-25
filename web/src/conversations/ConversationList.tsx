@@ -14,6 +14,7 @@ import { useFocusAfterRemoval } from "../ui/focus-after-removal";
 import { Icon } from "../ui/Icon";
 import { OpenedBoundary, PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
+import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 import { useTaskFilter, taskFilter } from "../workspaces/task-filter";
 import { useWorkspaces } from "../workspaces/use-workspaces";
@@ -206,14 +207,11 @@ export function ConversationList({
       {loading && <Skeleton label={t("list.loading")} />}
       <ErrorMessage error={error} />
       {error && (
-        <Button
-          variant="secondary"
-          onClick={() => {
-            void (session.isError ? session.refetch() : list.refetch());
-          }}
-        >
-          {t("common.tryAgain")}
-        </Button>
+        <RetryButton
+          onRetry={() =>
+            void (session.isError ? session.refetch() : list.refetch())
+          }
+        />
       )}
       {filter && (
         <div className="task-filter">

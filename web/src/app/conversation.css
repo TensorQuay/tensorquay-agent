@@ -98,6 +98,7 @@
 /* The transcript scrolls from the whole main area, so a wheel or trackpad over the side margins scrolls it and its
    bar sits at the area's right edge (the Files panel's edge when it is open); its text stays the centred column, at
    the width it had when the column itself scrolled (the column less the scroller's padding) (18.1, WEB-E2E-132). */
+.conversation-page > .lost-band,
 .conversation-page > .transcript-scroll {
   max-width: none;
 }
@@ -110,7 +111,9 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  overflow: auto;
+  /* Up and down only: what is wide scrolls in its own box, and a finger never pushes the conversation aside
+     (WEB-E2E-269). */
+  overflow: hidden auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
   scroll-behavior: auto;
@@ -232,6 +235,17 @@
   color: var(--muted);
   font-weight: 400;
 }
+/* The way to the model a refused message names, or one that isn't set to hear, reads as a link: ink and underlined, with
+   room to hit (WEB-U-759, WEB-U-770). */
+.user-message [role="alert"] a,
+.sound-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-control-height);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 /* A watcher's wake or another task's message (ADR-0042): the agent's side of the page, outlined, never the person's
    bubble; its label says whose. */
 .origin-message {
@@ -253,6 +267,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: var(--measure);
+}
+/* The quiet lines that carry a name or an address (a file made, a watcher, another task, a model, the files of a
+   message that wasn't sent) break it where the line ends: without a space it stood out and widened every line of the
+   transcript on a phone (WEB-E2E-269). */
+.transcript-notice,
+.turn-summary,
+.origin-label,
+.user-message > p {
+  overflow-wrap: anywhere;
 }
 .assistant-step {
   min-width: 0;
@@ -459,6 +482,10 @@ textarea.composer-input {
 .activity-toggle:hover {
   color: var(--ink);
   background: var(--hover-tint);
+}
+/* A desktop step whose words are on their way: the row, and nothing to press yet. */
+.activity-wait {
+  pointer-events: none;
 }
 .activity-toggle > svg {
   flex-shrink: 0;
@@ -890,13 +917,23 @@ textarea.composer-input {
 .waiting-head {
   grid-area: head;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
 }
+/* The clock stands beside the title, on the first line, however many lines the sentence takes, and never shrinks
+   (WEB-E2E-245). */
+.waiting-head > svg {
+  flex: none;
+  margin-top: calc((1lh - var(--icon-text)) / 2);
+}
 .waiting-title {
   color: var(--ink);
+}
+/* Not known yet when they go, on a Desktop's task: nothing is said, and the sentence's room is kept (WEB-E2E-244). */
+.waiting-goes[aria-hidden] {
+  visibility: hidden;
 }
 .waiting-stop {
   grid-area: stop;
@@ -1910,6 +1947,7 @@ button.waiting-edit:hover {
 .conversation-page[data-scrolled="true"] > .watchers-bar {
   border-bottom-color: var(--line);
 }
+.conversation-page[data-scrolled="true"]:has(> .lost-band) .conversation-bar,
 .conversation-page[data-scrolled="true"]:has(> .watchers-bar)
   .conversation-bar {
   border-bottom-color: transparent;

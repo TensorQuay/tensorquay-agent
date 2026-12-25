@@ -28,6 +28,7 @@ import { pathFor, type Endpoint, type Operation } from "./operations";
 import { queuedMessages } from "./queued-messages";
 import { runChanges } from "./run-changes";
 import { screenNotices } from "./screen-notices";
+import { serverClock } from "./server-clock";
 import { timeZone } from "./time-zone";
 import {
   delay,
@@ -61,6 +62,7 @@ export class ApiClient {
       redirect: leaveForSignIn,
       currentPath: () => window.location.pathname + window.location.search,
       sleep: delay,
+      heard: (headers) => serverClock.hear(headers, Date.now()),
       ...environment,
     });
   }

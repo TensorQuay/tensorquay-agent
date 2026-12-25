@@ -14,7 +14,7 @@ out. A hosted model; local models work the same way. Sped up.*
 From a release, not `main`. Linux, or a Mac with Docker Desktop; Docker Engine 27.4 and Compose 2.31 or newer.
 
 ```sh
-git clone --branch v18.6.0 https://github.com/TensorQuay/tensorquay-agent.git && cd tensorquay-agent
+git clone --branch v18.6.1 https://github.com/TensorQuay/tensorquay-agent.git && cd tensorquay-agent
 deploy/install.sh
 ```
 
@@ -26,12 +26,22 @@ is the environment a task runs in by default: Python with its data libraries, No
 `--no-workstation` keeps the smaller Minimal environment only (a shell and Python), about 3.3 GB less. The
 [install guide](deploy/README.md#install) does the same by hand, step by step.
 
+**For people on other computers?** A new installation answers on its own computer only, at `http://localhost:8080`.
+Others reach it through a web server with HTTPS that you set up in front of it; give the installer that `https://`
+address. [HTTPS for people's browsers](docs/admin-guide/README.md#https-for-peoples-browsers) shows how.
+
 **A model server on this computer, such as Ollama?** Don't give the installer `localhost`: the stack calls the server
 from its own container, where `localhost` is the container. With Docker Desktop on a Mac, give
 `http://host.docker.internal:11434/v1`. On Linux, give this computer's network address (`hostname -I` shows it), such
 as `http://192.0.2.10:11434/v1`, and make the server listen on it: Ollama listens on `127.0.0.1` only unless it is
 started with `OLLAMA_HOST=0.0.0.0:11434`, which also opens it to your network
-([Models](docs/admin-guide/settings-models.md#models)).
+([Models](docs/admin-guide/settings-models.md#models)). Give Ollama room too: on a graphics card with less than 23 GiB it
+allows a model 4,096 tokens, and the agent then forgets what it was asked. Tasks need at least 16,384
+([how to raise it](docs/admin-guide/settings-models.md#local-models-need-room)).
+
+**No graphics card?** A local model then works, but slowly: with a small one we measured 1½ to 5½ minutes for each step
+of a task, and about 7 minutes for a short first task
+([Running without a GPU](docs/user-guide/tasks.md#running-without-a-gpu)).
 
 The test model is scripted: with it, every task runs the same short demonstration (it writes a file and runs a
 command), whatever you ask. It shows the product working end to end; for real answers, add a model server under

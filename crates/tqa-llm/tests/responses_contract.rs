@@ -305,7 +305,7 @@ async fn llm_c_003_the_request_is_built_from_our_history_without_server_state() 
             "input": [
                 {"type":"message","role":"user","content":[
                     {"type":"input_text","text":"Look:"},
-                    {"type":"input_image","image_url":"data:image/png;base64,AQID"}]},
+                    {"type":"input_image","image_url":"data:image/png;base64,AQID","detail":"auto"}]},
                 {"type":"message","role":"assistant","content":"Reading."},
                 {"type":"function_call","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"a\"}"},
                 {"type":"function_call_output","call_id":"call_1","output":"file body"},

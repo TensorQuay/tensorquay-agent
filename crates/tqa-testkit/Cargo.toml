@@ -24,6 +24,7 @@ bytes = "~1.12"
 
 tempfile = "~3.27"
 toml = "~1.1"
+base64 = "~0.22"
 async-trait = "~0.1"
 reqwest = { version = "~0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 

@@ -268,6 +268,20 @@
     var(--table-note-share)
   );
 }
+/* A few words a row always shows (Limits, the longest life; WEB-U-775) hold their own width there, up to that share, so
+   they never turn into cards a table that fits without them. */
+:where(.data-table-scroll:not([data-cards]))
+  .data-table
+  td:not(:first-child)
+  .cell-note-own {
+  contain: none;
+  width: max-content;
+  min-width: 0;
+  max-width: min(
+    calc(var(--table-note-width) - 2 * var(--space-2)),
+    var(--table-note-share)
+  );
+}
 /* In a tight table area's row form (600 to 800 px; as cards its notes wrap in full), a note's words take the room its
    link leaves and are cut there with "…", the link whole right after them (17.4.1). They count for nothing in the
    column's least width (width 0) and keep their own width up to that room (the flex basis). */
@@ -1530,6 +1544,16 @@ tr[data-expired] td:not(.data-cell-action) {
   .sandboxes-detail {
   display: inline;
   margin-inline-start: var(--space-2);
+}
+/* A sentence, not two words: whole lines of its own under the pill, small and muted (WEB-U-775). */
+:where(.data-table-scroll[data-cards])
+  .data-table.sandboxes-table
+  .sandboxes-detail.sandboxes-watching {
+  display: block;
+  margin-inline-start: 0;
+  color: var(--muted);
+  font-size: var(--small-size);
+  line-height: var(--small-leading);
 }
 :where(.data-table-scroll[data-cards])
   .data-table.sandboxes-table

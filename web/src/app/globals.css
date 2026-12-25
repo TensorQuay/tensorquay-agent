@@ -886,6 +886,11 @@ textarea.form-control {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* An error is read whole, in every language, however wide the page (WEB-E2E-228). */
+.toast[role="alert"] .toast-message {
+  overflow: visible;
+  white-space: normal;
+}
 /* On a phone the words wrap, and the buttons go under them where they don't fit beside (WEB-E2E-181). */
 @media (max-width: 767px) {
   .toast {
@@ -895,6 +900,67 @@ textarea.form-control {
   .toast-message {
     flex-basis: 12rem;
     white-space: normal;
+  }
+}
+/* The lasting notice that nothing gets through (WEB-U-750): a band in the page's flow, under a task's header or as a row of
+   its own above the main area. */
+.lost-band {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-6);
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-block: var(--border-width) solid var(--line);
+}
+.lost-band[hidden] {
+  display: none;
+}
+.lost-band > svg {
+  flex-shrink: 0;
+}
+.lost-band-message {
+  flex: 1;
+  min-width: 0;
+}
+/* Reload the page and the close button never part: beside the sentence, or both under it (WEB-E2E-246). */
+.lost-band-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* In a task, as wide as the header and its hairline. */
+.conversation-page > .lost-band {
+  padding-inline: 0;
+  background: none;
+}
+.app-shell > .lost-band {
+  grid-area: 1 / -2 / 2 / -1;
+  border-top: 0;
+}
+.app-shell:has(> .lost-band) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-shell:has(> .lost-band) > .app-sidebar {
+  grid-area: 1 / 1 / -1 / 2;
+}
+.app-shell:has(> .lost-band) > main {
+  grid-area: 2 / -2 / 3 / -1;
+}
+/* What failed is said where it failed; the one Reload is the band's. A dialog lies over the band and keeps its own. */
+.app-shell:has(.lost-band:not([hidden])) .reload-own:not(dialog *) {
+  display: none;
+}
+@media (max-width: 767px) {
+  .lost-band {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-inline: var(--space-4);
+  }
+  .lost-band-message {
+    flex-basis: 12rem;
   }
 }
 .toast-preview {
@@ -1262,7 +1328,10 @@ textarea.form-control {
 .nav-item svg {
   flex-shrink: 0;
 }
+/* What is placed inside it (hidden words, an empty refusal line) belongs to it and scrolls with it: placed against the page,
+   it made the page itself longer than the window (WEB-E2E-235). */
 .app-content {
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -1675,6 +1744,37 @@ textarea.form-control {
   background: var(--surface-raised);
   box-shadow: var(--elevation);
   pointer-events: none;
+}
+/* Words that carry a hint (WordHint): they read as the text around them, dotted under. The press area reaches past the
+   line without making it higher. */
+.word-hint {
+  display: inline-block;
+}
+/* In a cell's note it wraps, or not, as the note does, and isn't cut: its row stays as high as the others, and its focus
+   ring and press area whole. */
+.cell-note > .word-hint {
+  overflow: visible;
+  vertical-align: top;
+  white-space: inherit;
+}
+.word-hint button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  white-space: inherit;
+  cursor: help;
+}
+.word-hint button::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-3)) 0;
 }
 
 /* FormRefusal (WEB-U-110): while there is nothing to fix its line takes no room (a row of fields and a button keeps its

@@ -326,7 +326,7 @@ class RunTests(unittest.TestCase):
     def test_the_new_fault_kinds_are_known(self):
         audit = self.started()
         for kind in ("gateway_kill", "db_restart", "db_outage", "db_crash", "engine_stall", "disk_full",
-                     "sandbox_kill", "link_cut"):
+                     "sandbox_kill", "link_cut", "vm_link_cut"):
             audit.fault(kind, 2)
         with self.assertRaises(AuditError):
             audit.fault("meteor", 2)

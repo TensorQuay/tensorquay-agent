@@ -280,6 +280,15 @@ function CheckResult({
       : ([
           ["models.obsStrictLineBreaks", t(STEPS[observed.strict_line_breaks])],
         ] as [MessageKey, string][])),
+    // What the server let through (GW-U-314), for a route whose setting asked for it.
+    ...(
+      [
+        ["models.obsPictures", observed.pictures],
+        ["models.obsSound", observed.sound],
+      ] as const
+    ).flatMap(([term, step]): [MessageKey, string][] =>
+      step === undefined ? [] : [[term, t(STEPS[step])]],
+    ),
     [
       "models.obsUsage",
       observed.usage.reported

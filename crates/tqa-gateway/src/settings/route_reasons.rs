@@ -4,7 +4,7 @@ use crate::{GatewayError, InvalidReason};
 
 /// The route fields each reason names. A reason tqa-llm adds later is `route_invalid` until it is named here and in
 /// the API's closed list.
-const FIELDS: [(InvalidReason, &str); 23] = [
+const FIELDS: [(InvalidReason, &str); 24] = [
     (InvalidReason::RouteNameInvalid, "name"),
     // The environments' reason too (GW-U-093): the name is a page's address.
     (InvalidReason::NameReserved, "name"),
@@ -28,6 +28,7 @@ const FIELDS: [(InvalidReason, &str); 23] = [
     (InvalidReason::SchemaKeywordsInvalid, "schema_keywords"),
     (InvalidReason::InstructionsRoleInvalid, "instructions_role"),
     (InvalidReason::FirstResponseInvalid, "first_response_secs"),
+    (InvalidReason::HearingUnsupported, "hearing"),
     (InvalidReason::FallbackInvalid, "fallbacks"),
 ];
 
@@ -39,6 +40,40 @@ pub(crate) fn refusal(error: &tqa_llm::RegistryError) -> GatewayError {
             reason_of(reason.code())
         });
     GatewayError::Invalid { field, reason }
+}
+
+/// The API's refusal for a route that no task could start on: the runtime's rule it breaks, as the route's field.
+pub(crate) fn task_refusal(error: &tqa_types::FrameError) -> GatewayError {
+    let (field, reason) = task_reason(error);
+    GatewayError::Invalid { field, reason }
+}
+
+/// Whether a task can start on its own model, `name` (GW-I-600); one it falls back to is left out instead, where the
+/// runtime's session is made (GW-I-601). A model that is gone is said elsewhere.
+///
+/// # Errors
+/// `409 model_settings_invalid` with the model and its setting.
+pub(crate) fn task_can_start(registry: &tqa_llm::Registry, name: &str) -> Result<(), GatewayError> {
+    let Some(route) = registry.get(name) else {
+        return Ok(());
+    };
+    crate::link::task_rules(route).map_err(|error| {
+        let (field, reason) = task_reason(&error);
+        GatewayError::ModelUnusable {
+            route: route.name.clone(),
+            field,
+            reason,
+        }
+    })
+}
+
+fn task_reason(error: &tqa_types::FrameError) -> (&'static str, InvalidReason) {
+    match error.path.trim_start_matches("route.") {
+        "model" => ("model", InvalidReason::ValueTooLong),
+        path if path.starts_with("reasoning") => ("reasoning", InvalidReason::ReasoningInvalid),
+        "name" | "relay_path" => ("name", InvalidReason::RouteNameInvalid),
+        _ => ("route", InvalidReason::RouteInvalid),
+    }
 }
 
 /// The field and API reason for a validator reason's stable code.

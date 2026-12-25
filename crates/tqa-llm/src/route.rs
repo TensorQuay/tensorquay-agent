@@ -18,6 +18,26 @@ pub enum Protocol {
     AnthropicMessages,
 }
 
+impl Protocol {
+    /// Whether the protocol has any sound input: Messages has none, in a message or in a tool's result.
+    #[must_use]
+    pub const fn has_sound(self) -> bool {
+        matches!(self, Self::OpenAiChat | Self::OpenAiResponses)
+    }
+
+    /// Whether the protocol's own documentation names this sound format. Chat Completions names WAV and MP3 only;
+    /// Responses names the messaging apps' OGG and MPEG-4 audio too, and no FLAC.
+    #[must_use]
+    pub const fn takes_sound(self, format: tqa_types::AudioMediaType) -> bool {
+        use tqa_types::AudioMediaType::{Flac, Mp3, Wav};
+        match self {
+            Self::OpenAiChat => matches!(format, Wav | Mp3),
+            Self::OpenAiResponses => !matches!(format, Flac),
+            Self::AnthropicMessages => false,
+        }
+    }
+}
+
 /// Exactly one credential placement, selected by configuration.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", try_from = "AuthConfig")]
@@ -153,6 +173,8 @@ pub struct Route {
     /// How long to wait for the model's first byte, 5 to 900 seconds; absent, the default for where the model runs. See
     /// [`Route::first_response`].
     pub first_response_secs: Option<u32>,
+    /// Whether the model hears: sound files go to it as sound. See [`Protocol::takes_sound`].
+    pub hearing: bool,
 }
 
 /// The first-response bound of a local route without its own setting: a model server on the same machine, on CPU,
@@ -287,6 +309,9 @@ pub struct RouteConfig {
     /// How long to wait for the model's first byte, 5 to 900 seconds; absent, 300 for a local route and 60 otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_response_secs: Option<u32>,
+    /// Whether the model hears; false when omitted, and then never written, so an existing record is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hearing: bool,
 }
 
 const fn enabled() -> bool {
@@ -303,6 +328,19 @@ impl RouteConfig {
             stream_usage: Some(self.stream_usage.unwrap_or(false)),
             ..self.clone()
         }
+    }
+}
+
+impl RouteConfig {
+    /// The record with each allowed reasoning level once, in the order they were first named. A task's runtime refuses a
+    /// repeated level, and a repeat says nothing (GW-I-599).
+    #[must_use]
+    pub fn with_each_level_once(mut self) -> Self {
+        if let Some(reasoning) = &mut self.reasoning {
+            let mut seen = std::collections::BTreeSet::new();
+            reasoning.allowed.retain(|level| seen.insert(level.clone()));
+        }
+        self
     }
 }
 
@@ -335,6 +373,7 @@ impl From<RouteConfig> for Route {
             schema_keywords: value.schema_keywords,
             instructions_role: value.instructions_role,
             first_response_secs: value.first_response_secs,
+            hearing: value.hearing,
         }
     }
 }
@@ -367,6 +406,7 @@ impl From<Route> for RouteConfig {
             schema_keywords: value.schema_keywords,
             instructions_role: value.instructions_role,
             first_response_secs: value.first_response_secs,
+            hearing: value.hearing,
         }
     }
 }

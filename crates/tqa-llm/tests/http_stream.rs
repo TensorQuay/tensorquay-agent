@@ -141,7 +141,7 @@ async fn llm_u_017_request_prefix_is_byte_identical_across_twenty_calls()
         .await?;
     }
     let records = server.requests();
-    let expected = serde_json::to_vec(&records[0].body)?;
+    let expected = records[0].encoded_body.clone();
     assert_eq!(records.len(), 20);
     for record in records {
         assert_eq!(record.encoded_body, expected);

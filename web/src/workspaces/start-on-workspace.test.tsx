@@ -81,6 +81,7 @@ const busy = workspace({
     title: null,
     running: true,
     pinned: false,
+    watching: false,
   },
 });
 

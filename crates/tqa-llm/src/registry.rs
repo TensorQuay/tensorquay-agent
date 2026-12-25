@@ -470,6 +470,9 @@ pub(crate) fn validate_route(route: &Route) -> Result<(), RouteInvalid> {
     {
         return Err(RouteInvalid::FirstResponseInvalid);
     }
+    if route.hearing && !route.protocol.has_sound() {
+        return Err(RouteInvalid::HearingUnsupported);
+    }
     Ok(())
 }
 

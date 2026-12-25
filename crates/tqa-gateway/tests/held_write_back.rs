@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use support::{Fixture, TestResult, workspace_link as link};
+use tqa_sandbox::SandboxBackend;
 use tqa_types::{ClientFrame, ErrorCode, Event, ServerFrame, WorkspaceOp};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -50,10 +51,19 @@ const WRITE_BACK_QUEUED: &str =
     "CREATE TRIGGER gw_i_550_full BEFORE UPDATE ON idempotency FOR EACH ROW
      WHEN (OLD.execution_status = 'sending' AND NEW.execution_status = 'queued')
      EXECUTE FUNCTION gw_i_550_full();";
-/// The first claim of a turn takes 2 s, counted, so that its link can go in between and the hand-over fails.
+/// The first claim of a turn takes 1 s, counted, within `io_timeout` (2 s), so that its link can go in between and the
+/// hand-over fails.
 const SLOW_CLAIM: &str = "CREATE SEQUENCE gw_i_550_claims;
      CREATE FUNCTION gw_i_550_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-         IF nextval('gw_i_550_claims') = 1 THEN PERFORM pg_sleep(2); END IF;
+         IF nextval('gw_i_550_claims') = 1 THEN PERFORM pg_sleep(1); END IF;
+         RETURN NEW; END $$;
+     CREATE TRIGGER gw_i_550_slow BEFORE UPDATE ON idempotency FOR EACH ROW
+         WHEN (OLD.execution_status = 'queued' AND NEW.execution_status = 'sending')
+         EXECUTE FUNCTION gw_i_550_slow();";
+/// The same past `io_timeout`: the claim itself runs out of time.
+const LATE_CLAIM: &str = "CREATE SEQUENCE gw_i_550_claims;
+     CREATE FUNCTION gw_i_550_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+         IF nextval('gw_i_550_claims') = 1 THEN PERFORM pg_sleep(3); END IF;
          RETURN NEW; END $$;
      CREATE TRIGGER gw_i_550_slow BEFORE UPDATE ON idempotency FOR EACH ROW
          WHEN (OLD.execution_status = 'queued' AND NEW.execution_status = 'sending')
@@ -86,7 +96,8 @@ async fn until_counted(pool: &PgPool, sequence: &str, tries: i64) -> TestResult 
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
-    .await??;
+    .await
+    .map_err(|_| format!("the write counted in gw_i_550_{sequence} was never tried"))??;
     Ok(())
 }
 
@@ -664,6 +675,125 @@ async fn gw_i_550_a_turn_never_answered_holds_the_next_for_its_bound_and_is_sent
             state_of(f, "a").await?
         );
         Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-550
+/// The claim of a turn runs out of time while its link goes: nothing was handed over, so nothing has to be put back. The
+/// message waits as before, and goes out once the runtime is linked again.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_turn_whose_claim_runs_out_of_time_as_its_link_goes_waits_for_the_next(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let created = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&created).await?;
+        let id = created.id.to_string();
+        runtime.send(&started(1, "run-1")?).await?;
+        f.until_sequence(&created.id, 1).await?;
+        send(f, &cookie, &id, "held", "once the link is back").await?;
+        sqlx::raw_sql(LATE_CLAIM).execute(&f.pool).await?;
+        runtime.send(&completed(2, "run-1")?).await?;
+        until_counted(&f.pool, "claims", 1).await?;
+        drop(runtime);
+        // Longer than the claim may take: without a link it stays waiting, on every look.
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(
+                state_of(f, "held").await?,
+                "queued",
+                "no link, no hand-over"
+            );
+        }
+        let mut runtime = f.runtime_for(&created.id).await?;
+        let again = next_turn(&mut runtime, SENT_AGAIN_WITHIN).await?;
+        assert_eq!(again.as_deref(), Some("once the link is back"));
+        Ok(())
+    })
+    .await
+}
+
+/// A message its sandbox was handed and never journaled; then the sandbox is gone from the engine, and the write that
+/// gives its message to the next one fails once.
+async fn lost_with_its_message(
+    f: &Fixture,
+    cookie: &str,
+    owner: uuid::Uuid,
+) -> Result<tqa_types::ConversationId> {
+    let created = f.conversation(owner).await?;
+    let mut runtime = f.runtime(&created).await?;
+    runtime.send(&started(1, "run-1")?).await?;
+    runtime.send(&completed(2, "run-1")?).await?;
+    f.until_sequence(&created.id, 2).await?;
+    send(
+        f,
+        cookie,
+        created.id.as_str(),
+        "handed",
+        "and then the tests",
+    )
+    .await?;
+    assert_eq!(user_turn(&mut runtime).await?, "and then the tests");
+    tokio::time::timeout(support::liveness(), async {
+        while state_of(f, "handed").await? != "sending"
+            && state_of(f, "handed").await? != "delivered"
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await??;
+    fail_once(&f.pool, PUT_BACK).await?;
+    let lost = f.backend.list().await?.pop().ok_or("no sandbox")?;
+    f.backend.lose(&lost).await?;
+    Ok(created.id)
+}
+
+/// The next sandbox is given the message its lost one was handed.
+async fn next_sandbox_gets_it(
+    f: &Fixture,
+    cookie: &str,
+    id: &tqa_types::ConversationId,
+) -> TestResult {
+    let given = tokio::time::timeout(support::liveness(), async {
+        loop {
+            if f.backend.list_conversations().await?.contains(id) {
+                let mut runtime = f.runtime_of_sandbox(id).await?;
+                return next_turn(&mut runtime, SENT_AGAIN_WITHIN).await;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        matches!(&given, Ok(Ok(Some(text))) if text == "and then the tests"),
+        "{given:?}; its record says {:?} and the person's list {:?}",
+        state_of(f, "handed").await?,
+        listed(f, cookie, id.as_str()).await?
+    );
+    Ok(())
+}
+
+// TEST: GW-I-550
+/// A lost sandbox is replaced on its own record, and the write that gives the replacement its message fails once.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_550_a_lost_sandboxs_message_whose_put_back_fails_goes_to_the_next(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting_with(pool, None, CONFIG, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let id = lost_with_its_message(f, &cookie, owner.id).await?;
+        until_failed(&f.pool).await?;
+        assert_eq!(
+            f.backend.creates.load(Ordering::SeqCst),
+            1,
+            "the write before the replacement is made is the one that failed"
+        );
+        next_sandbox_gets_it(f, &cookie, &id).await
     })
     .await
 }

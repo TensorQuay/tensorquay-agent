@@ -183,9 +183,9 @@ describe("WEB-U-170 the files panel never covers part of the transcript", () => 
     expect(files).not.toMatch(/1279px|1439px/);
   });
 
-  it("WEB-U-171 starts where the header ends", () => {
+  it("WEB-U-171 starts where the header ends, or the lasting notice under it (WEB-U-750)", () => {
     expect(declared(narrow, "top")).toBe(
-      "var(--bar-offset, var(--bar-height))",
+      "var(--band-end, var(--bar-offset, var(--bar-height)))",
     );
   });
 });

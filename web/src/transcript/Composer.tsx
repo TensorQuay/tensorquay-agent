@@ -2,6 +2,8 @@
 
 import { ArrowUp, Square } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -14,18 +16,21 @@ import {
 
 import { AttachButton } from "../files/AttachButton";
 import { AttachmentChips } from "../files/AttachmentChips";
+import { isSound } from "../files/sound";
 import { MAX_ATTACHMENTS, type Attachments } from "../files/use-attachments";
 import { useDrop } from "../files/use-drop";
 import { usePaste } from "../files/use-paste";
 import { useT } from "../i18n/I18nProvider";
 import type { QueuedMessage } from "../protocol/generated/api";
 import type { SandboxState } from "../protocol/generated/protocol";
+import { useTypedEarly } from "../shell/typed-early";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
+import { unsent } from "../unsent/boxes";
 
 import { focusFree } from "./carried-focus";
 import { ComposerHandoff } from "./composer-handoff";
@@ -40,6 +45,14 @@ import { warmWaiting } from "./waiting-loader";
 import { StopAndSendNowPart, WaitingBlockPart } from "./waiting-part";
 import { turnsOf, WaitingText } from "./waiting-text";
 
+// Only a box with a sound file loads what is said about it (WEB-U-770); where that can't load, the file goes all the same.
+const SoundLine = lazy(() =>
+  import("../files/SoundLine").then(
+    ({ SoundLine }) => ({ default: SoundLine }),
+    () => ({ default: () => null }),
+  ),
+);
+
 type Props = {
   /**
    * The task's record says the run ended while the stream still shows it going (WEB-U-414, WEB-U-468): the box is
@@ -50,8 +63,11 @@ type Props = {
   sandbox: SandboxState;
   /** What a queued task waits for: a desktop wait says when one frees. */
   queue?: Transcript["queue"] | undefined;
-  /** A team's words for a wait for the workspace, a turn on the lead's files; null until its layer has loaded, undefined in no team (WEB-U-410). */
-  teamWait?: string | null | undefined;
+  /**
+   * The words for a wait for the workspace: a team's, a turn on the lead's files, null until its layer has loaded
+   * (WEB-U-410); or a watching holder's (WEB-U-776). Undefined: the general ones.
+   */
+  workspaceWait?: string | null | undefined;
   sending: boolean;
   cancelling: boolean;
   onSend: (text: string) => Promise<boolean>;
@@ -69,6 +85,8 @@ type Props = {
   canSend?: boolean;
   /** Files for the next message; absent where there is no task to upload into yet. */
   attachments?: Attachments;
+  /** The model the next message goes to, by its route: whether it hears an attached sound file is said over the text. */
+  route?: string | undefined;
   /** What else "+" offers (New task's Workspace… and Agent profile…). */
   more?: readonly MenuAction[] | undefined;
   /** Chips above the text for what "+" added (a workspace, a profile), each with its ×. */
@@ -99,8 +117,9 @@ export type HeldMessages = {
   /** Whether this person may cancel or dismiss it: its author, or the task's owner. */
   canCancel: (message: QueuedMessage) => boolean;
   notice: string | null;
-  /** The task is taken over (ADR-0039 §6): a held message goes when the desktop is handed back, not after a run. */
-  untilHandBack?: boolean;
+  /** The task is taken over (ADR-0039 §6): a held message goes when the desktop is handed back, not after a run.
+   * Null while the page can't tell yet. */
+  untilHandBack?: boolean | null;
   /** A leading lead's page (WEB-U-402): the lead reads a held message at its next check of the team, in these words. */
   line?: ((text: string, author: string | null) => string) | null;
   onCancel: (id: string) => void;
@@ -160,7 +179,7 @@ export function Composer({
   run,
   sandbox,
   queue = null,
-  teamWait,
+  workspaceWait,
   sending,
   cancelling,
   onSend,
@@ -174,6 +193,7 @@ export function Composer({
   onArrived,
   canSend = true,
   attachments,
+  route,
   more,
   chips,
   held,
@@ -208,10 +228,23 @@ export function Composer({
   // One row at rest; two lines while New task's placeholder carries the keyboard hint, so it shows whole (§7 Composer).
   const lines = keyHint && hint ? 2 : 1;
   const input = useComposerSize(draft, initial, lines);
+  // A message typed before the page was live; text the box already has (put back from before) is the state's own.
+  useTypedEarly(() => [
+    [
+      draft ? null : input.current,
+      (text) => {
+        unsent.early = text;
+        setDraft(text);
+      },
+    ],
+  ]);
   const submitting = useRef(false);
   const helpId = useId();
   const noticeId = useId();
   const t = useT();
+  const sounds = (attachments?.items ?? [])
+    .filter((item) => item.status !== "failed" && isSound(item.name))
+    .map((item) => item.name);
   const active = !sending && run.status === "running" && !ended;
   // With held messages, a working agent doesn't lock the box: the gateway holds a message until the run ends.
   const holds = Boolean(held) && active;
@@ -219,7 +252,7 @@ export function Composer({
     disabledReason ??
     (holds || ended
       ? null
-      : composerReason(run, sandbox, sending, t, queue, teamWait));
+      : composerReason(run, sandbox, sending, t, queue, workspaceWait));
   const attachable = attachments && !sending && reason === null;
   const drop = useDrop(attachable ? attachments.add : null);
   // A screenshot or a file pasted anywhere in the card attaches as a dropped one does; text pastes as text.
@@ -394,7 +427,8 @@ export function Composer({
             editing === null &&
             message.author.id === held.me,
           editing,
-          untilHandBack: Boolean(held.untilHandBack),
+          untilHandBack:
+            held.untilHandBack === undefined ? false : held.untilHandBack,
           line: held.line ?? null,
           stop: offerStop
             ? { cancelling, onPress: () => void stopAndSend() }
@@ -442,6 +476,11 @@ export function Composer({
               onGone={handToBox}
               limit={attachments.limit}
             />
+          )}
+          {route && sounds.length > 0 && (
+            <Suspense fallback={null}>
+              <SoundLine names={sounds} route={route} />
+            </Suspense>
           )}
           {/* Off the first load, and one element from its first showing on (waiting-part.tsx, WEB-U-681). */}
           {block && <WaitingBlockPart {...block} />}
@@ -530,6 +569,9 @@ export function Composer({
               labelHidden
               rows={lines}
               maxLength={maximumCharacters}
+              // The browser puts no text back itself after Back or a reload, as far as it listens (shell/typed-early.ts);
+              // what a person left comes back by itself, to them alone (unsent/boxes.ts).
+              autoComplete="off"
               placeholder={
                 t(
                   initial

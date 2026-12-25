@@ -18,6 +18,10 @@ tasks on the same
 workspace. If you attach images and the task's model accepts images, the agent sees up to four of them with your message; with
 a model that does not, the agent gets only their paths in the workspace.
 
+If you attach a sound file, such as a voice message, and the task's model can hear, the model hears the sound itself. If it
+can't, a line over the message box says so before you send, and names the models that can. An administrator gets a link
+to the model's setting there. You can still send the file: the agent gets it, but not what is in it.
+
 If an upload is refused, the chip says why:
 
 | Message | What to do |
@@ -77,9 +81,10 @@ served as a small site, so all of that loads as the page expects:
   busy or won't stay still; the line then reads "Scripts are stopped", and **Run scripts** brings them back.
 - What the page loads from the internet follows the installation's network setting: the sites tasks may reach, which
   your administrator sets under Settings › Internet access. The browser refuses any other request before it leaves. When
-  the page names such sites, a line says so, "Blocked by the network setting: …", naming up to three of them and how
-  many more. What a script asks for only while it runs is refused the same way, though the line can't name it. When
-  the open web is allowed, nothing is blocked and there is no line.
+  that happens, a line under the page says so, "Blocked by the network setting: …", naming up to three of those sites
+  and how many more, also one a script asks for later. An address the page only mentions isn't named. When you stop the
+  page's scripts, the line stays as it was: what was refused is still missing. When the open web is allowed, nothing is
+  blocked.
 - The folder is served under a pass minted when the preview opens: for one folder of one task, read-only, and only for
   someone who can open the task. The pass is in the preview's address and is sent without your session, so a copied
   address works on its own until the pass expires: don't share it. It lasts 15 minutes from its last use, the preview
@@ -100,7 +105,7 @@ pictures load as they are. A static site's own pages open by their links: a link
 `about/index.html`. Scripts are never changed, because an address written inside a script can't be told apart from
 data, so what a script itself builds from the server's root still can't load here.
 
-When something can't load, a line above the page says why, instead of an empty frame:
+When something can't load, a line under the page says why; for a page that drew nothing, it stands above:
 - "This page asks for files at the server's root (…), which a preview can't serve. Ask the agent to build it with
   relative paths." A script asked for files from the server's root. Ask the agent to build with relative paths (for
   Vite, `base: './'`; for Create React App, `"homepage": "."`) and to open the build again.

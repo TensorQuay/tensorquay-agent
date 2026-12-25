@@ -12,7 +12,7 @@ value until you reset it. Under the table, **Largest environment** shows the mos
 | **Tasks running at once** | Environments running at the same time, for everyone | Next task start |
 | **Running tasks per person** | Environments running at the same time for one person; not more than **Tasks running at once** | Next task start |
 | **Sleep after idle** | How long an idle environment stays awake | New environments |
-| **Longest environment life** | The longest one environment runs; a busy run then continues in a fresh environment | New environments |
+| **Longest environment life** | The longest one environment runs; a busy run then continues in a fresh environment. "Not while watching" beside it: this limit doesn't end a task while one of its watchers runs or someone has taken over its desktop | New environments |
 | **Connector calls per person per minute** | How many connector calls one person's tasks may make in a minute | Next connector call |
 | **Desktop environments at once** | Desktop environments running at the same time, for everyone (default 2: each holds 4 GB); not more than **Tasks running at once**. Another Desktop task waits its turn | Next task start |
 | **Keep action screenshots for** | How many days the screenshots a Desktop task takes stay viewable (default 30, at most 365) | Next clean-up |
@@ -132,8 +132,8 @@ From 18.5 a task's watchers wake it with what they print, and a task can message
 
 Three bounds are fixed: at most 3 watchers run at once in a task; a watcher wakes its task at most once every 10
 seconds; and no task message follows a third agent-to-agent message in a row (a person's message or a watcher's wake
-starts the count again). A running watcher keeps its sandbox from being retired as idle, but never past the sandbox's
-lifetime limit.
+starts the count again). A running watcher keeps its sandbox, past **Sleep after idle** and **Longest environment life**,
+until it is stopped; the Sandboxes page says so, and you can stop the sandbox there.
 
 ### Password reset links (18.6)
 <!-- Tests: GW-I-001, GW-I-431, GW-I-434. -->

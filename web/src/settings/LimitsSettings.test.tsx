@@ -119,6 +119,31 @@ describe("WEB-U-041 limits", () => {
     ).toBeVisible();
   });
 
+  // WEB-U-775 (decided on 25 Dec 2026): the longest life ends neither a watching task nor a desktop someone holds.
+  it("says what the longest environment life doesn't end, in its row and its dialog", async () => {
+    show(fakeLimits().api);
+    const table = await screen.findByRole("table", { name: "Limits" });
+    expect(
+      within(table).getByRole("row", { name: /^Longest environment life/ }),
+    ).toHaveTextContent("Not while watching");
+    edit("Longest environment life");
+    expect(
+      within(dialog()).getByText(
+        "This limit doesn't end a task while one of its watchers runs or someone has taken over its desktop.",
+      ),
+    ).toBeVisible();
+    // Set here, the row keeps to those words, so they stay whole beside a long language's names; the dialog says where.
+    enter("168");
+    save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(row("Longest environment life")).toHaveTextContent(
+      /168 h\s*Not while watching/,
+    );
+    expect(row("Longest environment life")).not.toHaveTextContent("Set here");
+    edit("Longest environment life");
+    expect(within(dialog()).getByText(/Set here/)).toBeVisible();
+  });
+
   // At load the gateway moves a stored value the file's bounds no longer allow to the nearest bound and keeps the old
   // one in clamped_from: the row shows the bound, and the note says what it was. Memory has no ceiling, so never moves.
   it("says in words what the gateway moved into range, or what the file set below what can be set here", async () => {
@@ -203,7 +228,10 @@ describe("WEB-U-041 limits", () => {
     expect(fake.writes).toEqual([]);
     enter("90");
     choose("Unit", "Hours", dialog());
-    expect(within(dialog()).getByText("From 0.02 to 24.")).toBeVisible();
+    // The message says the range while it stands, in the unit chosen (WEB-U-733).
+    expect(
+      within(dialog()).getByText("Enter a number from 0.02 to 24."),
+    ).toBeVisible();
     save();
     expect(
       await screen.findByText("Saved Sleep after idle: 90 min."),
@@ -635,6 +663,42 @@ describe("WEB-U-248 the Desktop's limits", () => {
     show(fakeLimits().api);
     await screen.findByRole("table", { name: "Limits" });
     expect(screen.queryByRole("heading", { name: "Desktop" })).toBeNull();
+  });
+});
+
+// Found by a real case on 23 Dec 2026: "Enter a whole number from 1 to 365." stood over "From 1 to 365.".
+describe("WEB-U-733 a limit's range is said once", () => {
+  it("leaves the range to a problem that names it", async () => {
+    show(fakeLimits().api);
+    await screen.findByRole("table", { name: "Limits" });
+    edit("Longest environment life");
+    choose("Unit", "Seconds", dialog());
+    const value = within(dialog()).getByLabelText("Value");
+    expect(value).toHaveAccessibleDescription("From 600 to 604800.");
+    enter("4.5");
+    save();
+    const problem = await within(dialog()).findByText(
+      "Enter a whole number from 600 to 604800.",
+    );
+    expect(problem).toBeVisible();
+    expect(within(dialog()).queryByText("From 600 to 604800.")).toBeNull();
+    expect(value).toHaveAccessibleDescription(
+      "Enter a whole number from 600 to 604800.",
+    );
+  });
+
+  it("keeps the range beside a problem that says something else", async () => {
+    show(fakeLimits({ limits: [...ADMIN_LIMITS, ...DESKTOP_LIMITS] }).api);
+    await screen.findByRole("table", { name: "Desktop limits" });
+    edit("Desktop environments at once");
+    enter("9");
+    save();
+    expect(
+      await within(dialog()).findByText(
+        /can't be more than Tasks running at once/,
+      ),
+    ).toBeVisible();
+    expect(within(dialog()).getByText("From 1 to 8.")).toBeVisible();
   });
 });
 

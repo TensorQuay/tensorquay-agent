@@ -1,0 +1,12 @@
+{
+  "language": "English",
+  "messages": {
+    "sound.notSet": "{model} isn't set to hear sound. The agent gets the file, but not what is in it.",
+    "sound.messages": "{model} is reached over Messages, which can't carry sound. The agent gets the file, but not what is in it.",
+    "sound.kind": "{model} doesn't take {kind} sound. Attach it as WAV or MP3, or the agent has to convert it first.",
+    "sound.choose": "Choose a model that hears it: {models}.",
+    "sound.ask": "Ask an administrator for a model that hears.",
+    "sound.askSwitch": "An administrator can switch it on in Settings > Models.",
+    "sound.open": "Open the settings of {model} (opens in a new tab)"
+  }
+}

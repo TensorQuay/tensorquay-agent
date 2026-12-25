@@ -163,14 +163,23 @@ async fn unreported(
 /// Hands back one helper: its files read and kept under the report's seq, in the transaction that stores it.
 async fn one(state: &State, helper: &Helper, why: Why) -> Result<u64, GatewayError> {
     let name = &helper.name;
-    let mut text = format!(
-        "The gateway hands back {name}'s work: {name} stopped before it reported ({}).",
-        why.words()
-    );
+    let mut text = if helper.since.is_some() {
+        format!(
+            "The gateway hands back {name}'s work: {name} stopped before it reported ({}).",
+            why.words()
+        )
+    } else {
+        format!(
+            "{name} hadn't started its work ({}). It changed nothing.",
+            why.words()
+        )
+    };
     let mut wanted = Vec::new();
     let mut root = std::path::PathBuf::new();
     let mut note = String::new();
-    if !helper.own_copy {
+    if helper.since.is_none() {
+        // Nothing to read or to attach.
+    } else if !helper.own_copy {
         text.push_str(
             " It worked in your own files, so its changes are already there: nothing to attach.",
         );
@@ -190,8 +199,6 @@ async fn one(state: &State, helper: &Helper, why: Why) -> Result<u64, GatewayErr
             // A block-image workspace is read through its runtime, gone with the helper's run.
             _ => text.push_str(" Its files couldn't be read here: they are in its own task."),
         }
-    } else {
-        text.push_str(" It hadn't started, so it changed nothing.");
     }
     let readable = helper.own_copy && helper.since.is_some() && root != Path::new("");
     let (collected, left) =

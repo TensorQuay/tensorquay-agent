@@ -17,12 +17,15 @@ export function CellNote({
   before,
   after,
   exact,
+  ownWidth = false,
 }: {
   children: string;
   href?: string;
   before?: string | null;
   after?: string | null;
   exact?: string | null;
+  /** For a few words a row always shows: its column keeps their width, not a note's whole share (WEB-U-775). */
+  ownWidth?: boolean;
 }) {
   const line = (main: string, tail?: string | null) =>
     [before, [main, tail].filter(Boolean).join(" · ")]
@@ -37,7 +40,10 @@ export function CellNote({
   return (
     <>
       {" "}
-      <span className="type-small muted cell-note" title={whole}>
+      <span
+        className={`type-small muted cell-note${ownWidth ? " cell-note-own" : ""}`}
+        title={whole}
+      >
         {href ? (
           <>
             {before ? <span>{`${before} `}</span> : null}

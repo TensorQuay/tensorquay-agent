@@ -177,6 +177,13 @@ creating ──► ready ──► busy ◄──► idle (warm) ──► destr
   applies (attended or detached).
 - Lost terminal events cannot strand a sandbox: events are journaled before they are sent, so a runtime that redials
   re-sends them; a runtime that dies stops heartbeating and the dead-agent rule takes over.
+- The link's two ends each notice when the other is gone without a close (a cut network). The gateway pings every 30 s
+  and gives a link up after 90 s without a pong; the runtime sends a ping of its own after 60 s without anything
+  received, and redials when that isn't answered within its `io_timeout`. Either way the sandbox, its processes and its
+  run stay; the redial replays what the gateway hasn't stored (RT-I-095, RT-I-096).
+- A running sandbox whose runtime has had no link for two minutes while work waits counts as lost and is replaced. One with
+  an open run is left to it, unless its person stopped the run; one whose screen a person holds stays (GW-I-588,
+  GW-I-589). A run that was stopped gets its end before another sandbox starts on it (GW-I-592).
 
 **Run states:** `running`, `waiting_channel`, terminal. No run waits for a person: there are no approvals
 (ADR-0035). A run waiting on a channel keeps its sandbox busy in v1.0; parking such a run comes later (ADR-0014).
@@ -222,6 +229,11 @@ applies on top. When a run needs a sandbox and no slot is free, in order:
 3. never evict a busy sandbox before its max lifetime, and never evict a pinned one. A pin, or a kept desktop
    sign-in, is read again under the task's lock as an idle or evicted sandbox closes, so one set meanwhile keeps it; so
    is a pin as a workspace is handed over while its lease runs, and a Take over for every closing of the gateway's own.
+
+An eviction, a hand-over and an administrator's Stop name the sandbox they chose: when that one is gone by the time it is
+asked, nothing happens to its task's next one, and an eviction is chosen anew at the next pass (GW-I-593). A changed
+environment, lost access and a deletion hold for whichever sandbox the task has.
+
 The UI shows slots in use. Diagnostics warn when the budget is smaller than one sandbox.
 
 **The administrator's view (Settings › Operations › Sandboxes; the Sandboxes page design note).** One listing of every
@@ -539,6 +551,7 @@ pub trait ModelProvider: Send + Sync {
   native_tools = true                        # false selects the text-protocol fallback executor
   parallel_tools = true
   vision = false
+  hearing = false
   reasoning = { field = "reasoning_effort", allowed = ["low", "medium", "high"], default = "medium" }
   cache_hint = "prefix"                      # prefix | anthropic_cache_control | none
   stream_usage = true                        # the default: ask for usage in the stream; false leaves stream_options out
