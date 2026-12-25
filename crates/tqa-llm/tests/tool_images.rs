@@ -151,7 +151,7 @@ fn llm_u_052_responses_sends_the_image_after_the_run_of_tool_outputs() -> TestRe
         input[5]["content"],
         json!([
             {"type": "input_text", "text": "The image from the result of tool call c1:"},
-            {"type": "input_image", "image_url": PNG_URL},
+            {"type": "input_image", "image_url": PNG_URL, "detail": "auto"},
         ])
     );
     Ok(())
