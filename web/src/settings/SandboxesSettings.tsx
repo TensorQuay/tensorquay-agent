@@ -17,6 +17,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Skeleton } from "../ui/Skeleton";
 import { TableScroll } from "../ui/TableScroll";
+import { WordHint } from "../ui/WordHint";
 
 import type {
   LeftBehind,
@@ -427,7 +428,11 @@ function Row({
         {/* A running watcher keeps its sandbox until it is stopped: no hour, and no other reason, is as true (WEB-U-775). */}
         {row.watching ? (
           <span className="cell-note sandboxes-detail sandboxes-watching">
-            {t("sandboxes.watching")}
+            {/* The words fit the column on one line; the sentence is their hint. */}
+            <WordHint
+              words={t("sandboxes.watching")}
+              hint={t("sandboxes.watchingWhole")}
+            />
           </span>
         ) : row.kept_on ? (
           <span className="cell-note sandboxes-detail">

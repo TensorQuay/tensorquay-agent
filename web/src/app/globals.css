@@ -1745,6 +1745,37 @@ textarea.form-control {
   box-shadow: var(--elevation);
   pointer-events: none;
 }
+/* Words that carry a hint (WordHint): they read as the text around them, dotted under. The press area reaches past the
+   line without making it higher. */
+.word-hint {
+  display: inline-block;
+}
+/* In a cell's note it wraps, or not, as the note does, and isn't cut: its row stays as high as the others, and its focus
+   ring and press area whole. */
+.cell-note > .word-hint {
+  overflow: visible;
+  vertical-align: top;
+  white-space: inherit;
+}
+.word-hint button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  white-space: inherit;
+  cursor: help;
+}
+.word-hint button::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-3)) 0;
+}
 
 /* FormRefusal (WEB-U-110): while there is nothing to fix its line takes no room (a row of fields and a button keeps its
    gaps), yet stays in the accessibility tree, so its words are announced when a save is refused. */
