@@ -115,7 +115,9 @@ async fn gw_i_605_a_sandbox_lives_as_long_as_its_watcher(pool: PgPool) -> TestRe
         assert_eq!(destroyed(f), 0, "ended under its watcher");
         post(f, &cookie, &task.id, "Still there?").await?;
         assert_eq!(
-            support::runtime::expected_turn(&mut runtime).await.as_deref(),
+            support::runtime::expected_turn(&mut runtime)
+                .await
+                .as_deref(),
             Some("Still there?"),
             "past the lifetime it takes no message"
         );
@@ -138,7 +140,11 @@ async fn gw_i_605_a_sandbox_lives_as_long_as_its_watcher(pool: PgPool) -> TestRe
         f.clock.advance(LIFETIME);
         retired(f, "a lifetime after its last watcher's end").await?;
         tokio::time::sleep(QUIET).await;
-        assert_eq!(told(f, &task.id).await?, 0, "told of a watcher that had ended");
+        assert_eq!(
+            told(f, &task.id).await?,
+            0,
+            "told of a watcher that had ended"
+        );
         Ok(())
     })
     .await
@@ -170,9 +176,11 @@ async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool)
         f.until_sequence(&stopped.id, 2).await?;
         drop((runtime, other));
         // Both are a day old. Only the record's start is moved: its watchers count from `created_at`.
-        sqlx::query("UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '1 day'")
-            .execute(&f.pool)
-            .await?;
+        sqlx::query(
+            "UPDATE sandbox_instances SET started_at = CURRENT_TIMESTAMP - interval '1 day'",
+        )
+        .execute(&f.pool)
+        .await?;
         f.restart_keeping_clock().await?;
         let mut runtime = f.runtime(&watching).await?;
         retired(f, "though its watcher had ended before the start").await?;
@@ -182,7 +190,9 @@ async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool)
         assert_eq!(told(f, &watching.id).await?, 0);
         post(f, &cookie, &watching.id, "Still there?").await?;
         assert_eq!(
-            support::runtime::expected_turn(&mut runtime).await.as_deref(),
+            support::runtime::expected_turn(&mut runtime)
+                .await
+                .as_deref(),
             Some("Still there?")
         );
         Ok(())

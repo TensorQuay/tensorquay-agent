@@ -33,6 +33,13 @@ earlier runtimes go on working.
 
 ### Fixed
 
+- **A watcher runs until it is stopped (GW-I-605, GW-U-315).** A task that watched something, such as a messenger, stood still
+  after eight hours at the latest: the longest life of an environment ended its sandbox, and whatever the watcher held only
+  in memory, such as a sign-in, was gone. Now neither that limit nor idle time ends a sandbox while one of its watchers
+  runs, also after a restart of the server. **Stop watchers**, the agent and an administrator end it, as before. After a
+  crash or a restart of the computer the agent is woken to start it again. A watching task keeps its place among the tasks
+  running at once.
+
 - **A damaged picture no longer ends a task (CORE-U-102).** Some model servers answer with an error to a picture they can't
   decode. Such a picture went out again with every later message, so the task answered nothing any more. Now the request
   is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.

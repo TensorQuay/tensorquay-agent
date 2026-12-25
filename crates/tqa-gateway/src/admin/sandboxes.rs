@@ -91,6 +91,9 @@ pub(crate) struct Item {
     #[serde(with = "time::serde::rfc3339::option")]
     pub(crate) stops_at: Option<OffsetDateTime>,
     kept_on: bool,
+    /// One of its task's watchers runs in it: nothing but a person, its agent or an administrator ends it, so it has no
+    /// `stops_at` (ADR-0042, amended 25 Dec 2026; GW-I-605).
+    watching: bool,
     size: Size,
     usage: Option<Usage>,
     can_stop: bool,
@@ -126,6 +129,7 @@ impl Item {
             last_activity_at,
             stops_at,
             kept_on: false,
+            watching: false,
             size: Size {
                 cpu_millicores: None,
                 memory_bytes: None,
@@ -299,6 +303,7 @@ struct Row {
     desktop: bool,
     /// Pinned, or a Desktop whose sign-in is kept: it stops at its lifetime, not after its idle window.
     kept_on: bool,
+    watching: bool,
     work_waiting: bool,
     backend: String,
 }
@@ -307,7 +312,7 @@ struct Row {
 async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), GatewayError> {
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
-        let rows = sqlx::query!(
+        let mut rows: Vec<Row> = sqlx::query!(
 
             "SELECT s.conversation_id, s.phase, s.started_at, s.last_action_at, s.idle_seconds, s.max_lifetime_seconds, \
              s.cpu_millicores, s.memory_bytes, s.pids, c.owner_id, u.email::text AS \"email!\", c.template, \
@@ -340,6 +345,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
             display_name: row.display_name,
             desktop: row.desktop,
             kept_on: row.pinned || (row.keep_sign_in && row.desktop),
+            watching: false,
             work_waiting: row.work_waiting,
             backend: row.backend,
         })
@@ -351,6 +357,9 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
+        for row in &mut rows {
+            row.watching = crate::watchers::watching(&state.pool, row.conversation_id).await?;
+        }
         Ok((rows, waiting))
     })
     .await
@@ -403,8 +412,10 @@ fn item(
             row.max_lifetime_seconds.and_then(|n| u32::try_from(n).ok()),
             limits.idle_seconds,
             limits.max_lifetime_seconds,
-        ),
+        )
+        .filter(|_| !row.watching),
         kept_on,
+        watching: row.watching,
         size,
         usage,
         can_stop: stop_refusal.is_none(),

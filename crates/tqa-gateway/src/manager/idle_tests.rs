@@ -202,7 +202,11 @@ async fn gw_u_315_a_running_watcher_keeps_its_sandbox_past_the_lifetime()
     idle.observe(&frame(watcher("w1")))?;
     idle.observe(&frame(watcher("w2")))?;
     tokio::time::advance(cap * 9).await;
-    assert_eq!(idle.lifetime(cap), Lifetime::Within, "idle, its watchers run");
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "idle, its watchers run"
+    );
     assert!(!idle.past_lifetime(), "what waits for it goes to it");
     let run_id: tqa_types::RunId = "run-woken".parse()?;
     idle.observe(&frame(Event::RunStarted {
@@ -216,7 +220,11 @@ async fn gw_u_315_a_running_watcher_keeps_its_sandbox_past_the_lifetime()
     // The run stops the last one, to start another: neither cut nor in its grace.
     idle.observe(&frame(ended("w2")))?;
     tokio::time::advance(LIFETIME_GRACE * 2).await;
-    assert_eq!(idle.lifetime(cap), Lifetime::Within, "just after the last one");
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "just after the last one"
+    );
     assert!(!idle.past_lifetime());
     idle.observe(&frame(Event::RunCompleted { run_id }))?;
     tokio::time::advance(cap).await;

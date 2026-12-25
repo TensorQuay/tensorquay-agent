@@ -209,7 +209,10 @@ impl SandboxManager {
         // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
         idle.held(crate::screen::taken_over(id));
         self.keep_lease(id, idle).await?;
-        match idle.lifetime(activity.timers.max_lifetime) {
+        match self
+            .standing(id, idle, activity.timers.max_lifetime)
+            .await?
+        {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
@@ -252,8 +255,8 @@ impl SandboxManager {
         }
         // A pinned sandbox is kept through idle up to its lifetime (keep-alive pin); the lifetime is checked above. So
         // is one whose task keeps a desktop sign-in (ADR-0039 section 6, amended for 18.0): the sign-in lives in the
-        // sandbox, and a person's pause between messages must not end it. So is one whose watcher runs (ADR-0042): the
-        // idle check counts no idle time while it does. So is a Desktop whose screen a person holds (Take over): its idle
+        // sandbox, and a person's pause between messages must not end it. One whose watcher runs is kept past both
+        // (ADR-0042): neither check counts any time while it does. So is a Desktop whose screen a person holds (Take over): its idle
         // time counts from the hand-back (GW-I-498).
         let due = !activity.pinned && !activity.keep_sign_in && idle.expired(activity.timers.idle);
         if due && self.mark_idle(id, idle).await? {
@@ -262,6 +265,25 @@ impl SandboxManager {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Where the sandbox stands against its lifetime. One past it is asked about its watchers in the store too: the journal
+    /// is read a page a pass, so after a start of the gateway a watcher's own start may not have been read yet.
+    async fn standing(
+        &self,
+        id: &ConversationId,
+        idle: &mut super::idle::Idle,
+        lifetime: Duration,
+    ) -> Result<Lifetime, GatewayError> {
+        let standing = idle.lifetime(lifetime);
+        if standing == Lifetime::Within {
+            return Ok(standing);
+        }
+        let conversation = crate::conversations::uuid(id)?;
+        let watched = self
+            .bounded(crate::watchers::watching(&self.services.pool, conversation))
+            .await?;
+        Ok(if watched { Lifetime::Within } else { standing })
     }
 
     /// Retires `handle`'s sandbox if it was asked to go, and says whether it did.
