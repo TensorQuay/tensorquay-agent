@@ -1,18 +1,12 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type MouseEvent,
-  type Ref,
-} from "react";
+import { useRef, useState, type MouseEvent, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { Button, type ButtonVariant } from "./Button";
 import { Icon } from "./Icon";
+import { useTip } from "./use-tip";
 
 /**
  * An icon-only action named after its object ("Fork Sales analysis"), with a short visible tooltip on hover and on
@@ -82,54 +76,8 @@ export function IconAction({
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const holder = useRef<HTMLSpanElement>(null);
-  const bubble = useRef<HTMLSpanElement>(null);
   const shown = (hover || focus) && !expanded;
-  // Where the tip renders: the button's dialog, else the page; read again once the button has mounted.
-  const host = useSyncExternalStore(
-    noSubscription,
-    () => holder.current?.closest("dialog") ?? document.body,
-    () => null,
-  );
-  useLayoutEffect(() => {
-    const own = holder.current;
-    const tooltip = bubble.current;
-    if (!shown || !own || !tooltip) return;
-    // In the window's coordinates, as the button is now.
-    const place = () => {
-      const button = own.getBoundingClientRect();
-      const width = tooltip.offsetWidth;
-      const height = tooltip.offsetHeight;
-      // The token gap; an environment without the stylesheet (tests) places it flush.
-      const gap =
-        parseFloat(getComputedStyle(tooltip).getPropertyValue("--space-1")) ||
-        0;
-      const panel = own.closest("[data-tip-bounds]")?.getBoundingClientRect();
-      const low = Math.max(gap, panel ? panel.left + gap : gap);
-      const high = Math.min(
-        innerWidth - gap,
-        panel ? panel.right - gap : innerWidth - gap,
-      );
-      const centred = button.left + button.width / 2 - width / 2;
-      tooltip.style.left = `${Math.max(low, Math.min(centred, high - width))}px`;
-      const above = button.top - height - gap >= 0;
-      tooltip.style.top = `${above ? button.top - height - gap : button.bottom + gap}px`;
-    };
-    place();
-    // A browser may send no leave: after a Send clicked with the pointer left on it through Sending, the run and Send
-    // again, none came (WEB-U-429). A pointer move anywhere outside the button ends the tip the pointer brought.
-    const moved = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !own.contains(event.target))
-        setHover(false);
-    };
-    addEventListener("scroll", place, true);
-    addEventListener("resize", place);
-    addEventListener("pointermove", moved);
-    return () => {
-      removeEventListener("scroll", place, true);
-      removeEventListener("resize", place);
-      removeEventListener("pointermove", moved);
-    };
-  }, [shown, tip]);
+  const { host, bubble } = useTip(holder, shown, tip, () => setHover(false));
   return (
     <span
       ref={holder}
@@ -184,8 +132,4 @@ export function IconAction({
         )}
     </span>
   );
-}
-
-function noSubscription() {
-  return () => {};
 }

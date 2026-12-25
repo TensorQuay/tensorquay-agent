@@ -15,6 +15,7 @@ import { MenuButton } from "../ui/MenuButton";
 import { Select } from "../ui/Select";
 import { TabList, tabPanelIds } from "../ui/Tabs";
 import { Textarea } from "../ui/Textarea";
+import { WordHint } from "../ui/WordHint";
 
 import type { GallerySection } from "./gallery-types";
 
@@ -201,6 +202,14 @@ export const CONTROLS: GallerySection = {
         fill="ink"
         loading
         onClick={none}
+      />
+    ),
+  },
+  WordHint: {
+    "words with their sentence as a hint": () => (
+      <WordHint
+        words="Runs while it watches"
+        hint="Runs until its watcher is stopped"
       />
     ),
   },

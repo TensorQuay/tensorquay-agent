@@ -344,7 +344,7 @@ describe("WEB-U-486 the Sandboxes page's states", () => {
     ).getAllByRole("row");
     for (const at of [1, 2]) {
       expect(rows[at]).toHaveTextContent("Idle");
-      expect(rows[at]).toHaveTextContent("Runs until its watcher is stopped");
+      expect(rows[at]).toHaveTextContent("Runs while it watches");
       expect(rows[at]).not.toHaveTextContent(/Stops in|Kept on/);
     }
     fireEvent.click(

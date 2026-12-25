@@ -125,13 +125,23 @@ describe("WEB-U-041 limits", () => {
     const table = await screen.findByRole("table", { name: "Limits" });
     expect(
       within(table).getByRole("row", { name: /^Longest environment life/ }),
-    ).toHaveTextContent("Not while a task watches or is taken over");
+    ).toHaveTextContent("Not while watching");
     edit("Longest environment life");
     expect(
       within(dialog()).getByText(
         "This limit doesn't end a task while one of its watchers runs or someone has taken over its desktop.",
       ),
     ).toBeVisible();
+    // Set here, the row keeps to those words, so they stay whole beside a long language's names; the dialog says where.
+    enter("168");
+    save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(row("Longest environment life")).toHaveTextContent(
+      /168 h\s*Not while watching/,
+    );
+    expect(row("Longest environment life")).not.toHaveTextContent("Set here");
+    edit("Longest environment life");
+    expect(within(dialog()).getByText(/Set here/)).toBeVisible();
   });
 
   // At load the gateway moves a stored value the file's bounds no longer allow to the nearest bound and keeps the old

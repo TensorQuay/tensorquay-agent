@@ -2,7 +2,7 @@
 // environment's) with versions, 409s, bounds and the per-user order as 400 details, reset to the default and Idempotency-Key replay, like
 // src/test/limits.ts.
 import { desktopOn } from "./screen.mjs";
-import { seededMap } from "./state.mjs";
+import { onReset, seededMap } from "./state.mjs";
 import { teamsOn } from "./teams.mjs";
 import { SIZE_CEILING, SIZE_DEFAULTS } from "./templates.mjs";
 
@@ -104,6 +104,15 @@ const limits = seededMap(
     }),
   ].map((item) => [item.key, item]),
 );
+/**
+ * The "file-limits" scenario: an ordinary installation, every value from the configuration file and none moved into range.
+ * The seed's moved value has a long note, which hid what the longest life's own note did to its table (WEB-U-775).
+ */
+onReset((scenarios) => {
+  if (!scenarios.includes("file-limits")) return;
+  for (const [key, item] of limits)
+    limits.set(key, { ...item, clamped_from: null });
+});
 const shown = (key) =>
   (teamsOn() || !key.startsWith("agent_teams.")) &&
   (desktopOn() || !(key.startsWith("desktop.") || key.startsWith("computer.")));

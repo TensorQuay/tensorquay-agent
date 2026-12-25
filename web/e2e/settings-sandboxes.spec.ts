@@ -37,7 +37,7 @@ for (const [width, name] of [
       );
       // WEB-U-775: a watching sandbox has no hour at which it ends.
       await expect(
-        table.getByRole("row", { name: /Runs until its watcher is stopped/ }),
+        table.getByRole("row", { name: /Runs while it watches/ }),
       ).toContainText("Idle");
       await expect(table).not.toContainText("Stops in about");
       // No horizontal scroll at 390: the rows are cards.
@@ -320,4 +320,163 @@ for (const width of [1440, 1280, 1024, 768, 390])
     );
     expect(spills).toEqual([]);
     await capture(page, `sandboxes-long-owners-${width}`);
+  });
+
+// WEB-U-775 (found by WEB-E2E-119 on 25 Dec 2026): a State note stands whole on one line, so a long one turns the table
+// into cards, and one that wraps makes its row higher than the others. The watching row's does neither, nor does the
+// Limits page's new note, in any language: some are much longer than English.
+const LANGUAGES = [
+  "en",
+  "es",
+  "fr",
+  "ja",
+  "ko",
+  "ms",
+  "ta",
+  "th",
+  "vi",
+  "zh-Hans",
+];
+for (const width of [1280, 1366, 1440])
+  test(`WEB-U-775 a watching row never changes the table's form at ${width}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await pinTime(page);
+    let watching = true;
+    await page.route(/\/api\/v1\/admin\/sandboxes$/, async (route) => {
+      const response = await route.fetch({
+        headers: { ...route.request().headers(), connection: "close" },
+      });
+      const answer = (await response.json()) as { items: object[] };
+      await route.fulfill({
+        response,
+        json: {
+          ...answer,
+          items: answer.items.map((row) =>
+            "watching" in row && row.watching && !watching
+              ? { ...row, watching: false, stops_at: "2026-11-10T09:02:00Z" }
+              : row,
+          ),
+        },
+      });
+    });
+    /** Whether the page's tables are cards, a table's row heights, and how far anything reaches past its area. */
+    const form = async (address: string) => {
+      await page.goto(address);
+      await expect(page.locator(".skeleton")).toHaveCount(0);
+      await expect(page.locator(".data-table tbody tr").first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      return page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".data-table-scroll")].map(
+          (area) => ({
+            cards: area.hasAttribute("data-cards"),
+            heights: area.hasAttribute("data-cards")
+              ? []
+              : [
+                  ...new Set(
+                    [...area.querySelectorAll("tbody tr")].map((row) =>
+                      Math.round(row.getBoundingClientRect().height),
+                    ),
+                  ),
+                ],
+            past: Math.max(
+              area.scrollWidth - area.clientWidth,
+              ...[...area.querySelectorAll("tbody button")].map((button) =>
+                Math.ceil(
+                  button.getBoundingClientRect().right -
+                    area.getBoundingClientRect().right,
+                ),
+              ),
+              0,
+            ),
+          }),
+        ),
+      );
+    };
+    // The language is kept by the page's own address: it must be open first.
+    await page.goto("/settings/limits");
+    for (const language of LANGUAGES) {
+      await page.evaluate(
+        (value) => localStorage.setItem("tensorquay-language", value),
+        language,
+      );
+      watching = true;
+      const watched = await form("/settings/sandboxes");
+      if (["en", "ta"].includes(language))
+        await capture(page, `sandboxes-watching-${width}-${language}`);
+      watching = false;
+      const without = await form("/settings/sandboxes");
+      const limits = await form("/settings/limits");
+      if (["en", "ta"].includes(language))
+        await capture(page, `limits-watching-${width}-${language}`);
+      console.log(
+        `WEB-U-775 ${width} ${language} ${JSON.stringify({ watched, without, limits })}`,
+      );
+      const tallest = (areas: typeof watched) =>
+        Math.max(0, ...areas.flatMap((area) => area.heights));
+      expect
+        .soft(
+          watched.map((area) => area.cards),
+          `${language}: Sandboxes, a table or cards`,
+        )
+        .toEqual(without.map((area) => area.cards));
+      expect
+        .soft(tallest(watched), `${language}: Sandboxes, its highest row`)
+        .toBeLessThanOrEqual(tallest(without));
+      expect
+        .soft(
+          [...watched, ...limits].filter((area) => area.past > 0),
+          `${language}: nothing past its area`,
+        )
+        .toEqual([]);
+      if (language === "en")
+        expect
+          .soft(
+            [...watched, ...limits].map((area) => [area.cards, area.heights]),
+            "English: tables, every row two lines",
+          )
+          .toEqual([...watched, ...limits].map(() => [false, [68]]));
+    }
+  });
+
+// WEB-U-777 (decided on 25 Dec 2026): the watching row's whole sentence is a hint that needs no mouse.
+for (const touch of [false, true])
+  test.describe(touch ? "on a touch screen" : "with the keyboard", () => {
+    test.use({ hasTouch: touch, isMobile: touch });
+    test(`WEB-U-777 the watching row's words show their sentence ${touch ? "on a tap" : "on focus"}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: touch ? 390 : 1280, height: 844 });
+      await signIn(page);
+      await pinTime(page);
+      await page.goto("/settings/sandboxes");
+      const words = page.getByRole("button", { name: "Runs while it watches" });
+      await expect(words).toHaveAccessibleDescription(
+        "Runs until its watcher is stopped",
+      );
+      const tip = page.locator(".action-tooltip");
+      await expect(tip).toHaveCount(0);
+      if (touch) await words.tap();
+      else {
+        // From the row before it, as a person tabs.
+        await page
+          .getByRole("button", {
+            name: "More actions for cho@example.org's sandbox",
+          })
+          .focus();
+        await page.keyboard.press("Tab");
+        await expect(words).toBeFocused();
+      }
+      await expect(tip).toHaveText("Runs until its watcher is stopped");
+      await expect(tip).toBeInViewport({ ratio: 1 });
+      await axe(page);
+      await capture(page, `sandboxes-hint-${touch ? "touch" : "focus"}`);
+      if (touch)
+        await page.getByRole("heading", { name: "Sandboxes", level: 2 }).tap();
+      else await page.keyboard.press("Escape");
+      await expect(tip).toHaveCount(0);
+    });
   });
