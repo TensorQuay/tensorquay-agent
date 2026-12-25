@@ -157,7 +157,8 @@ async fn gw_i_605_a_sandbox_lives_as_long_as_its_watcher(pool: PgPool) -> TestRe
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool) -> TestResult {
-    support::run_restarting_with(pool, None, CONFIG, async |f| {
+    // Boxed: three tasks and a restart make this future large (clippy::large_futures).
+    Box::pin(support::run_restarting_with(pool, None, CONFIG, async |f| {
         let (user, cookie) = f.admin().await?;
         f.clock.freeze();
         let (watching, stopped, just) = (
@@ -213,7 +214,7 @@ async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool)
             Some("Still there?")
         );
         Ok(())
-    })
+    }))
     .await
 }
 

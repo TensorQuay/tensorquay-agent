@@ -79,6 +79,10 @@ pub(crate) struct Size {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the answer's own fields, each a fact of its own"
+)]
 pub(crate) struct Item {
     pub(crate) conversation_id: Uuid,
     owner: Owner,
@@ -286,6 +290,7 @@ fn after(query: Option<&str>) -> Result<Option<String>, GatewayError> {
 }
 
 /// One running sandbox as the store holds it, with its owner, environment and whether work is going or waiting.
+#[expect(clippy::struct_excessive_bools, reason = "the item's fields as read")]
 struct Row {
     conversation_id: uuid::Uuid,
     state: State,

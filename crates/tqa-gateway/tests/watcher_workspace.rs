@@ -275,6 +275,37 @@ async fn gw_i_606_a_watcher_that_starts_as_the_workspace_goes_keeps_it(pool: PgP
 }
 
 // TEST: GW-I-606
+/// A watcher whose start is journaled only once the sandbox is marked to go can't keep it any more. Its task is told, as
+/// after any end that isn't its person's, and gets its turn after the task that waited.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_606_a_watcher_too_late_to_keep_it_wakes_its_task(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let s = shared(f).await?;
+        for statement in [
+            "CREATE FUNCTION late_watcher() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+             INSERT INTO events (conversation_id, seq, ts, frame) VALUES (NEW.conversation_id, 3, CURRENT_TIMESTAMP, \
+             json_build_object('type', 'event', 'seq', 3, 'ts', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', \
+             'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), 'event', json_build_object('type', 'watcher.started', 'watcher', 'w1', \
+             'command', 'tail -f chat.log'))::jsonb); RETURN NEW; END $$",
+            "CREATE TRIGGER late_watcher AFTER UPDATE ON sandbox_instances FOR EACH ROW \
+             WHEN (OLD.phase <> 'destroying' AND NEW.phase = 'destroying') EXECUTE FUNCTION late_watcher()",
+        ] {
+            sqlx::query(statement).execute(&f.pool).await?;
+        }
+        message(f, &s.cookie, &s.second, "two").await?;
+        until("the workspace goes to the task that waits", async || {
+            has_sandbox(f, &s.second).await
+        })
+        .await?;
+        until("its task is told", async || Ok(told(f, &s.first).await? == 1)).await?;
+        assert_eq!(destroyed(f), 1);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-606
 /// The same for a sandbox chosen to make room for a task elsewhere: another one goes in its stead.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
@@ -360,8 +391,7 @@ enum End {
 
 async fn ends(
     f: &Fixture,
-    admin: &str,
-    cookie: &str,
+    (admin, cookie): (&str, &str),
     owner: Uuid,
     task: &str,
     end: End,
@@ -411,7 +441,7 @@ async fn ended_past_its_lifetime(pool: PgPool, end: End) -> TestResult {
         f.clock.advance(Duration::from_mins(9));
         tokio::time::sleep(QUIET).await;
         assert_eq!(destroyed(f), 0, "ended under its watcher");
-        ends(f, &admin, &cookie, person.id, task.id.as_str(), end).await?;
+        ends(f, (&admin, &cookie), person.id, task.id.as_str(), end).await?;
         until("its sandbox goes", async || {
             Ok(!has_sandbox(f, &task.id).await?)
         })
