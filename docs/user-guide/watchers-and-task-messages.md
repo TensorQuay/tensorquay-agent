@@ -32,6 +32,18 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
   told once, and later wakes are dropped until the hour has passed.
 
+### A key your watcher needs, such as a chat bot's token
+A watcher that signs in somewhere needs its key again whenever it starts in a new sandbox. What it held only in memory is
+gone then, and the agent has to ask you for it each time. If you want it to go on by itself, ask the agent to keep the key
+in a file in the task's workspace, readable by its own user only, and to start the watcher again from it when the task is
+woken. Know what that means before you say yes:
+
+- Whoever can open the workspace can read the key and use it: people you share the workspace with, and the agents of
+  every task on it.
+- Use a key made for this one purpose, such as a bot's own token, never your own password. It must be one you can revoke;
+  revoke it when you no longer need the watcher, or if somebody else may have seen it.
+- A key under Settings › Keys can't be used here: it goes with the requests of a run, and a watcher isn't given it.
+
 ## Tasks that talk: task messages
 A task's agent can list your tasks and send one of them a message, with files from its workspace attached as your own
 uploads would be. Ask in words, for example "When a quote request comes in, ask the Sales quotes task for a price and
