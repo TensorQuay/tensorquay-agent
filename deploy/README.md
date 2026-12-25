@@ -971,7 +971,8 @@ message is never answered twice, and a model server's answer goes on without the
 What keeps a long task from forgetting a message is in its environment. A task gets it with its next environment: once
 the present one has gone to sleep (after 10 idle minutes, if you haven't changed that) and you write again. With its
 first run there the task also gets back, in the file where it looks up what was summarised, the messages that an earlier
-version had lost or that a full disk had kept out. An environment you built yourself has it once you have built it again from this release's images.
+version had lost or that a full disk had kept out. An environment you built yourself has it once you have built it again
+from this release's images.
 
 - **A task whose watcher runs never goes to sleep, so it stays on its old environment and may go on forgetting**, for
   days. The same holds, for as long as it lasts, for a task that is kept on and a Desktop that somebody has taken over.
