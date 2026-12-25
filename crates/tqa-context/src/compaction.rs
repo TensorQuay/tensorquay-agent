@@ -3,7 +3,7 @@
 use crate::{
     Message, ProjectionError, Role,
     history::{Call, Entry, History},
-    projection::entry_messages,
+    projection::{entry_messages, is_replaced},
 };
 use serde_json::{Value, json};
 use tqa_types::{
@@ -35,12 +35,7 @@ impl CompactionPlan {
     /// size of the rest. Reasoning stays out: it was never shown to the person and the model doesn't reread it.
     #[must_use]
     pub fn replaced_text(&self) -> String {
-        let mut names = std::collections::HashMap::new();
-        let mut text = String::new();
-        for message in &self.replaced {
-            history_entry(&mut text, &mut names, message);
-        }
-        text
+        readable(&self.replaced)
     }
     /// Renders the earlier summary and the replaced messages as one JSON array of data,
     /// keeping the earlier summary, the person's message it had kept beside it, and then the newest messages that fit in
@@ -287,6 +282,16 @@ fn trim_bytes(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
+/// Replaced messages as readable text, in order.
+fn readable(messages: &[Message]) -> String {
+    let mut names = std::collections::HashMap::new();
+    let mut text = String::new();
+    for message in messages {
+        history_entry(&mut text, &mut names, message);
+    }
+    text
+}
+
 /// One replaced message as readable text; `names` joins each result to its call's tool name.
 fn history_entry(
     text: &mut String,
@@ -357,8 +362,7 @@ pub fn append_history(
     through_seq: Seq,
     text: &str,
 ) -> std::io::Result<()> {
-    let path = directory.join("history.md");
-    let mut existing = match std::fs::read_to_string(&path) {
+    let mut existing = match std::fs::read_to_string(directory.join("history.md")) {
         Ok(existing) => existing,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
@@ -380,10 +384,57 @@ pub fn append_history(
             "\n{marker}\n## Turns summarised through event {through_seq}\n\n{text}"
         );
     }
+    put_history(directory, &existing)
+}
+
+/// Puts `content` in the history file's place, so that a reader never sees half of it.
+fn put_history(directory: &std::path::Path, content: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(directory)?;
     let staged = directory.join(".history.md.tmp");
-    std::fs::write(&staged, existing)?;
-    std::fs::rename(&staged, &path)
+    std::fs::write(&staged, content)?;
+    std::fs::rename(&staged, directory.join("history.md"))
+}
+
+/// Every message that the last summary took out of the model's view, as the history file has it. Before 18.6.2 one that a
+/// summary had kept beside it went into neither (CTX-U-031): [`restore_history`] puts such a one back.
+///
+/// # Errors
+/// Rejects an invalid history, as [`crate::project`] does.
+pub fn replaced_messages(frames: &[ServerFrame]) -> Result<Vec<String>, ProjectionError> {
+    let history = History::parse(frames)?;
+    let Some(compacted) = &history.compacted else {
+        return Ok(Vec::new());
+    };
+    let replaced = (0..history.entries.len()).filter(|&at| is_replaced(&history, compacted, at));
+    Ok(replaced
+        .filter_map(|index| match &history.entries[index] {
+            Entry::User(message) => Some(readable(std::slice::from_ref(message))),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Adds those of `messages` ([`replaced_messages`]) that the history file in `directory` lacks behind what it holds. A
+/// file that lacks none isn't touched, and where there is none, none is made: no summary names it.
+///
+/// # Errors
+/// Any I/O error reading or writing the file.
+pub fn restore_history(directory: &std::path::Path, messages: &[String]) -> std::io::Result<()> {
+    let mut existing = match std::fs::read_to_string(directory.join("history.md")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        read => read?,
+    };
+    let lost: String = messages
+        .iter()
+        .filter(|message| !existing.contains(message.as_str()))
+        .map(String::as_str)
+        .collect();
+    if lost.is_empty() {
+        return Ok(());
+    }
+    existing.push_str("\n## Earlier messages that were missing above\n\n");
+    existing.push_str(&lost);
+    put_history(directory, &existing)
 }
 
 /// Whether `path` is a task's history file as [`history_path`] makes it.

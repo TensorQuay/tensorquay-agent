@@ -17,7 +17,8 @@ pub use cap::{
 };
 pub use compaction::{
     COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, CompactionPlan, HISTORY_RESULT_BYTES,
-    append_history, history_path, plan_compaction, plan_compaction_keeping,
+    append_history, history_path, plan_compaction, plan_compaction_keeping, replaced_messages,
+    restore_history,
 };
 pub use dedupe::{DEDUPE_MIN_BYTES, dedupe_stub};
 pub use error::ContextError;
