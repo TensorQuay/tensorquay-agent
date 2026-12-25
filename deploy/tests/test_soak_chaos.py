@@ -69,8 +69,10 @@ class ChaosTests(unittest.TestCase):
                                                                 restarts=restart_times(7200, rehearsal=False)))
 
     def test_one_observer_run_reports_rss_and_open_descriptors(self):
-        self.assertEqual(process_sample("81234 57\n"), {"gateway_rss_bytes": 81234 * 1024, "open_fds": 57})
-        for bad in ("", "81234", "0 57", "81234 0", "x 57"):
+        # Resident memory, the part of it that is file pages, and the open descriptors.
+        self.assertEqual(process_sample("81234 30000 57\n"),
+                         {"gateway_rss_bytes": 81234 * 1024, "gateway_private_bytes": 51234 * 1024, "open_fds": 57})
+        for bad in ("", "81234", "81234 57", "0 0 57", "81234 30000 0", "x 1 57", "81234 81234 57", "81234 90000 57"):
             with self.subTest(bad), self.assertRaises(AuditError):
                 process_sample(bad)
 

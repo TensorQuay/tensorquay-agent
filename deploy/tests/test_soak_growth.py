@@ -301,6 +301,61 @@ def past(name):
         return [json.loads(line) for line in lines]
 
 
+class PrivateMemory(unittest.TestCase):
+    """The kernel takes file pages back whenever it likes: in the runs of 17 and 24 Dec 2026 it dropped 3 to 4 MB of the
+    gateway's own program, the RSS read as falling, and a leak of that size would have passed."""
+    RUNS = ("soak-2026-12-17.jsonl", "soak-2026-12-24.jsonl")
+
+    def test_the_recorded_runs_pass_and_name_both_measures(self):
+        for name in self.RUNS:
+            with self.subTest(name):
+                result = soak_growth.judge_metric(past(name), "gateway_rss_bytes")
+                self.assertTrue(result["passed"], result)
+                self.assertLess(result["growth"], -0.05, "the RSS fell")
+                self.assertGreater(result["private"]["growth"], 0, "the gateway's own memory grew")
+                self.assertIn("RSS", result["judged_as"])
+                self.assertIn("private", result["private"]["judged_as"])
+
+    def test_a_leak_behind_dropped_pages_fails(self):
+        for name in self.RUNS:
+            samples = past(name)
+            life = samples[-1]["at"]
+            leaked = [dict(sample, **{key: sample[key] + 2_500_000 * sample["at"] / life
+                                      for key in ("gateway_rss_bytes", "gateway_private_bytes")}) for sample in samples]
+            with self.subTest(name):
+                self.assertTrue(judge(leaked, "gateway_rss_bytes")["passed"], "the RSS alone lets it pass")
+                result = soak_growth.judge_metric(leaked, "gateway_rss_bytes")
+                self.assertFalse(result["passed"], result)
+                self.assertFalse(result["private"]["passed"])
+
+    def test_growing_file_pages_still_fail(self):
+        samples = [dict(sample, gateway_private_bytes=11_000_000)
+                   for sample in series(12, lambda s: 40_000_000 * (1 + 0.01 * s / HOUR))]
+        result = soak_growth.judge_metric(samples, "gateway_rss_bytes")
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["private"]["passed"])
+
+    def test_the_allowance_is_a_share_of_the_whole_rss(self):
+        # 1 MB in 12 h is 9 % of the private 11 MB and 2.5 % of the RSS, projected to 5 % a day; half of it passes.
+        for grown, passed in ((1_000_000, False), (500_000, True)):
+            samples = [{"at": s, "gateway_rss_bytes": 40_000_000 + grown * s / (12 * HOUR),
+                        "gateway_private_bytes": 11_000_000 + grown * s / (12 * HOUR)}
+                       for s in range(0, 12 * HOUR + 1, 30)]
+            result = soak_growth.judge_metric(samples, "gateway_rss_bytes")
+            self.assertEqual(result["private"]["passed"], passed, result)
+
+    def test_samples_without_the_private_part_are_judged_as_before_and_say_so(self):
+        for some in (False, True):
+            samples = series(12, lambda s: 40_000_000)
+            if some:
+                samples[5]["gateway_private_bytes"] = 1
+            with self.subTest(some=some):
+                result = soak_growth.judge_metric(samples, "gateway_rss_bytes")
+                self.assertTrue(result["passed"])
+                self.assertNotIn("private", result)
+                self.assertIn("not recorded", result["judged_as"])
+
+
 def tiled(samples, hours=12):
     """A healthy `hours`-long lifetime from a past run's own hours: its first hour (the warm-up), then its settled
     hours in turn, repeated, each re-stamped. Real noise, no trend added."""
