@@ -44,7 +44,14 @@ impl SandboxManager {
                     .fetch_optional(&mut *transaction)
                     .await?;
                 let ending = super::settle::Ending::GoesOn;
-                let settled = super::settle::settle(&mut transaction, id, ending, &[]).await?;
+                let settled = super::settle::settle(
+                    &mut transaction,
+                    &self.services.storage,
+                    id,
+                    ending,
+                    &[],
+                )
+                .await?;
                 transaction.commit().await?;
                 Ok(settled)
             })
@@ -217,7 +224,9 @@ impl SandboxManager {
                 && (crate::events::run_activity(&mut **tx, id)
                     .await?
                     .unfinished()
-                    || crate::events::unanswered(&mut **tx, id).await?)))
+                    || !crate::events::unanswered(&mut **tx, &self.services.storage, id)
+                        .await?
+                        .is_empty())))
     }
 
     pub(super) async fn mark_closing(&self, id: &ConversationId) -> Result<bool, GatewayError> {
@@ -322,7 +331,7 @@ impl SandboxManager {
             sqlx::query!("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id)
                 .fetch_optional(&mut *transaction)
                 .await?;
-            let settled = super::settle::settle(&mut transaction, id, ending, &before).await?;
+            let settled = super::settle::settle(&mut transaction, &self.services.storage, id, ending, &before).await?;
             sqlx::query!("DELETE FROM sandbox_instances WHERE conversation_id=$1", id)
                 .execute(&mut *transaction)
                 .await?;
