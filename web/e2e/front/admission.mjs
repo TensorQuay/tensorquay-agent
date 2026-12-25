@@ -5,9 +5,19 @@ const stages = [
   { state: "creating" },
 ];
 
+/** A task whose workspace another task holds (WEB-U-776). */
+const workspaceStages = [
+  { state: "queued", queue: { ahead: 0, reason: "workspace" } },
+  { state: "creating" },
+];
+const plans = new Map([
+  ["Wait for a free slot", stages],
+  ["Wait for the workspace", workspaceStages],
+]);
+
 /** The fake scheduler advances only under test control; no wall-clock race changes the position. */
 export function queueMessage(conversation, text) {
-  if (text !== "Wait for a free slot") return false;
+  if (!plans.has(text)) return false;
   conversation.admission = { stage: 0, text };
   conversation.running = true;
   return true;
@@ -15,13 +25,14 @@ export function queueMessage(conversation, text) {
 
 /** Returns the current transient snapshot; it is never part of durable history. */
 export function admissionStatus(conversation) {
-  return conversation.admission ? stages[conversation.admission.stage] : null;
+  const current = conversation.admission;
+  return current ? plans.get(current.text)[current.stage] : null;
 }
 
 /** Returns the unchanged accepted message only when admission completes. */
 export function advanceQueue(conversation) {
   const current = conversation.admission;
-  if (++current.stage < stages.length) return null;
+  if (++current.stage < plans.get(current.text).length) return null;
   conversation.admission = null;
   return current.text;
 }

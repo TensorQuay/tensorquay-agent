@@ -206,6 +206,7 @@ describe("WEB-U-419 a waiting helper's page names the task using the lead's file
           title: "helper-a",
           running: true,
           pinned: false,
+          watching: false,
         },
       }),
     );
@@ -226,6 +227,36 @@ describe("WEB-U-419 a waiting helper's page names the task using the lead's file
     );
     expect(read).toHaveBeenCalledWith(leadId, expect.anything());
   });
+  // WEB-U-776: a lead that watches keeps its files until its watchers are stopped, so its helper's turn never just comes.
+  it("says that the lead watches, and what ends the wait", async () => {
+    vi.spyOn(api, "workspace").mockResolvedValue(
+      workspace({
+        id: leadId,
+        lease: {
+          conversation_id: leadId,
+          title: "Lead a team of three helpers",
+          running: false,
+          pinned: false,
+          watching: true,
+        },
+      }),
+    );
+    await show(helperRecord({}), [
+      {
+        ...ready,
+        conversation_id: helperId(3),
+        sandbox: { backend: "docker", state: "queued" },
+        queue: { ahead: 0, reason: "workspace" },
+      },
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "“Lead a team of three helpers” is watching in this workspace; this task starts once its watchers are stopped. You can reply once it starts.",
+        ),
+      ).toBeVisible(),
+    );
+  });
   // WEB-U-419: a lease the task itself holds names no one; the general words stay.
   it("keeps the general words when the lease is the task's own", async () => {
     vi.spyOn(api, "workspace").mockResolvedValue(
@@ -236,6 +267,7 @@ describe("WEB-U-419 a waiting helper's page names the task using the lead's file
           title: "helper-c",
           running: false,
           pinned: false,
+          watching: false,
         },
       }),
     );

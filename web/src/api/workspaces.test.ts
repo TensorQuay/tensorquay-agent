@@ -42,6 +42,7 @@ export const sample: Workspace = {
     title: "Refactor",
     running: true,
     pinned: false,
+    watching: false,
   },
   share_count: 2,
   task_count: 3,

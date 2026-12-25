@@ -43,6 +43,7 @@ function seed() {
         title: null,
         running: false,
         pinned: false,
+        watching: false,
       }),
       shared("Q3 planning", "read", Math.round(0.2 * GiB), null),
     ],
@@ -114,6 +115,7 @@ function view(workspace, conversations) {
           running: Boolean(running),
           // The holder's keep-alive pin, as the gateway reports it beside running.
           pinned: Boolean(holder.pinned),
+          watching: false,
         }
       : null);
   const owner = workspace.access === "owner";

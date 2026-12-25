@@ -486,6 +486,7 @@ describe("WEB-U-025 deleting a workspace", () => {
           title: "Mine",
           running: true,
           pinned: false,
+          watching: false,
         },
       }),
     );
@@ -505,6 +506,7 @@ describe("WEB-U-025 deleting a workspace", () => {
         title: "Mine",
         running: false,
         pinned: false,
+        watching: false,
       },
     });
     // The task holding it is the reader's own, so it would go with the workspace.
@@ -539,6 +541,7 @@ describe("WEB-U-025 deleting a workspace", () => {
           title,
           running: false,
           pinned: true,
+          watching: false,
         },
       });
       const { dialog } = await remove(value, [

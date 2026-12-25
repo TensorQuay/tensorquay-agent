@@ -25,6 +25,7 @@ const lease = (title: string | null, running: boolean) => ({
   title,
   running,
   pinned: false,
+  watching: false,
 });
 
 // UI-GUIDELINES §7 Workspace card: name, owner, size against the quota, last use, the lease, the badge.
