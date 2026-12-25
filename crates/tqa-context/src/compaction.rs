@@ -395,8 +395,9 @@ fn put_history(directory: &std::path::Path, content: &str) -> std::io::Result<()
     std::fs::rename(&staged, directory.join("history.md"))
 }
 
-/// Every message that the last summary took out of the model's view, as the history file has it. Before 18.6.2 one that a
-/// summary had kept beside it went into neither (CTX-U-031): [`restore_history`] puts such a one back.
+/// The messages that a summary had kept whole beside it and that have left the model's view since, as the history file has
+/// them. Before 18.6.2 they went into neither (CTX-U-031): [`restore_history`] puts such a one back. At most one for each
+/// summary, however many messages the task has.
 ///
 /// # Errors
 /// Rejects an invalid history, as [`crate::project`] does.
@@ -405,9 +406,11 @@ pub fn replaced_messages(frames: &[ServerFrame]) -> Result<Vec<String>, Projecti
     let Some(compacted) = &history.compacted else {
         return Ok(Vec::new());
     };
-    let replaced = (0..history.entries.len()).filter(|&at| is_replaced(&history, compacted, at));
-    Ok(replaced
-        .filter_map(|index| match &history.entries[index] {
+    Ok(history
+        .kept_beside
+        .iter()
+        .filter(|&&index| is_replaced(&history, compacted, index))
+        .filter_map(|&index| match &history.entries[index] {
             Entry::User(message) => Some(readable(std::slice::from_ref(message))),
             _ => None,
         })
