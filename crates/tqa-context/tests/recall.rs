@@ -16,7 +16,7 @@ use std::error::Error;
 use support::frames;
 use tqa_context::{
     COMPACT_MIN_KEEP_TURNS, COMPACTION_SUMMARY_PREFIX, history_path, plan_compaction,
-    plan_compaction_keeping, project,
+    plan_compaction_keeping, project, replaced_messages,
 };
 use tqa_types::COMPACT_KEEP_TURNS;
 use tqa_types::{CompactionSource, Event, FinishReason, ToolStatus};
@@ -304,6 +304,49 @@ fn played(runs: &[(u32, Vec<(u32, usize)>)]) -> Result<(usize, String, String), 
 
 fn said(index: usize) -> String {
     format!("message-{index}-of-the-person")
+}
+
+// TEST: CORE-E-045
+/// A task that watches for days: each line that wakes it is a message as well. Only one that a summary had kept beside it
+/// can have been lost, so only those are looked for in the history file, at every run's start.
+#[test]
+fn core_e_045_only_messages_kept_beside_a_summary_are_looked_for() -> TestResult {
+    const WAKES: usize = 2_000;
+    const SUMMARIES: usize = 12;
+    let mut events = Vec::new();
+    whole_run(&mut events, "watch the inbox", 1, None)?;
+    let mut lost = String::new();
+    for wake in 1..=WAKES {
+        // Now and then a run long enough to be summarised while it goes; its message is the one kept beside.
+        let summarised = wake % (WAKES / SUMMARIES + 1) == 100;
+        let (steps, at) = if summarised {
+            (12, Some(10))
+        } else {
+            (1, None)
+        };
+        if summarised && lost.is_empty() {
+            lost = said(wake);
+        }
+        whole_run(&mut events, &said(wake), steps, at)?;
+    }
+    let summaries = events
+        .iter()
+        .filter(|event| matches!(event, Event::Compaction { .. }))
+        .count();
+    assert_eq!(summaries, SUMMARIES);
+    let looked_for = replaced_messages(&frames(events))?;
+    assert!(
+        looked_for.len() <= SUMMARIES,
+        "{} messages",
+        looked_for.len()
+    );
+    assert!(
+        looked_for.iter().any(|text| text.contains(&lost)),
+        "{lost} isn't among {looked_for:?}"
+    );
+    // The last one still stands beside its summary, so nothing is missing of it.
+    assert_eq!(looked_for.len(), SUMMARIES - 1);
+    Ok(())
 }
 
 proptest! {
