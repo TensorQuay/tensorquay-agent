@@ -360,8 +360,7 @@ enum End {
 
 async fn ends(
     f: &Fixture,
-    admin: &str,
-    cookie: &str,
+    (admin, cookie): (&str, &str),
     owner: Uuid,
     task: &str,
     end: End,
@@ -411,7 +410,7 @@ async fn ended_past_its_lifetime(pool: PgPool, end: End) -> TestResult {
         f.clock.advance(Duration::from_mins(9));
         tokio::time::sleep(QUIET).await;
         assert_eq!(destroyed(f), 0, "ended under its watcher");
-        ends(f, &admin, &cookie, person.id, task.id.as_str(), end).await?;
+        ends(f, (&admin, &cookie), person.id, task.id.as_str(), end).await?;
         until("its sandbox goes", async || {
             Ok(!has_sandbox(f, &task.id).await?)
         })

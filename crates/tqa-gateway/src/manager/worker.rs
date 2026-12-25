@@ -209,10 +209,7 @@ impl SandboxManager {
         // the screen, neither the lifetime below nor the idle time after it retires the sandbox (GW-I-498).
         idle.held(crate::screen::taken_over(id));
         self.keep_lease(id, idle).await?;
-        match self
-            .standing(id, idle, activity.timers.max_lifetime)
-            .await?
-        {
+        match self.standing(id, idle, &activity.timers).await? {
             Lifetime::Within => {}
             Lifetime::Grace => return Ok(false),
             // A turn its runtime took and hasn't started a run for keeps the sandbox: retired now, it is stranded.
@@ -273,9 +270,9 @@ impl SandboxManager {
         &self,
         id: &ConversationId,
         idle: &mut super::idle::Idle,
-        lifetime: Duration,
+        timers: &Timers,
     ) -> Result<Lifetime, GatewayError> {
-        let standing = idle.lifetime(lifetime);
+        let standing = idle.lifetime(timers.max_lifetime);
         if standing == Lifetime::Within {
             return Ok(standing);
         }
