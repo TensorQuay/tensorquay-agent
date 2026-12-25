@@ -24377,11 +24377,15 @@
               "null"
             ],
             "format": "date-time",
-            "description": "Idle: the window's end from the last activity; kept on: the lifetime's end; else null. About, by one worker pass."
+            "description": "Idle: the window's end from the last activity; kept on: the lifetime's end; else, and while a watcher runs, null. About, by one worker pass."
           },
           "kept_on": {
             "type": "boolean",
             "description": "Pinned, or keeping a desktop sign-in; stoppable, with a warning."
+          },
+          "watching": {
+            "type": "boolean",
+            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable, and its watchers end with it."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"
@@ -24436,6 +24440,7 @@
           "last_activity_at",
           "stops_at",
           "kept_on",
+          "watching",
           "size",
           "usage",
           "can_stop",

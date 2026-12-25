@@ -180,6 +180,59 @@ async fn gw_u_248_a_running_watcher_keeps_its_sandbox_from_idling()
     Ok(())
 }
 
+// TEST: GW-U-315
+/// No rule of the gateway's own ends a sandbox while one of its watchers runs, its lifetime no more than idle time
+/// (ADR-0042, amended 25 Dec 2026): idle or with a run, for days, and it goes on taking work. Once the last one ended the
+/// lifetime counts from there, so a run that stops its watcher to start another isn't cut.
+#[tokio::test(start_paused = true)]
+async fn gw_u_315_a_running_watcher_keeps_its_sandbox_past_the_lifetime()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{LIFETIME_GRACE, Lifetime};
+    let cap = Duration::from_hours(8);
+    let watcher = |name: &str| Event::WatcherStarted {
+        watcher: name.into(),
+        command: "watch".into(),
+    };
+    let ended = |name: &str| Event::WatcherEnded {
+        watcher: name.into(),
+        reason: tqa_types::WatcherEndReason::StoppedByAgent,
+        status: None,
+    };
+    let mut idle = fresh();
+    idle.observe(&frame(watcher("w1")))?;
+    idle.observe(&frame(watcher("w2")))?;
+    tokio::time::advance(cap * 9).await;
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "idle, its watchers run"
+    );
+    assert!(!idle.past_lifetime(), "what waits for it goes to it");
+    let run_id: tqa_types::RunId = "run-woken".parse()?;
+    idle.observe(&frame(Event::RunStarted {
+        run_id: run_id.clone(),
+    }))?;
+    tokio::time::advance(LIFETIME_GRACE * 2).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Within, "at work, they run");
+    idle.observe(&frame(ended("w1")))?;
+    assert_eq!(idle.lifetime(cap), Lifetime::Within, "the other one runs");
+
+    // The run stops the last one, to start another: neither cut nor in its grace.
+    idle.observe(&frame(ended("w2")))?;
+    tokio::time::advance(LIFETIME_GRACE * 2).await;
+    assert_eq!(
+        idle.lifetime(cap),
+        Lifetime::Within,
+        "just after the last one"
+    );
+    assert!(!idle.past_lifetime());
+    idle.observe(&frame(Event::RunCompleted { run_id }))?;
+    tokio::time::advance(cap).await;
+    assert_eq!(idle.lifetime(cap), Lifetime::Retire, "a lifetime after it");
+    assert!(idle.past_lifetime());
+    Ok(())
+}
+
 // TEST: GW-U-270
 /// A sandbox found running at the gateway's start goes on from the age it had, though the gateway's clock has only just
 /// begun; one past its lifetime reaches it now, so a busy one gets the whole grace; a replacement starts at 0 again.

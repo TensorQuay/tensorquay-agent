@@ -132,8 +132,8 @@ From 18.5 a task's watchers wake it with what they print, and a task can message
 
 Three bounds are fixed: at most 3 watchers run at once in a task; a watcher wakes its task at most once every 10
 seconds; and no task message follows a third agent-to-agent message in a row (a person's message or a watcher's wake
-starts the count again). A running watcher keeps its sandbox from being retired as idle, but never past the sandbox's
-lifetime limit.
+starts the count again). A running watcher keeps its sandbox, past **Sleep after idle** and **Longest environment life**,
+until it is stopped; the Sandboxes page says so, and you can stop the sandbox there.
 
 ### Password reset links (18.6)
 <!-- Tests: GW-I-001, GW-I-431, GW-I-434. -->

@@ -11,8 +11,8 @@ Three disposable installations of deploy/firecracker/stack.py:
   Stop; a two-task exchange stopped at the fourth message
   in a row; a file that isn't there refused by name; a message to a busy task waiting, listed as the task's, then read;
   a deleted target refused; the hourly bound on a sender.
-- `lifetime` (Docker beside microVMs, `max_lifetime_seconds` = 120): the lifetime limit ends a watched sandbox; the task
-  is told, and its agent starts the watcher again in the new sandbox (GW-I-428).
+- `lifetime` (Docker beside microVMs, `max_lifetime_seconds` = 120): a watched sandbox outlives the lifetime limit, the
+  same one, and nothing is told; after Stop it is retired a lifetime later (GW-I-605).
 - `vm-target` (microVMs): a message with a file to a microVM task whose sandbox was retired starts it, and the file is
   there.
 
@@ -94,7 +94,7 @@ EDGES = {"model": "fixture", "select": "prompt", "responses": (
     + script("EDGE-RB", text("Noted."))
 )}
 LIFETIME = {"model": "fixture", "select": "prompt", "responses": (
-    script("EDGE-LT", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again.")))}
+    script("EDGE-LT", shell(SLEEPER), text("Watching.")))}
 VM_TARGET = {"model": "fixture", "select": "prompt", "responses": (
     script("EDGE-VB", text("Ready."), shell("echo \"the note says: $(cat /workspace/uploads/vm-note.txt)\""),
            text("Read it."))
@@ -405,15 +405,18 @@ def edges(stack):
 
 
 def lifetime(stack):
-    """GW-I-428 at the lifetime limit: the task is told its watcher stopped and why, and its agent starts it again in
-    the new sandbox."""
+    """GW-I-605: a watcher runs until it is stopped, past the lifetime limit too; the lifetime counts from its end."""
     stack.sign_in()
     w = task(stack, "Edge LT", "EDGE-LT watch past the lifetime")
     started(stack, w, "EDGE-LT")
-    told_and_restarted(stack, w, "lifetime limit", LIFETIME_SECONDS + 120)
+    first = containers(stack, w)
+    # Past the lifetime and the grace a busy sandbox has after it.
+    time.sleep(LIFETIME_SECONDS * 2 + 60)
+    assert first and containers(stack, w) == first, "the lifetime ended a watched sandbox"
+    assert watchers(stack, w) and not origin_turns(events(stack, w), "watcher"), "its watcher ended"
     stop(stack, w)
-    say("SBX-F-043 EDGE-LT", "at the lifetime limit the task was told its watcher stopped and why; its agent started "
-        "it again in the new sandbox")
+    wait_for(lambda: not containers(stack, w), LIFETIME_SECONDS + 120, "the sandbox retired a lifetime after Stop")
+    say("SBX-F-043 EDGE-LT", "a watched sandbox outlived the lifetime limit, the same one, and was retired after Stop")
 
 
 def vm_target(stack):

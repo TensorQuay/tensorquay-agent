@@ -19,10 +19,11 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
   **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it. A watcher's wakes that
   wait together go to the agent as one turn, and those of a watcher that was stopped are dropped.
-- A task runs at most 3 watchers at once. A watcher keeps the task's sandbox from being retired while it runs, up to
-  your installation's lifetime limit for a sandbox; deleting the task or changing its environment stops them.
-- When the sandbox ends while watchers run, because it reached the lifetime limit, stopped unexpectedly or was gone
-  after a restart, the task wakes once with a message from the first of them saying which watchers stopped and why.
+- A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
+  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
+  environment stops them, and an administrator can stop the sandbox.
+- When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
+  after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
   The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop
   watchers**, a delete or a change of environment nothing wakes the task.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
