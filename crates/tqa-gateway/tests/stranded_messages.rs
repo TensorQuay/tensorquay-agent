@@ -307,31 +307,13 @@ async fn taken_once(pool: PgPool, text: &str) -> TestResult {
         let mut next = replacement(f, &task.id, 2).await?;
         // Its runtime starts the run from the journal, as the real one does, and ends it: while a run goes, a message sent
         // again would only wait behind it.
-        let run: tqa_types::RunId = "r-1".parse()?;
-        for (seq, event) in [
-            (
-                2_u64,
-                Event::RunStarted {
-                    run_id: run.clone(),
-                },
-            ),
-            (
-                3,
-                Event::RunCompleted {
-                    run_id: run.clone(),
-                },
-            ),
-        ] {
-            next.send(&ServerFrame::Event {
-                seq: seq.into(),
-                run_id: Some(run.clone()),
-                step: None,
-                ts: "2026-12-22T12:00:01Z".into(),
-                event,
-            })
-            .await?;
-        }
-        f.until_sequence(&task.id, 3).await?;
+        let run_id: tqa_types::RunId = "r-1".parse()?;
+        let started = Event::RunStarted {
+            run_id: run_id.clone(),
+        };
+        run(f, &mut next, &task.id, 2, started).await?;
+        let completed = Event::RunCompleted { run_id };
+        run(f, &mut next, &task.id, 3, completed).await?;
         let again = next.try_action(SHORT_IO * 4).await?;
         assert!(again.is_none(), "sent twice: {again:?}");
         Ok(())
