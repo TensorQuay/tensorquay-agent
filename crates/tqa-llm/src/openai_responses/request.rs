@@ -201,7 +201,8 @@ fn parts(parts: &[ContentPart]) -> Vec<Value> {
                     media_type.as_str(),
                     STANDARD.encode(data)
                 );
-                Some(json!({"type":"input_image","image_url":url}))
+                // `auto` is the default anyway, but vLLM requires the field and refuses the whole request without it.
+                Some(json!({"type":"input_image","image_url":url,"detail":"auto"}))
             }
             ContentPart::Audio { media_type, data } => {
                 let url = format!(

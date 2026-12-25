@@ -40,6 +40,10 @@ earlier runtimes go on working.
   crash or a restart of the computer the agent is woken to start it again. A watching task keeps its place among the tasks
   running at once.
 
+- **Pictures reach a model on vLLM through Responses (LLM-C-003, LLM-U-052).** vLLM refused every request with a picture there
+  ("Field required"), as the picture didn't say in what detail to read it. Now it says `auto`, which is the default anyway.
+  Chat and Messages on the same server were not affected.
+
 - **A damaged picture no longer ends a task (CORE-U-102).** Some model servers answer with an error to a picture they can't
   decode. Such a picture went out again with every later message, so the task answered nothing any more. Now the request
   is repeated without it, the agent reads that the file may be damaged and can check or convert it, and the task goes on.
