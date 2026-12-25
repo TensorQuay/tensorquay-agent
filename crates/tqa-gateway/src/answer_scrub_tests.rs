@@ -289,17 +289,51 @@ fn gw_u_318_the_keys_beginning_at_every_pieces_end_lets_nothing_grow() -> TestRe
     Ok(())
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts for [`looks`]. Not in a release build, where the measurement below times the code as it ships.
+#[cfg(debug_assertions)]
+pub(super) fn looked(bytes: usize) {
+    LOOKED.set(LOOKED.get() + bytes);
+}
+
+/// How often a byte is looked at while `text` goes through whole and unchanged.
+#[cfg(debug_assertions)]
+fn looks(credential: &Credential, text: &str) -> usize {
+    LOOKED.set(0);
+    assert!(credential.text(text) == text, "the text changed");
+    LOOKED.get()
+}
+
+// TEST: GW-U-318
+#[cfg(debug_assertions)]
+#[test]
+fn gw_u_318_a_text_costs_a_bounded_number_of_looks_a_byte() -> TestResult {
+    let credential = credential(KEY)?;
+    // Nothing in it begins the key in any spelling: one pass.
+    let plain = ". ".repeat(1 << 19);
+    assert_eq!(looks(&credential, &plain), plain.len());
+    // The key's beginnings, ever longer, and long runs of what begins an escape or the key.
+    let begun: String = (1..KEY.len()).map(|length| &KEY[..length]).collect();
+    for piece in ["\\", "%", "%7", "p", begun.as_str()] {
+        let text = piece.repeat((16 << 10) / piece.len()) + ".";
+        let looks = looks(&credential, &text);
+        assert!(
+            looks <= 12 * text.len(),
+            "{piece}: {looks} looks at {} bytes",
+            text.len()
+        );
+    }
+    Ok(())
+}
+
 // TEST: GW-U-318
 #[test]
-fn gw_u_318_a_megabyte_of_one_character_is_read_in_under_a_second() -> TestResult {
+fn gw_u_318_a_key_after_a_long_run_is_found() -> TestResult {
     let credential = credential(KEY)?;
-    for one in ["\\", "%", "p"] {
-        let body = one.repeat(1 << 20);
-        let started = std::time::Instant::now();
-        assert!(credential.text(&body) == body, "{one}: the text changed");
-        let took = started.elapsed();
-        assert!(took < std::time::Duration::from_secs(1), "{one}: {took:?}");
-    }
     // A key right after a long run is still found, whatever escapes its first character.
     let run = "\\".repeat(20);
     for first in ["p", "\\u0070"] {
@@ -313,6 +347,8 @@ fn gw_u_318_a_megabyte_of_one_character_is_read_in_under_a_second() -> TestResul
 }
 
 // TEST: GW-U-318
+/// Only in a release build, so in no ordinary suite: the integration's performance step runs it, on an idle machine.
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "a measurement: run alone, with --release"]
 fn gw_u_318_a_megabyte_costs_less_than_five_milliseconds() -> TestResult {

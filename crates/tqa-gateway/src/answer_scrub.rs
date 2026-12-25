@@ -152,6 +152,12 @@ impl Stream {
     }
 }
 
+/// Bytes looked at, which the tests count: what an answer costs mustn't depend on what it holds (GW-U-318).
+#[cfg(not(all(test, debug_assertions)))]
+const fn looked(_bytes: usize) {}
+#[cfg(all(test, debug_assertions))]
+use tests::looked;
+
 impl Patterns {
     /// `bytes` with every match replaced; unless `last`, only up to where a match may still be going on. Returns the
     /// output and how much of `bytes` it covers.
@@ -159,6 +165,7 @@ impl Patterns {
         let mut out = Vec::with_capacity(bytes.len());
         let (mut from, mut at) = (0, 0);
         while at < bytes.len() {
+            looked(1);
             if !self.begins[usize::from(bytes[at])] {
                 at += 1;
                 continue;
@@ -227,6 +234,7 @@ fn spelled(pattern: &[u8], text: &[u8]) -> Found {
     for (matched, wanted) in pattern.iter().enumerate() {
         let mut next = Readings::default();
         for at in readings.each() {
+            looked(1);
             let rest = &text[at..];
             if rest.is_empty() {
                 found.open = Some(matched);
@@ -323,7 +331,9 @@ fn escaped(wanted: u8, text: &[u8]) -> Escape {
 /// again at each of them.
 fn backslashes(text: &[u8], most: usize) -> usize {
     let first = &text[..most.min(text.len())];
-    first.iter().take_while(|byte| **byte == b'\\').count()
+    let run = first.iter().take_while(|byte| **byte == b'\\').count();
+    looked(run + 1);
+    run
 }
 
 /// Whether `text` begins with the hexadecimal `digits`, in either case, after `before` bytes of the escape.
