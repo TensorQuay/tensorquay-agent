@@ -48,9 +48,9 @@ from . import desktop
 from .stack import ROOT, Stack, compose, keep_logs
 from .upstream import SESSION, SIGNED_IN, SIGNED_OUT
 
-CASES = ("tool", "record", "sign-in", "kept", "reap", "bridge")
-DEADLINE_SECONDS = {"tool": 900, "record": 900, "sign-in": 1500, "kept": 1800, "reap": 600, "bridge": 1500}
-RUN_SECONDS = 240
+CASES = ("tool", "record", "sign-in", "kept", "reap", "bridge", "held")
+DEADLINE_SECONDS = {"tool": 900, "record": 900, "sign-in": 1500, "kept": 1800, "reap": 600, "bridge": 1500, "held": 1200}
+RUN_SECONDS, SIGN_IN = 240, {"held": "session_ttl=120\n"}  # WEB-E2E-267 (desktop_held.py): a short sign-in.
 # The runtime's browser's view of its cookies, through its debugging port (the port in its profile's
 # DevToolsActivePort, Node's own WebSocket in the Desktop image): the fixture site's cookies by name and domain, never
 # a value. Chromium writes its cookie store to disk only in batches, about every 30 s, and the run that follows a
@@ -169,7 +169,7 @@ ORDER = {
     "sign-in": ["watched", "whoami", "whoami", "whoami", "whoami", "whoami", "whoami"],
     # The kept task's six runs and the second task's three, as desktop_kept.py sends them.
     "kept": ["whoami"] * 3 + ["kill"] + ["whoami"] * 5,
-    "reap": ["reap"], "bridge": ["form"] * 4,  # WEB-E2E-204 (desktop_bridge.py): the form, then one per phase.
+    "reap": ["reap"], "bridge": ["form"] * 4, "held": ["form"] * 2,  # The form, then one per message that waited.
 }
 
 # Each case's conversations, by the phrase of their first message and the runs each holds in order. The scripted model
@@ -181,13 +181,13 @@ CONVERSATIONS = {
              ("Do the caps steps", ["caps"])],
     "record": [("Do the act steps", ["act", "detail", "dialog"]), ("Do the caps steps", ["caps"]),
                ("Do the state-full steps", ["state-full"])],
-    # The browser sends the sign-in task's messages (web/e2e/screen-stack.spec.ts); the run after Sign out everywhere
-    # is that task's fourth. A fork's, a share holder's and another task's desktops each run whoami once.
+    # The browser sends the first task's messages (web/e2e/screen-stack.spec.ts), the last after Sign out everywhere.
     "sign-in": [("Open the form and save it", ["watched", "whoami", "whoami", "whoami"]),
                 ("Do the whoami steps", ["whoami"])],
     # Both of the case's tasks follow this one script from its start: the first takes six runs, the second three.
     "kept": [("Do the whoami steps", ["whoami"] * 3 + ["kill"] + ["whoami"] * 2)],
-    "reap": [("Do the reap steps", ["reap"])], "bridge": [("Do the form steps", ["form"] * 4)],
+    "reap": [("Do the reap steps", ["reap"])],
+    "bridge": [("Do the form steps", ["form"] * 4)], "held": [("Do the form steps", ["form"] * 2)],
 }
 
 
@@ -197,7 +197,7 @@ def scenario(case, upstream):
     table, responses = runs(upstream), []
     for phrase, names in CONVERSATIONS[case]:
         for index, name in enumerate(names):
-            for tool, arguments in table[name]:
+            for tool, arguments in desktop.window_first(index, table[name]):
                 responses.append({"when": phrase, "events": [{"type": "tool_call", "name": tool,
                                                               "arguments": arguments, "split_into": 1}]})
             responses.append({"when": phrase, "events": [
@@ -334,7 +334,7 @@ class LiveStack(Stack):
         sandbox = "[sandbox]\n" + ("" if "max_live=" in config.read_text() else "max_live=8\n")
         if flavour == "record":
             sandbox += "state_bytes={}\n".format(STATE_BYTES)
-        compose.write(config, config.read_text().replace("[sandbox]\n", sandbox, 1))
+        compose.write(config, SIGN_IN.get(flavour, "") + config.read_text().replace("[sandbox]\n", sandbox, 1))
 
     def start(self):
         if self.case not in ("live-tool", "live-reap"):
@@ -506,7 +506,7 @@ class LiveStack(Stack):
 # --- what a run's events say ------------------------------------------------------------------------------------------
 
 def calls(events):
-    """Each tool call of a run, in order: its start's and result's seq, the result, and its captures by phase."""
+    """Each tool call of a run but the wait for a window, in order: its start's and result's seq, the result, and its captures by phase."""
     found, by_id = [], {}
     for item in events:
         event = item["event"]
@@ -520,7 +520,7 @@ def calls(events):
         elif event["type"] == "screen.capture":
             by_id.setdefault(event["call_id"], {"captures": {}})
             by_id[event["call_id"]]["captures"][event["phase"]] = dict(event, seq=item["seq"])
-    return found
+    return desktop.past_window(found)
 
 
 def captures(events):
@@ -973,10 +973,10 @@ def main():
             record(stack, results)
         elif args.case == "reap":
             reap(stack)
-        elif args.case in ("kept", "bridge"):
+        elif args.case in ("kept", "bridge", "held"):
             # Their own modules (G-06): they read this one's runs and checks.
-            from . import desktop_bridge, desktop_kept
-            (desktop_kept.kept if args.case == "kept" else desktop_bridge.bridge)(stack, results)
+            from . import desktop_bridge, desktop_held, desktop_kept
+            {"kept": desktop_kept.kept, "bridge": desktop_bridge.bridge, "held": desktop_held.held}[args.case](stack, results)
         else:
             sign_in(stack, results)
         assert stack.order == [], "scripted runs left over: {}".format(stack.order)

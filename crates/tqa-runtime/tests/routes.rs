@@ -361,7 +361,7 @@ async fn rt_i_014_changed_route_on_restart_preserves_retained_history_limits() -
                 runtime.run(tokio_util::sync::CancellationToken::new()),
             )
             .await?,
-            Err(tqa_runtime::RuntimeError::Limit),
+            Err(tqa_runtime::RuntimeError::HistoryFull),
         );
         let (_, retained) = tqa_context::Wal::open(&f.directory.path().join("state"))?;
         assert_eq!(retained.records.len(), 2);

@@ -19,6 +19,9 @@ pub enum QueueReason {
     OwnSandbox,
     /// A free Desktop: as many desktop sandboxes as `desktop.max_sessions` allows are live (revision 14, ADR-0039).
     DesktopSessions,
+    /// One of the same person's tasks to end: they have as many running as `admission.per_user` allows. Only browsers
+    /// read it, and one that doesn't know it says that the run is queued, so it needed no revision (ADR-0026).
+    OwnLimit,
 }
 
 /// A validated queue position. Future metadata fields are ignored by receivers.
@@ -90,6 +93,7 @@ impl<'de> Deserialize<'de> for QueuePosition {
             Some("workspace") => position.with_reason(QueueReason::Workspace),
             Some("own_sandbox") => position.with_reason(QueueReason::OwnSandbox),
             Some("desktop_sessions") => position.with_reason(QueueReason::DesktopSessions),
+            Some("own_limit") => position.with_reason(QueueReason::OwnLimit),
             _ => position,
         })
     }

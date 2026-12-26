@@ -89,6 +89,7 @@ pub fn events() -> Result<Vec<Event>, Box<dyn Error>> {
             reason: "limit reached".to_owned(),
             code: ErrorCode::Budget,
             provider_message: None,
+            too_long: None,
         },
         Event::RunResumed {
             run_id,
@@ -188,6 +189,7 @@ pub fn servers() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
             code,
             message: "fixture error".to_owned(),
             retryable: false,
+            cause: None,
         });
         frames.push(ServerFrame::Error {
             target: None,
@@ -195,6 +197,7 @@ pub fn servers() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
             code,
             message: String::new(),
             retryable: true,
+            cause: None,
         });
     }
     frames.push(ServerFrame::Heartbeat {

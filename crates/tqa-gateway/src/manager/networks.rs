@@ -3,17 +3,55 @@
 //! ones), swept periodically and at once when the subnet pool runs out.
 use super::{SandboxManager, failure, verdict};
 use crate::GatewayError;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
-use tokio::sync::Notify;
+use tokio::{sync::Notify, time::Instant};
 
 #[derive(Default)]
 pub(super) struct Sweeper {
     wake: Notify,
-    /// Set while the pool is exhausted, so the ERROR is logged once per episode.
-    exhausted: AtomicBool,
+    empty: Empty,
+}
+
+/// The least time between two tries while the pool has no free subnet: a little under admission's own period, so its next
+/// pass by the clock isn't a moment too early.
+const PAUSE: Duration = Duration::from_millis(900);
+
+/// Since when the pool has had no free subnet, by its last try: `None` while it has one, as far as is known. A refused
+/// create gives its place back, which wakes admission, which found that place free and made the same try at once, over
+/// and over (GW-I-480).
+#[derive(Default)]
+struct Empty(Mutex<Option<Instant>>);
+
+impl Empty {
+    fn last_try(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A create found none, now; whether that is news.
+    fn found(&self, now: Instant) -> bool {
+        self.last_try().replace(now).is_none()
+    }
+
+    /// Whether a task may try for a subnet now. While there is none, one may in each [`PAUSE`], and this is its try.
+    fn may_try(&self, now: Instant) -> bool {
+        let mut last = self.last_try();
+        match *last {
+            None => true,
+            Some(at) if now.saturating_duration_since(at) < PAUSE => false,
+            Some(_) => {
+                *last = Some(now);
+                true
+            }
+        }
+    }
+
+    /// There is one again; whether that is news.
+    fn over(&self) -> bool {
+        self.last_try().take().is_some()
+    }
 }
 
 impl SandboxManager {
@@ -277,13 +315,27 @@ impl SandboxManager {
 
     /// A create found no free subnet: the work stays queued, the episode is logged once, and a sweep runs now.
     pub(super) fn pool_exhausted(&self) {
-        if !self.networks.exhausted.swap(true, Ordering::AcqRel) {
+        if self.networks.empty.found(Instant::now()) {
             tracing::error!(
                 "the sandbox network pool is exhausted; new sandboxes wait while leaked networks are swept"
             );
         }
         self.services.telemetry.network_pool_exhausted();
         self.networks.wake.notify_one();
+    }
+
+    /// Whether admission may start a sandbox on `backend` now, as far as networks go: one container a second while the pool
+    /// has no free subnet, so the work waits, with its place in the queue, without a try at every pass (GW-I-480). A
+    /// microVM needs none of that pool.
+    pub(super) fn pool_may_serve(&self, backend: tqa_types::SandboxBackend) -> bool {
+        backend != tqa_types::SandboxBackend::Docker || self.networks.empty.may_try(Instant::now())
+    }
+
+    /// The pool has a free subnet again: the work that waits for one goes on at once.
+    pub(super) fn pool_serves(&self) {
+        if self.networks.empty.over() {
+            self.nudge_admission();
+        }
     }
 
     /// Publishes the free subnets; a pool with room again ends an exhaustion episode.
@@ -294,7 +346,7 @@ impl SandboxManager {
         if let Ok(free) = docker.pool_free() {
             self.services.telemetry.network_pool_free(free);
             if free > 0 {
-                self.networks.exhausted.store(false, Ordering::Release);
+                self.pool_serves();
             }
         }
     }

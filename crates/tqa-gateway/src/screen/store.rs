@@ -252,6 +252,7 @@ async fn quota_notice(state: &State, conversation: &ConversationId) {
             message: QUOTA_NOTICE.into(),
             retryable: false,
             target: None,
+            cause: None,
         };
         if let Err(error) = state.events.control(conversation, notice) {
             tracing::debug!(code = error.code(), "the store's quota notice wasn't sent");

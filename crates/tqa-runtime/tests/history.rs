@@ -10,6 +10,7 @@ fn frame(seq: u64) -> ServerFrame {
         code: ErrorCode::Io,
         message: "test event".into(),
         retryable: false,
+        cause: None,
     }
 }
 
@@ -55,6 +56,7 @@ fn rt_i_005_history_rejects_unsequenced_gateway_frames() {
         code: ErrorCode::Busy,
         message: "busy".into(),
         retryable: true,
+        cause: None,
     };
     assert!(merge_history(vec![control], Vec::new(), Seq::from(1)).is_err());
 }

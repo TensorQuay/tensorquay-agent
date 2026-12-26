@@ -332,6 +332,7 @@ fn admin_method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::AdminRouteDelete => delete(crate::admin::route_remove),
         Handler::AdminRouteProbe => post(crate::relay::route_probe),
         Handler::AdminRouteModels => get(crate::relay::route_models),
+        Handler::AdminRouteUses => get(crate::admin::route_uses),
         _ => MethodRouter::new(),
     }
 }

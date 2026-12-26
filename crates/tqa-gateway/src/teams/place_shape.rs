@@ -160,11 +160,14 @@ pub(crate) fn attention(team_running: bool, stuck: u32, failed: u32) -> Attentio
 
 /// A queued helper's place in the slot queue, counted from 1 (1 is next), as the team answer gives it; none while it
 /// waits for anything else: its turn on the workspace (a helper on the lead's files), its own sandbox or a Desktop
-/// (GW-U-199). A position without a reason is an older gateway's slot place.
+/// (GW-U-199). Behind its person's own limit it keeps its place: without one, a helper on the lead's files would read
+/// as waiting for them. A position without a reason is an older gateway's slot place.
 #[must_use]
 pub fn slot_place(position: tqa_types::QueuePosition) -> Option<u32> {
     match position.reason() {
-        None | Some(tqa_types::QueueReason::Slot) => position.ahead().checked_add(1),
+        None | Some(tqa_types::QueueReason::Slot | tqa_types::QueueReason::OwnLimit) => {
+            position.ahead().checked_add(1)
+        }
         Some(_) => None,
     }
 }

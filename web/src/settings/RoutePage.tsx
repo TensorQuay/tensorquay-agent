@@ -27,6 +27,12 @@ export const ROUTE_CHECK_NEXT_KEY = ["admin-routes-check-next"];
 export const ROUTE_OPEN_KEY = ["admin-routes-open"];
 export type RouteOpening = { name: string; paste?: boolean; preset?: Preset };
 
+/** Whether a save changed what a check proves: where the model is, which one, how it is asked and with which key. */
+const asksOtherwise = (before: RouteItem, after: RouteItem) =>
+  (["protocol", "base_url", "model", "key_ref"] as const).some(
+    (field) => (before[field] ?? null) !== (after[field] ?? null),
+  ) || JSON.stringify(before.auth) !== JSON.stringify(after.auth);
+
 /** Adds (`name` null) or edits a model route, as a page of its own (WEB-U-115, a first-hour check). */
 export function RoutePage({
   me,
@@ -114,7 +120,9 @@ function Route({ api, name }: { api: RoutesApi; name: string | null }) {
             name: routeLabel(saved),
           }),
         );
-        if (name === null) cache.setQueryData(ROUTE_CHECK_NEXT_KEY, saved.name);
+        // A route just added, or one that now asks its server another way: the list offers its check.
+        if (item === null || asksOtherwise(item, saved))
+          cache.setQueryData(ROUTE_CHECK_NEXT_KEY, saved.name);
         void cache.invalidateQueries({ queryKey: ROUTES_KEY });
         router.push(LIST);
       }}

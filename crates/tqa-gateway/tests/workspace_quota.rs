@@ -1,4 +1,5 @@
-//! GW-I-030: a workspace over its quota refuses new runs, and retention deletes only long-unused workspaces
+//! GW-I-030: a workspace's size is measured once its sandbox lets go, and one over its quota still takes its person's
+//! message, so the agent can make room (GW-I-473). Retention deletes only long-unused workspaces
 //! that no active task is bound to (and nothing at all by default). SBX-C-015's retention clause: expired workspaces
 //! are deleted and logged (the ages are set in the store, standing in for a fake clock).
 #[path = "support/log_capture.rs"]
@@ -61,7 +62,9 @@ async fn retire_all(f: &Fixture) -> TestResult {
 
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_030_a_workspace_over_its_quota_refuses_new_runs(pool: PgPool) -> TestResult {
+async fn gw_i_030_a_workspace_over_its_quota_takes_its_person_s_message(
+    pool: PgPool,
+) -> TestResult {
     support::run_configured(
         pool,
         None,
@@ -93,7 +96,7 @@ async fn gw_i_030_a_workspace_over_its_quota_refuses_new_runs(pool: PgPool) -> T
             .await??;
             assert_eq!(view["size_bytes"], 2 * 1024 * 1024);
             assert!(view["size_measured_at"].is_string());
-            let refused = f
+            let accepted = f
                 .action(
                     &format!("/api/v1/conversations/{conversation}/messages"),
                     &cookie,
@@ -101,28 +104,8 @@ async fn gw_i_030_a_workspace_over_its_quota_refuses_new_runs(pool: PgPool) -> T
                     &json!({"text":"keep going"}),
                 )
                 .await?;
-            assert_eq!(refused.status(), 409);
-            let body: Value = refused.json().await?;
-            assert_eq!(body["error"]["code"], "workspace_quota");
-            let live: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_instances")
-                .fetch_one(&f.pool)
-                .await?;
-            assert_eq!(live, 0, "no sandbox starts on a workspace over its quota");
-            // Back under the quota (files removed and measured again), runs start again.
-            std::fs::remove_file(directory.join("big.bin"))?;
-            sqlx::query("UPDATE workspaces SET size_bytes=0 WHERE id=$1::uuid")
-                .bind(&id)
-                .execute(&f.pool)
-                .await?;
-            let accepted = f
-                .action(
-                    &format!("/api/v1/conversations/{conversation}/messages"),
-                    &cookie,
-                    Some("under-quota"),
-                    &json!({"text":"continue"}),
-                )
-                .await?;
             assert_eq!(accepted.status(), 202);
+            assert!(directory.join("big.bin").exists(), "its files are kept");
             Ok(())
         },
     )

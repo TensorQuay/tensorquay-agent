@@ -130,6 +130,15 @@ impl Seq {
             None => None,
         }
     }
+
+    /// Returns the number before, or `None` for [`Self::ZERO`].
+    #[must_use]
+    pub const fn previous(self) -> Option<Self> {
+        match self.0.checked_sub(1) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
+    }
 }
 
 impl From<u64> for Seq {

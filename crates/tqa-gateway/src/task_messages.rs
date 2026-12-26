@@ -46,7 +46,8 @@ struct Task {
 /// at most [`MAX_LISTED_TASKS`]; never another person's, a deleted one or an agent team's helper.
 ///
 /// # Errors
-/// `401` without a live runtime token; `403 team_helper` for a helper's call; `400` for an unknown query parameter or a title past 100 characters; a store
+/// `401` without a live runtime token; `403 team_helper` for a helper's call; `403 tool_not_allowed` when the task's profile
+/// has a list of tools without `list_tasks`; `400` for an unknown query parameter or a title past 100 characters; a store
 /// failure.
 pub(crate) async fn list(
     AppState(state): AppState<Arc<State>>,
@@ -56,6 +57,7 @@ pub(crate) async fn list(
 ) -> Result<Json<TaskList>, GatewayError> {
     let caller = crate::teams::runtime::conversation(&state, &headers, peer).await?;
     refuse_helper(&state, caller).await?;
+    refuse_unlisted(&state, caller, "list_tasks").await?;
     let title = crate::search::text(query.title.as_deref())?;
     let pattern = crate::search::literal(&title);
     let limit = i64::try_from(MAX_LISTED_TASKS).map_err(|_| GatewayError::Io)?;
@@ -107,7 +109,8 @@ pub(crate) async fn list(
 /// call answers as the first did and sends nothing more.
 ///
 /// # Errors
-/// `401`; `403 team_helper` for a helper's call, `403 task_messages_off` when `[tasks] task_messages_per_hour` is 0;
+/// `401`; `403 team_helper` for a helper's call, `403 tool_not_allowed` when the task's profile has a list of tools without
+/// `send_to_task`, `403 task_messages_off` when `[tasks] task_messages_per_hour` is 0;
 /// `404` for an id that is unknown, deleted, another person's or a helper's, alike; `409 own_task` for the sender
 /// itself; `409 hop_limit` past [`MAX_TASK_HOPS`] agent-to-agent messages in a row; `429 task_messages_limit` past the
 /// hourly bound; `400` naming the field; `413`; a missing or reused `Idempotency-Key`; the target's message refusals;
@@ -121,6 +124,7 @@ pub(crate) async fn send(
 ) -> Result<Json<Value>, GatewayError> {
     let sender = crate::teams::runtime::conversation(&state, &headers, peer).await?;
     refuse_helper(&state, sender).await?;
+    refuse_unlisted(&state, sender, "send_to_task").await?;
     let per_hour = state.config.tasks.task_messages_per_hour;
     if per_hour == 0 {
         return Err(GatewayError::Denied("task_messages_off"));
@@ -154,15 +158,12 @@ pub(crate) async fn send(
     // turn the stored one doesn't match (review of #270, F7).
     let key = format!("task-message:{}", keyed.key());
     if !stored(&state, person.id, &key).await? {
-        // Before any file is placed: the person may have lost the target's workspace (GW-I-461).
-        crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-            let mut connection = state.pool.acquire().await?;
-            crate::workspaces::may_run::refuse(&mut connection, target).await
-        })
-        .await?;
+        // Before any file is placed: the person may have lost the target's workspace (GW-I-461), or the target can't take
+        // a message now (GW-I-632).
+        crate::actions::would_take(&state, &to_id).await?;
         let attachments = carry(&state, (sender, target), &request.attachments).await?;
         let turn = turn(&me, sender, &request.text, attachments, hop)?;
-        crate::actions::send_turn(&state, &person, &to_id, (&key, turn), None).await?;
+        crate::actions::send_message(&state, &person, &to_id, (&key, turn)).await?;
     }
     let body = serde_json::to_value(TaskMessageSent {
         task: TaskRef {
@@ -464,6 +465,30 @@ async fn refuse_helper(state: &State, conversation: Uuid) -> Result<(), GatewayE
         Err(GatewayError::Denied("team_helper"))
     } else {
         Ok(())
+    }
+}
+
+/// `403 tool_not_allowed` unless the task's profile lets its runs have `tool`: its own copy, as it is at this call.
+async fn refuse_unlisted(
+    state: &State,
+    conversation: Uuid,
+    tool: &str,
+) -> Result<(), GatewayError> {
+    let copy = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        sqlx::query_scalar!(
+            "SELECT profile FROM conversations WHERE id = $1",
+            conversation
+        )
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(GatewayError::from)
+    })
+    .await?
+    .ok_or(GatewayError::Unauthorized)?;
+    if crate::profiles::allows(copy, tool)? {
+        Ok(())
+    } else {
+        Err(GatewayError::Denied("tool_not_allowed"))
     }
 }
 

@@ -28,6 +28,9 @@ const FAILURE_COPY: Readonly<Record<string, Failure>> = {
     reason: "fail.runtimeStart",
     next: "fail.runtimeStartNext",
   },
+  // A failed start whose cause is known (startFailure): neither goes away by sending again (WEB-U-817).
+  start_memory: { reason: "fail.memory", next: "fail.memoryNext" },
+  start_history: { reason: "fail.historyFull", next: "fail.historyFullNext" },
   action_failed: { reason: "fail.action", next: "fail.againNext" },
   workspace_quota: {
     reason: "fail.workspaceQuota",
@@ -200,11 +203,88 @@ const GATEWAY_UNKNOWN: Failure = {
 };
 
 /**
- * A model server refusing input longer than its context. Its words vary by server (vLLM, llama.cpp, Ollama, OpenAI,
- * Anthropic); they lead the outcome as ever (WEB-U-055), and the next step says what helps.
+ * Why the model ended a run, by the kind of error the runtime recorded, never by the server's words (WEB-U-780; found
+ * on 25 Dec 2026: an overloaded server, a rate limit and a broken answer all read as a refused request).
+ */
+const TROUBLE: Failure = {
+  reason: "fail.modelTrouble",
+  next: "fail.laterOrModelNext",
+};
+const LIMITED: Failure = {
+  reason: "fail.modelLimited",
+  next: "fail.laterOrModelNext",
+};
+/** It did answer: the answer broke off, or couldn't be read. */
+const BROKEN: Failure = {
+  reason: "fail.answerBroken",
+  next: "fail.againOrModelNext",
+};
+/** The task's own way to the agent's server: a model server that is away or silent has a gateway code instead. */
+const LINK: Failure = { reason: "fail.ownLink", next: "fail.internalNext" };
+const NO_ACCESS: Failure = {
+  reason: "fail.modelAccess",
+  next: "fail.modelAccessNext",
+  admin: "fail.modelAccessAdminNext",
+};
+/** The agent refused by itself to send these two: the provider was never asked. */
+const TOO_MANY_TOOLS: Failure = {
+  reason: "fail.tooManyTools",
+  next: "fail.tooManyToolsNext",
+  admin: "fail.tooManyToolsAdminNext",
+};
+const SETTINGS: Failure = {
+  reason: "refuse.modelSettings",
+  next: "refuse.modelSettingsNext",
+  admin: "fail.modelCheckAdminNext",
+};
+/** The server refused this very request: the same one is refused again, so waiting doesn't help. */
+const REQUEST: Failure = {
+  reason: "run.providerError",
+  next: "fail.gwForbiddenNext",
+  admin: "fail.modelCheckAdminNext",
+};
+const MODEL_COPY: Readonly<Record<string, Failure>> = {
+  unavailable: TROUBLE,
+  rate_limited: LIMITED,
+  stream_cut: BROKEN,
+  malformed: BROKEN,
+  tool_args_invalid: BROKEN,
+  tool_args_cut: BROKEN,
+  stream_limit: BROKEN,
+  body_too_large: BROKEN,
+  io: LINK,
+  timeout: LINK,
+  tool_catalog_limit: TOO_MANY_TOOLS,
+  registry: SETTINGS,
+  unsupported_protocol: SETTINGS,
+  protocol: REFUSED,
+};
+
+/**
+ * The words of a server that refuses a conversation longer than its context (vLLM, llama.cpp, Ollama, OpenAI, Anthropic,
+ * Gemini). They count only for a refused request, and only when they name the conversation, its context or its tokens: "array too
+ * long" is about something else, which a new task has too.
  */
 const TOO_LONG =
-  /context (length|window|size)|too long|too many tokens|exceeds? (the )?(max|maximum|context)|maximum.*tokens/i;
+  /context[ _](length|window|size|limit)|(prompt|input|conversation) (is )?too long|too long.*tokens|too many (input )?tokens|(prompt|input).*token.*exceeds?|maximum (model|prompt) length|reduce the length of the (messages|prompt|input)/i;
+
+/** A failed model call's copy by its kind: the runtime's code, then the HTTP status ("http 529"). */
+function modelFailure(
+  reason: string,
+  provider: string | null | undefined,
+): Failure | null {
+  const [kind = ""] = reason.split(/[ :]/, 1);
+  const status = Number(/ (\d{3})$/.exec(reason)?.[1] ?? 0);
+  const refused = status === 400 || status === 422 || kind === "protocol";
+  if (status === 413 || (refused && provider && TOO_LONG.test(provider)))
+    return BUDGET_COPY["context window exceeded"] ?? null;
+  const known = MODEL_COPY[kind];
+  if (known) return known;
+  if (status === 429) return LIMITED;
+  if (status === 408 || status >= 500) return TROUBLE;
+  if (status === 401 || status === 403) return NO_ACCESS;
+  return status >= 400 ? REQUEST : null;
+}
 
 /** The plain words for a failure, or null for a code this web doesn't know. */
 export function knownFailure(
@@ -214,8 +294,6 @@ export function knownFailure(
 ): Failure | null {
   const gateway = code === "provider_error" ? gatewayCode(reason) : null;
   if (gateway) return GATEWAY_COPY[gateway] ?? GATEWAY_UNKNOWN;
-  if (code === "provider_error" && provider && TOO_LONG.test(provider))
-    return BUDGET_COPY["context window exceeded"] ?? null;
   if (code === "budget" && gatewayCode(reason) === "team_budget")
     return TEAM_BUDGET;
   if (code === "budget" && gatewayCode(reason) === "team_budget_helpers")
@@ -228,8 +306,11 @@ export function knownFailure(
     return reason.endsWith(THINKING_WINDOW) ? THINKING_NARROWED : THINKING;
   if (code === "provider_error" && /^empty_response(:|$)/.test(reason))
     return EMPTY_REPLY;
-  if (code === "provider_error" && reason === "protocol") return REFUSED;
-  return FAILURE_COPY[code] ?? null;
+  return (
+    (code === "provider_error" ? modelFailure(reason, provider) : null) ??
+    FAILURE_COPY[code] ??
+    null
+  );
 }
 
 /** Whether the page has words for a gateway code (failureCode shows the code of one it doesn't). */

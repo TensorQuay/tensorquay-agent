@@ -498,6 +498,11 @@ pub trait DecisionEngine: Send + Sync {
   `session.config` tells the runtime the last stored `seq`, and the runtime resends only the frames after it. A new
   sandbox resuming a run loads history from the gateway (`GET /runtime/history`, runtime token) and takes only the
   unacknowledged tail from its own log. Nothing is ever read back from the workspace (ADR-0020).
+- **The log is shortened to what isn't stored yet**: when a link registers, and while it stands, once the log is over
+  4 MiB. The runtime then asks `GET /runtime/history` for the last event it sent; stored, that one and all before it
+  leave the log, as the gateway takes events without a gap. A pong proves nothing here: the gateway answers pings while
+  its store stands still. The limit of 64 MiB is for a gateway that stores nothing for a long time. A run that meets it
+  ends with the runtime; a watcher's notice waits for room, up to 1,024 of them (RT-I-108 to RT-I-111).
 - Log format: one JSON record per line (`seq` plus the frame), each written through to the kernel before it is sent;
   `fdatasync` at every `step.completed`, at run end and every 100 records. On open, records must be contiguous; a
   torn final line is truncated and reported; corruption earlier in the file is an error.
@@ -626,7 +631,18 @@ pub trait ModelProvider: Send + Sync {
 - **Structured compaction**: when the budget is reached, the oldest turns are summarised into one `compaction`
   message with fixed fields (goal, done, pending, decisions, key paths, open errors) rather than free prose. The
   last N turns and every tool result they reference are kept. **Pinned** items are never compacted: the task
-  statement, the instruction files and the run notes (§7.1). The summary prompt is fixed and versioned.
+  statement, the instruction files and the run notes (§7.1). A task statement over 8 KiB is whole until the first summary
+  after its own run; from then on the model gets its first 3 KiB, its last 1 KiB and where the rest is, and the history file
+  holds the whole of it as its first section. The `compaction` event says since when (`first_message_filed`); without the
+  file the statement stays whole (CORE-E-047, CORE-E-048). The summary prompt is fixed and versioned; behind the
+  conversation the request says how many characters the summary may have, by the output it asks for. One that is cut at
+  that limit is asked for once more, for half the length; the runtime's own keeps to the same room (CORE-E-050).
+- **A refusal for length** (CORE-E-049): the byte heuristic undercounts dense text (numbers, identifiers, Chinese) by up to
+  3.5 times, and the route's true density is learned from an answer's usage (CORE-U-084). When the server refuses a request
+  because it is too long, by whatever words and status (LLM-U-066), the refusal says how dense it was: by the server's own
+  count, or at least by the window. What can be folded is, and the step is asked once more, never a third time. If nothing
+  is left to fold, the run fails with the count and the window (`too_long` on `run.failed`), and the next message finds that
+  one among the older turns.
 - **In-task recall** (18.1; the Product Owner, 18 Nov 2026: a question about something long ago must be answerable
   with a tool): each compaction first appends the turns it replaces, as readable text, to the task's
   `/workspace/.tqa/<conversation_id>/history.md` beside its notes and spill files, once per `through_seq` and
@@ -637,11 +653,18 @@ pub trait ModelProvider: Send + Sync {
   written leaves the compaction as it was (CTX-U-023, CORE-E-043, E2E-RECALL-001). The file is made from the journal,
   which holds everything: its last line says how far it is complete, and before each summary and before a run's first
   step a file that is behind, has a gap or is gone is written anew (18.6.2; CTX-U-032, CORE-E-046).
+- **What the runtime keeps in memory** (18.6.3; CORE-U-110, CORE-U-112, RT-I-116 to RT-I-118): the journal once. A run takes
+  the events and gives them back at its end; meanwhile the supervisor collects only what is journaled. The text of
+  `tool.output` isn't kept, as `tool.result` has it again, nor the item of a reasoning state that a summary replaced, as it
+  is never replayed (ADR-0027). Reading it for a request copies no text of the turns that the last
+  summary replaced. The log, the link, the store and the page have every event whole. The history's limit
+  (256 MiB) counts what is kept.
 - **Dedupe**: a tool result whose content hash equals an earlier result (the same file read twice) replaces the
-  earlier copy with a one-line stub pointing at the latest. Small-window local models gain the most from this.
+  earlier copy with a one-line stub pointing at the latest (by its call's name, when only one result has it, CTX-U-034).
+  Small-window local models gain the most from this.
 - Tool result cap: `max_bytes` per result (default 64 KiB, overridable per route), and never more than half of the input
   capacity still free when the result is recorded (a floor of 1 KiB keeps the head, the tail and the spill path); the excess spills to
-  `/workspace/.tqa/<conversation_id>/spill/<id>` and the message says so with the path and a head and tail preview. A result larger
+  `/workspace/.tqa/<conversation_id>/spill/<run>-<step>-<call>.txt` and the message says so with the path and a head and tail preview. A result larger
   than the window is therefore cut and the run continues (CTX-E-004).
 - Resume depth for the UI: load the last N turns first, then the rest on demand.
 
@@ -703,8 +726,11 @@ snapshot without secrets or vendor settings, the profile, the environment (templ
 limits, the task's network allow-list for the prompt, the last stored `seq`), sent when a link
 registers; gateway to runtime `session.update { route }` when the user picks another model while no run is active (the
 runtime replaces its route snapshot and uses it from the next run on; on a redial the route in `session.config` is
-likewise adopted for later runs, so an update missed while the link was down is not lost, while every other frozen
-field must still match); runtime to gateway `heartbeat { run_id }` from the run supervisor every 30 s while a run is active,
+likewise adopted for later runs, so an update missed while the link was down is not lost, and so are the tool servers
+and connectors, which only a registration changes: before each turn the gateway compares them with the task's, and ends a
+link that was told others, once no upload, download or snapshot needs it (one that goes on is waited for, ten minutes at
+most, one that stands still two), so its runtime registers again (GW-I-483);
+every frozen field must still match); runtime to gateway `heartbeat { run_id }` from the run supervisor every 30 s while a run is active,
 unsequenced and never stored. The link refuses the retired frames from a runtime before storing anything
 (`permission.request`, `permission.resolved`, `permission.expired`, `run.parked`, an `error` with `permission_binding`)
 and closes as forbidden: they are read only from histories written before ADR-0035.

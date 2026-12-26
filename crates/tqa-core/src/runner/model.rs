@@ -7,6 +7,8 @@ mod images;
 mod pdf_pages;
 pub(super) use pdf_pages::DrawnPages;
 mod pictures;
+mod refused;
+pub(super) use refused::Refused;
 pub(super) mod request;
 mod screenshots;
 mod sounds;
@@ -103,7 +105,7 @@ impl Execution<'_> {
             local_attempt += 1;
             self.remaining_output()?;
             if local_attempt == 1 {
-                self.compact_if_needed(*attempt).await?;
+                Box::pin(self.compact_if_needed(*attempt)).await?;
             }
             self.context.step = Some(step);
             self.emit(Event::StepStarted {
@@ -181,7 +183,9 @@ impl Execution<'_> {
         attempt: u32,
     ) -> Result<Option<Completion>, AttemptError> {
         let mut meter = OutputMeter::default();
-        let response = match self.stream_attempt(subset, attempt, &mut meter).await {
+        let answer = self.stream_attempt(subset, attempt, &mut meter).await;
+        self.refused.sent = meter.estimated_input.zip(meter.estimated_images);
+        let response = match answer {
             Ok(response) => response,
             // A server that refuses the tools the one retry declared: the route stays text-only (CORE-U-065).
             Err(AttemptError::Provider(error))
@@ -279,6 +283,10 @@ impl Execution<'_> {
     ) -> Result<bool, Stop> {
         if empty {
             return Ok(false);
+        }
+        if Box::pin(self.refused_for_length(step, attempt, error)).await? {
+            *local_attempt -= 1;
+            return Ok(true);
         }
         let Some(waited) = self.link_settled(step, error).await? else {
             // The link is well, so the failure is the server's: a file in the request may be its cause (CORE-U-102).
@@ -473,14 +481,11 @@ impl Execution<'_> {
             }
         }
         let mut response = assembler.finish()?;
-        let step = self
-            .context
-            .step
-            .ok_or(Stop::from(CoreError::Internal("missing model step")))?;
+        let prefix = self.written_prefix(attempt)?;
         let tail = if self.is_fallback() {
             self.confirm_native(attempt, !response.tool_calls.is_empty());
             let (read, tail) = self
-                .read_fallback(response, &text, step, attempt)
+                .read_fallback(response, &text, &prefix)
                 .map_err(|(failure, problem)| AttemptError::Fallback(failure, problem))?;
             response = read;
             tail
@@ -489,7 +494,7 @@ impl Execution<'_> {
         {
             // A native route whose reply wrote its call as text: run it, or ask again; never a silent answer.
             let (read, tail) = self
-                .read_text_calls(response, &text, step, attempt)
+                .read_text_calls(response, &text, &prefix)
                 .map_err(|failure| AttemptError::Fallback(failure, None))?;
             response = read;
             tail

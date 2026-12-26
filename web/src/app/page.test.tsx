@@ -11,6 +11,8 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StartProvider } from "../conversations/StartProvider";
+import { I18nProvider } from "../i18n/I18nProvider";
+import { messages as fr } from "../i18n/locales/fr.json";
 import { Navigation } from "../shell/Navigation";
 import { conversationId } from "../test/frames";
 import { sentBody } from "../test/sent-body";
@@ -248,6 +250,44 @@ describe("WEB-U-017 composer-first start", () => {
       text: "Read my notes",
       attachments: ["uploads/notes.txt"],
     });
+  });
+
+  // Found on 25 Dec 2026 by reading: New task said every refusal in English, whatever the reader's language.
+  it("says why a first message wasn't sent in the reader's language (WEB-U-781)", async () => {
+    localStorage.setItem("tensorquay-language", "fr");
+    upload.mockClear();
+    const cache = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    render(
+      <QueryClientProvider client={cache}>
+        <I18nProvider>
+          <StartProvider>
+            <Home />
+          </StartProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    const box = await screen.findByRole("textbox", {
+      name: fr["composer.message"],
+    });
+    const send = await screen.findByRole("button", {
+      name: fr["composer.send"],
+    });
+    // Once by itself, then said (WEB-U-625).
+    fetch.mockImplementation(() =>
+      Promise.reject(new Error("Connection lost")),
+    );
+    fireEvent.change(box, { target: { value: "Bonjour" } });
+    fireEvent.click(send);
+    const alert = await screen.findByRole("alert", undefined, {
+      timeout: 4000,
+    });
+    expect(alert).toHaveTextContent(fr["refuse.network"]);
+    localStorage.removeItem("tensorquay-language");
   });
 
   it("WEB-U-017 holds a prompt sent before the catalogues arrive and sends it when they do", async () => {

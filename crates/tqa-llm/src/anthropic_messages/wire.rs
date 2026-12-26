@@ -381,8 +381,8 @@ pub(crate) fn usage_update(data: &str) -> Option<WireUsage> {
     }
 }
 
-/// Maps a stream error by its type alone. A refusal keeps its message too, sanitised and apart from the error's text,
-/// since it can echo prompt content (LLM-U-059). Request, account and billing types are permanent, so they never
+/// Maps a stream error by its type alone. A limit, an overload, a failure and a refusal keep their message, sanitised and apart from the error's text,
+/// since it can echo prompt content (LLM-U-059, LLM-U-062). Request, account and billing types are permanent, so they never
 /// trigger a route switch.
 fn stream_error(kind: Option<&Value>, message: Option<&Value>) -> LlmError {
     let kind = kind
@@ -396,9 +396,9 @@ fn stream_error(kind: Option<&Value>, message: Option<&Value>) -> LlmError {
         })
         .unwrap_or("unknown");
     match kind {
-        "rate_limit_error" => LlmError::RateLimited { retry_after: None },
-        "overloaded_error" => LlmError::Unavailable { retry_after: None },
-        "api_error" => LlmError::ServerFailed,
+        "rate_limit_error" => LlmError::limited_in_stream(message),
+        "overloaded_error" => LlmError::overloaded_in_stream(message),
+        "api_error" => LlmError::failed_in_stream(message),
         _ => LlmError::refused_in_stream(kind, message),
     }
 }

@@ -98,11 +98,11 @@ async fn llm_e_019_http_statuses_keep_the_chat_classification_and_retry_after() 
         match (status, retry_after) {
             (429, _) => assert!(matches!(
                 error,
-                LlmError::RateLimited { retry_after: Some(delay) } if delay == Duration::from_secs(90)
+                LlmError::RateLimited { retry_after: Some(delay), .. } if delay == Duration::from_secs(90)
             )),
             (503, Some(_)) => assert!(matches!(
                 error,
-                LlmError::Unavailable { retry_after: Some(delay) } if delay == Duration::from_secs(30)
+                LlmError::Unavailable { retry_after: Some(delay), .. } if delay == Duration::from_secs(30)
             )),
             _ => assert!(matches!(error, LlmError::Http { status: code, .. } if code == status)),
         }
@@ -192,15 +192,33 @@ fn llm_e_019_in_stream_errors_map_by_code_and_never_log_the_message() -> TestRes
         .enable_all()
         .build()?;
     let cases = [
-        ("server_error", LlmError::Unavailable { retry_after: None }),
+        (
+            "server_error",
+            LlmError::Unavailable {
+                retry_after: None,
+                message: None,
+            },
+        ),
         (
             "internal_error",
-            LlmError::Unavailable { retry_after: None },
+            LlmError::Unavailable {
+                retry_after: None,
+                message: None,
+            },
         ),
-        ("overloaded", LlmError::Unavailable { retry_after: None }),
+        (
+            "overloaded",
+            LlmError::Unavailable {
+                retry_after: None,
+                message: None,
+            },
+        ),
         (
             "rate_limit_exceeded",
-            LlmError::RateLimited { retry_after: None },
+            LlmError::RateLimited {
+                retry_after: None,
+                message: None,
+            },
         ),
         (
             "insufficient_quota",

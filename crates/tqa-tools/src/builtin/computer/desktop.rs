@@ -38,7 +38,7 @@ const NO_WINDOW: &str = "none";
 const NO_WINDOW_TITLE: &str = "no window has the focus";
 /// How Chromium titles its page's window: "<page title> - Chromium". A page sets its own title but can't make a
 /// second window, so another window of the browser's process (GTK's Open File, Print) never ends so.
-const PAGE_WINDOW_SUFFIX: &str = " - Chromium";
+pub const PAGE_WINDOW_SUFFIX: &str = " - Chromium";
 
 /// The runtime's browser: its driver and its process.
 pub struct OwnBrowser {

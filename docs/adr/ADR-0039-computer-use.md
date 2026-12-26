@@ -318,6 +318,29 @@ thing.
   the heartbeats that keep the workspace's lease, so while a person holds the screen, and once at the hand-back, the
   gateway extends it itself, never shortening it (amended 20 Dec 2026, GW-I-499): the task isn't taken for dead,
   neither during the Take over nor at the hand-back.
+- **The holder's sign-in doesn't run out under a Take over (amended 25 Dec 2026; GW-I-607, GW-I-608, WEB-U-779,
+  WEB-E2E-267).** A sign-in ended `session_ttl` after it began, and nothing renewed it. On a real installation the page's
+  next request was then answered 401, the page went to sign-in, its screen closed, and in the same second the Desktop was
+  handed back and the message that waited went to the agent. So the rule above wasn't kept: a clock ended the Take over.
+  Two kinds of end are now told apart:
+  - *Time.* While a person holds the screen, the gateway extends the stored sign-in they came by: at once, then every ten
+    minutes or every third of `session_ttl`, whichever is sooner, to the smaller of `session_ttl` and 70 minutes from
+    then, never cutting one that lasts longer. So about an hour is left after the hand-back, and never more than the
+    administrator allows. Watching extends nothing, one that had ended before the Take over isn't brought back, and a
+    personal API token isn't extended (its owner chose its last day), nor does its time end a Take over.
+  - *Taken away*: signed out, the password changed or reset, a token revoked, the person switched off. A clear no hands
+    back and closes with `4401 unauthorized` (the notice says `page_closed`, or `access_changed` where a teardown noted
+    that). A store that doesn't answer says nothing about anyone, and ends nothing.
+  Both are asked in one place, for every line a page holds open (GW-I-460, GW-I-624): a task's and a channel's event
+  stream, a screen looked at or held, a preview's link. One register has an entry for each sign-in or token with a line
+  open, and one query every three seconds, or at once after the gateway itself ended one, asks about all of them; nothing
+  is asked while nothing is open. A right taken away ends everything opened with it. Time that ran out ends the same,
+  but never a held screen, and while one is held its person's sign-in doesn't run out, so nothing of it ends. A download
+  or an upload under way finishes.
+  The cookie's `Max-Age` is 31 days, the longest `session_ttl`: a browser drops a cookie by a clock of its own, so
+  extending the stored sign-in alone changed nothing on the real installation. The stored sign-in alone says when it ends,
+  as at every request before, so none lasts longer for it. While a tab holds the screen, its page doesn't go to sign-in on
+  a 401: the gateway decides. After a `4401` it stays too, says why, and offers Sign in.
 - **The hand-back notice names its real cause (amended 19 Dec 2026, for 18.6.0; found with GW-I-498).** Until now
   every close of the holder's viewer socket was recorded as `ended: "socket_closed"`, and the page read that as "handed
   back when its page closed", also when the sandbox under it had ended (GW-I-498's Desktop, retired as idle, was told
@@ -737,7 +760,8 @@ task's own sandbox (T13), which the sandbox and the allow-list bound as they bou
     refused upgrade, which surfaces as close code 1006 with no reason, like a network drop). A request without a
     session or with a wrong `Origin` is refused before the upgrade with plain HTTP `401` or `403`, which the page
     never words. Any other refusal accepts the upgrade and closes at once, before any screen data, with an
-    application close code and the error code as the close reason: `4403 forbidden`, `4404 not_found`, and `4409`
+    application close code and the error code as the close reason: `4401 unauthorized` (the person
+    may look no more, section 6; amended 25 Dec 2026), `4403 forbidden`, `4404 not_found`, and `4409`
     with `no_desktop`, `screen_viewers`, `sandbox_not_running` or `sandbox_stopping` (a Take over asked while the
     sandbox closes; amended 22 Dec 2026, ADR-0016, GW-I-503). `sandbox_not_running` means the runtime's link is
     down, also when an open viewer's sandbox stops (the page waits for the next run). A bridge that drops, or doesn't

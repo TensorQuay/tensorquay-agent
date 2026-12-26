@@ -3,7 +3,7 @@
 //! replacement within 10 minutes; a fifth loss in that window retires the sandbox as failed until the owner acts. The
 //! run stays unfinished, so the owner's next message resumes it. Each worker starts with the full allowance.
 use std::{collections::VecDeque, time::Duration};
-use tqa_types::SandboxRecovery;
+use tqa_types::{SandboxRecovery, StartCause};
 
 /// The rolling window losses are counted in.
 pub(super) const WINDOW: Duration = Duration::from_mins(10);
@@ -65,6 +65,8 @@ pub(super) struct Losses {
     pending: Option<(Duration, u32)>,
     /// The replacement whose create is failing, while it is retried.
     failing: Option<Failing>,
+    /// Why the latest lost sandbox ended, where that is known.
+    why: Option<StartCause>,
 }
 
 impl Losses {
@@ -100,6 +102,16 @@ impl Losses {
     /// Whether a loss is being handled (counted, its replacement not yet started).
     pub(super) const fn pending(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// Why the sandbox lost just now ended; none when nothing more is known.
+    pub(super) const fn ended(&mut self, why: Option<StartCause>) {
+        self.why = why;
+    }
+
+    /// Why the latest lost sandbox ended.
+    pub(super) const fn why(&self) -> Option<StartCause> {
+        self.why
     }
 
     /// The replacement for the pending loss started at `now`.

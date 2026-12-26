@@ -6,7 +6,7 @@ use super::{api, store};
 use crate::{
     GatewayError, InvalidReason,
     app::State,
-    auth::{Authz, Role, check_origin},
+    auth::{Line, Role, Viewing, check_origin},
 };
 use axum::{
     extract::{Path, RawQuery, State as AppState},
@@ -86,7 +86,7 @@ struct Cursor {
 impl Cursor {
     /// The next event, waiting for one; `None` ends the stream (the caller lost sight of the channel, the store
     /// failed, or the gateway stops).
-    async fn next(&mut self) -> Option<Event> {
+    async fn next(&mut self, line: &Line) -> Option<Event> {
         loop {
             if let Some(message) = self.pending.pop_front() {
                 return event(&message);
@@ -104,6 +104,8 @@ impl Cursor {
             tokio::select! {
                 biased;
                 () = self.state.cancel.cancelled() => return None,
+                // An administrator sees every channel, a member their own: read again with the new role, which may find none.
+                () = line.role_changed(self.caller.1) => self.caller.1 = line.admin(),
                 changed = self.woken.changed() => {
                     if changed.is_err() {
                         self.woken = self.state.channels.subscribe(self.channel);
@@ -137,7 +139,7 @@ impl Cursor {
 /// foreign origin, storage failure.
 pub(crate) async fn events(
     AppState(state): AppState<Arc<State>>,
-    Authz(user): Authz,
+    Viewing { user, line }: Viewing,
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
     headers: HeaderMap,
@@ -165,9 +167,14 @@ pub(crate) async fn events(
         woken,
         ended_sent: false,
     };
-    let stream = futures::stream::unfold(cursor, |mut cursor| async {
-        let event = cursor.next().await?;
-        Some((Ok::<_, std::convert::Infallible>(event), cursor))
+    let stream = futures::stream::unfold((cursor, line), |(mut cursor, line)| async {
+        let event = tokio::select! {
+            biased;
+            // Asked before every message, those already read too: nothing goes out once the right to look has ended.
+            () = line.over() => return None,
+            event = cursor.next(&line) => event?,
+        };
+        Some((Ok::<_, std::convert::Infallible>(event), (cursor, line)))
     });
     let mut response = Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(interval).text("keep-alive"))

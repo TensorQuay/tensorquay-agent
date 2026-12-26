@@ -17,7 +17,9 @@ use tqa_core::{
     RunOutcome, RunState, Runner,
 };
 use tqa_llm::ToolCall;
-use tqa_types::{DecisionChoice, DecisionFallbackReason, DecisionPoint, Event, ToolStatus};
+use tqa_types::{
+    DecisionChoice, DecisionFallbackReason, DecisionPoint, Event, ServerFrame, ToolStatus,
+};
 
 /// A named engine that gives its answers in order, then answers as the model would.
 struct Sequence {
@@ -107,7 +109,7 @@ async fn core_u_033_an_act_runs_one_call_as_its_own_step_and_the_model_sees_a_no
                 ..
             } => Some("act"),
             Event::StepStarted { step: 1, .. } => Some("step 1"),
-            Event::ToolCall { call_id, .. } if call_id.as_str() == "de-1-1" => Some("call"),
+            Event::ToolCall { call_id, .. } if call_id.as_str() == "de-1-1-1" => Some("call"),
             Event::ModelCompleted { step: 1, .. } => Some("model 1"),
             Event::ToolResult {
                 status: ToolStatus::Ok,
@@ -180,5 +182,40 @@ async fn core_u_033_a_fourth_act_in_a_row_is_act_loop_and_the_model_decides() ->
     assert_eq!(tool.calls().len(), 3);
     assert_eq!(fallbacks(&events), [DecisionFallbackReason::ActLoop]);
     assert_eq!(provider.requests().len(), 1, "step 4 calls the model");
+    Ok(())
+}
+
+// TEST: CORE-U-111
+#[tokio::test]
+async fn core_u_111_an_engines_calls_have_their_own_names_in_every_run() -> TestResult {
+    let mut journal = Vec::new();
+    for _ in 0..2 {
+        let tool = fake("read_file", true, vec![output("fn main() {}", 0)])?;
+        let mut h = Harness::new(vec![answer()], registry(&[tool])?)?;
+        h.deps.decision = Sequence::new(vec![act("read_file", r#"{"path":"a.rs"}"#)]);
+        h.sink_with(MemorySink::new(&journal));
+        let sink = h.sink.clone();
+        let runner = Runner::new(h.deps)?;
+        let run = runner.run(
+            &journal,
+            Some(turn()),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        );
+        assert_eq!(drive(run, &h.clock).await??, RunOutcome::Completed);
+        journal = sink.frames();
+    }
+    let names: Vec<String> = journal
+        .iter()
+        .filter_map(|frame| match frame {
+            ServerFrame::Event {
+                event: Event::ToolCall { call_id, .. },
+                ..
+            } => Some(call_id.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
     Ok(())
 }

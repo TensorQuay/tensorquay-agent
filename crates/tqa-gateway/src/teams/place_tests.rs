@@ -167,6 +167,10 @@ fn gw_u_199_a_helper_has_a_place_only_in_the_slot_queue() -> Result<(), tqa_type
     let at = QueuePosition::new;
     assert_eq!(slot_place(at(0)?.with_reason(QueueReason::Slot)), Some(1));
     assert_eq!(slot_place(at(2)?.with_reason(QueueReason::Slot)), Some(3));
+    assert_eq!(
+        slot_place(at(0)?.with_reason(QueueReason::OwnLimit)),
+        Some(1)
+    );
     assert_eq!(slot_place(at(0)?.with_reason(QueueReason::Workspace)), None);
     assert_eq!(
         slot_place(at(0)?.with_reason(QueueReason::OwnSandbox)),

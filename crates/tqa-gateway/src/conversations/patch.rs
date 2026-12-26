@@ -87,7 +87,7 @@ pub(super) async fn apply(
             return Err(GatewayError::Conflict("conversation_deleted"));
         }
         if let Some(copy) = current.profile {
-            within_profile(input, &serde_json::from_value(copy)?)?;
+            within_profile(state, input, &serde_json::from_value(copy)?)?;
         }
         // The switch keeps a desktop's sign-in, and with it the sandbox through idle: without a desktop it would keep
         // a sandbox alive for nothing (the review of 15 Nov 2026).
@@ -109,7 +109,7 @@ pub(super) async fn apply(
         }
         let level = next_level(state, input, (&current.model_route, current.reasoning_level))?;
         let record = sqlx::query_as!(Record,
-            "UPDATE conversations SET reasoning_level=$8,title=COALESCE($2,title),title_source=CASE WHEN $2::text IS NULL THEN title_source ELSE 'person' END,model_route=COALESCE($3,model_route),pinned=COALESCE($4,pinned),mcp_servers=COALESCE($5,mcp_servers),connectors=COALESCE($6,connectors),keep_sign_in=COALESCE($7,keep_sign_in),updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
+            "UPDATE conversations SET reasoning_level=$8,title=COALESCE($2,title),title_source=CASE WHEN $2::text IS NULL THEN title_source ELSE 'person' END,model_route=COALESCE($3,model_route),pinned=COALESCE($4,pinned),mcp_servers=COALESCE($5,mcp_servers),connectors=COALESCE($6,connectors),keep_sign_in=COALESCE($7,keep_sign_in),updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,EXISTS (SELECT 1 FROM model_routes r WHERE r.name=conversations.profile->>'model_route') AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
             uuid, title, input.route.as_deref(), input.pinned, input.mcp_servers.as_deref(), input.connectors.as_deref(), input.keep_sign_in, level.as_deref()).fetch_one(&mut *transaction).await?;
         // The servers and connectors share the runtime's bound (and one name space, which the file and the API keep apart).
         if record.mcp_servers.len() + record.connectors.len() > crate::config::MAX_MCP_SERVERS {
@@ -138,7 +138,7 @@ pub(super) async fn apply(
     })
     .await?;
     if let Some((route, level)) = &changed.route {
-        update_link(state, id, route, level.as_deref()).await;
+        model_applied(state, id, (route, level.as_deref()), input.route.is_some()).await?;
     }
     if let Some(on) = changed.keep_sign_in {
         sign_in_switched(state, user, id, on).await;
@@ -148,6 +148,24 @@ pub(super) async fn apply(
         crate::files::digest::title_changed(state, id, title).await;
     }
     Ok((status, Json(body)))
+}
+
+/// The task's model or level after a change: its runtime hears of it, and with another model, `changed`, what waits for
+/// the task wakes it at once (GW-I-620).
+///
+/// # Errors
+/// An id that is no conversation's.
+async fn model_applied(
+    state: &State,
+    id: &ConversationId,
+    (route, level): (&str, Option<&str>),
+    changed: bool,
+) -> Result<(), GatewayError> {
+    update_link(state, id, route, level).await;
+    if changed {
+        crate::woken_again::model_changed(state, super::uuid(id)?).await;
+    }
+    Ok(())
 }
 
 /// The patch's fields checked against the install (something named, known servers, connectors and route, a valid
@@ -225,11 +243,15 @@ async fn sign_in_switched(state: &State, user: &User, id: &ConversationId, on: b
 }
 
 /// A conversation made from a profile only narrows its servers and connectors, and keeps the route it sets
-/// (ADR-0012 decision 4).
+/// (ADR-0012 decision 4) for as long as that model exists: once it was deleted, another may be chosen (GW-I-616).
 ///
 /// # Errors
 /// `422 set_by_profile` for a server or connector outside the profile's set, or another route than the profile's.
-fn within_profile(input: &Patch, profile: &crate::profiles::Profile) -> Result<(), GatewayError> {
+fn within_profile(
+    state: &State,
+    input: &Patch,
+    profile: &crate::profiles::Profile,
+) -> Result<(), GatewayError> {
     let within = |asked: Option<&Vec<String>>, set: &[String]| {
         asked.is_none_or(|asked| asked.iter().all(|name| set.contains(name)))
     };
@@ -245,6 +267,7 @@ fn within_profile(input: &Patch, profile: &crate::profiles::Profile) -> Result<(
     }
     if let (Some(asked), Some(set)) = (input.route.as_deref(), profile.model_route.as_deref())
         && asked != set
+        && state.settings.current().registry.get(set).is_some()
     {
         return Err(GatewayError::SetByProfile { field: "route" });
     }
@@ -343,6 +366,8 @@ pub(crate) async fn route_changed(state: &State, name: &str) {
             .await;
         }
     }
+    // Those whose runs failed on it are woken at once, not after their pause (GW-I-620).
+    crate::woken_again::routes_changed(state, &routes).await;
 }
 
 /// Tells a live runtime about the new route. The stored route is authoritative: a runtime that misses this frame

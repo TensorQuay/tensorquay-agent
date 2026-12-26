@@ -5,8 +5,8 @@ import { unanswered } from "../transcript/unanswered";
 import { unsent, UNSENT_KEY, type OpenBox } from "./boxes";
 import { FilesLost } from "./FilesLost";
 
-/** A box's own limit (the task composer's); a longer text isn't kept, and never cut. */
-export const UNSENT_MAX = 60_000;
+/** The longest text that can be sent has no more characters than this; a longer one isn't kept, and never cut. */
+export const UNSENT_MAX = 64 * 1024;
 export type Unsent = {
   account: string;
   text: string;

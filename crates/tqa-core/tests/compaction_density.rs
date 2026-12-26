@@ -170,6 +170,7 @@ fn journal_run(events: &mut Vec<Event>, run: Vec<Event>, index: usize, through: 
                 source: CompactionSource::Fallback,
                 version: 1,
                 summary: model_summary(),
+                first_message_filed: false,
             });
         }
     }

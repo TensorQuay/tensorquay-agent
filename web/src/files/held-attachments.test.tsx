@@ -62,3 +62,40 @@ describe("WEB-U-020 files held until the task exists", () => {
     expect(result.current.items[0]?.status).toBe("failed");
   });
 });
+
+// Found by reading on 25 Dec 2026: after a refused first message another task was made, and its message named a file that was
+// only in the first one's workspace.
+describe("WEB-U-802 held files follow a message to another task", () => {
+  const path = (id: string) => `uploads/${id}.csv`;
+  async function sentTo(...places: [task: string, workspace: string][]) {
+    const upload = vi.fn((id: string, file: File) =>
+      Promise.resolve<Upload>({
+        name: file.name,
+        path: path(id),
+        size: file.size,
+      }),
+    );
+    const { result } = renderHook(() => useAttachments(null, upload));
+    act(() => result.current.add([new File(["a"], "a.csv")]));
+    const paths: (string[] | null)[] = [];
+    for (const [task, workspace] of places)
+      await act(async () => {
+        paths.push(await result.current.uploadHeld(task, workspace));
+      });
+    return { paths, uploads: upload.mock.calls.map(([id]) => id) };
+  }
+
+  it("goes into the other task's own workspace too", async () => {
+    expect(await sentTo(["one", "w1"], ["two", "w2"])).toEqual({
+      paths: [[path("one")], [path("two")]],
+      uploads: ["one", "two"],
+    });
+  });
+
+  it("isn't copied twice into a workspace that both tasks work in", async () => {
+    expect(await sentTo(["one", "w1"], ["two", "w1"])).toEqual({
+      paths: [[path("one")], [path("one")]],
+      uploads: ["one"],
+    });
+  });
+});

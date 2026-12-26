@@ -2,7 +2,7 @@
 
 import "./catalogue";
 import { Check, Circle, Eye, EyeOff } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
@@ -21,6 +21,7 @@ export function PasswordField({
   name = "password",
   readOnly,
   checklist = setup,
+  replaceFilled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -36,7 +37,13 @@ export function PasswordField({
   readOnly?: boolean;
   /** The rule checklist under the field; a new password's confirmation has the hints without it. */
   checklist?: boolean;
+  /**
+   * The first focus selects what the browser filled in, so what the person types replaces it (WEB-U-789): typed into the
+   * middle of a saved password it made a mix of both, and the sign-in was refused. Never what they typed themselves.
+   */
+  replaceFilled?: boolean;
 }) {
+  const own = useRef({ reached: !replaceFilled, pressed: false, hold: false });
   const [visible, setVisible] = useState(false);
   const rulesId = useId();
   const t = useT();
@@ -59,7 +66,29 @@ export function PasswordField({
           type={visible ? "text" : "password"}
           autoComplete={setup ? "new-password" : "current-password"}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            // The browser fills the field in without the focus; with it, this is the person typing.
+            if (event.target === document.activeElement)
+              own.current.reached = true;
+            onChange(event.target.value);
+          }}
+          onMouseDown={() => {
+            own.current.pressed = true;
+            own.current.hold = false;
+          }}
+          onFocus={(event) => {
+            const { reached, pressed } = own.current;
+            own.current.reached = true;
+            if (reached || !event.target.value) return;
+            event.target.select();
+            own.current.hold = pressed;
+          }}
+          onMouseUp={(event) => {
+            // The release of that same click would put the cursor back into the text.
+            if (own.current.hold) event.preventDefault();
+            own.current.pressed = false;
+            own.current.hold = false;
+          }}
           required
           minLength={setup ? 12 : 1}
           maxLength={1024}

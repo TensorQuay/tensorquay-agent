@@ -23,6 +23,10 @@ enough.
 - The model context takes the notes from the journal, not from the file: the latest successful `write_notes` call
   sets them, and after a compaction they are pinned right after the summary as quoted data. Resume and replay are
   therefore exact, and a change to the file by other means does not enter the context.
+- **Amended 26 December 2026 (18.6.3):** pinned are the notes as they were at the compaction, the latest call it folded.
+  A later call still stands in the conversation and is pinned by the next compaction. Until 18.6.2 the newest notes were
+  pinned at once: they were sent twice, and each call changed this early message, so a provider's cache served almost
+  nothing of the next request (CTX-U-033).
 - The file lets the agent re-read its notes in any later sandbox; the workspace outlives sandboxes.
 
 ## Why not MCP

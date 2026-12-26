@@ -36,19 +36,19 @@ pub(crate) async fn withdraw(
     .await?)
 }
 
-/// The channels `agent` may still be woken from: open ones it is a member of.
+/// The channels `agent` may still be woken from: open ones it is a member of and doesn't only read.
 async fn here(connection: &mut PgConnection, agent: Uuid) -> Result<Vec<Uuid>, GatewayError> {
     Ok(sqlx::query_scalar!(
         "SELECT m.channel_id FROM channel_members m JOIN channels c ON c.id = m.channel_id \
-         WHERE m.conversation_id = $1 AND c.state = 'open'",
+         WHERE m.conversation_id = $1 AND c.state = 'open' AND m.role <> 'observer'",
         agent
     )
     .fetch_all(&mut *connection)
     .await?)
 }
 
-/// For each of `agent`'s waiting turns, whether it is the wake of a channel that the agent isn't in any more, or that
-/// has ended: one stored while the agent was being taken out, or put back to the queue after it. Nothing is asked when
+/// For each of `agent`'s waiting turns, whether it is the wake of a channel that the agent isn't in any more or only reads
+/// now, or that has ended: one stored while the agent was being taken out, or put back to the queue after it. Nothing is asked when
 /// no turn is a wake.
 ///
 /// # Errors

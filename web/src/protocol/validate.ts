@@ -194,6 +194,26 @@ export function newerCauses(value: unknown): {
   };
 }
 
+/** Words that only add to what a frame says; a later version may have more of each. */
+const EXTRA_WORDS = ["cause"] as const;
+
+/**
+ * A known frame whose only fault is such a word newer than this page (WEB-U-819): it is read without the word, so nothing
+ * unchecked is used. Without this a page left open over an upgrade lost its stream at the first of them. Null when it holds
+ * none, or when anything else is wrong too.
+ */
+function withoutNewerWords(value: unknown): ServerFrame | null {
+  if (!record(value)) return null;
+  const bare = structuredClone(value);
+  const holder =
+    bare.type === "event" && record(bare.event) ? bare.event : bare;
+  const words = EXTRA_WORDS.filter((name) => typeof holder[name] === "string");
+  for (const name of words) delete holder[name];
+  return words.length > 0 && (validFrame(bare) || newerCode(bare))
+    ? (bare as ServerFrame)
+    : null;
+}
+
 /** Validates untrusted stream input before it reaches the reducer or a component. */
 export function parseFrame(source: string): ParsedFrame {
   if (
@@ -204,7 +224,8 @@ export function parseFrame(source: string): ParsedFrame {
     throw new Error("Invalid event size");
   const value: unknown = JSON.parse(source);
   if (validFrame(value) || newerCode(value)) return value as ServerFrame;
-  const newer = newerProblem(value) ?? newerNotice(value);
+  const newer =
+    newerProblem(value) ?? newerNotice(value) ?? withoutNewerWords(value);
   if (newer) return newer;
   const ignored = unknownKind(value);
   // copy-lint: not user copy (internal diagnostic)

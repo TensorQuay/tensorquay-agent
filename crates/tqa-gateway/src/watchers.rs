@@ -321,6 +321,9 @@ async fn work(
     }
 }
 
+/// `watcher.ended`'s reason for a watcher that ended with its sandbox, as `WatcherEndReason::SandboxEnded` is written.
+const SANDBOX_ENDED: &str = "sandbox_ended";
+
 /// A watcher running in a task's sandbox, as its journal says.
 #[derive(Debug, Serialize)]
 pub(crate) struct Running {
@@ -342,9 +345,19 @@ pub(crate) async fn running(
     store: impl sqlx::PgExecutor<'_>,
     conversation: uuid::Uuid,
 ) -> Result<Vec<Running>, GatewayError> {
+    journaled(store, conversation, false).await
+}
+
+/// The watchers [`running`] answers and, `with_sandbox`, those the runtime said ended with the sandbox too: they run no
+/// more, but nobody has told the task (GW-I-641).
+async fn journaled(
+    store: impl sqlx::PgExecutor<'_>,
+    conversation: uuid::Uuid,
+    with_sandbox: bool,
+) -> Result<Vec<Running>, GatewayError> {
     let rows = sqlx::query!(
         "SELECT e.frame->'event'->>'type' AS \"kind!\", e.frame->'event'->>'watcher' AS \"watcher!\", \
-         e.frame->'event'->>'command' AS command, e.ts FROM events e \
+         e.frame->'event'->>'command' AS command, e.frame->'event'->>'reason' AS reason, e.ts FROM events e \
          JOIN sandbox_instances s ON s.conversation_id = e.conversation_id WHERE e.conversation_id = $1 \
          AND e.ts >= s.created_at - interval '30 seconds' AND e.seq > s.watchers_after \
          AND e.frame->'event'->>'type' IN ('watcher.started', 'watcher.ended') ORDER BY e.seq",
@@ -354,6 +367,10 @@ pub(crate) async fn running(
     .await?;
     let mut live: Vec<Running> = Vec::new();
     for row in rows {
+        // Kept only with its start here: one told already has its start before `watchers_after`.
+        if with_sandbox && row.reason.as_deref() == Some(SANDBOX_ENDED) {
+            continue;
+        }
         live.retain(|running| running.id != row.watcher);
         if row.kind == "watcher.started" {
             live.push(Running {
@@ -366,10 +383,10 @@ pub(crate) async fn running(
     Ok(live)
 }
 
-/// The task's sandbox ended: the watchers its journal shows running so far, which no longer count as running from here
-/// on, though its record may stay for the replacement (`watchers_after`, migration 0113; review of #272). An event of
-/// that sandbox may still be on its way into the journal: its append holds the task's row until its commit, so this
-/// waits for it and sees it (GW-I-541).
+/// The task's sandbox ended: the watchers its journal shows running so far, or ended by the sandbox's end itself, which
+/// only this tells the task (GW-I-641). None of them counts as running from here on, though the record may stay for the
+/// replacement (`watchers_after`, migration 0113; review of #272). An event of that sandbox may still be on its way into
+/// the journal: its append holds the task's row until its commit, so this waits for it and sees it (GW-I-541).
 ///
 /// # Errors
 /// Storage failure: nothing changed then.
@@ -384,7 +401,7 @@ pub(crate) async fn end_here(
     )
     .fetch_optional(&mut *transaction)
     .await?;
-    let ended = running(&mut *transaction, conversation).await?;
+    let ended = journaled(&mut *transaction, conversation, true).await?;
     if !ended.is_empty() {
         sqlx::query!(
             "UPDATE sandbox_instances SET watchers_after = \

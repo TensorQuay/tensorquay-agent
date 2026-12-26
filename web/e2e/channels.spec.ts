@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import type { Locator } from "@playwright/test";
+
 import { signIn } from "./session";
 import { axe, capture, type } from "./settings-page";
 import { expect, test } from "./test";
@@ -466,3 +468,101 @@ for (const width of [1024, 1280, 1440, 390] as const)
     // Whole on the screen: no box around it cuts any of it off (an IntersectionObserver counts the clipping).
     await expect(said).toBeInViewport({ ratio: 1 });
   });
+
+// WEB-U-787, browser part (decided on 25 Dec 2026): Enter sends a message and a reply, as in a task; Shift+Enter, and
+// Enter in Propose, make a new line. The channel's empty box says so, whole; a thread's, narrow and beside it, is one line.
+const HINT = "Enter to send · Shift+Enter for a new line";
+/** The empty box's words, and how much of them its height cuts off, in px. */
+const words = (box: Locator) =>
+  box.evaluate((node: HTMLTextAreaElement) => ({
+    value: node.value,
+    says: node.placeholder,
+    cut: node.scrollHeight - node.clientHeight,
+  }));
+const RELEASE = "/channels/0195d8c0-0000-7000-8000-00000000c4a1";
+
+test("WEB-U-787 Enter sends in a channel and its thread, and the hint is whole at 1280", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+  await page.goto(RELEASE);
+  const log = page.getByRole("list", { name: "Channel log" });
+  const form = page.getByRole("form", { name: "Post to the channel" });
+  const box = form.getByRole("textbox", { name: "Your message" });
+  await expect
+    .poll(() => words(box))
+    .toEqual({ value: "", says: `Your message\n${HINT}`, cut: 0 });
+  await capture(page, "channel-enter-hint-1280");
+
+  const mark = randomUUID().slice(0, 8);
+  await box.pressSequentially(`First line ${mark}`);
+  await box.press("Shift+Enter");
+  await box.pressSequentially("Second line");
+  await expect(box).toHaveValue(`First line ${mark}\nSecond line`);
+  await expect(log).not.toContainText(mark);
+  await box.press("Enter");
+  await expect(
+    log.getByRole("article").filter({ hasText: mark }),
+  ).toContainText("Second line");
+  await expect(box).toHaveValue("");
+
+  // A proposal's first line is its title: Enter goes on to its details, and Ctrl+Enter sends.
+  await form.getByRole("button", { name: "Propose" }).click();
+  const ask = form.getByRole("textbox", {
+    name: "Proposal: its first line is the title",
+  });
+  expect(await words(ask)).toMatchObject({
+    says: "Proposal: its first line is the title\nEnter for a new line · Ctrl+Enter to send",
+    cut: 0,
+  });
+  await ask.pressSequentially(`Ask ${mark}`);
+  await ask.press("Enter");
+  await ask.pressSequentially("The details");
+  await expect(ask).toHaveValue(`Ask ${mark}\nThe details`);
+  await expect(log).not.toContainText(`Ask ${mark}`);
+  await ask.press("Control+Enter");
+  await expect(log).toContainText(`Ask ${mark}`);
+
+  await page.getByRole("button", { name: "Reply to #1", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  const reply = thread.getByRole("textbox", { name: "Reply in the thread" });
+  await expect
+    .poll(() => words(reply))
+    .toEqual({ value: "", says: "Reply in the thread", cut: 0 });
+  await capture(page, "channel-enter-hint-thread-1280");
+  await reply.pressSequentially(`Answer ${mark}`);
+  await reply.press("Enter");
+  await expect(
+    thread.getByRole("list", { name: "Replies to #1", exact: true }),
+  ).toContainText(`Answer ${mark}`);
+});
+
+test("WEB-U-787 on a phone Enter sends as in a task, and the box says nothing of keys", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  await signIn(page);
+  await page.goto(RELEASE);
+  const box = page
+    .getByRole("form", { name: "Post to the channel" })
+    .getByRole("textbox", { name: "Your message" });
+  await expect
+    .poll(() => words(box))
+    .toEqual({ value: "", says: "Your message", cut: 0 });
+  await capture(page, "channel-enter-hint-390");
+  const mark = randomUUID().slice(0, 8);
+  await box.pressSequentially(`From a phone ${mark}`);
+  await box.press("Enter");
+  await expect(page.getByRole("list", { name: "Channel log" })).toContainText(
+    mark,
+  );
+  await expect(box).toHaveValue("");
+  await context.close();
+});

@@ -93,7 +93,7 @@ Start-up's one hash waits up to 300 s whatever it says.
 | `body_bytes` | 1048576 | 1024–16777216 |
 | `ingestion_bytes` | 16777216 | 262144–16777216 |
 | `broadcast_capacity` | 1024 | 1–65536 |
-| `action_capacity` | 64 | 1–4096 |
+| `action_capacity` (messages waiting in one task) | 64 | 1–4096 |
 | `live_conversations` | 4096 | 1–65536 |
 | `login_addresses` | 10000 | 1–100000 |
 | `password_workers` | 4 | 1–16 |
@@ -148,7 +148,9 @@ closes the database pool. SIGINT and SIGTERM both initiate this shutdown.
 - Bootstrap accepts `{email,password,token}` at `POST /api/v1/auth/bootstrap` and creates the first administrator
   once, including concurrent attempts. The configured token becomes unusable once any account exists.
 - Login accepts `{email,password}` at `POST /api/v1/auth/login`. The 256-bit random `tqa_session` cookie is stored
-  as SHA-256; it uses `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=session_ttl`, and `Secure` for HTTPS origins.
+  as SHA-256; it uses `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` of 31 days, and `Secure` for HTTPS origins. The
+  stored session alone says when it ends: `session_ttl` after the sign-in, extended while its person holds a Desktop
+  (ADR-0039 section 6).
   `/api/v1/auth/me` returns metadata; `/api/v1/auth/logout` revokes the session.
 - Passwords require 12 characters and at most 1024 UTF-8 bytes; the normalized email and a small common-password
   list are rejected. Argon2id v19 uses 19456 KiB, two passes, one lane, 32-byte output and a random 16-byte salt.
@@ -179,12 +181,13 @@ closes the database pool. SIGINT and SIGTERM both initiate this shutdown.
     `O_NOFOLLOW`: links are copied as links, never followed, and other special files are skipped. Each file is
     written under a temporary name and renamed. The fork becomes `ready` with its size, or `failed` with nothing
     kept when it would exceed the quota or 1,000,000 entries. A fork of a workspace whose sandbox was live is marked
-    `fork.consistent: false`. A workspace still `forking` (or `failed`) cannot be forked, bound, run on or deleted
-    (`409 workspace_not_ready`). A fork running when the gateway stopped is marked `failed` at start-up.
+    `fork.consistent: false`. A workspace still `forking` (or `failed`) cannot be forked, bound or run on
+    (`409 workspace_not_ready`, or `workspace_copy_failed` for a failed one, which alone can be deleted). A fork running when the gateway stopped is marked `failed` at start-up.
   - Quota: `[workspaces] quota_bytes` (default 10 GiB, 1 MiB-1 TiB). A workspace is measured (allocated blocks, and
     at least each file's length, so a sparse file counts in full; no links followed) whenever a sandbox lets go of it,
-    and after a fork; `size_bytes` and `size_measured_at` are in the workspace view. A message for a workspace over its
-    quota is refused with `409 workspace_quota`, and nothing is queued.
+    and after a fork; `size_bytes` and `size_measured_at` are in the workspace view. A person's message for a workspace
+    over its quota goes, so they can ask the agent to make room (GW-I-473). A turn that no person sends (a channel's, a
+    watcher's or a team's wake, another task's message) is refused with `409 workspace_quota`, and nothing is queued.
   - Live quota on Docker (N4): `[workspaces] live_check` (default on), `check_seconds` (default 30, 5-600) and
     `margin_percent` (default 10, 1-100; the margin is kept within 256 MiB-4 GiB). While a run is in progress its
     workspace, and its conversation's runtime state directory (`[sandbox] state_bytes`, default 1 GiB, 16 MiB-1 TiB),
@@ -192,8 +195,8 @@ closes the database pool. SIGINT and SIGTERM both initiate this shutdown.
     `check_seconds`, every 5 s from four fifths of the limit, sooner when it grows fast (never sooner than 2 s, nor
     than ten times the last walk took). Past the quota, open streams get one retryable `workspace_quota` notice per
     run and the run continues. Past the quota plus the margin (or the state past `state_bytes`), the run is cancelled
-    (`run.cancel`), streams get a non-retryable `workspace_quota` (or `state_quota`) notice, and the size is recorded
-    so new messages get `409 workspace_quota` at once; a runtime that has not ended the run two `io_timeout`s later
+    (`run.cancel`), streams get a non-retryable `workspace_quota` (or `state_quota`) notice, and the size is recorded.
+    A run that began past that limit may add 64 MiB to what was there, and is stopped past that. A runtime that has not ended the run two `io_timeout`s later
     loses its sandbox, without a replacement. Nothing in the workspace is deleted. This bound is best effort: a fast
     writer can overshoot by about its write rate times the interval. Firecracker's block image is its hard bound and
     is not measured during a run.
@@ -507,7 +510,8 @@ event, and `destroyed` (shown as sleeping) after retirement. A stream opened lat
 
 A failed action is never silent. When a sandbox cannot be created or started, or a restart interrupts its retirement,
 every queued action of the conversation is marked failed with its wire code (`sandbox_failed`, or
-`runtime_start_failed` when the runtime exits before registering), one WARN per action names the conversation, the
+`runtime_start_failed` when the runtime exits before registering, with the `cause` `memory` beside it when the engine ended it
+for its memory, `history` when the task's history is over the runtime's limit), one WARN per action names the conversation, the
 action route and a bounded, secret-free cause, and open streams receive a retryable `error` frame followed by the
 `failed` state, all before cleanup. A stream opened later derives the same failure from the latest accepted action
 and reports `failed` followed by the error frame; a later accepted action clears it. Sending again is a new action.
@@ -704,7 +708,8 @@ the whole models.toml record plus an optional `display_name` (1–80 characters)
 is immutable, because conversations store it. A write validates the whole resulting registry with the file's own
 validator, so the API and the file refuse a route for the same reason (`details` carry the tqa-llm reason code), and it
 answers only after the new registry is live, so the next request uses it. A route another route lists as a fallback
-cannot be deleted (`409 route_is_fallback`). The list shows `key_missing` (the `key_ref` has no secret value),
+cannot be deleted (`409 route_is_fallback`). `GET /api/v1/admin/routes/{name}/uses` says who uses a route before it is
+deleted: tasks, watching tasks, agent profiles and new helpers. The list shows `key_missing` (the `key_ref` has no secret value),
 `fallback_of`, and a `probe` state, which stays `never` until the list reads the stored probes (099c). The export is
 models.toml without display names.
 

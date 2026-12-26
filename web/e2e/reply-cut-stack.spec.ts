@@ -22,7 +22,8 @@ const THINKING_WORDS =
   "The model spent its whole output limit thinking and wrote no answer. Send the message again: a cut like this is often a one-off. If it keeps happening, an administrator can raise Max output on the route above its current limit, or set a thinking budget in the route's Extra body if its model server supports one.";
 const BUDGET_WORDS =
   "The reply was cut off at the task's length limit. Ask for a shorter answer, or send a message to continue.";
-const TOO_LONG_NEXT = "Start a new task, or ask for a short summary first.";
+const TOO_LONG_NEXT =
+  "Attach a long text as a file, send it in parts, or choose a model with a larger context window.";
 /** Raw words a person must never see on the page. */
 const RAW = [
   "reply_cut",

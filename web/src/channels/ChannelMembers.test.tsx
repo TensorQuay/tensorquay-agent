@@ -187,6 +187,12 @@ describe("WEB-U-066 channel membership", () => {
       within(row("Ben")).getByRole("button", { name: "More actions for Ben" }),
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "Make read-only" }));
+    // Ben has an agent here, which goes along: asked first (WEB-U-778).
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Make Ben read-only?" }),
+      ).getByRole("button", { name: "Make read-only" }),
+    );
     await vi.waitFor(() =>
       expect(set).toHaveBeenCalledWith("user", BEN.id, "observer"),
     );
@@ -320,7 +326,7 @@ describe("WEB-U-066 channel membership", () => {
         name: "More actions for Reviewer",
       }),
     );
-    // Not the owner: no roles to give, only opening the task and Remove.
+    // Not the owner: no roles to give to others, and their own agent is a member: only opening the task and Remove.
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual(["Open task", "Rename…", "Remove"]);
@@ -390,6 +396,12 @@ describe("WEB-U-066 channel membership", () => {
       ["Make read-only", "That member or task no longer exists."],
     ] as const) {
       choose("Ben", item);
+      if (item === "Make read-only")
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", {
+            name: item,
+          }),
+        );
       expect(await screen.findByRole("alert")).toHaveTextContent(words);
     }
   });

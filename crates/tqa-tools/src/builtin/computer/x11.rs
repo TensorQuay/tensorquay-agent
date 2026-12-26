@@ -182,6 +182,24 @@ impl XDo {
         self.xdotool(&["windowactivate", id]).await.map(|_| ())
     }
 
+    /// The visible window of process `pid` whose title ends with `suffix`, if it has one.
+    pub async fn window_of(&self, pid: u32, suffix: &str) -> Option<String> {
+        let (pid, name) = (pid.to_string(), format!("{suffix}$"));
+        let found = self
+            .xdotool(&[
+                "search",
+                "--all",
+                "--onlyvisible",
+                "--pid",
+                &pid,
+                "--name",
+                &name,
+            ])
+            .await
+            .ok()?;
+        found.lines().next().map(|id| id.trim().to_owned())
+    }
+
     /// The process whose window holds the X server's input focus, where keys from the VNC server go, or `None` when
     /// that window names no process (the window manager's, or no window). The window manager's active window
     /// ([`Self::active`]) names the window it means to focus; the input focus follows it as a separate step, so for a

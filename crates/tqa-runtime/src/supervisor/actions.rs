@@ -389,7 +389,7 @@ impl Supervisor {
             );
         }
         self.bootstrap_idle = matches!(
-            tqa_context::resume_point(&self.history).map_err(|_| RuntimeError::History)?,
+            tqa_context::resume_point(self.history.frames()).map_err(|_| RuntimeError::History)?,
             tqa_context::ResumePoint::Idle { .. }
         );
         // A run interrupted by the runtime's restart resumes with its keys, newly minted for this sandbox (GW-I-165).
@@ -439,7 +439,7 @@ impl Supervisor {
         if records >= self.services.limits.history_frames
             || bytes > self.services.limits.history_bytes
         {
-            return Err(RuntimeError::Limit);
+            return Err(RuntimeError::HistoryFull);
         }
         Ok(bytes)
     }
@@ -450,6 +450,7 @@ impl Supervisor {
             code,
             message: message.into(),
             retryable,
+            cause: None,
         });
     }
 }

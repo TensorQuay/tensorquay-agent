@@ -8,10 +8,14 @@ import { useOnGoneFocused } from "../ui/use-kept-focus";
 import { notSentMessage } from "./action-failure";
 import { ModelRefusal } from "./ModelRefusal";
 
+const isTooLong = (error: Error | null | undefined) =>
+  error instanceof ApiError && error.code === "body_too_large";
+
 /** Keeps an unconfirmed prompt visible, including an explicit retry after failure. */
 export function OptimisticMessage({
   text,
   failed = false,
+  inBox = false,
   message,
   error,
   status = "sending",
@@ -23,12 +27,14 @@ export function OptimisticMessage({
 }: {
   text: string;
   failed?: boolean;
+  /** The message box holds this very text again, to edit or send: the card doesn't repeat it (WEB-U-781). */
+  inBox?: boolean;
   message?: string | undefined;
   /** The refusal itself, for what its words alone can't offer. */
   error?: Error | null | undefined;
   status?: "sending" | "queued" | "starting";
   /** The press, for a page that asks where the focus was (WEB-U-591). */
-  onRetry?: (event?: MouseEvent<HTMLButtonElement>) => void;
+  onRetry?: ((event?: MouseEvent<HTMLButtonElement>) => void) | undefined;
   /** Takes back a message still waiting for a slot or for its sandbox (WEB-U-167). */
   onCancel?: () => void;
   /** The gateway's own record of a message that wasn't sent (WEB-U-637): the files that go with it. */
@@ -41,7 +47,7 @@ export function OptimisticMessage({
   const t = useT();
   return (
     <article className="user-message" aria-label={t("prompt.yours")}>
-      <p className="message-text">{text}</p>
+      {!(failed && inBox) && <p className="message-text">{text}</p>}
       {files && files.length > 0 && (
         <p className="type-small muted">
           {files.map((path) => path.split("/").at(-1)).join(", ")}
@@ -65,7 +71,8 @@ export function OptimisticMessage({
           )}
         </p>
       )}
-      {failed && onRetry && (
+      {/* Too long stays too long: Retry could only fail again (WEB-U-816). */}
+      {failed && onRetry && !isTooLong(error) && (
         <MessageAction onClick={onRetry} onGone={onGone}>
           {t(files ? "composer.sendAgain" : "prompt.retry")}
         </MessageAction>

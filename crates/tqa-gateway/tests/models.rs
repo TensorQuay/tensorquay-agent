@@ -29,7 +29,13 @@ async fn gw_i_042_models_are_authenticated_sorted_and_exactly_projected(
             ]}));
             for route in ["alpha", "zeta", "absent"] {
                 let response = f.action("/api/v1/conversations", &cookie, Some(route), &json!({"title":"Model permission", "model_route":route})).await?;
-                assert_eq!(response.status(), if route == "absent" {403} else {201});
+                let status = response.status();
+                if route == "absent" {
+                    let said = response.json::<Value>().await?;
+                    assert_eq!((status.as_u16(), &said["error"]["code"]), (409, &json!("model_gone")));
+                } else {
+                    assert_eq!(status, 201);
+                }
             }
         }
         Ok(())

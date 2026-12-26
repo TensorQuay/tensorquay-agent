@@ -642,15 +642,23 @@ function Body({
       // A woken run's failure (C-6): its reason as the task page words it, never the code.
       if (body.kind === "woken_run_failed")
         return (
-          <p className="type-small muted">
-            {t("channels.noticeRunFailed", {
-              member: noticeMember(body, members),
-              reason: t(
-                knownFailure(body.code ?? "", body.refusal ?? "")?.reason ??
-                  "run.stoppedUnknown",
-              ),
-            })}
-          </p>
+          <div className="stack">
+            <p className="type-small muted">
+              {t("channels.noticeRunFailed", {
+                member: noticeMember(body, members),
+                reason: t(
+                  knownFailure(body.code ?? "", body.refusal ?? "")?.reason ??
+                    "run.stoppedUnknown",
+                ),
+              })}
+            </p>
+            {/* A model that fails goes on failing until somebody acts: what helps (WEB-U-785). */}
+            {body.code === "provider_error" && (
+              <p className="type-small muted">
+                {t("channels.noticeRunFailedNext")}
+              </p>
+            )}
+          </div>
         );
       // One no longer true (raised, set to 0, or the day renewed) is a past line, with no time to wait for.
       if (body.kind === "wake_budget_spent" && past)

@@ -55,6 +55,20 @@ fn tools(profile: &Profile) -> Option<Vec<String>> {
     profile.tools.clone()
 }
 
+/// Whether a task's runs may have `tool`, by the task's own copy of its profile as it is now: without a profile, or with one
+/// that names no tools, every tool. The gateway asks for the tools it answers itself, as the runtime's own check is no
+/// refusal: a command in the sandbox can call with the runtime's token (GW-I-481).
+///
+/// # Errors
+/// A copy this gateway cannot read: the call then fails closed.
+pub(crate) fn allows(copy: Option<serde_json::Value>, tool: &str) -> Result<bool, GatewayError> {
+    let Some(copy) = copy else {
+        return Ok(true);
+    };
+    let profile: Profile = serde_json::from_value(copy)?;
+    Ok(tools(&profile).is_none_or(|tools| tools.iter().any(|named| named == tool)))
+}
+
 /// The runtime's part of a profile: its name, instructions, built-in tool allow-list and skills filter.
 ///
 /// # Errors

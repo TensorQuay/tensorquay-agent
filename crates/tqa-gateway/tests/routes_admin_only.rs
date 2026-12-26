@@ -134,7 +134,9 @@ async fn gw_i_038_a_members_task_uses_only_administrators_routes(pool: PgPool) -
             .map(|(name, ..)| name)
             .collect();
         let (_, member) = f.member("member@example.invalid").await?;
-        // The member's list is the administrators' routes.
+        // The member's list is all of the administrators' routes: today no rule hides a model from anyone. That is why a
+        // name that isn't there may have an answer of its own below. A rule that hides one must answer for it exactly
+        // as for a name that isn't there, or the two answers tell a stranger which names exist.
         let listed = offered(f, &member).await?;
         let mut expected = names.clone();
         expected.sort_unstable();
@@ -148,7 +150,9 @@ async fn gw_i_038_a_members_task_uses_only_administrators_routes(pool: PgPool) -
                 &json!({"title": "Own", "model_route": "mine"}),
             )
             .await?;
-        assert_eq!(refused.status(), 403);
+        assert_eq!(refused.status(), 409);
+        let said: Value = refused.json().await?;
+        assert_eq!(said["error"]["code"], "model_gone");
         let chosen = names.first().ok_or("an administrator's route")?;
         let created = f
             .action(
@@ -171,7 +175,9 @@ async fn gw_i_038_a_members_task_uses_only_administrators_routes(pool: PgPool) -
             .json(&json!({"route": "mine"}))
             .send()
             .await?;
-        assert_eq!(switched.status(), 403);
+        assert_eq!(switched.status(), 409);
+        let said: Value = switched.json().await?;
+        assert_eq!(said["error"]["code"], "model_gone");
         // Its runtime gets the administrator's route.
         let runtime = f.runtime_for(&id).await?;
         assert_eq!(runtime.config["route"]["name"], json!(chosen));

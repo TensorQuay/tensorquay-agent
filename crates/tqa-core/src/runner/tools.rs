@@ -342,9 +342,12 @@ impl Execution<'_> {
         let (needed, capacity) =
             super::model::request::measure_pending(self, &call.context).await?;
         let limit = tqa_context::window_result_cap(configured, needed, capacity);
-        let id = call.id.clone();
+        let name = tqa_context::SpillName {
+            place: call.context.run_id.clone().zip(call.context.step),
+            call: call.id.clone(),
+        };
         self.spills
-            .spawn_blocking(move || tqa_context::cap_tool_result(&id, &text, limit, &directory));
+            .spawn_blocking(move || tqa_context::cap_tool_result(&name, &text, limit, &directory));
         let capped = self
             .watch()
             .wait(self.spills.join_next())

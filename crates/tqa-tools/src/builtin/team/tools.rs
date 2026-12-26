@@ -275,6 +275,10 @@ impl Start {
                 answer["seq"]
             )
         });
+        if let Some(waits) = super::watched::waits(name, &answer) {
+            text.push(' ');
+            text.push_str(&waits);
+        }
         if member["consistent"] == false {
             text.push_str(" Its copy was taken while you were working, so a file you were changing may be partial.");
         }
@@ -910,10 +914,15 @@ fn render(answer: &Value, member: bool) -> Result<ToolOutput, ToolError> {
         Some("yield_slot") => {
             "Another task is waiting for a slot: end your turn now; you'll be woken by the next message.".to_owned()
         }
-        Some("yield_files") => format!(
-            "Helper {} is waiting to work on your files: end your turn now so it can; you'll be woken by its report.",
-            answer["hint"]["member"].as_str().unwrap_or("of yours")
-        ),
+        Some("yield_files") => {
+            let member = answer["hint"]["member"].as_str().unwrap_or("of yours");
+            super::watched::waits(member, &answer["hint"]).unwrap_or_else(|| {
+                format!(
+                    "Helper {member} is waiting to work on your files: end your turn now so it can; you'll be woken by \
+                     its report."
+                )
+            })
+        }
         _ if answer["more"] == true => "More messages are waiting: read again.".to_owned(),
         _ if messages.is_empty() && member => {
             "Nothing yet; end your turn, and you'll be woken by your lead's next message.".to_owned()

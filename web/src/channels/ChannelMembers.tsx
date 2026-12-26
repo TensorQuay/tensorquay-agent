@@ -73,6 +73,8 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
   user_not_found: "channels.userNotFound",
   rate_limited: "channels.memberRate",
   member_name_taken: "channels.memberNameTaken",
+  // Someone who reads only, asking more for their agent than for themselves (GW-I-475).
+  observer: "channels.readersAgent",
 };
 /** A refusal in the viewer's words; for an email, a 400 means it isn't one address, or is the owner's own. */
 export const refusal = (error: unknown, email = false): MessageKey =>
@@ -80,6 +82,17 @@ export const refusal = (error: unknown, email = false): MessageKey =>
     ? "channels.emailInvalid"
     : ((error instanceof ApiError ? REFUSALS[error.code] : undefined) ??
       "channels.memberFailed");
+
+/** The names of a person's agents here that may more than read: they become readers with them (GW-I-475). */
+const speakingAgents = (person: Member, members: readonly Member[]) =>
+  members
+    .filter(
+      (one) =>
+        one.kind === "conversation" &&
+        one.owner_name === person.name &&
+        one.role !== "observer",
+    )
+    .map(memberShown);
 
 /** Someone to remove, or the viewer leaving. */
 type Leaving = { kind: MemberKind; id: string; name: string; self: boolean };
@@ -269,7 +282,9 @@ function MemberMenu({
 /**
  * Who is in the channel and, while it is open, what the viewer may change (ADR-0014 point 4; WEB-U-066): the owner
  * changes any other member's role and removes anyone; any member removes their own tasks' agents; "+ Add" is one
- * search box over the viewer's tasks (and, for the owner, a person by exact email), each joining as a member; a person
+ * search box over the viewer's tasks (and, for the owner, a person by exact email), each joining as a member; the agent
+ * of someone who reads only joins as a reader, and making a person one takes their agents along, so the owner is asked
+ * first, by the agents' names; a member makes their own agent that reads only a member again (WEB-U-778); a person
  * leaves. The gateway checks each rule again; this only offers what it would allow.
  */
 export function ChannelMembers({
@@ -304,6 +319,12 @@ export function ChannelMembers({
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
+  /** A person about to be made a reader, with the agents that go along. */
+  const [lowering, setLowering] = useState<{
+    id: string;
+    name: string;
+    agents: string[];
+  } | null>(null);
   /** An agent being named: one of the viewer's tasks being added, or their member being renamed (A12). */
   const [naming, setNaming] = useState<{
     id: string;
@@ -318,6 +339,7 @@ export function ChannelMembers({
   const open = channel.state === "open";
   const owner = channel.owner.id === me;
   const belongs = owner || channel.role !== null;
+  const readsOnly = !owner && channel.role === "observer";
   const own = new Set(tasks.map((task) => task.id));
   /** Runs a change and says it was done, or names its refusal above the list. */
   async function act(work: () => Promise<void>, done: string, email = false) {
@@ -376,7 +398,12 @@ export function ChannelMembers({
                         : undefined
                     }
                     roles={
-                      owner ? ROLES.filter((role) => role !== item.role) : []
+                      owner
+                        ? ROLES.filter((role) => role !== item.role)
+                        : item.role === "observer" && !readsOnly
+                          ? // Their own agent, a reader since they were one: they raise it themselves (WEB-U-778).
+                            ["member"]
+                          : []
                     }
                     onOpen={() => setAdding(false)}
                     onRename={
@@ -400,12 +427,19 @@ export function ChannelMembers({
                             })
                         : undefined
                     }
-                    onRole={(role) =>
-                      void act(
-                        () => onSet(item.kind, item.id, role),
-                        t("channels.memberChanged", { name }),
-                      )
-                    }
+                    onRole={(role) => {
+                      const agents =
+                        item.kind === "user" && role === "observer"
+                          ? speakingAgents(item, members)
+                          : [];
+                      if (agents.length > 0)
+                        setLowering({ id: item.id, name, agents });
+                      else
+                        void act(
+                          () => onSet(item.kind, item.id, role),
+                          t("channels.memberChanged", { name }),
+                        );
+                    }}
                     onRemove={() =>
                       setLeaving({
                         kind: item.kind,
@@ -451,7 +485,7 @@ export function ChannelMembers({
                     Promise.resolve(
                       setNaming({
                         id: pick.task.id,
-                        role: "member",
+                        role: readsOnly ? "observer" : "member",
                         adding: true,
                         value: taskTitle(pick.task, t),
                       }),
@@ -498,6 +532,9 @@ export function ChannelMembers({
           <p id="channel-naming-hint" className="type-small muted">
             {t("channels.memberNameHint")}
           </p>
+          {naming.adding && readsOnly && (
+            <p className="type-small muted">{t("channels.readersAgent")}</p>
+          )}
           <div className="proposal-actions">
             <Button
               type="submit"
@@ -531,6 +568,30 @@ export function ChannelMembers({
             {t("channels.leave")}
           </Button>
         </div>
+      )}
+      {lowering && (
+        <ConfirmDialog
+          title={t("channels.lowerTitle", { name: lowering.name })}
+          confirm={t("channels.makeObserver")}
+          pending={false}
+          error={null}
+          tone="primary"
+          onConfirm={() => {
+            setLowering(null);
+            void act(
+              () => onSet("user", lowering.id, "observer"),
+              t("channels.memberChanged", { name: lowering.name }),
+            );
+          }}
+          onClose={() => setLowering(null)}
+        >
+          {t("channels.lowerBody", {
+            name: lowering.name,
+            agents: new Intl.ListFormat(t.locale, {
+              type: "conjunction",
+            }).format(lowering.agents),
+          })}
+        </ConfirmDialog>
       )}
       {leaving && (
         <ConfirmDialog

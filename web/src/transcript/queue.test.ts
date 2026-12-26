@@ -72,6 +72,27 @@ describe("WEB-U-001 transient queue position", () => {
     expect(() => queued({ ahead: 0, reason: 5 })).toThrow();
   });
 
+  // WEB-U-795 (GW-I-629): places may be free, so a free slot is not what the run waits for.
+  it("WEB-U-795 says that one of the person's own tasks must finish", () => {
+    const state = apply(
+      emptyTranscript(),
+      parseFrame(
+        JSON.stringify({
+          ...ready,
+          sandbox: { ...ready.sandbox, state: "queued" },
+          queue: { ahead: 3, reason: "own_limit" },
+        }),
+      ),
+    );
+    const words =
+      "Waiting for one of your own tasks to finish. You have as many running as allowed.";
+    expect(runPresentation(state, 0)).toMatchObject({
+      label: words,
+      short: "Waiting…",
+      sentence: words,
+    });
+  });
+
   // WEB-U-121: the only wait is the person's own idle sandbox retiring, so nothing is queued from their side.
   it("WEB-U-121 reads Starting… while the person's own idle sandbox makes room", () => {
     const state = apply(

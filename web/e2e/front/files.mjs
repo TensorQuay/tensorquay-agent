@@ -438,6 +438,8 @@ export async function filesRoute(
       more_rows: false,
       more_columns: false,
       truncated_cells: 0,
+      unsaved_formulas: 0,
+      charts: false,
     });
     return true;
   }

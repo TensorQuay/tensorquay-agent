@@ -147,6 +147,10 @@ export const settingsOperations = {
     method: "GET",
     path: "/api/v1/admin/routes/{name}/models",
   },
+  adminRouteUses: {
+    method: "GET",
+    path: "/api/v1/admin/routes/{name}/uses",
+  },
   adminRouteDelete: {
     method: "DELETE",
     path: "/api/v1/admin/routes/{name}",

@@ -133,6 +133,14 @@ export function restartStreams(conversation) {
   }
 }
 
+/** The gateway ending a task's open streams without a word, as it does when the session that opened them is over. */
+export function endStreams(conversation) {
+  for (const response of [...conversation.streams]) {
+    response.end();
+    conversation.streams.delete(response);
+  }
+}
+
 /**
  * After a restart under a step, as the runtime does once its link is back (CORE-U-062): the model call was lost with the
  * gateway, so the step's attempt is given back as a `provider.retry` with reason `gateway_link` (a first-hour check).
@@ -580,7 +588,7 @@ function beginRun(conversation, text, message = null) {
           Object.assign(event, {
             type: "run.failed",
             code: "provider_error",
-            reason: "provider_error 400",
+            reason: "http 400",
             provider_message:
               "Invalid request: the model 'gpt-x' does not exist or you do not have access to it.",
           });
@@ -601,7 +609,7 @@ function beginRun(conversation, text, message = null) {
           Object.assign(event, {
             type: "run.failed",
             code: "provider_error",
-            reason: "provider_error 400",
+            reason: "http 400",
             provider_message:
               "the request exceeds the available context size, try increasing it",
           });

@@ -16,7 +16,8 @@ SEND_NOW = "Hold until Send now"
 
 
 def configure(directory, env):
-    """One admission slot for everyone; every call runs (ADR-0035), so nothing else is configured."""
+    """One admission slot for everyone; every call runs (ADR-0035), so nothing else is configured. A person's own limit
+    can't exceed the slots, so the one person of this suite waits at that limit, and the page says so (GW-I-629)."""
     compose.ownership(directory, env)
     config = directory / "gateway.toml"
     compose.write(config, config.read_text() + "\n[admission]\nslots=1\nper_user=1\n")

@@ -61,9 +61,6 @@ impl Execution<'_> {
                 sent.push((*index, image));
             }
         }
-        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
-        let mut route = self.provider().route().clone();
-        route.vision = true;
         let failed = format!("\n[This picture is {LEFT_OUT}.]");
         let missing = |index: usize| {
             if !vision {
@@ -76,8 +73,7 @@ impl Execution<'_> {
         };
         loop {
             let rendered = render(&request, &pictures, &sent, &missing);
-            let fits =
-                tqa_llm::request_body_len(&route, &rendered).is_ok_and(|length| length <= budget);
+            let fits = self.fits(&rendered);
             if fits || sent.pop().is_none() {
                 request = rendered;
                 break;

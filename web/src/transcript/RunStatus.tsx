@@ -63,7 +63,7 @@ type RunWords = {
 /** The state's words: the header's short one and its whole, and the sentence that the page says (WEB-U-638). */
 function useRunWords({
   transcript,
-  failure = null,
+  failure: unsent = null,
   waitingForYou = false,
   stored,
   storedAt,
@@ -77,6 +77,9 @@ function useRunWords({
 }: RunWords) {
   const [now, setNow] = useState(() => Date.now());
   const working = isWorking(transcript, stored, storedAt);
+  // A message refused while the agent works says so on its own card; here the run stays the news, since its person asks
+  // first whether it still works, and whether to press Stop (decided on 25 Dec 2026).
+  const failure = working ? null : unsent;
   // How the run ended as the header shows it, so the team's words take Done's or Failed's place on an opened page too
   // (WEB-U-404).
   const ended = runEnded(transcript, stored, storedAt);
@@ -128,7 +131,7 @@ function useRunWords({
       // No word and nothing announced, in the place a hidden Done takes: nothing jumps when the layer's words come.
       status = over("", "muted");
   }
-  return { status, announcement };
+  return { status, announcement, failure };
 }
 
 export function RunStatus({
@@ -138,9 +141,9 @@ export function RunStatus({
   /** A finished run's "Done": off the screen (still read) or grey (DONE_IN_HEADER). */
   done?: "hidden" | "muted";
 }) {
-  const { transcript, sending = false, failure = null } = words;
+  const { transcript, sending = false } = words;
   const { stored, storedAt } = words;
-  const { status, announcement } = useRunWords(words);
+  const { status, announcement, failure } = useRunWords(words);
   const t = useT();
   const { word: label, elapsed } = status;
   // A finished run's Done, as runPresentation says it outright: off the screen, or grey (DONE_IN_HEADER). Every other

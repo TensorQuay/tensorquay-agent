@@ -11,6 +11,7 @@ fn gw_i_005_only_valid_sequenced_frames_enter_the_journal() -> Result<(), Box<dy
         message: "synthetic".into(),
         retryable: false,
         target: None,
+        cause: None,
     };
     assert_eq!(sequence(&validated(&frame)?), Some(1.into()));
     assert_eq!(db_sequence(1.into())?, 1);
@@ -21,6 +22,7 @@ fn gw_i_005_only_valid_sequenced_frames_enter_the_journal() -> Result<(), Box<dy
         message: String::new(),
         retryable: false,
         target: None,
+        cause: None,
     };
     assert_eq!(sequence(&control), None);
     let huge = ServerFrame::Error {
@@ -29,6 +31,7 @@ fn gw_i_005_only_valid_sequenced_frames_enter_the_journal() -> Result<(), Box<dy
         message: "x".repeat(tqa_types::MAX_FRAME_BYTES),
         retryable: false,
         target: None,
+        cause: None,
     };
     assert_eq!(
         validated(&huge),
@@ -73,6 +76,7 @@ fn gw_i_035_only_run_lifecycle_events_move_the_client_sandbox_state()
                 reason: "synthetic".into(),
                 code: ErrorCode::Internal,
                 provider_message: None,
+                too_long: None,
             },
             Some(SandboxState::Idle),
         ),

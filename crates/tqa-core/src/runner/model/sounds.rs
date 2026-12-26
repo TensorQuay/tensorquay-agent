@@ -111,18 +111,12 @@ impl Execution<'_> {
         if sounds.is_empty() {
             return Ok((request, 0));
         }
-        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
-        // What is in the request was allowed by the route's snapshot; the length doesn't depend on it.
-        let mut route = self.provider().route().clone();
-        route.vision = true;
-        route.hearing = true;
         loop {
             let rendered = render(&request, &sounds);
             let tokens = tokens_of(&sounds);
             let fits = tokens <= self.sound_room()
                 && used.saturating_add(tokens) <= u64::from(capacity)
-                && tqa_llm::request_body_len(&route, &rendered)
-                    .is_ok_and(|length| length <= budget);
+                && self.fits(&rendered);
             if fits || !drop_one(&mut sounds) {
                 return Ok((rendered, tokens));
             }

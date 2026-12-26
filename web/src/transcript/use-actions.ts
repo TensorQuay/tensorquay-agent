@@ -42,6 +42,12 @@ export function useActions(
   // The run that Stop went out for while the history still loads: its end comes behind that history, so the button says
   // so till then, or until another run goes.
   const [stopped, setStopped] = useState<string | null>(null);
+  // What the person pressed last, and the banner the page showed then: its refusal is the newest news, never an older
+  // one's (WEB-U-796).
+  const [latest, setLatest] = useState<{
+    press: "message" | "stop" | "now";
+    banner: Transcript["banner"];
+  } | null>(null);
   const prompt = usePrompt(transcript, message, initialMessage, unlisted);
   const t = useT();
   // What says that a Stop failed loads while the line is there (left-behind.ts).
@@ -65,6 +71,7 @@ export function useActions(
     unanswered.set(key, one);
     const next = prompt.begin(text, again);
     late().catch(() => undefined);
+    setLatest({ press: "message", banner: transcript.banner });
     const attempt = async () => {
       one.action ??= api.message(
         id,
@@ -126,6 +133,10 @@ export function useActions(
   ): Promise<string | null | false> {
     const { run } = transcript;
     if (!opening && (!run.id || run.status !== "running")) return false;
+    setLatest({
+      press: request === cancel ? "stop" : "now",
+      banner: transcript.banner,
+    });
     const result = await request.run(async (): Promise<string | null> => {
       const goes = opening ? (await api.conversation(id)).run_id : run.id;
       if (!goes) return null;
@@ -162,6 +173,26 @@ export function useActions(
     end("composer.stopAndSendNow", now, nowAction, (run) =>
       api.sendNow(id, run),
     );
+  const refusals = {
+    message: message.error,
+    stop: cancel.error,
+    now: now.error,
+  };
+  const newest = latest && refusals[latest.press];
+  // While the run it was for goes on, and no newer banner came.
+  const stopRefused =
+    newest &&
+    latest.press !== "message" &&
+    (runs || opening !== undefined) &&
+    (transcript.banner === null || transcript.banner === latest.banner)
+      ? {
+          name:
+            latest.press === "stop"
+              ? ("composer.stop" as const)
+              : ("composer.stopAndSendNow" as const),
+          error: newest,
+        }
+      : null;
   return {
     send,
     stop,
@@ -177,7 +208,9 @@ export function useActions(
       (opening !== undefined &&
         stopped !== null &&
         (opening.run.id ?? stopped) === stopped),
-    error: message.error ?? cancel.error ?? now.error,
+    error: newest ?? message.error ?? cancel.error ?? now.error,
+    /** A Stop's or a Send now's refusal, while it is the newest and the run goes on (WEB-U-796). */
+    stopRefused,
     /** The message request's own failure, never a Stop's or a Send now's (WEB-U-658). */
     refused: message.error,
   };

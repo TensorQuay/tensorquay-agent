@@ -141,6 +141,7 @@ export function turnSummary(
             reason: failureReason(run, t) ?? t("summary.runFailed"),
           }),
           next: failureNext(run, t),
+          admin: failureNext(run, t, true),
           provider: failureProvider(run),
           engine: failureEngine(run),
           code: failureCode(run),
@@ -150,6 +151,7 @@ export function turnSummary(
             // "Stopped." alone: the composer already offers the next message (a review before 17.0, WEB-U-016).
             reason: t("summary.cancelled"),
             next: null,
+            admin: null,
             provider: null,
             engine: null,
             code: null,

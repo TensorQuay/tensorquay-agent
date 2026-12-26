@@ -53,9 +53,10 @@ async fn gw_i_427_stop_watchers_holds_no_connection_while_the_link_is_stalled(
         runtime.close().await?;
 
         // The runtime is linked again, but its link takes nothing, as one that stopped reading.
-        let stalled =
-            f.gateway
-                .stalled_link_for_test(&created.id, sandbox, tqa_types::PROTOCOL_REVISION)?;
+        let stalled = f
+            .gateway
+            .stalled_link_for_test(&created.id, sandbox, tqa_types::PROTOCOL_REVISION)
+            .await?;
         let stop = format!("/api/v1/conversations/{}/watchers/stop", created.id);
         let request = support::call(
             f,

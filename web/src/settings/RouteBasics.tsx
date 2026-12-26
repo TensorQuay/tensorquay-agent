@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, type ReactNode } from "react";
 
+import { modelName } from "../conversations/model-name";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
@@ -116,8 +117,11 @@ export function Basics({
   summary,
   preset,
   where = null,
+  editing,
   ...section
 }: Section & {
+  /** A saved route, not one being added. */
+  editing: boolean;
   /** Editing: the address as one line with Change, until opened; null shows the field. */
   summary: { onOpen: () => void } | null;
   /** A check's suggestion: an address it changed is said beside the field, which takes the focus once. */
@@ -143,6 +147,10 @@ export function Basics({
         section={section}
         name="display_name"
         labelKey="models.displayName"
+        // A saved route may have none (the installer's): the name the list shows it by, in grey, not an empty box.
+        {...(editing
+          ? { placeholder: modelName({ model: section.draft.model }) }
+          : {})}
       />
       {/* What it is good for, where people pick it. */}
       <Text
@@ -222,12 +230,18 @@ export function Credential({
   onMode,
   inline,
   keyState = null,
+  sendAs,
+  focusKey = false,
   ...section
 }: Section & {
+  /** How the key is sent once the route needs one: as it was, else as a bearer token. */
+  sendAs: Draft["authKind"];
+  /** The check found the key missing: its box takes the focus once. */
+  focusKey?: boolean;
   /** The saved route's key, missing from the key store or to be entered again; null when it is fine or changed. */
   keyState?: "missing" | "needed" | null;
   secretRefs: string[];
-  /** A server on your network: a key only if it needs one. */
+  /** A server on your network, or a saved route without a key: a key only if it needs one. */
   optional: boolean;
   /** The key as one line (summary), a new one pasted (replace), or a shared key chosen (choose). */
   mode: KeyMode;
@@ -237,6 +251,17 @@ export function Credential({
   children: ReactNode;
 }) {
   const t = useT();
+  const keyId = useId();
+  useEffect(() => {
+    if (!focusKey) return;
+    const frame = requestAnimationFrame(() => {
+      const box = document.getElementById(keyId);
+      box?.focus();
+      // To the middle, as after a refused save: the focus alone leaves it under the page's Save bar.
+      box?.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusKey, keyId]);
   const keyError = section.problems.key_value ?? section.problems.key_ref;
   // Typing the key inline, the gateway's "no key" names what is on screen: the field, or a shared key (P2 #5).
   const inlineError =
@@ -253,6 +278,7 @@ export function Credential({
           />
         )}
         <Input
+          id={keyId}
           label={t("models.keyValue")}
           type="password"
           value={inline.value}
@@ -317,14 +343,13 @@ export function Credential({
   return (
     <Group legend="models.keyGroup">
       <KeyState state={keyState} />
-      {section.optional && (
+      {/* Asked here whenever the route sends no key: it was hidden under Advanced, Send the key (WEB-U-792). */}
+      {(section.optional || section.draft.authKind === "none") && (
         <CheckRow
           className="type-small"
           checked={section.draft.authKind !== "none"}
           onChange={(event) =>
-            section.set({
-              authKind: event.target.checked ? "bearer" : "none",
-            })
+            section.set({ authKind: event.target.checked ? sendAs : "none" })
           }
           label={t("models.needsKey")}
         />

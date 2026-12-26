@@ -141,6 +141,7 @@ impl Agent {
             reason: "the model's reply was cut off".into(),
             code: ErrorCode::ReplyCut,
             provider_message: None,
+            too_long: None,
         };
         self.event(f, failed).await
     }

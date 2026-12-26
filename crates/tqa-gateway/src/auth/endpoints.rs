@@ -1,14 +1,10 @@
-use super::{Authz, SessionAuthz, User, accounts, sessions};
+use super::{Authz, ClientAddress, SessionAuthz, User, accounts, sessions};
 use crate::{GatewayError, app::State, request::ApiJson};
-use axum::{
-    Json,
-    extract::{ConnectInfo, State as AppState},
-    http::StatusCode,
-};
+use axum::{Json, extract::State as AppState, http::StatusCode};
 use axum_extra::extract::CookieJar;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,13 +182,13 @@ pub(crate) async fn setup(
 
 pub(crate) async fn login(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     jar: CookieJar,
     ApiJson(body): ApiJson<Login>,
 ) -> Result<(CookieJar, Json<SignedIn>), GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     let user = accounts::authenticate(&state, &body.email, body.password).await?;
     let cookie = sessions::create(&state, &user).await?;
     Ok((jar.add(cookie), signed_in_told(&state, user).await?))
@@ -202,14 +198,14 @@ pub(crate) async fn login(
 /// against the same per-address limit as login, before the current password is checked.
 pub(crate) async fn change_password(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     SessionAuthz(user): SessionAuthz,
     jar: CookieJar,
     ApiJson(body): ApiJson<PasswordChange>,
 ) -> Result<StatusCode, GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     // SessionAuthz found this cookie's session, so it is present and well formed.
     let keep = super::token::credential(
         jar.get("tqa_session")

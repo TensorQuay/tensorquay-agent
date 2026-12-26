@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { pathFor } from "../api/operations";
+import { stay } from "../api/stay";
 import { openScreenSocket } from "../api/stream";
 
 import { ScreenChannel } from "./channel";
@@ -44,7 +45,8 @@ export type ScreenConnection = {
  * running is tried again when the task starts `working`, since its run starts the desktop (WEB-U-261). Take over and
  * Hand back are asked on the socket; the gateway's control frames say who holds the screen. A socket that never opened may
  * have been refused, and the browser doesn't say so: the page asks for its session, and one that ended leads to sign-in
- * (WEB-U-636).
+ * (WEB-U-636). While this tab holds the desktop the page never leaves by itself: the gateway ends the Take over when the
+ * person's sign-in was taken away, and the panel then says so (WEB-U-779).
  */
 export function useScreen(
   conversationId: string,
@@ -76,11 +78,15 @@ export function useScreen(
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ended = false;
     let answered = false;
+    let holds = false;
     // One channel for each connection of the desktop's screen: a screen that comes back begins on a new one (WEB-U-725).
     const attach = (follows: boolean): ScreenChannel =>
       new ScreenChannel(
         socket,
-        (holder, grant) => dispatch({ type: "control", holder, ...grant }),
+        (holder, grant) => {
+          holds = holder === "you";
+          dispatch({ type: "control", holder, ...grant });
+        },
         () => {
           const next = attach(true);
           setChannel(next);
@@ -99,6 +105,7 @@ export function useScreen(
       if (ended) return;
       setChannel(null);
       dispatch({ type: "close", code: event.code, reason: event.reason });
+      if (holds && event.reason === "unauthorized") return;
       if (!retries(closedState(event.reason))) return;
       if (!answered || event.reason === "unauthorized")
         void api.me().catch(() => undefined);
@@ -116,6 +123,9 @@ export function useScreen(
       socket.close(1000);
     };
   }, [conversationId, open, attempt, wake.count, dependencies]);
+
+  const staying = state.kind === "control" || state.kind === "signedOut";
+  useEffect(() => (staying ? stay() : undefined), [staying]);
 
   // A Take over with no answer at all is given up, so the button doesn't spin for good (a UX review before 17.0). The
   // gateway made the claim at the press and releases it only on a hand-back or this socket's close, holding the task's

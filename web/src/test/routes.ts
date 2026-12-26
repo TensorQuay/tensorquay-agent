@@ -6,6 +6,7 @@ import {
   type RouteFields,
   type RouteItem,
   type RoutesApi,
+  type RouteUses,
 } from "../settings/admin/routes";
 
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;
@@ -141,12 +142,23 @@ const settle = <T>(work: () => T): Promise<T> => {
   }
 };
 
+/** Who uses a model nobody uses. */
+export const UNUSED: RouteUses = {
+  conversations: 0,
+  recent_conversations: 0,
+  watching: 0,
+  profiles: [],
+  personal_profiles: 0,
+  helpers: false,
+};
+
 /** An in-memory routes API with the contract's semantics: versions, 409s, field details, replay, key_missing. */
 export function fakeRoutes({
   routes = [],
   secrets = [],
   probes = {},
   listings = {},
+  uses = {},
   bindings,
 }: {
   routes?: RouteItem[];
@@ -155,6 +167,8 @@ export function fakeRoutes({
   probes?: Record<string, ProbeResult | ApiError>;
   /** Each route's model listing (WEB-U-067), or the gateway's refusal; by default its own model and one more. */
   listings?: Record<string, RouteModels | ApiError>;
+  /** Who uses each route, or the refusal; nobody by default (WEB-U-784). */
+  uses?: Record<string, RouteUses | ApiError>;
   /** The routes each secret is allowed for; a secret missing here (or no map) allows every route. */
   bindings?: Record<string, string[]>;
 } = {}) {
@@ -210,6 +224,12 @@ export function fakeRoutes({
         allowed.set(ref, [...(allowed.get(ref) ?? []), name]);
       });
     },
+    uses: (name) =>
+      settle(() => {
+        const found = uses[name] ?? UNUSED;
+        if (found instanceof ApiError) throw found;
+        return found;
+      }),
     deleteRoute(name, version, key) {
       writes.push({ name, version, key });
       return settle(() => remove(state, name, version, key));

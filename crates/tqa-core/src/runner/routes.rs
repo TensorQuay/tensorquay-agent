@@ -52,8 +52,8 @@ pub(super) fn validate(own: &RouteSnapshot, fallbacks: &[RouteProvider]) -> Resu
 pub(super) fn should_switch(error: &LlmError, exhausted: bool) -> bool {
     let long_wait = matches!(
         error,
-        LlmError::RateLimited { retry_after: Some(delay) }
-            | LlmError::Unavailable { retry_after: Some(delay) }
+        LlmError::RateLimited { retry_after: Some(delay), .. }
+            | LlmError::Unavailable { retry_after: Some(delay), .. }
             | LlmError::GatewayRefused { retry_after: Some(delay), .. } if *delay > SWITCH_AFTER
     );
     error.retryable() && (exhausted || long_wait)

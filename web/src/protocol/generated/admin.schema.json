@@ -1502,6 +1502,45 @@
         "probe"
       ]
     },
+    "AdminRouteUses": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "conversations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recent_conversations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "watching": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "personal_profiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "helpers": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversations",
+        "recent_conversations",
+        "watching",
+        "profiles",
+        "personal_profiles",
+        "helpers"
+      ]
+    },
     "AdminRouteWrite": {
       "type": "object",
       "additionalProperties": false,

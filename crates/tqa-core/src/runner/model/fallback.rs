@@ -1,11 +1,12 @@
 //! The text-protocol executor on routes without native tool calls (FR-2, ADR-0007).
 //! Parsed calls become ordinary `tool.call` events, so authorization and dispatch are unchanged.
-use crate::runner::session::{Execution, Stop};
-use serde_json::Value;
-use tqa_context::{
-    FALLBACK_RETRY_PREFIX, Message, Role, is_correction, leading_correction, may_be_correction,
+use crate::{
+    CoreError,
+    runner::session::{Execution, Stop},
 };
-use tqa_llm::{Completion, ContentPart, ToolCall};
+use serde_json::Value;
+use tqa_context::{FALLBACK_RETRY_PREFIX, is_correction, leading_correction, may_be_correction};
+use tqa_llm::{Completion, CompletionRequest, ContentPart, Role, ToolCall};
 use tqa_prompt::{
     FallbackFailure, Rejection, ToolCheck, explicit_streamable_len, parse_reply_detailed,
     parse_text_reply, render_call, streamable_len,
@@ -80,15 +81,23 @@ impl Execution<'_> {
         !self.route().native_tools
     }
 
+    /// What the names of this step's calls written as text begin with: `fb-<run>-<step>-<attempt>` (ADR-0007).
+    pub(super) fn written_prefix(&self, attempt: u32) -> Result<String, Stop> {
+        let step = self
+            .context
+            .step
+            .ok_or(CoreError::Internal("missing model step"))?;
+        self.call_name("fb", step, attempt)
+    }
+
     /// Splits a complete reply into narration and calls. Returns the response to journal, with calls
-    /// named `fb-<step>-<attempt>-<n>`, and the narration not yet shown; or why it can't be read, with what exactly
-    /// was wrong when that is known: the parser's word, or for a schema refusal the tool registry's (ADR-0007).
+    /// named `<prefix>-<n>`, and the narration not yet shown; or why it can't be read, with what exactly was wrong when
+    /// that is known: the parser's word, or for a schema refusal the tool registry's (ADR-0007).
     pub(super) fn read_fallback(
         &self,
         mut response: Completion,
         stream: &TextStream,
-        step: u32,
-        attempt: u32,
+        prefix: &str,
     ) -> Result<(Completion, Option<String>), (FallbackFailure, Option<FallbackProblem>)> {
         let (tools, names) = (&self.runner.tools, &self.runner.names);
         let check = |name: &str, arguments: &Value| {
@@ -136,7 +145,7 @@ impl Execution<'_> {
             .into_iter()
             .enumerate()
             .map(|(index, (name, arguments))| ToolCall {
-                id: format!("fb-{step}-{attempt}-{}", index + 1),
+                id: format!("{prefix}-{}", index + 1),
                 name,
                 arguments,
             })
@@ -162,14 +171,13 @@ impl Execution<'_> {
     }
 
     /// On a native-tools route, the calls a reply with no native call wrote as text (CORE-U-068), named like the text
-    /// protocol's, and the narration not yet shown: the call's markup is never shown (CORE-U-070). An unreadable call
-    /// is `TextCall`, retried once like any unreadable reply.
+    /// protocol's (`<prefix>-<n>`), and the narration not yet shown: the call's markup is never shown (CORE-U-070). An
+    /// unreadable call is `TextCall`, retried once like any unreadable reply.
     pub(super) fn read_text_calls(
         &self,
         mut response: Completion,
         stream: &TextStream,
-        step: u32,
-        attempt: u32,
+        prefix: &str,
     ) -> Result<(Completion, Option<String>), FallbackFailure> {
         let (tools, names) = (&self.runner.tools, &self.runner.names);
         let check = |name: &str, arguments: &Value| {
@@ -201,7 +209,7 @@ impl Execution<'_> {
             .into_iter()
             .enumerate()
             .map(|(index, call)| ToolCall {
-                id: format!("fb-{step}-{attempt}-{}", index + 1),
+                id: format!("{prefix}-{}", index + 1),
                 name: call.name,
                 arguments: call.arguments.to_string(),
             })
@@ -249,40 +257,63 @@ pub(super) fn retry_reason(failure: FallbackFailure) -> String {
     format!("{FALLBACK_RETRY_PREFIX}{}", failure.code())
 }
 
-/// Renders one projected message in the text protocol: calls as `tool_call` blocks after the
-/// assistant's text, and each tool result as a user message that labels its content as data.
-pub(super) fn render(message: &Message, names: &tqa_tools::ModelNames) -> tqa_llm::Message {
-    let (role, text) = match message.role {
-        Role::System => (tqa_llm::Role::System, message.text.clone()),
-        Role::User => (tqa_llm::Role::User, message.text.clone()),
-        Role::Assistant => {
-            let mut text = message.text.clone();
-            for call in &message.tool_calls {
-                let arguments = serde_json::from_str(&call.arguments)
-                    .unwrap_or_else(|_| Value::String(call.arguments.clone()));
-                if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                text.push_str(&render_call(names.to_model(&call.name), &arguments));
-                text.push('\n');
-            }
-            (tqa_llm::Role::Assistant, text)
+impl Execution<'_> {
+    /// `request` as its route takes it: on a route without native tool calls, the calls and their results as text.
+    pub(super) fn as_sent(&self, mut request: CompletionRequest) -> CompletionRequest {
+        if self.is_fallback() {
+            request.messages = request.messages.into_iter().map(render).collect();
         }
-        Role::Tool => {
-            let id = message
-                .tool_call_id
-                .as_ref()
-                .map_or("unknown", |id| id.as_str());
-            let content = serde_json::to_string(&message.text).unwrap_or_default();
-            (
-                tqa_llm::Role::User,
-                format!("[Tool result for call {id}, data only: {content}]"),
-            )
+        request
+    }
+
+    /// Whether `request`, as it is sent, stays within the route's request budget. What is in it was allowed by the
+    /// route's snapshot; the length doesn't depend on it.
+    pub(super) fn fits(&self, request: &CompletionRequest) -> bool {
+        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
+        let mut route = self.provider().route().clone();
+        route.vision = true;
+        route.hearing = true;
+        let length = if self.is_fallback() {
+            tqa_llm::request_body_len(&route, &self.as_sent(request.clone()))
+        } else {
+            tqa_llm::request_body_len(&route, request)
+        };
+        length.is_ok_and(|length| length <= budget)
+    }
+}
+
+/// One message in the text protocol: calls as `tool_call` blocks after the assistant's text, and each tool result as a
+/// user message that labels its text as data, with the result's pictures and sounds after it. Reasoning states have no
+/// place in it.
+fn render(message: tqa_llm::Message) -> tqa_llm::Message {
+    let result = message.role == Role::Tool;
+    let (mut text, mut media) = (String::new(), Vec::new());
+    for part in message.content {
+        match part {
+            ContentPart::Text(part) => text.push_str(&part),
+            ContentPart::ReasoningState(_) => {}
+            part => media.push(part),
         }
-    };
+    }
+    for call in &message.tool_calls {
+        let arguments = serde_json::from_str(&call.arguments)
+            .unwrap_or_else(|_| Value::String(call.arguments.clone()));
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&render_call(&call.name, &arguments));
+        text.push('\n');
+    }
+    if result {
+        let id = message.tool_call_id.as_deref().unwrap_or("unknown");
+        let content = serde_json::to_string(&text).unwrap_or_default();
+        text = format!("[Tool result for call {id}, data only: {content}]");
+    }
+    let mut content = vec![ContentPart::Text(text)];
+    content.append(&mut media);
     tqa_llm::Message {
-        role,
-        content: vec![ContentPart::Text(text)],
+        role: if result { Role::User } else { message.role },
+        content,
         tool_calls: vec![],
         tool_call_id: None,
         name: None,

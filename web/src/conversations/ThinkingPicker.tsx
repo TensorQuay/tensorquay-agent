@@ -13,6 +13,16 @@ export function levelName(level: string, t: Translate) {
   return t("thinking.level", { level });
 }
 
+/**
+ * The administrator's own word for a level shown by another one ("max" for Maximum, "low" for Bajo); null where the
+ * name is that word but for its capitals ("low" for Low), as "Low low" says nothing.
+ */
+export function levelWord(level: string, t: Translate) {
+  return levelName(level, t).toLowerCase() === level.toLowerCase()
+    ? null
+    : level;
+}
+
 /** The level in force: the task's when the route still offers it, else the route's default (ADR-0047). */
 export function levelInForce(
   reasoning: NonNullable<Reasoning>,
@@ -58,16 +68,24 @@ export function ThinkingPicker({
       icon={Brain}
       // A lone "Medium" beside the model's name says nothing of what it is (found in review on 21 Dec 2026).
       iconWithName
+      oneLine
       options={reasoning.allowed.map((allowed) => {
         const name = levelName(allowed, t);
-        // The default is marked in the list; the closed button names the level alone.
-        return allowed === reasoning.default
-          ? {
-              id: allowed,
-              label: t("picker.thinkingDefault", { level: name }),
-              chosen: name,
-            }
-          : { id: allowed, label: name };
+        const word = levelWord(allowed, t);
+        return {
+          id: allowed,
+          // The default is marked in the list; the closed button names the level alone.
+          ...(allowed === reasoning.default
+            ? {
+                label: t("picker.thinkingDefault", { level: name }),
+                chosen: name,
+              }
+            : { label: name }),
+          // The word the administrator typed, beside the name it is shown by (WEB-U-791).
+          ...(word === null
+            ? {}
+            : { detail: <span className="type-small muted">{word}</span> }),
+        };
       })}
     />
   );

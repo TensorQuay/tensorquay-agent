@@ -16,6 +16,7 @@ impl Supervisor {
         let legacy = Environment::default();
         let (template, capabilities, version) = self
             .history
+            .frames()
             .iter()
             .rev()
             .find_map(|frame| match frame {

@@ -256,7 +256,7 @@ test("WEB-E2E-052 a retry's reasons are words, the codes after Details", async (
     // its words as a muted part of the same line (WEB-U-016), as the fake front's failures.spec.ts reads it.
     const outcome = transcript.locator(".turn-outcome");
     await expect(outcome).toHaveText(
-      /^The model provider refused the request\..* Code: http 503$/,
+      /^The model server had an error or was overloaded\..* Code: http 503$/,
     );
     await expect(outcome.locator(".turn-code")).toHaveClass(/muted/);
   } finally {

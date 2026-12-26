@@ -264,7 +264,7 @@ async fn gw_i_478_three_open_runs_and_one_place_the_gateway_starts_and_all_go_on
 async fn gw_i_478_more_live_sandboxes_than_places_the_gateway_starts_and_loses_none(
     pool: PgPool,
 ) -> TestResult {
-    run_restarting_with(pool, None, FOUR, async |f| {
+    Box::pin(run_restarting_with(pool, None, FOUR, async |f| {
         let (user, cookie) = f.admin().await?;
         let (first, first_runtime) = open_run(f, user.id).await?;
         let (second, second_runtime) = open_run(f, user.id).await?;
@@ -298,7 +298,7 @@ async fn gw_i_478_more_live_sandboxes_than_places_the_gateway_starts_and_loses_n
         .map_err(|_| "the waiting message never got a place")?;
         assert_eq!(f.backend.list_conversations().await?, [third]);
         Ok(())
-    })
+    }))
     .await
 }
 
@@ -749,6 +749,36 @@ async fn gw_i_492_an_idle_sandbox_still_gives_way_when_no_place_came_free(
         answers_beside(f, &waits, 2).await?;
         assert!(!bound(f, &busy[1]).await?, "the idle sandbox gave way");
         assert!(bound(f, &busy[0]).await?, "the busy one never does");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-479
+/// What an administrator reads on Settings › Sandboxes as waiting: every task that waits, with a message or a run.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_479_the_administrators_count_of_waiting_tasks_has_the_waiting_runs(
+    pool: PgPool,
+) -> TestResult {
+    run_restarting_with(pool, None, FOUR, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let mut runs = Vec::new();
+        for _ in 0..3 {
+            runs.push(open_run(f, user.id).await?.0);
+        }
+        let writes = f.conversation(user.id).await?.id;
+        sandboxes_gone(f, false).await?;
+        starts(f, ONE).await?;
+        assert_eq!(next_to_go_on(f, &runs).await?, runs[0]);
+        message(f, &writes, &cookie, "waits").await?;
+        // A run with a message of its own is one task that waits, not two.
+        message(f, &runs[1], &cookie, "behind").await?;
+        let answer = f.get("/api/v1/admin/sandboxes", &cookie).await?;
+        assert_eq!(answer.status(), 200);
+        let page: serde_json::Value = answer.json().await?;
+        let waiting = page.pointer("/totals/waiting").ok_or("no count")?;
+        assert_eq!(waiting, &json!(3), "two runs and a message: {page}");
         Ok(())
     })
     .await

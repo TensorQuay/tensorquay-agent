@@ -1,16 +1,16 @@
 //! Invitations (GW-I-002): an administrator invites one email address with a single-use, expiring link.
 //! Only the token's SHA-256 is stored. Every unusable token gets the same `invitation_invalid` answer.
-use super::{Role, SessionAuthz, User, policy, sessions, token};
+use super::{ClientAddress, Role, SessionAuthz, User, policy, sessions, token};
 use crate::{GatewayError, app::State, request::ApiJson};
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State as AppState},
+    extract::{Path, State as AppState},
     http::StatusCode,
 };
 use axum_extra::extract::CookieJar;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 /// Invitations listed at once; older ones age out of the list, never out of the store.
 const MAX_LISTED: i64 = 1000;
@@ -179,12 +179,12 @@ pub(crate) async fn revoke(
 /// `400 invitation_invalid` for any unusable token; `429` from the login limiter.
 pub(crate) async fn lookup(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     ApiJson(body): ApiJson<Lookup>,
 ) -> Result<Json<Invitee>, GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let invitee = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query_as!(Invitee, "SELECT email::text AS \"email!\", role, expires_at FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL)", hash)
@@ -200,13 +200,13 @@ pub(crate) async fn lookup(
 /// `400 invitation_invalid`, a password policy failure, `429` from the login limiter, or a store failure.
 pub(crate) async fn accept(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     jar: CookieJar,
     ApiJson(body): ApiJson<Accept>,
 ) -> Result<(StatusCode, CookieJar, Json<super::endpoints::SignedIn>), GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let pending = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!("SELECT id, email::text AS \"email!\", role, created_by FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND EXISTS(SELECT 1 FROM users u WHERE u.id=created_by AND u.role='admin' AND u.disabled_at IS NULL)", hash)

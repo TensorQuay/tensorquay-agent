@@ -5,7 +5,10 @@ use super::{SandboxManager, Slot, failure};
 use crate::GatewayError;
 use std::sync::Arc;
 use tqa_sandbox::{SandboxError, SandboxHandle};
-use tqa_types::{ConversationId, SandboxRecovery, SandboxState, SandboxSummary, ServerFrame};
+use tqa_types::{
+    ConversationId, ErrorCode, SandboxRecovery, SandboxState, SandboxSummary, ServerFrame,
+    StartCause,
+};
 
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
@@ -71,6 +74,49 @@ fn found(record: &Record, live: &[SandboxHandle], unlisted: &[tqa_sandbox::Backe
 /// processes, its open files and its connection live on (GW-I-318); one that stays off can never reach the gateway again
 /// (GW-I-572). A gateway that starts doesn't wait: it takes one without an address as lost.
 const OFF_NETWORK_WAIT: std::time::Duration = std::time::Duration::from_mins(2);
+
+/// How a sandbox that was running is kept as ended.
+const fn lost_for(cause: Option<StartCause>) -> super::start_failures::Ended {
+    super::start_failures::Ended {
+        code: ErrorCode::SandboxFailed,
+        cause,
+    }
+}
+
+/// Why no further replacement is started.
+#[derive(Clone, Copy, Debug)]
+enum GivenUp {
+    /// One after another ended, the last for this reason, when it is known.
+    Ended(Option<StartCause>),
+    /// None could be created: the engine refused, or the disk is full.
+    NotCreated,
+}
+
+impl GivenUp {
+    /// Why, where it is known.
+    const fn cause(self) -> Option<StartCause> {
+        match self {
+            Self::Ended(why) => why,
+            Self::NotCreated => None,
+        }
+    }
+
+    /// How the sentence about it goes on.
+    const fn words(self) -> &'static str {
+        match self {
+            Self::Ended(Some(StartCause::Memory)) => {
+                " because it ran out of memory; start a new task in the same workspace, or give this environment more memory"
+            }
+            Self::Ended(Some(StartCause::History)) => {
+                " because the task's history is too long for it; start a new task in the same workspace"
+            }
+            Self::Ended(None) => ", so it was not restarted; send a message to resume",
+            Self::NotCreated => {
+                ", so it was not restarted; send a message to resume (if it keeps happening, the host's storage may be full)"
+            }
+        }
+    }
+}
 
 impl SandboxManager {
     /// Whether a running sandbox without an address is given more time ([`OFF_NETWORK_WAIT`]); each side of it is logged once.
@@ -139,6 +185,7 @@ impl SandboxManager {
             let end = crate::watchers::SandboxEnd::Lost;
             let watched = self.watched(id, Some(&handle.id), end).await;
             self.tell_watched(watched);
+            self.note_end(id, handle, idle).await;
         }
         if lost_now && let Err(error) = self.clear_lost(slot, handle).await {
             // A failed cleanup is never the task's failure: the removal is retried in the background while the
@@ -159,7 +206,8 @@ impl SandboxManager {
                 Ok(Recovery::Waiting)
             }
             Next::Stop(recovery) => {
-                self.stop_replacing(id, slot, recovery).await?;
+                self.stop_replacing(id, slot, recovery, GivenUp::Ended(idle.losses.why()))
+                    .await?;
                 Ok(Recovery::Stopped)
             }
             Next::Replace(recovery) => {
@@ -169,6 +217,28 @@ impl SandboxManager {
                 idle.losses.replaced(now);
                 self.try_replacing(id, slot, idle).await
             }
+        }
+    }
+
+    /// Reads why a lost sandbox ended before the engine forgets it. From the second loss in the window on the task keeps it: the
+    /// next start may then take the environment's current image, which may hold the cure (GW-I-644).
+    async fn note_end(
+        &self,
+        id: &ConversationId,
+        handle: &SandboxHandle,
+        idle: &mut super::idle::Idle,
+    ) {
+        let ended = self
+            .bounded(async { Ok(self.backend.of(handle.kind)?.ended(handle).await) })
+            .await
+            .unwrap_or_default();
+        if let Some(ended) = &ended {
+            tracing::warn!(conversation_id = %id, cause = %ended, "a lost sandbox's own end");
+        }
+        let why = ended.as_ref().and_then(super::worker::known_end);
+        idle.losses.ended(why);
+        if idle.losses.count() > 0 {
+            self.keep_start_failure(id, lost_for(why));
         }
     }
 
@@ -245,7 +315,8 @@ impl SandboxManager {
             losses: idle.losses.count(),
             retry_in_secs: None,
         };
-        self.stop_replacing(id, slot, recovery).await?;
+        self.stop_replacing(id, slot, recovery, GivenUp::NotCreated)
+            .await?;
         Ok(Recovery::Stopped)
     }
 
@@ -360,8 +431,12 @@ impl SandboxManager {
         id: &ConversationId,
         slot: &Arc<Slot>,
         recovery: SandboxRecovery,
+        given_up: GivenUp,
     ) -> Result<(), GatewayError> {
-        tracing::warn!(conversation_id = %id, losses = recovery.losses,
+        let cause = given_up.cause();
+        // Before the retirement: a page then reads the messages that weren't sent.
+        self.keep_start_failure(id, lost_for(cause));
+        tracing::warn!(conversation_id = %id, losses = recovery.losses, why = ?cause,
             "sandbox stopped unexpectedly too often; not replacing it until the owner resumes");
         self.services.telemetry.sandbox_retired("repeated_loss");
         self.mark_closing(id).await?;
@@ -370,14 +445,15 @@ impl SandboxManager {
             id,
             ServerFrame::Error {
                 seq: None,
-                code: tqa_types::ErrorCode::SandboxFailed,
+                code: ErrorCode::SandboxFailed,
                 message: format!(
-                    "this task's sandbox stopped {} times in a few minutes, so it was not restarted; send a message \
-                     to resume (if it keeps happening, the host's storage may be full)",
-                    recovery.losses
+                    "this task's sandbox stopped {} times in a few minutes{}",
+                    recovery.losses,
+                    given_up.words()
                 ),
-                retryable: true,
+                retryable: cause != Some(StartCause::History),
                 target: None,
+                cause,
             },
         )?;
         // A team's helper: its lead is told at once, since its unfinished run still reads as at work (GW-I-254).

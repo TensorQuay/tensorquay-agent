@@ -909,6 +909,9 @@
         },
         {
           "properties": {
+            "first_message_filed": {
+              "type": "boolean"
+            },
             "source": {
               "allOf": [
                 {
@@ -1602,6 +1605,16 @@
               "allOf": [
                 {
                   "$ref": "#/definitions/RunId"
+                }
+              ]
+            },
+            "too_long": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TooLong"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -2408,6 +2421,10 @@
         {
           "const": "desktop_sessions",
           "type": "string"
+        },
+        {
+          "const": "own_limit",
+          "type": "string"
         }
       ]
     },
@@ -2903,6 +2920,16 @@
         },
         {
           "properties": {
+            "cause": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/StartCause"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "code": {
               "allOf": [
                 {
@@ -3444,6 +3471,18 @@
       ],
       "type": "object"
     },
+    "StartCause": {
+      "oneOf": [
+        {
+          "const": "memory",
+          "type": "string"
+        },
+        {
+          "const": "history",
+          "type": "string"
+        }
+      ]
+    },
     "StatItem": {
       "additionalProperties": false,
       "properties": {
@@ -3485,6 +3524,27 @@
       },
       "required": [
         "after"
+      ],
+      "type": "object"
+    },
+    "TooLong": {
+      "properties": {
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "window": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window"
       ],
       "type": "object"
     },

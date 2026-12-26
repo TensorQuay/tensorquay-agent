@@ -18,7 +18,7 @@ use tqa_types::SignOutFailure;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// A driver that does nothing: what matters here is who holds it.
-struct Idle;
+pub(super) struct Idle;
 
 #[async_trait]
 impl ScreenDriver for Idle {

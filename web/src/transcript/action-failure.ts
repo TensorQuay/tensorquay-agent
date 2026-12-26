@@ -39,6 +39,16 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.workspaceNotReady",
     next: "refuse.waitThenSendNext",
   },
+  // Its copy failed: waiting never helps (GW-I-628).
+  workspace_copy_failed: {
+    reason: "refuse.copyFailed",
+    next: "refuse.copyFailedNext",
+  },
+  // The person's own waiting messages fill the task, not another run (GW-I-627).
+  messages_waiting: {
+    reason: "refuse.messagesWaiting",
+    next: "refuse.messagesWaitingNext",
+  },
   workspace_busy: {
     reason: "refuse.workspaceBusy",
     next: "refuse.workspaceBusyNext",
@@ -75,6 +85,7 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.modelSettings",
     next: "refuse.modelSettingsNext",
   },
+  model_gone: { reason: "refuse.modelGone", next: "refuse.modelGoneNext" },
   network: { reason: "refuse.network", next: "refuse.checkArrivedNext" },
   timeout: { reason: "refuse.timeout", next: "refuse.checkArrivedNext" },
 };
@@ -120,4 +131,20 @@ export function requestFailureMessage(
     ),
     t,
   );
+}
+
+/**
+ * What the page says of a Stop or a Stop and send now that the gateway refused: the agent may still be at work, never a
+ * bare "Something went wrong" (WEB-U-796). Without an answer, or with a server's trouble, the error says its own.
+ */
+export function notStopped(
+  { name, error }: { name: MessageKey; error: Error },
+  t: Translate,
+): Error | string {
+  return error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.code !== "rate_limited"
+    ? t("run.notStopped", { action: t(name) })
+    : error;
 }

@@ -4,6 +4,7 @@ import { Bot, FolderOpen, Info } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { ApiError } from "../api/error";
 import { useSession } from "../auth/use-session";
 import { useAttachments } from "../files/use-attachments";
 import { useT } from "../i18n/I18nProvider";
@@ -277,9 +278,16 @@ export function NewConversation({
             <OptimisticMessage
               text={shown}
               failed={Boolean(action.error)}
+              inBox={draft === shown}
               error={action.error}
               message={
-                action.error ? requestFailureMessage(action.error) : undefined
+                action.error
+                  ? // No task was made: the model chosen here went meanwhile.
+                    action.error instanceof ApiError &&
+                    action.error.code === "model_gone"
+                    ? t("controls.modelGone")
+                    : requestFailureMessage(action.error, t)
+                  : undefined
               }
               onRetry={(event) => {
                 // Pressed with the focus on it: the box takes the focus while it is sent, and carries it on (WEB-U-591).

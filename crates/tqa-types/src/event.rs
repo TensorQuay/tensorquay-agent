@@ -241,6 +241,10 @@ pub enum Event {
         /// The bounded summary, shown to the model as quoted data.
         #[serde(deserialize_with = "crate::compaction::summary")]
         summary: crate::CompactionSummary,
+        /// The history file holds the task's long first message whole since this summary, so the model gets its beginning and its
+        /// end from here on (CORE-E-047). A reader that doesn't know the field shows the message whole.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        first_message_filed: bool,
     },
     /// A run budget reached its warning threshold.
     #[serde(rename = "budget.warning")]
@@ -513,6 +517,10 @@ pub enum Event {
         )]
         #[schemars(schema_with = "crate::validation::provider_message_schema")]
         provider_message: Option<String>,
+        /// The conversation was too long for the model: what the server counted and what the model takes. The page's words for it
+        /// stand beside the code; a reader that doesn't know the field leaves it out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        too_long: Option<crate::TooLong>,
     },
     /// A journalled run resumes at a complete step.
     #[serde(rename = "run.resumed")]

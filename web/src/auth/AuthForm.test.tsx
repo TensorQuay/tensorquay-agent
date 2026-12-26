@@ -443,7 +443,7 @@ describe("WEB-U-575 the sign-in page's reset lines", () => {
     page("login");
     expect(
       screen.getByText(
-        "Forgot your password? Ask your administrator for a reset link.",
+        "Forgot your password? Ask your administrator for a reset link. If you are the only administrator, the admin guide says how to make one on the server (Get back in as the administrator).",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();

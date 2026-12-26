@@ -157,6 +157,13 @@ function routeRequests(client: ApiClient) {
         { parameters: { name }, body: JSON.stringify(body), key },
       );
     },
+    /** Who uses the route, asked before it is deleted. */
+    routeUses: (name: string, signal?: AbortSignal) =>
+      client.request(
+        settingsEndpoint("adminRouteUses"),
+        (value) => parseAdminApi(value, "AdminRouteUses"),
+        { parameters: { name }, signal },
+      ),
     deleteRoute: (name: string, version: number, key: string) =>
       client.request(settingsEndpoint("adminRouteDelete"), () => undefined, {
         parameters: { name },

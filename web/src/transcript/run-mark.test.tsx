@@ -57,7 +57,12 @@ describe("WEB-U-441 one run mark", () => {
     expect(status()).toHaveTextContent(/^Done/);
     expect(mark()).toBeNull();
     unmount();
-    render(<RunStatus transcript={started} failure="runtime_start_failed" />);
+    render(
+      <RunStatus
+        transcript={emptyTranscript()}
+        failure="runtime_start_failed"
+      />,
+    );
     expect(mark()).toBeNull();
   });
 });

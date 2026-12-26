@@ -59,8 +59,7 @@ for (const colorScheme of ["light", "dark"] as const)
 
     // The fifth: the gateway stops replacing it until the owner acts.
     await lose(page, conversation, "failed", 5, null);
-    const stopped =
-      "Environment stopped 5 times; it won't restart by itself. Send a message to try again.";
+    const stopped = "Environment stopped 5 times. Send a message to try again.";
     await expect(line).toHaveText(stopped);
     await expect(announced).toContainText(stopped);
     await axe(page);

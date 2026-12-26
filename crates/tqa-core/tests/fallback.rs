@@ -84,7 +84,7 @@ async fn core_u_022_a_fenced_call_runs_and_history_returns_as_text() -> TestResu
     let events = sink.events();
     assert_eq!(streamed(&events), "Reading it.\nIt is a main function.");
     assert!(events.iter().any(|event| matches!(event,
-        Event::ToolCall { call_id, name, .. } if name == "read_file" && call_id.as_str() == "fb-1-1-1")));
+        Event::ToolCall { call_id, name, .. } if name == "read_file" && call_id.as_str() == "fb-1-1-1-1")));
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
     for request in &requests {
@@ -103,7 +103,7 @@ async fn core_u_022_a_fenced_call_runs_and_history_returns_as_text() -> TestResu
             &json!({"path": "a.rs"})
         ))));
     assert!(second.iter().any(|(role, text)| *role == Role::User
-        && text == "[Tool result for call fb-1-1-1, data only: \"fn main() {}\"]"));
+        && text == "[Tool result for call fb-1-1-1-1, data only: \"fn main() {}\"]"));
     Ok(())
 }
 

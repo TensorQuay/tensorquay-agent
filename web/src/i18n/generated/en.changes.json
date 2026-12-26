@@ -67,6 +67,8 @@
     "files.columnsFirst": "the first {shown} columns",
     "files.columns": "{count, plural, one {# column} other {# columns}}",
     "files.cellsCut": "{count, plural, one {# long cell cut short} other {# long cells cut short}}",
+    "files.sheetUnsaved": "Some formulas have no saved result yet, so their cells are empty here. Download the file to see them in your spreadsheet program.",
+    "files.sheetCharts": "This file has charts, which aren’t shown here. Download it to see them.",
     "files.sheetTooLarge": "This spreadsheet is too large to preview ({size} of {limit}). Download it to open it.",
     "files.sheetTooComplex": "This spreadsheet is too large to preview. Download it to open it.",
     "files.sheetDamaged": "This spreadsheet can't be shown: it's damaged.",

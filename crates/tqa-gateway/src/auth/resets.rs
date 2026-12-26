@@ -1,16 +1,16 @@
 //! Password reset links (ADR-0043): an administrator, or the host, makes a single-use, expiring link for an existing
 //! account, as an invitation is made for a new one. Only the token's SHA-256 is stored; the link is answered once and is
 //! never listed, logged or audited. A new link revokes the person's live one in the same transaction.
-use super::{Role, SessionAuthz, User, policy, token};
+use super::{ClientAddress, Role, SessionAuthz, User, policy, token};
 use crate::{GatewayError, app::State, request::ApiJson, settings::Change};
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State as AppState},
+    extract::{Path, State as AppState},
     http::StatusCode,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -265,12 +265,12 @@ fn hashed(secret: &SecretString) -> Result<Vec<u8>, GatewayError> {
 /// no enabled administrator any more); `429` from the login limiter.
 pub(crate) async fn lookup(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     ApiJson(body): ApiJson<Lookup>,
 ) -> Result<Json<ResetFor>, GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let found = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query_as!(
@@ -299,12 +299,12 @@ pub(crate) async fn lookup(
 /// failure.
 pub(crate) async fn accept(
     AppState(state): AppState<Arc<State>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(address): ClientAddress,
     ApiJson(body): ApiJson<Accept>,
 ) -> Result<StatusCode, GatewayError> {
     state
         .login_rate
-        .check(peer.ip(), tokio::time::Instant::now())?;
+        .check(address, tokio::time::Instant::now())?;
     let hash = hashed(&body.token)?;
     let email = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query_scalar!(
@@ -327,6 +327,7 @@ pub(crate) async fn accept(
     })?;
     let password_hash = state.passwords.hash(body.new_password).await?;
     let person = set_password(&state, &hash, password_hash).await?;
+    state.looking.look_now();
     tracing::info!(user_id = %person, "password reset with a link; sessions ended");
     Ok(StatusCode::NO_CONTENT)
 }

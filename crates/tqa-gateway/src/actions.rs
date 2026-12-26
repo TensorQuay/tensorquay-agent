@@ -25,6 +25,10 @@ struct Action {
     /// An agent team's own turn (a wake, a helper's first turn): stored only while that team runs with this task in it
     /// (GW-I-395).
     team: Option<uuid::Uuid>,
+    /// The gateway's own turn (a watcher's, a team's or a channel's wake, a notice): stored even when the task's model was
+    /// deleted, where a message is refused. Its run ends with the cause on the page, so what woke the task isn't lost
+    /// (GW-I-614).
+    wake: bool,
 }
 
 /// Reads the one bounded ASCII `Idempotency-Key` every retried write carries (ARCHITECTURE §9).
@@ -66,6 +70,7 @@ impl Action {
             fingerprint,
             always_wait: false,
             team: None,
+            wake: false,
         })
     }
 }
@@ -73,7 +78,7 @@ impl Action {
 /// Sends `frame` on `user`'s task `id` under `key`, as the person's own message would go, waiting for the workspace
 /// whatever the busy policy: an agent team member's first turn (ADR-0034). A repeat with the same key replays the
 /// first answer and sends nothing again. With `team`, the turn is that team's own and is stored only while the team
-/// runs with the task in it.
+/// runs with the task in it. It is stored for a task whose model was deleted, too (GW-I-614).
 ///
 /// # Errors
 /// As the message route; `409 team_ended` when `team` no longer runs, or the task is a helper since stopped.
@@ -87,7 +92,35 @@ pub(crate) async fn send_turn(
     let mut action = Action::keyed(key, format!("/api/v1/conversations/{id}/messages"), frame)?;
     action.always_wait = true;
     action.team = team;
+    action.wake = true;
     store::dispatch(state, user, id, action).await
+}
+
+/// Sends another task's message as [`send_turn`] would, but refused like a person's where the task's model was deleted:
+/// the agent that sends it is there to read why.
+///
+/// # Errors
+/// As the message route.
+pub(crate) async fn send_message(
+    state: &crate::app::State,
+    user: &crate::auth::User,
+    id: &tqa_types::ConversationId,
+    (key, frame): (&str, ClientFrame),
+) -> Result<axum::response::Response, GatewayError> {
+    let mut action = Action::keyed(key, format!("/api/v1/conversations/{id}/messages"), frame)?;
+    action.always_wait = true;
+    store::dispatch(state, user, id, action).await
+}
+
+/// Whether task `id` would take a message that [`send_message`] sends now, for its files to be placed first.
+///
+/// # Errors
+/// As the message route.
+pub(crate) async fn would_take(
+    state: &crate::app::State,
+    id: &tqa_types::ConversationId,
+) -> Result<(), GatewayError> {
+    store::would_take(state, id).await
 }
 
 /// Refuses unless `team` runs with `conversation` in it, as its lead or a helper not stopped; the team's row and the

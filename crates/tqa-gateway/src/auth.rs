@@ -2,15 +2,19 @@
 
 mod accounts;
 pub(crate) mod api_tokens;
+mod client_address;
 mod endpoints;
 pub(crate) mod invitations;
+pub(crate) mod looking;
 pub(crate) mod resets;
 mod sessions;
 pub(crate) mod users;
+pub(crate) use client_address::{ClientAddress, Forwarders};
 pub(crate) use endpoints::{
     bootstrap, change_password, dismiss_reset_notice, login, logout, me, setup,
 };
-pub(crate) use sessions::{Authz, SessionAuthz, TOKEN_PREFIX};
+pub(crate) use looking::{Hold, Line, Looking};
+pub(crate) use sessions::{Authz, SessionAuthz, TOKEN_PREFIX, Viewing};
 
 mod password;
 mod policy;
@@ -20,7 +24,10 @@ mod policy_tests;
 mod primitive_tests;
 mod rate;
 mod reset;
-pub use reset::{ResetLink, reset_link, reset_link_in, reset_password, reset_password_in};
+pub use reset::{
+    ResetLink, active_admins, active_admins_in, reset_link, reset_link_in, reset_password,
+    reset_password_in,
+};
 pub(crate) mod time_zone;
 pub(crate) mod token;
 

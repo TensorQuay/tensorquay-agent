@@ -133,14 +133,19 @@ pub(crate) async fn binding(
 
 /// Moves an idle conversation to its template's current image before a new sandbox is made for it (ADR-0032
 /// decision 7): a security fix, or an upgrade of the built-in templates, then reaches bound conversations without a
-/// switch. A run in progress keeps the image it started with, and a template that is not offered
+/// switch. A run in progress keeps the image it started with, unless the last start for it ended by itself (`died`): the
+/// current image may hold the cure, and the old one ends again (GW-I-644). A template that is not offered
 /// keeps the old pin. Legacy bindings without a pin follow the runtime image already. The template is read from its
 /// table, not the settings snapshot, on purpose: in the same transaction as the conversation's lock and its run
 /// activity, so the move and the facts it rests on cannot disagree.
 ///
 /// # Errors
 /// Storage failures.
-pub(crate) async fn refresh(pool: &sqlx::PgPool, conversation: Uuid) -> Result<(), GatewayError> {
+pub(crate) async fn refresh(
+    pool: &sqlx::PgPool,
+    conversation: Uuid,
+    died: bool,
+) -> Result<(), GatewayError> {
     use crate::settings::templates::{CheckState, offered, provided};
     let mut transaction = pool.begin().await?;
     let row = sqlx::query!(
@@ -177,9 +182,10 @@ pub(crate) async fn refresh(pool: &sqlx::PgPool, conversation: Uuid) -> Result<(
             CheckState::stored(&check),
             provided(&set_by, is_default),
         )
-        || crate::events::run_activity(&mut *transaction, conversation)
-            .await?
-            .unfinished()
+        || !died
+            && crate::events::run_activity(&mut *transaction, conversation)
+                .await?
+                .unfinished()
     {
         return Ok(());
     }

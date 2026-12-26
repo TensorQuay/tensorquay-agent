@@ -43,6 +43,10 @@ fn read(step: u32, path: &str, content: &str) -> Result<Vec<Event>, Box<dyn Erro
 }
 
 fn run(steps: Vec<Vec<Event>>) -> Result<Vec<Event>, Box<dyn Error>> {
+    run_named("r-1", steps)
+}
+
+fn run_named(id: &str, steps: Vec<Vec<Event>>) -> Result<Vec<Event>, Box<dyn Error>> {
     let mut events = vec![
         Event::MessageUser {
             lead_brief: None,
@@ -53,12 +57,12 @@ fn run(steps: Vec<Vec<Event>>) -> Result<Vec<Event>, Box<dyn Error>> {
             attachments: vec![],
         },
         Event::RunStarted {
-            run_id: "r-1".parse()?,
+            run_id: id.parse()?,
         },
     ];
     events.extend(steps.into_iter().flatten());
     events.push(Event::RunCompleted {
-        run_id: "r-1".parse()?,
+        run_id: id.parse()?,
     });
     Ok(events)
 }
@@ -122,5 +126,43 @@ fn ctx_u_012_repeated_reads_keep_only_the_latest_copy_and_changed_content_stays(
 fn ctx_u_012_the_stub_names_the_later_call_in_one_line() -> TestResult {
     let stub = dedupe_stub(&"call-9".parse()?);
     assert!(stub.contains("call-9") && !stub.contains('\n') && stub.len() < DEDUPE_MIN_BYTES);
+    Ok(())
+}
+
+// TEST: CTX-U-034
+/// Two results may have one name: in journals from before the run was in the names the runtime gives, and on servers that
+/// count their calls anew in each answer. A repeated output's line then names no call, rather than two.
+#[test]
+fn ctx_u_034_a_repeated_output_names_no_call_when_two_results_share_the_name() -> TestResult {
+    let (shared, own) = ("shared name\n".repeat(40), "own name\n".repeat(40));
+    let mut events = run(vec![
+        read(1, "a", &shared)?,
+        read(2, "b", "first run")?,
+        read(3, "c", &own)?,
+    ])?;
+    events.extend(run_named(
+        "r-2",
+        vec![
+            read(1, "b", "second run")?,
+            read(2, "a", &shared)?,
+            read(4, "c", &own)?,
+        ],
+    )?);
+    let texts: Vec<String> = project(&frames(events))?
+        .into_iter()
+        .filter(|message| message.role == Role::Tool)
+        .map(|message| message.text)
+        .collect();
+    let unnamed = "[same output as a later result below]".to_owned();
+    let named = dedupe_stub(&"c4".parse()?);
+    let expected = [
+        unnamed,
+        "first run".into(),
+        named,
+        "second run".into(),
+        shared,
+        own,
+    ];
+    assert_eq!(texts, expected);
     Ok(())
 }

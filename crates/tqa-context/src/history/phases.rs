@@ -149,6 +149,7 @@ impl History {
         failed: bool,
         envelope: Envelope<'_>,
     ) -> Result<(), ProjectionError> {
+        let replaced = envelope.seq <= self.without_text;
         let step = self
             .steps
             .iter_mut()
@@ -167,18 +168,11 @@ impl History {
         if call.result.is_some() {
             return Err(invalid(envelope.seq, "duplicate tool result"));
         }
-        let mut message = Message::new(Role::Tool, content);
+        let mut message = Message::new(Role::Tool, if replaced { "" } else { content });
         message.tool_call_id = Some(id.clone());
         call.result = Some((envelope.seq, message));
         call.failed = failed;
-        let notes = (!failed && call.record.name == super::WRITE_NOTES)
-            .then(|| serde_json::from_str::<serde_json::Value>(&call.record.arguments).ok())
-            .flatten()
-            .and_then(|arguments| arguments.get("text")?.as_str().map(str::to_owned));
         step.last_seq = envelope.seq;
-        if notes.is_some() {
-            self.notes = notes;
-        }
         Ok(())
     }
 }

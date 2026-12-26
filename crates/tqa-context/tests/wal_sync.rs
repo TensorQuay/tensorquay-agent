@@ -50,6 +50,7 @@ fn ctx_u_007_wal_sync_policy_table() -> Result<(), Box<dyn std::error::Error>> {
                 reason: "failure".into(),
                 code: ErrorCode::Io,
                 provider_message: None,
+                too_long: None,
             },
             true,
         ),

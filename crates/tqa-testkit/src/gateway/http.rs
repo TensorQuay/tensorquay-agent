@@ -95,6 +95,39 @@ pub(super) async fn team_role(State(shared): State<Arc<Shared>>, headers: Header
     }
 }
 
+/// `POST /runtime/teams/members`: the scripted answer.
+pub(super) async fn team_start(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    team_answer(&shared, &headers, "/runtime/teams/members").map_or_else(
+        || StatusCode::NOT_FOUND.into_response(),
+        |(start, _)| (StatusCode::CREATED, Json(start)).into_response(),
+    )
+}
+
+/// `GET /runtime/teams/messages`: the scripted answer, at once.
+pub(super) async fn team_read(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    team_answer(&shared, &headers, "/runtime/teams/messages").map_or_else(
+        || StatusCode::NOT_FOUND.into_response(),
+        |(_, read)| Json(read).into_response(),
+    )
+}
+
+/// The scripted answers, for a request with the runtime's token.
+fn team_answer(
+    shared: &Shared,
+    headers: &HeaderMap,
+    path: &str,
+) -> Option<(serde_json::Value, serde_json::Value)> {
+    if !authorize(shared, headers, path) {
+        return None;
+    }
+    shared
+        .data
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .team_answers
+        .clone()
+}
+
 pub(super) async fn channels(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers, "/runtime/channels") {
         return StatusCode::UNAUTHORIZED.into_response();

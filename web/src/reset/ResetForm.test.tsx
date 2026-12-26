@@ -81,6 +81,8 @@ describe("WEB-U-575 the reset page", () => {
     await vi.waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/login?reset=done"),
     );
+    // Whose password it is goes along in this tab's memory, never in the address (WEB-U-790).
+    expect(window.sessionStorage.getItem("tqa:reset-address")).toContain("@");
     expect(fetch.mock.calls[0]?.[0]).toBe("/api/v1/password-resets/lookup");
     expect(fetch.mock.calls[0]?.[1]?.body).toBe(
       JSON.stringify({ token: "synthetic-reset-token" }),

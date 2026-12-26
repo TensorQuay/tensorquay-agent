@@ -109,6 +109,7 @@ async fn gw_i_461_a_turn_the_runtime_gives_back_is_not_sent_again(pool: PgPool) 
             message: "a run is already active".into(),
             retryable: true,
             target: None,
+            cause: None,
         };
         // Its link may be gone with its sandbox.
         let _ended_already = runtime.send(&busy).await;
@@ -184,9 +185,10 @@ async fn gw_i_461_a_turn_being_sent_is_withdrawn_too(pool: PgPool) -> TestResult
         let mut runtime = f.runtime_for(&w.lees).await?;
         let sandbox = runtime.sandbox.clone();
         runtime.close().await?;
-        let stalled =
-            f.gateway
-                .stalled_link_for_test(&w.lees, sandbox, tqa_types::PROTOCOL_REVISION)?;
+        let stalled = f
+            .gateway
+            .stalled_link_for_test(&w.lees, sandbox, tqa_types::PROTOCOL_REVISION)
+            .await?;
         message(f, &w.lee, &w.lees, HANDED).await?;
         let started = Instant::now();
         while stalled.waiting() == 0 {

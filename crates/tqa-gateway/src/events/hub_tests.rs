@@ -18,6 +18,7 @@ async fn gw_i_007_fanout_bounds_active_conversations_and_reclaims_idle_entries()
             message: String::new(),
             retryable: false,
             target: None,
+            cause: None,
         });
     }
     assert!(matches!(
@@ -37,6 +38,7 @@ fn frame(seq: u64) -> ServerFrame {
         message: String::new(),
         retryable: false,
         target: None,
+        cause: None,
     }
 }
 

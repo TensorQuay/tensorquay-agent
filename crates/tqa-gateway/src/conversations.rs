@@ -83,7 +83,7 @@ pub struct ProfileOrigin {
     /// Its display name then, for a page to show; the name when a copy has none.
     pub display_name: String,
     /// The conversation fields the profile sets, which a request may not change or widen: `model_route`, `template` and
-    /// `reasoning_level` when the profile names them, `mcp_servers` and `connectors` always (an empty set means none).
+    /// `reasoning_level` when the profile names them (a model only while it exists, GW-I-616), `mcp_servers` and `connectors` always (an empty set means none).
     pub sets: Vec<&'static str>,
 }
 

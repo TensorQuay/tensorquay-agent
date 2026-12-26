@@ -4,7 +4,7 @@ import "./catalogue";
 import { useQueryClient } from "@tanstack/react-query";
 import { Folders, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { useConversationStart } from "../conversations/StartProvider";
@@ -22,6 +22,7 @@ import { useFocusAfterRemoval } from "../ui/focus-after-removal";
 import { Icon } from "../ui/Icon";
 import { RetryButton } from "../ui/RetryButton";
 import { toastStore } from "../ui/toast-store";
+import { NARROW, useNarrow } from "../ui/use-narrow";
 
 import { DeleteWorkspace } from "./DeleteWorkspace";
 import { NameDialog } from "./NameDialog";
@@ -41,7 +42,6 @@ import { WorkspaceTable } from "./WorkspaceTable";
 import "../i18n/deferred-catalogue";
 
 const SKELETON_CARDS = 3;
-const NARROW = "(max-width: 767px)";
 /** Typing settles this long before the search is sent. */
 const SEARCH_DELAY_MS = 200;
 /** Search, filters and sort appear from this many workspaces: fewer fit on the page, so there is nothing to find. */
@@ -51,20 +51,6 @@ const EMPTY_FILTER = {
   idle: "workspaces.noneIdle",
   shared_with_me: "workspaces.noneShared",
 } as const satisfies Record<Exclude<WorkspaceFilter, "all">, string>;
-
-/** Whether the screen is a phone's: cards there, a table elsewhere (UI-GUIDELINES §7). */
-function useNarrow() {
-  return useSyncExternalStore(
-    (listener) => {
-      if (typeof matchMedia !== "function") return () => undefined;
-      const media = matchMedia(NARROW);
-      media.addEventListener("change", listener);
-      return () => media.removeEventListener("change", listener);
-    },
-    () => typeof matchMedia === "function" && matchMedia(NARROW).matches,
-    () => false,
-  );
-}
 
 /** Keeps the filter and sort in the address, so Back and reload keep them; the defaults leave it bare. */
 function remember(filter: WorkspaceFilter, sort: WorkspaceSort) {

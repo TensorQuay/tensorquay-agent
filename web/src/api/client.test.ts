@@ -86,9 +86,10 @@ describe("GW-U-022 browser API contract", () => {
     // Nov 2026, A9). Send now (WEB-U-563) added a run's send-now here.
     // A task's running watchers and Stop watchers (WEB-U-570) added two.
     // Reset links (ADR-0043) added the reset page's lookup and accept here, and People's make and revoke and the
-    // account page's Dismiss to the settings table; the account page's Change password (GW-I-124) one more there.
+    // account page's Dismiss to the settings table; the account page's Change password (GW-I-124) one more there; who
+    // uses a model (GW-I-617) one more.
     expect(Object.keys(operations)).toHaveLength(55);
-    expect(Object.keys(settingsOperations)).toHaveLength(94);
+    expect(Object.keys(settingsOperations)).toHaveLength(95);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),
     ).toEqual([]);

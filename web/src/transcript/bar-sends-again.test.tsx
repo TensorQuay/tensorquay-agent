@@ -42,10 +42,13 @@ vi.mock("./use-actions", async (real) => {
   };
 });
 const ME = "0195d8c0-0000-7000-8000-0000000000a1";
+/** The person's role, an administrator's where a case says so. */
+const me = vi.hoisted(() => ({ role: "member" }));
 vi.mock("../auth/use-session", () => ({
   useSession: () => ({
     data: {
       id: ME,
+      role: me.role,
       limits: { upload_bytes: 1024 },
       features: { agent_teams: false },
     },
@@ -90,7 +93,9 @@ let list: QueuedMessage[] | "unreadable";
 /** The gateway keeps the list and takes messages out of it, but no page can read it for now. */
 let away: boolean;
 /** What the gateway says to each message in turn; the last answer goes on. */
-let answers: ("taken" | "unstarted" | "refused" | "no engine" | "held")[];
+let answers: (
+  "taken" | "unstarted" | "refused" | "no engine" | "model" | "held"
+)[];
 /** The answers wait for it. */
 let held: Promise<void> | null;
 const sent: { text: string; attachments?: string[] }[] = [];
@@ -173,6 +178,20 @@ beforeEach(() => {
       const answer = answers[Math.min(sent.length, answers.length - 1)];
       sent.push(sentBody(init?.body) as (typeof sent)[number]);
       await (held ?? new Promise((resolve) => setTimeout(resolve, 10)));
+      if (answer === "model")
+        return Response.json(
+          {
+            error: {
+              code: "model_settings_invalid",
+              message: "No.",
+              retryable: false,
+              details: [
+                { field: "local.reasoning", reason: "reasoning_invalid" },
+              ],
+            },
+          },
+          { status: 409 },
+        );
       if (answer === "refused" || answer === "no engine")
         return Response.json(
           {
@@ -205,6 +224,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   kept.prompt = false;
+  me.role = "member";
   cleanup();
   await settle();
   vi.restoreAllMocks();
@@ -237,6 +257,31 @@ async function attach() {
   });
   await settle();
 }
+
+// F176: refused as it was typed, a message had the link to the model; refused at Send again, only the words.
+describe("WEB-U-803 a model at fault when a message is sent again", () => {
+  it.each([
+    ["in the bar", "run_failed"],
+    ["on its card", "sandbox_failed"],
+  ] as const)("%s: an administrator gets the way to it", async (_, reason) => {
+    answers = ["model"];
+    me.role = "admin";
+    list = [record("8", A, { reason })];
+    const stream = page();
+    await stream();
+    fireEvent.click(button("Send again")[0]!);
+    await settle();
+    await settle();
+    const alert = screen
+      .getAllByRole("alert")
+      .find((each) => each.textContent?.includes("settings aren't valid"));
+    expect(alert).toHaveTextContent("Check its allowed reasoning levels.");
+    expect(alert).not.toHaveTextContent("ask an administrator");
+    expect(
+      within(alert!).getByRole("link", { name: "Open local" }),
+    ).toHaveAttribute("href", "/settings/models/local");
+  });
+});
 
 describe("WEB-U-658 Send again in the bar over the box leaves the box to its person", () => {
   it.each([
@@ -406,6 +451,59 @@ describe("WEB-U-658 the bar's message is known by its press, not by its words (r
     expect(alone.length).toBeGreaterThan(0);
     expect(afterBar).toEqual(alone);
   });
+});
+
+// WEB-U-796 (F213): the message box's own message was refused first, so its card stood alone and a refused Stop said nothing.
+it("WEB-U-796 a refused Stop is said beside the card of a message refused before it", async () => {
+  answers = ["refused"];
+  stopRefused = true;
+  now = running();
+  const stream = page();
+  await stream();
+  fireEvent.change(box(), { target: { value: A } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  await settle();
+  const said =
+    "“Stop” didn't go through, so the agent may still be working. Try again.";
+  expect(sent).toEqual([{ text: A }]);
+  expect(cards().some((card) => card.textContent?.includes("Not sent"))).toBe(
+    true,
+  );
+  expect(screen.queryByText(said)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await settle();
+  await settle();
+  expect(screen.getByText(said)).toBeVisible();
+  expect(cards().some((card) => card.textContent?.includes("Not sent"))).toBe(
+    true,
+  );
+});
+
+// The header goes on saying the run (decided on 25 Dec 2026), so its live region no longer tells the refusal: the card's
+// alert is what a screen reader says, and nothing says it beside that.
+it("WEB-U-638 a message refused while the agent works is announced once, by its card", async () => {
+  answers = ["refused"];
+  now = running();
+  const stream = page();
+  await stream();
+  const header = () =>
+    within(screen.getByRole("group", { name: "Run status" })).getByRole(
+      "status",
+    );
+  const before = header().textContent;
+  expect(before).toMatch(/^Working…/);
+  fireEvent.change(box(), { target: { value: A } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  await settle();
+  const alerts = screen.getAllByRole("alert");
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).toHaveTextContent(/^Not sent\. ./);
+  expect(cards().some((card) => card.contains(alerts[0]!))).toBe(true);
+  expect(header().textContent).toBe(before);
+  for (const region of screen.getAllByRole("status"))
+    expect(region).not.toHaveTextContent("Not sent");
 });
 
 describe("WEB-U-658 the focus after the bar's message went", () => {

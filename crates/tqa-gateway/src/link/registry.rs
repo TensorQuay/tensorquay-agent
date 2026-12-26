@@ -1,6 +1,9 @@
 use crate::{GatewayError, SandboxId};
 use async_trait::async_trait;
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tqa_sandbox::ReadinessSource;
@@ -34,6 +37,35 @@ struct Entry {
     generation: Uuid,
     sender: mpsc::Sender<Delivery>,
     cancel: CancellationToken,
+    /// What its `session.config` gives the task's runs; `None` until that is built.
+    given: Option<super::Given>,
+    /// Held once more by each operation that needs the link to its end ([`InUse`]).
+    uses: Arc<()>,
+    /// When such an operation last began or asked for its next piece.
+    moved: tokio::time::Instant,
+}
+
+/// An operation that needs this very link until it is done, across the requests it makes: an upload, a download, a
+/// snapshot. While one is held, the gateway doesn't end the link of its own accord (GW-I-483).
+#[must_use]
+pub(crate) struct InUse {
+    _link: Option<Arc<()>>,
+}
+
+/// How a task's link stands to what the task's runs may use now.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Told {
+    /// Its runtime was told exactly these.
+    These,
+    /// It was told others.
+    Others {
+        /// The profile's part differs, which a runtime never takes: only a new sandbox has it.
+        profile: bool,
+        /// An operation still needs the link: for how long nothing of any has moved. `None`: nothing needs it.
+        in_use: Option<std::time::Duration>,
+    },
+    /// No link, or one whose session isn't built yet.
+    NotYet,
 }
 
 /// The most recent supervisor heartbeat; socket pongs never update this observation.
@@ -132,6 +164,9 @@ impl LinkRegistry {
                 generation,
                 sender,
                 cancel: cancel.clone(),
+                given: None,
+                uses: Arc::new(()),
+                moved: tokio::time::Instant::now(),
             },
         );
         drop(entries);
@@ -144,6 +179,65 @@ impl LinkRegistry {
             cancel,
             renewals: super::renewals::Renewals::default(),
         })
+    }
+
+    /// The link of this `generation` gives the task's runs `given`, by its `session.config`.
+    pub fn told(
+        &self,
+        conversation: &ConversationId,
+        generation: Uuid,
+        given: super::Given,
+    ) -> Result<(), GatewayError> {
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        if let Some(entry) = entries
+            .get_mut(conversation)
+            .filter(|entry| entry.generation == generation)
+        {
+            entry.given = Some(given);
+        }
+        Ok(())
+    }
+
+    /// Whether the task's linked runtime was told `now`.
+    pub fn was_told(
+        &self,
+        conversation: &ConversationId,
+        now: &super::Given,
+    ) -> Result<Told, GatewayError> {
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        let entry = entries
+            .get(conversation)
+            .filter(|entry| !entry.cancel.is_cancelled());
+        Ok(match entry {
+            Some(entry) => match &entry.given {
+                Some(told) if told == now => Told::These,
+                Some(told) => Told::Others {
+                    profile: told.profile != now.profile,
+                    in_use: (Arc::strong_count(&entry.uses) > 1).then(|| entry.moved.elapsed()),
+                },
+                None => Told::NotYet,
+            },
+            None => Told::NotYet,
+        })
+    }
+
+    /// Marks the task's link as needed until the returned hold goes, and as moving now; nothing to mark without one. Each
+    /// request over the link takes one, so an operation of many shows how it goes on.
+    pub fn in_use(&self, conversation: &ConversationId) -> InUse {
+        InUse {
+            _link: self.entries.lock().ok().and_then(|mut entries| {
+                entries.get_mut(conversation).map(|entry| {
+                    entry.moved = tokio::time::Instant::now();
+                    Arc::clone(&entry.uses)
+                })
+            }),
+        }
     }
 
     pub fn unregister(

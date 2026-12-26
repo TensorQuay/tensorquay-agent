@@ -8,6 +8,7 @@ mod egress_presets;
 mod limits;
 mod mcp_servers;
 mod route_input;
+mod route_uses;
 pub(crate) use route_input::display_name_clean as route_display_name_clean;
 pub(crate) use route_input::name_valid as route_name_valid;
 mod environment_images;
@@ -31,6 +32,7 @@ pub(crate) use egress_presets::{
 pub(crate) use environment_images::list as environment_images;
 pub(crate) use limits::{list as limits, put as limit_put, reset as limit_reset};
 pub(crate) use mcp_servers::list as mcp_servers;
+pub(crate) use route_uses::uses as route_uses;
 pub(crate) use routes::{
     export as routes_export, list as routes, put as route_put, remove as route_remove,
 };

@@ -3,6 +3,7 @@
 //! (it journals a run's end just before its run task has finished, or a message arrives before the run it started is
 //! journaled) is put back and waits for the run's end and a short backoff, never retried in a tight loop.
 mod linked;
+mod servers;
 mod stops;
 use super::{SandboxManager, Slot};
 use crate::{GatewayError, actions::held};
@@ -58,6 +59,8 @@ struct TurnState {
     away_since: Option<Instant>,
     /// It was logged that something waits for it; said once for each time it is away.
     away_said: bool,
+    /// Since when a turn waits for the runtime to learn its new servers while an operation needs the link (GW-I-483).
+    changed_since: Option<Instant>,
     /// The link the last pass found, by its registration: whatever was written into an earlier one may not have been read.
     link: Option<uuid::Uuid>,
     /// When unconfirmed messages were last looked for.
@@ -264,6 +267,7 @@ impl SandboxManager {
             };
             self.linked(id, slot).await?;
             let hand = if queued.route == messages {
+                self.knows_its_servers(id, slot).await?;
                 self.withhold_wake(
                     id,
                     conversation,
@@ -701,6 +705,7 @@ impl SandboxManager {
             message: "This environment is too old to use your keys; rebuild it.".into(),
             retryable: false,
             target: None,
+            cause: None,
         };
         if let Err(error) = self.services.events.control(id, notice) {
             tracing::debug!(

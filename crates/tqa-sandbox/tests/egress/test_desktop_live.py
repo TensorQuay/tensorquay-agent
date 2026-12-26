@@ -1,9 +1,12 @@
 """The desktop stack cases' fixture, without Docker: the scripted runs, their order, the pages and the parsers."""
+from pathlib import Path
 import struct
+import subprocess
+import tempfile
 import unittest
 import zlib
 
-from egress import desktop_kept, desktop_live
+from egress import desktop, desktop_kept, desktop_live
 
 FIELDS = {"action", "ref", "text", "keys", "ms", "direction", "amount"}
 
@@ -20,10 +23,44 @@ class ScenarioTests(unittest.TestCase):
             responses = desktop_live.scenario(case, "192.0.2.10")["responses"]
             for phrase, names in conversations:
                 own = [response for response in responses if response["when"] == phrase]
-                self.assertEqual(len(own), sum(len(table[name]) + 1 for name in names), (case, phrase))
+                turns = sum(len(desktop.window_first(index, table[name])) + 1 for index, name in enumerate(names))
+                self.assertEqual(len(own), turns, (case, phrase))
                 texts = [response["events"][0]["text"] for response in own if response["events"][0]["type"] == "text"]
                 self.assertEqual(texts, ["run {} ({}) done".format(index + 1, name)
                                          for index, name in enumerate(names)])
+
+    def test_a_conversation_waits_for_the_browsers_window_before_its_first_keys(self):
+        for case, conversations in desktop_live.CONVERSATIONS.items():
+            responses = desktop_live.scenario(case, "192.0.2.10")["responses"]
+            for phrase, names in conversations:
+                own = [response["events"][0] for response in responses if response["when"] == phrase]
+                waits = [index for index, event in enumerate(own)
+                         if event.get("arguments") == desktop.WAIT_FOR_WINDOW[1]]
+                self.assertEqual(waits, [] if names[0] == "reap" else [0], (case, phrase))
+
+    def test_the_wait_for_a_window_moves_no_step_and_says_when_none_came(self):
+        def step(words):
+            return {"captures": {}, "result": {"status": "ok", "content": words}}
+        steps = [step("Pressed ctrl+l"), step("Typed")]
+        self.assertEqual(desktop.past_window([step(desktop.WINDOW_IS_UP + "\n")] + steps), steps)
+        self.assertEqual(desktop.past_window(steps), steps)
+        self.assertEqual(desktop.past_window([]), [])
+        with self.assertRaisesRegex(AssertionError, "never showed a window"):
+            desktop.past_window([step("no window had the focus within 30 s\nexit code 1")] + steps)
+
+    def test_only_a_named_window_ends_the_wait(self):
+        """The wait's own shell line, with xprop's three answers."""
+        for said, up in (("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x1400003", True),
+                         ("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0", False),
+                         ("_NET_ACTIVE_WINDOW:  no such atom on any window.", False)):
+            with tempfile.TemporaryDirectory() as folder:
+                xprop = Path(folder) / "xprop"
+                xprop.write_text("#!/bin/sh\necho '{}'\n".format(said))
+                xprop.chmod(0o755)
+                command = desktop.WAIT_FOR_WINDOW[1]["command"].replace("seq 60", "seq 1")
+                done = subprocess.run(["sh", "-c", command], capture_output=True, text=True,
+                                      env={"PATH": folder + ":/usr/bin:/bin"})
+                self.assertEqual((done.returncode == 0, desktop.WINDOW_IS_UP in done.stdout), (up, up), said)
 
     def test_every_reply_is_chosen_by_its_conversations_phrase(self):
         # By turn alone a new task started over at the first run's calls: the capped task got the act run's.
@@ -79,6 +116,14 @@ class ScenarioTests(unittest.TestCase):
 
     def test_the_sign_in_case_runs_whoami_after_the_watched_run(self):
         self.assertEqual(desktop_live.ORDER["sign-in"], ["watched"] + ["whoami"] * 6)
+
+    def test_the_held_case_has_a_short_sign_in_of_its_own(self):
+        """WEB-E2E-267: the form, then the message that waited for the hand-back; `session_ttl` stands before the first
+        section, and only in this case."""
+        self.assertEqual(desktop_live.ORDER["held"], ["form"] * 2)
+        self.assertEqual(desktop_live.CONVERSATIONS["held"], [("Do the form steps", ["form"] * 2)])
+        self.assertEqual(desktop_live.SIGN_IN, {"held": "session_ttl=120\n"})
+        self.assertIn("held", desktop_live.CASES)
 
     def test_the_kept_case_runs_nine_times_over_two_tasks_on_one_script(self):
         """WEB-E2E-125: six runs on the first task (whoami before and after the sign-in and after the pause, the run

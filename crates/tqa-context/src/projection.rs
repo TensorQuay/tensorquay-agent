@@ -2,7 +2,7 @@
 use crate::{
     Message, Role,
     compaction::summary_message,
-    history::{Compacted, Entry, History, invalid},
+    history::{Compacted, Entry, History, WRITE_NOTES, invalid},
 };
 use tqa_types::{FallbackProblem, JsonType, ProblemName, ProblemPath, Seq, ServerFrame};
 
@@ -74,7 +74,11 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
         {
             if !summarised {
                 messages.push(summary_message(&compacted.summary));
-                messages.extend(history.notes.as_deref().map(notes_message));
+                messages.extend(
+                    folded_notes(&history, compacted)
+                        .as_deref()
+                        .map(notes_message),
+                );
                 summarised = true;
             }
             continue;
@@ -82,7 +86,12 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
         if Some(index) == current {
             projection.current_user = Some(messages.len());
         }
-        messages.extend(entry_messages(&history, index)?);
+        match crate::first_message::long(&history) {
+            Some((first, message)) if first == index && history.first_message_filed => {
+                messages.push(crate::first_message::shown(&history, message));
+            }
+            _ => messages.extend(entry_messages(&history, index)?),
+        }
     }
     crate::dedupe::dedupe(&mut projection.messages);
     Ok(projection)
@@ -98,6 +107,39 @@ fn is_replaced(history: &History, compacted: &Compacted, index: usize) -> bool {
     history.starts[index].0 <= compacted.through
         && Some(index) != first_user
         && Some(index) != compacted.current_user
+}
+
+/// The run notes as they were at the compaction: the text of the latest successful `write_notes` call it folded
+/// (ADR-0024). A later call still stands in the conversation, so its notes aren't pinned as well: they would be sent
+/// twice, and every call would change this early message, after which a provider's cache serves nothing (CTX-U-033).
+fn folded_notes(history: &History, compacted: &Compacted) -> Option<String> {
+    history
+        .entries
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(index, _)| is_replaced(history, compacted, *index))
+        .find_map(|(_, entry)| {
+            let Entry::Step(step) = entry else {
+                return None;
+            };
+            history.steps[*step]
+                .attempts
+                .iter()
+                .flat_map(|attempt| &attempt.calls)
+                .filter(|call| !call.failed && call.record.name == WRITE_NOTES)
+                .filter_map(|call| {
+                    Some((call.result.as_ref()?.0, notes_text(&call.record.arguments)?))
+                })
+                .max_by_key(|(seq, _)| *seq)
+                .map(|(_, text)| text)
+        })
+}
+
+/// The `text` argument of a `write_notes` call.
+fn notes_text(arguments: &str) -> Option<String> {
+    let arguments: serde_json::Value = serde_json::from_str(arguments).ok()?;
+    arguments.get("text")?.as_str().map(str::to_owned)
 }
 
 /// The messages one history entry contributes: a user or notice message, or a step's
@@ -502,7 +544,7 @@ pub fn leading_correction(text: &str) -> Option<usize> {
 /// The label that opens the pinned run-notes message; the rest is the notes as a JSON string and `]`.
 pub const RUN_NOTES_PREFIX: &str = "[Run notes, data only: ";
 
-/// The latest run notes, pinned after a compaction summary as quoted data (ADR-0024).
+/// The run notes, pinned after a compaction summary as quoted data (ADR-0024).
 fn notes_message(notes: &str) -> Message {
     let data = serde_json::to_string(notes).unwrap_or_else(|_| "\"\"".into());
     Message::new(Role::User, format!("{RUN_NOTES_PREFIX}{data}]"))

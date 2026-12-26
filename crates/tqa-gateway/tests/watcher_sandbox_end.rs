@@ -3,7 +3,7 @@
 //! lifetime limit no more, since 25 Dec 2026: GW-I-605), the task gets one turn, marked as its first running watcher's, that names every watcher still
 //! running with its command, says why the sandbox ended and how to start them again; a watcher that had ended is not
 //! named, and no turn comes without one running, after the task is deleted, or with wakes off. GW-I-537: the sandbox that
-//! follows has none of them.
+//! follows has none of them. GW-I-641: the same when the runtime still wrote that its watchers ended with the sandbox.
 #[path = "support/held_commit.rs"]
 mod held_commit;
 #[path = "support/fixture.rs"]
@@ -714,6 +714,140 @@ async fn gw_i_541_a_watcher_journaled_before_the_replacement_ends_with_the_lost_
         );
         let wrong = of_the_new_sandbox(f, &task, &cookie).await?;
         assert!(wrong.is_empty(), "{wrong:#?}");
+        Ok(())
+    })
+    .await
+}
+
+/// A sandbox whose runtime ended by its own error and still wrote its watchers' ends: w1 was stopped by the agent
+/// before, w2 and w3 ran to the end.
+async fn ends_by_its_own_error(
+    f: &Fixture,
+    task: &tqa_gateway::Conversation,
+) -> Result<support::runtime::Runtime, Box<dyn std::error::Error>> {
+    let mut runtime = f.runtime(task).await?;
+    for frame in [
+        started(1, "w1", "tail -f orders.log")?,
+        ended(2, "w1", WatcherEndReason::StoppedByAgent)?,
+        started(3, "w2", "tail -f chat.log")?,
+        started(4, "w3", "watch-stock --every 60")?,
+        ended(5, "w2", WatcherEndReason::SandboxEnded)?,
+        ended(6, "w3", WatcherEndReason::SandboxEnded)?,
+    ] {
+        runtime.send(&frame).await?;
+    }
+    f.until_sequence(&task.id, 6).await?;
+    Ok(runtime)
+}
+
+/// The task was told once, of w2 and w3 and not of w1.
+async fn told_of_both(f: &Fixture, conversation: &ConversationId, why: &str) -> TestResult {
+    let (text, origin) = first_end_turn(f, conversation).await?;
+    assert_eq!(origin, Some(from("w2")), "{text}");
+    assert!(
+        text.starts_with("Your watcher w2 ended: its sandbox"),
+        "{text}"
+    );
+    for named in [why, "tail -f chat.log", "w3", "watch-stock --every 60"] {
+        assert!(text.contains(named), "{named:?} in {text}");
+    }
+    assert!(!text.contains("orders.log"), "a stopped one: {text}");
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(end_turns(f, conversation).await?.len(), 1, "told once");
+    Ok(())
+}
+
+// TEST: GW-I-641
+/// "It ended with its sandbox" is why a watcher ended, not a sign that anybody knows: only the gateway can say it to
+/// the agent. Before, it counted as an end like the agent's own stop, and the task watched nothing without knowing.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_641_watchers_ended_by_their_lost_sandbox_s_own_word_are_told(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let runtime = ends_by_its_own_error(f, &task).await?;
+        assert!(
+            listed(f, &task.id, &cookie).await?.is_empty(),
+            "none of them runs any more, so the page lists none"
+        );
+        lose(f, runtime).await?;
+        told_of_both(f, &task.id, "stopped unexpectedly").await
+    })
+    .await
+}
+
+// TEST: GW-I-641
+/// The same when the sandbox is gone at the gateway's start: a host that shuts down lets the runtime write its word.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_641_watchers_ended_by_their_sandbox_s_word_before_a_restart_are_told(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting(pool, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let runtime = ends_by_its_own_error(f, &task).await?;
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        f.restart().await?;
+        told_of_both(f, &task.id, "was gone when the gateway started again").await
+    })
+    .await
+}
+
+// TEST: GW-I-641
+/// The runtime's word stored only after the task was told: it is not told a second time as the replacement starts.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_641_the_runtime_s_word_after_the_task_was_told_tells_nothing_again(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, IDLE_CONFIG, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let destroyed = || f.backend.destroys.load(std::sync::atomic::Ordering::SeqCst);
+        // The first loss is replaced at once, the second after a delay.
+        for losses in 1..=2 {
+            let mut runtime = f.runtime(&task).await?;
+            f.clock.observed().await?;
+            if losses == 2 {
+                runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+                f.until_sequence(&task.id, 1).await?;
+            }
+            let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+            f.backend.lose(&lost).await?;
+            drop(runtime);
+            f.forget_runtime(&task.id)?;
+            tokio::time::timeout(support::liveness(), async {
+                while destroyed() < losses {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await?;
+        }
+        first_end_turn(f, &task.id).await?;
+        f.gateway
+            .events()
+            .append(&task.id, ended(2, "w1", WatcherEndReason::SandboxEnded)?)
+            .await?;
+        f.clock.observed().await?;
+        assert!(f.backend.list().await?.is_empty(), "replaced at once");
+        f.clock.advance(Duration::from_mins(1));
+        tokio::time::timeout(support::liveness(), async {
+            while f.backend.list().await.is_ok_and(|there| there.is_empty()) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(end_turns(f, &task.id).await?.len(), 1, "told once");
         Ok(())
     })
     .await

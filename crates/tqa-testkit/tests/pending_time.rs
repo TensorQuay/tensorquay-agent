@@ -15,3 +15,29 @@ async fn cancelled_sleep_disappears_from_pending_waits() {
     assert!(task.await.is_err());
     assert!(sleeper.pending_durations().is_empty());
 }
+
+// TEST: TK-U-067
+/// A test that sees a wait listed may advance the clock at once: the wait ends. Before, about one in 2,500 was measured
+/// from the advanced clock and never ended, and the test's own bound ran out somewhere else (26 December 2026).
+#[test]
+fn tk_u_067_a_wait_ends_with_an_advance_made_as_soon_as_it_is_listed() -> std::io::Result<()> {
+    let delay = Duration::from_millis(125);
+    for round in 0..30_000 {
+        let clock = FakeClock::new();
+        let sleeper = FakeSleeper::new(clock.clone());
+        let mut wait = tokio_test::task::spawn(sleeper.sleep(delay));
+        let ended = std::thread::scope(|scope| {
+            let begun = scope.spawn(|| wait.poll().is_ready());
+            while sleeper.pending_durations().is_empty() && !begun.is_finished() {
+                std::hint::spin_loop();
+            }
+            clock.advance(delay)?;
+            Ok::<_, std::io::Error>(begun.join().is_ok_and(|ready| ready))
+        })?;
+        assert!(
+            ended || wait.poll().is_ready(),
+            "round {round}: the wait missed the advance"
+        );
+    }
+    Ok(())
+}

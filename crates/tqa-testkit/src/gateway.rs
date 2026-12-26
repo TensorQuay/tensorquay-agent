@@ -22,7 +22,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
-use tqa_types::{ClientFrame, ServerFrame, Sleeper};
+use tqa_types::{ClientFrame, Seq, ServerFrame, Sleeper};
 
 /// How long a test waits for the runtime to register, send or finish; scaled for loaded coverage runs.
 pub(super) fn deadline() -> Duration {
@@ -102,6 +102,8 @@ struct Data {
     /// The conversation's channel memberships, or `None` for a gateway without the channel routes (404).
     channels: Option<Vec<serde_json::Value>>,
     team_role: RoleRoute,
+    /// What a lead's start of a helper and its read of the team's messages answer; `None` answers 404.
+    team_answers: Option<(serde_json::Value, serde_json::Value)>,
     /// The person's tasks `GET /runtime/tasks` lists, or `None` for a gateway without the task routes (404).
     tasks: Option<Vec<serde_json::Value>>,
     /// The task messages taken, in order.
@@ -184,6 +186,7 @@ impl FakeGateway {
                 persist: true,
                 channels: None,
                 team_role: RoleRoute::Absent,
+                team_answers: None,
                 tasks: None,
                 task_sends: Vec::new(),
                 task_messages_limit: None,
@@ -276,6 +279,14 @@ impl FakeGateway {
             RoleRoute::Role(role.to_owned(), None)
         });
     }
+    /// What `POST /runtime/teams/members` and `GET /runtime/teams/messages` answer, each always the same.
+    pub fn set_team_answers(&self, start: serde_json::Value, read: serde_json::Value) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .team_answers = Some((start, read));
+    }
     /// The role and the reason `GET /runtime/teams/role` answers (ADR-0034's rounds amendment, A2).
     pub fn set_team_role_with(&self, role: &str, reason: &str) {
         self.shared
@@ -355,6 +366,15 @@ impl FakeGateway {
     /// in order (neither `frames` nor `stored` shows them); releasing it records them in the order they came.
     pub fn set_store_stalled(&self, stalled: bool) {
         socket::set_stalled(&self.shared, stalled);
+    }
+    /// Forgets the stored events after `last`, as a database restored from a backup does.
+    pub fn restore_through(&self, last: Seq) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stored
+            .retain(|frame| seq(frame).is_some_and(|number| number <= last));
     }
     /// Enables or disables token authentication without changing the credential.
     pub fn set_bound(&self, bound: bool) {
@@ -651,6 +671,8 @@ fn routes(shared: &Arc<Shared>) -> Router {
         .route("/runtime/history", get(http::history))
         .route("/runtime/channels", get(http::channels))
         .route("/runtime/teams/role", get(http::team_role))
+        .route("/runtime/teams/members", post(http::team_start))
+        .route("/runtime/teams/messages", get(http::team_read))
         .route("/runtime/tasks", get(http::tasks))
         .route("/runtime/tasks/{id}/messages", post(http::task_send))
         .route("/relay/r/{route}/chat/completions", post(http::relay))

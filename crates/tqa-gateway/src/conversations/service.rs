@@ -207,7 +207,7 @@ impl<'a> Creation<'a> {
                 (Some(id), Some(version), Some(copy))
             });
         let record = sqlx::query_as!(Record,
-            "INSERT INTO conversations (id, owner_id, title, model_route, backend, template, template_digest, workspace_id, mcp_servers, connectors, profile_id, profile_version, profile, reasoning_level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
+            "INSERT INTO conversations (id, owner_id, title, model_route, backend, template, template_digest, workspace_id, mcp_servers, connectors, profile_id, profile_version, profile, reasoning_level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,EXISTS (SELECT 1 FROM model_routes r WHERE r.name=conversations.profile->>'model_route') AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\"",
             id, self.owner, self.title, self.route, backend, self.template, self.digest, workspace, &self.mcp_servers, &self.connectors, profile_id, profile_version, profile, self.level.as_deref()).fetch_one(connection).await?;
         record.try_into()
     }
@@ -345,7 +345,7 @@ pub(super) fn allowed_route(state: &State, route: &str) -> Result<(), GatewayErr
         ));
     }
     if state.settings.current().registry.get(route).is_none() {
-        return Err(GatewayError::Forbidden("model route is not allowed"));
+        return Err(GatewayError::Conflict("model_gone"));
     }
     Ok(())
 }
@@ -359,7 +359,7 @@ pub(crate) async fn authorize(
     let id = super::uuid(id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let record = sqlx::query_as!(Record,
-            "SELECT id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,(profile->>'model_route') IS NOT NULL AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\" FROM conversations WHERE id=$1", id)
+            "SELECT id,owner_id,title,title_source,model_route,backend,state,template,pinned,keep_sign_in,created_at,updated_at,last_activity_at,workspace_id,mcp_servers,connectors,reasoning_level,profile_id,profile_version,profile->>'name' AS profile_name,profile->>'display_name' AS profile_display_name,EXISTS (SELECT 1 FROM model_routes r WHERE r.name=conversations.profile->>'model_route') AS \"profile_sets_route?\",(profile->>'template') IS NOT NULL AS \"profile_sets_template?\",(profile->>'reasoning_level') IS NOT NULL AS \"profile_sets_reasoning?\" FROM conversations WHERE id=$1", id)
             .fetch_optional(&state.pool).await?.ok_or(GatewayError::NotFound)?;
         // Delete means gone: a deleted task answers like one that never was, for every read, stream and action.
         if record.state == "deleted" {

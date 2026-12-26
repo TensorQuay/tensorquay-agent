@@ -112,12 +112,12 @@ describe("WEB-U-001 sequence and replay", () => {
     [
       "workspace_quota",
       true,
-      "This workspace is over its storage quota. The run continues; remove files to get back under it.",
+      "This workspace is over its storage quota. The run continues; ask the agent to delete what you don't need.",
     ],
     [
       "workspace_quota",
       false,
-      "The run stopped: this workspace went too far over its storage quota. Remove files, then send your message again.",
+      "The run stopped: this workspace went too far over its storage quota. Ask the agent to delete what you don't need: your next message still goes through.",
     ],
     [
       "state_quota",

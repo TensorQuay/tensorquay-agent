@@ -33,6 +33,7 @@ fn ctx_u_013_compaction_event_round_trips_with_fixed_fields() -> Result<(), Box<
         source,
         version,
         summary: parsed_summary,
+        first_message_filed: false,
     } = &parsed
     else {
         return Err("not a compaction event".into());

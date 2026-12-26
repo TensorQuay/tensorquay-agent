@@ -180,7 +180,9 @@ configuration file later lowers the ceiling below an environment's size, the lis
 lowered"), the field says "Lowered to the installation's ceiling of 8 CPUs", and new tasks get the ceiling. Saving the
 environment accepts the lowered size and removes the mark, even when you changed only another field; a ceiling raised
 later no longer gives the old size back. A running task keeps the size it started with; a change applies from its next
-environment. **Enabled** off hides it from the picker; tasks already on it keep working.
+environment. A task that goes on for weeks needs more memory, as its environment holds the task's history: with 1 GB it
+lasts about twice as long as with the default 0.5 GB. **Enabled** off hides it from the picker; tasks already on it
+keep working.
 
 Saving starts the gateway's check. The default environment stays enabled, and its image, capabilities, CPUs and memory
 cannot change while it is the default (its processes and disk can): make another environment the default first.

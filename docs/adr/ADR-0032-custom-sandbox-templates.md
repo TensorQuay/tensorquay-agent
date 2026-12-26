@@ -105,7 +105,9 @@ manifest.
    template's current image when its latest run is finished and the template is offered, and records the template version it came
    from (logged at INFO). A security fix, or an upgrade of the built-in templates, so reaches bound conversations without a switch.
    - A run in progress keeps the image it started with, also when it goes on in a new sandbox after an interruption, so it never
-     changes environment mid-run. (Runs used to park for an approval as well; none has since ADR-0035.)
+     changes environment mid-run. Amended on 26 Dec 2026: except after a start for it ended by itself, or the second loss of
+     its sandbox within ten minutes. The next start then takes the current image, since the old one would end the same way
+     (GW-I-644). The gateway knows this in memory: after its restart, the first start keeps the image. (Runs used to park for an approval as well; none has since ADR-0035.)
    - A template that is not offered keeps the old pin, and a disabled or refused template stays usable by the conversations bound to it.
    - A pin the runtime floor refuses (an upgrade with no offered image to move to) is retired with an `unsupported_protocol` error
      that tells the owner to switch the environment or ask an administrator, never a silently failed sandbox (GW-I-087).

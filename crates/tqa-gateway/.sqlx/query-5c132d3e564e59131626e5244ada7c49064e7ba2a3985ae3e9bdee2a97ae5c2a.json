@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM channel_messages n WHERE n.channel_id = $1 AND n.type = 'notice' AND n.body->>'kind' = 'woken_run_failed' AND n.body->>'member_id' = $2::uuid::text AND n.created_at > COALESCE((SELECT max(e.created_at) FROM events e WHERE e.conversation_id = $2 AND e.lifecycle IN ('run.completed', 'run.cancelled')), '-infinity') AND NOT EXISTS (SELECT 1 FROM channel_messages c WHERE c.channel_id = $1 AND c.seq > n.seq AND $2 = ANY(c.wakes))) AS \"said!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "said!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c132d3e564e59131626e5244ada7c49064e7ba2a3985ae3e9bdee2a97ae5c2a"
+}

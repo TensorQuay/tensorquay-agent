@@ -19,7 +19,7 @@ answer comes from the guide section linked with it, which has the details.
 | You see | What it means, and what to do |
 |---|---|
 | "Blocked network access to …" | The agent tried to reach a host that is not on the allow-list. An administrator finds it under **Settings › Internet access**, **Recently refused**, and can allow it there ([Recently refused](../admin-guide/settings-internet-access.md#recently-refused)) |
-| "The workspace is full. …" | Delete files you no longer need, then continue ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
+| "This workspace went too far over its storage quota" or "The workspace is full. …" | Send a message: ask the agent what can go, and say what it may delete ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
 | "Switched to … (… unavailable)" | The model was unavailable, and the agent went on with a fallback model your administrator set up ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
 | "The server is running, but this page can't reach it any more. Its certificate may have been renewed: reload the page." | The certificate of the web server in front was replaced, and your browser doesn't know the new one. Choose **Reload the page**; the message you were writing stays. If it comes back again and again, tell an administrator ([HTTPS for people's browsers](../admin-guide/README.md#https-for-peoples-browsers)) |
 | "Reconnecting to the task…" | The installation's server restarted. The page carries on by itself once it is back; nothing is lost and you don't need to reload. A step that was waiting for the model starts over ([When the server restarts](../user-guide/tasks.md#when-the-server-restarts)) |

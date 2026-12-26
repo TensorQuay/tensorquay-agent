@@ -25,7 +25,8 @@ or `None` when the item was not kept). A superseded attempt's states are discard
 streaming attempt is invalid. The field is omitted from serialized messages without states (ADR-0027).
 
 `cap_tool_result` keeps a result within its byte limit (at least `MIN_RESULT_BYTES`, 1 KiB) as a UTF-8-safe head,
-a marker with the total size and the spill path, and a tail, and writes the full text to the spill file.
+a marker with the total size and the spill path, and a tail, and writes the full text to the spill file,
+named after the run, the step and the call, as a server may use a call's name again.
 `window_result_cap` gives the limit for a result recorded when part of the input capacity is taken: the smaller of
 the configured cap and `MAX_RESULT_WINDOW_SHARE` (1/2) of the free tokens in estimator bytes, never below
 `MIN_RESULT_BYTES` (CTX-E-004).

@@ -272,3 +272,41 @@ const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
     ],
     &[("RouteSnapshot", "hearing")],
 ];
+
+/// Words that only browsers read and that an older page shows neutrally: they need no revision (ADR-0026, note of
+/// 25 Dec 2026). A word goes here on purpose, or its revision's row names it.
+const BROWSER_WORDS: [(&str, &str); 3] = [
+    ("QueueReason", "own_limit"),
+    ("StartCause", "memory"),
+    ("StartCause", "history"),
+];
+/// The queue reasons from before the table named single words.
+const FIRST_REASONS: [&str; 3] = ["slot", "workspace", "own_sandbox"];
+
+#[test]
+fn proto_u_008_a_word_only_browsers_read_is_named_here_or_has_a_revision() {
+    let schema = protocol_schema();
+    let revised = |word: &(&str, &str)| {
+        PROTOCOL_REVISIONS
+            .iter()
+            .any(|revision| revision.schema.contains(word))
+    };
+    for word in BROWSER_WORDS {
+        assert!(declares(&schema, word.0, word.1), "{word:?}");
+        assert!(!revised(&word), "{word:?} has a revision");
+    }
+    let reasons: Vec<&str> = schema["definitions"]["QueueReason"]["oneOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|reason| reason["const"].as_str())
+        .collect();
+    assert!(reasons.contains(&"slot"), "{reasons:?}");
+    for reason in reasons {
+        let word = ("QueueReason", reason);
+        assert!(
+            FIRST_REASONS.contains(&reason) || revised(&word) || BROWSER_WORDS.contains(&word),
+            "{reason} has neither a revision nor a place in the list"
+        );
+    }
+}

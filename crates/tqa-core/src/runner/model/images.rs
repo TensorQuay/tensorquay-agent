@@ -176,23 +176,16 @@ impl Execution<'_> {
         index: usize,
         selection: &mut Selection,
     ) -> CompletionRequest {
-        // Vision was already decided from the route snapshot; the length does not depend on it.
-        let mut route = self.provider().route().clone();
-        route.vision = true;
-        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
-        let fits = |candidate: &CompletionRequest| {
-            tqa_llm::request_body_len(&route, candidate).is_ok_and(|length| length <= budget)
-        };
         let pending = std::mem::take(&mut selection.images);
         for image in pending {
             selection.images.push(image);
-            if !fits(&render(request, index, selection)) {
+            if !self.fits(&render(request, index, selection)) {
                 selection.reject_last();
             }
         }
         // A later notice can lengthen the text; drop the last image until everything fits.
         let mut rendered = render(request, index, selection);
-        while !fits(&rendered) && selection.reject_last() {
+        while !self.fits(&rendered) && selection.reject_last() {
             rendered = render(request, index, selection);
         }
         rendered

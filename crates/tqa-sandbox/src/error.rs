@@ -2,8 +2,15 @@ use std::{borrow::Cow, fmt};
 
 /// The exit code of an environment that failed before the runtime ran: the microVM guest init's `INIT_FAILED`
 /// (tqa-vm-init `exit_record`, for example a workspace disk that won't mount) and Docker's "command cannot be
-/// invoked". The runtime itself exits only 0 to 4 (`RuntimeError::exit_code`).
+/// invoked". The runtime itself exits only 0 to 5 (`RuntimeError::exit_code`).
 pub const ENVIRONMENT_FAILED_EXIT: i32 = 126;
+
+/// The runtime's own exit when the task's history is over its limit: no start of it can go on with that task. An image from
+/// before this exit ends with 1, as for any other failure.
+pub const HISTORY_FULL_EXIT: i32 = 5;
+
+/// The exit code of a process that was killed (128 and SIGKILL's 9).
+const KILLED_EXIT: i32 = 137;
 
 /// Stable sandbox failure categories; foreign backend details never reach formatting.
 #[derive(Clone, Eq, PartialEq, thiserror::Error)]
@@ -42,6 +49,9 @@ pub enum SandboxError {
         /// Signed process exit code reported by the backend.
         code: i32,
     },
+    /// The engine ended the environment because it used up its memory.
+    #[error("the environment ran out of memory")]
+    OutOfMemory,
     /// A microVM's VM host ended before its runtime registered and without the guest's exit record: the launcher, its
     /// network setup or Firecracker died, or the guest reset before its runtime ran. No task state is lost, so the
     /// gateway starts it once more (SBX-F-038).
@@ -73,6 +83,17 @@ impl fmt::Debug for SandboxError {
 }
 
 impl SandboxError {
+    /// How an environment whose process is over ended. The engine's word for memory is about any process in it: a command
+    /// that was killed leaves the runtime alive, so only both together, the word and the runtime killed, are its end.
+    #[must_use]
+    pub const fn ended(code: i32, out_of_memory: bool) -> Self {
+        if out_of_memory && code == KILLED_EXIT {
+            Self::OutOfMemory
+        } else {
+            Self::RuntimeExited { code }
+        }
+    }
+
     /// Returns the stable machine-readable category, without backend content.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -85,6 +106,7 @@ impl SandboxError {
             Self::NotFound => "sandbox.not_found",
             Self::OffNetwork => "sandbox.off_network",
             Self::RuntimeExited { .. } => "sandbox.runtime_exited",
+            Self::OutOfMemory => "sandbox.out_of_memory",
             Self::HostDied => "sandbox.host_died",
             Self::RuntimeTooOld { .. } => "sandbox.runtime_too_old",
             Self::Timeout => "sandbox.timeout",

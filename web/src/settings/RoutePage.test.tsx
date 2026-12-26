@@ -162,3 +162,69 @@ describe("WEB-U-446 a route's page says its key's state", () => {
     expect(within(key).getByText("Key needed")).toBeVisible();
   });
 });
+
+// The first hour of a new installation (25 Dec 2026): a route that failed its check was given its key, and the list it came
+// back to offered no check, which is what its administrator wanted next.
+describe("WEB-U-797 an edited route is offered its check when it asks its server another way", () => {
+  const offer = () =>
+    screen.queryByRole("button", { name: "Check Local model now" });
+  const save = async (edit: () => void) => {
+    const fake = fakeRoutes({
+      routes: [LOCAL],
+      secrets: ["secrets/local", "secrets/other"],
+    });
+    showModels(fake.api, router, "/settings/models/local");
+    await screen.findByRole("heading", { name: "Edit route Local model" });
+    edit();
+    fireEvent.click(within(page()).getByRole("button", { name: "Save" }));
+    // The plain sentence: only a route just added is told what the check is for (WEB-U-288).
+    expect(await screen.findByText("Saved route Local model.")).toBeVisible();
+  };
+  const type = (label: string, value: string) =>
+    fireEvent.change(within(page()).getByLabelText(label), {
+      target: { value },
+    });
+
+  it("another model: Check now, which opens its check", async () => {
+    await save(() => type("Model", "another-model"));
+    fireEvent.click(offer()!);
+    expect(
+      screen.getByRole("dialog", { name: "Check route Local model" }),
+    ).toBeVisible();
+  });
+
+  it("another limit or description: none", async () => {
+    await save(() => {
+      type("Max output", "8192");
+      type("Description", "For drafts");
+    });
+    expect(offer()).toBeNull();
+  });
+});
+
+// The installer's route has no display name: the list showed one, and the box to edit it stood empty.
+describe("WEB-U-799 a saved route without a display name", () => {
+  it("shows in its box, in grey, the name the list shows, and saves none", async () => {
+    const fake = fakeRoutes({
+      routes: [route("local", { display_name: null, model: "deepseek-flash" })],
+    });
+    showModels(fake.api, router, "/settings/models/local");
+    await screen.findByRole("heading", { name: "Edit route Deepseek flash" });
+    const name = within(page()).getByLabelText("Display name");
+    expect(name).toHaveValue("");
+    expect(name).toHaveAttribute("placeholder", "Deepseek flash");
+    fireEvent.change(within(page()).getByLabelText("Max output"), {
+      target: { value: "8192" },
+    });
+    fireEvent.click(within(page()).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved route Deepseek flash.");
+    expect(fake.writes.at(-1)?.fields?.display_name).toBeNull();
+  });
+
+  it("promises no name to a route being added", async () => {
+    showModels(fakeRoutes({ routes: [] }).api, router, "/settings/models/new");
+    expect(await screen.findByLabelText("Display name")).not.toHaveAttribute(
+      "placeholder",
+    );
+  });
+});

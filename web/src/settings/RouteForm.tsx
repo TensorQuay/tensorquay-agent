@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -120,16 +120,17 @@ function useRouteSave({
     }
     throw new Error("no free key name");
   }
-  async function submit() {
+  /** `given`: a key stored a moment ago for this save, before the draft shows it. */
+  async function submit(given?: string) {
     // A listed key, by its name or its reference, becomes the route's key reference now, against the list (waited for
     // if still loading; unread, nothing is listed). The route's own stored reference stays, listed or not (a key still
     // missing). Anything else is refused below and never sent: a pasted key, or secrets/ plus one (WEB-U-294, -295).
     // The key this form just stored (Paste key) is listed too, though the list was read before it.
     const known = [
       ...(await loadSecretRefs().catch(() => [] as string[])),
-      ...(stored ? [stored] : []),
+      ...[stored, given].filter((ref) => typeof ref === "string"),
     ];
-    const field = current.key_ref.trim();
+    const field = given ?? current.key_ref.trim();
     const resolved =
       field === loaded.key_ref.trim() ? field : keyReference(field, known);
     const unlisted = current.authKind !== "none" && resolved === null;
@@ -186,7 +187,7 @@ function useRouteSave({
       onSaved(await api.putRoute(route, fields, version, newActionKey()));
     } catch (error) {
       const refused = error instanceof ApiError ? error : null;
-      setKept(stored !== null);
+      setKept((given ?? stored) !== null);
       // No details come with it: the secret is the one this form names.
       if (refused?.code === "secret_not_allowed" && fields.key_ref) {
         setNotAllowed(fields.key_ref);
@@ -251,7 +252,12 @@ export function RouteForm(props: FormProps) {
   const [keyMode, setKeyMode] = useState<KeyMode>(
     creating ? "inline" : props.pasteOpen ? "replace" : "summary",
   );
-  const save = useRouteSave({ ...props, inlineActive: keyMode === "inline" });
+  // A saved route without a key is asked for one as a new route is, in the box where it is typed (WEB-U-792).
+  const [hadKey, setHadKey] = useState(
+    creating || item?.auth.kind !== "none" || Boolean(item.key_ref),
+  );
+  const typing = keyMode === "inline" || (keyMode === "summary" && !hadKey);
+  const save = useRouteSave({ ...props, inlineActive: typing });
   const {
     section: saved_,
     failure,
@@ -261,6 +267,13 @@ export function RouteForm(props: FormProps) {
     kept,
     onStored,
   } = save;
+  // A key typed into Paste key and not stored: Save asks about it, never saves past it (WEB-U-793).
+  const [unstored, setUnstored] = useState(false);
+  const [askStore, setAskStore] = useState(false);
+  const onTyped = useCallback((typed: boolean) => {
+    setUnstored(typed);
+    if (!typed) setAskStore(false);
+  }, []);
   // Where the model runs: the first question when adding, which fits the form to the answer.
   const [where, setWhere] = useState<Where>("hosted");
   // The route's name follows the display name until someone edits it.
@@ -294,10 +307,13 @@ export function RouteForm(props: FormProps) {
     <SettingsPage
       back={{ href: "/settings/models", label: t("settings.models") }}
       title={title}
-      dirty={save.dirty}
+      dirty={save.dirty || unstored}
       pending={pending}
       failure={failure && t(failure)}
-      onSave={() => void submit()}
+      onSave={() => {
+        if (unstored) setAskStore(true);
+        else void submit();
+      }}
     >
       <div className="stack route-form">
         {creating && <WhereItRuns where={where} onChoose={choose} />}
@@ -305,6 +321,7 @@ export function RouteForm(props: FormProps) {
           {...section}
           preset={props.preset}
           where={creating ? where : null}
+          editing={!creating}
           summary={
             addressOpen || saved_.problems.base_url
               ? null
@@ -322,12 +339,18 @@ export function RouteForm(props: FormProps) {
         <Credential
           {...section}
           secretRefs={secretRefs}
-          optional={creating && where === "network"}
+          optional={creating ? where === "network" : item?.auth.kind === "none"}
+          sendAs={
+            stored_ && stored_.authKind !== "none" ? stored_.authKind : "bearer"
+          }
+          focusKey={props.preset?.field === "key"}
           mode={
-            keyMode === "summary" &&
-            (saved_.problems.key_ref || !section.draft.key_ref.trim())
-              ? "choose"
-              : keyMode
+            typing
+              ? "inline"
+              : keyMode === "summary" &&
+                  (saved_.problems.key_ref || !section.draft.key_ref.trim())
+                ? "choose"
+                : keyMode
           }
           onMode={setKeyMode}
           // The saved key's state, while the key shown is still the saved one (17.3, as the list says it).
@@ -350,10 +373,17 @@ export function RouteForm(props: FormProps) {
             api={api}
             route={section.draft.name}
             open={keyMode === "replace" || (props.pasteOpen ?? false)}
-            onStored={(ref, allowed) => {
+            ask={askStore}
+            onTyped={onTyped}
+            onStored={(ref, allowed, andSave) => {
               onStored(ref, allowed);
+              setHadKey(true);
               setKeyMode("summary");
+              if (andSave) void submit(ref);
             }}
+            {...(section.draft.key_ref.trim()
+              ? { onWithout: () => void submit() }
+              : {})}
           />
         </Credential>
         {/* Said whatever the key shows now, the summary line included. */}

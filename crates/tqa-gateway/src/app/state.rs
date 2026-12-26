@@ -21,6 +21,10 @@ pub(crate) struct State {
     pub passwords: Passwords,
     pub dummy_hash: String,
     pub login_rate: LoginRate,
+    /// Who the log has named as forwarding requests without being a named proxy (GW-I-472).
+    pub forwarders: crate::auth::Forwarders,
+    /// Every line a page holds open, and whether its person may still look (GW-I-460).
+    pub looking: Arc<crate::auth::Looking>,
     /// Failed personal-token authentications per address.
     pub token_failures: TokenFailures,
     pub storage: Storage,

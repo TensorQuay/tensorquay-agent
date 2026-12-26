@@ -118,6 +118,11 @@ describe("WEB-U-638 the header says one word, the page the sentence", () => {
     expect(container).toHaveTextContent(/^Waiting for a free slot · 2 ahead$/);
     rerender(<RunSentence transcript={queued(0, "slot")} />);
     expect(container).toHaveTextContent(/^Waiting for a free slot · next$/);
+    // At the person's own limit the line says so (WEB-U-795).
+    rerender(<RunSentence transcript={queued(0, "own_limit")} />);
+    expect(container).toHaveTextContent(
+      /^Waiting for one of your own tasks to finish\. You have as many running as allowed\.$/,
+    );
     rerender(<RunSentence transcript={run()} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -249,6 +254,27 @@ describe("WEB-U-638 the states that are never cut", () => {
     expect(whole({ transcript: { ...transcript, sandbox: "failed" } })).toBe(
       true,
     );
+  });
+
+  // Decided on 25 Dec 2026, after a try with a message refused during a run: the header said "Not sent" and nothing said
+  // that the agent worked on.
+  it("says Working while a run goes, also with a message refused meanwhile, and Not sent once it has ended", () => {
+    const failure = "Try again later.";
+    const { container, rerender } = render(
+      <RunStatus transcript={run()} failure={failure} />,
+    );
+    const group = () => screen.getByRole("group", { name: "Run status" });
+    expect(group()).toHaveTextContent(/^Working…/);
+    expect(group()).toHaveAttribute("data-tone", "info");
+    expect(container).not.toHaveTextContent(failure);
+    expect(container.querySelector(".run-mark")).not.toBeNull();
+    rerender(<RunStatus transcript={done} failure={failure} />);
+    expect(group()).toHaveAttribute("data-short", "Not sent");
+    expect(group()).toHaveTextContent(failure);
+    expect(container.querySelector(".run-mark")).toBeNull();
+    // Waiting for an environment is no run yet: there it is still the news.
+    rerender(<RunStatus transcript={queued(0, "slot")} failure={failure} />);
+    expect(group()).toHaveAttribute("data-short", "Not sent");
   });
 
   it("leaves the running and the waiting ones to be cut", () => {

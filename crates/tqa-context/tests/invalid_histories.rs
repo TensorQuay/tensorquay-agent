@@ -131,6 +131,7 @@ fn core_u_038_a_new_message_cannot_start_a_run_before_an_ended_runs_calls_are_cl
             reason: "stopped".into(),
             code: tqa_types::ErrorCode::Internal,
             provider_message: None,
+            too_long: None,
         },
         user("second"),
     ]);

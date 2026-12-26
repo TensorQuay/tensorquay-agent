@@ -51,6 +51,7 @@ pub(crate) async fn scan(
     limits: &Limits,
     blobs: &Blobs,
 ) -> Result<Manifest, GatewayError> {
+    let _in_use = via.links.in_use(via.conversation);
     let op = WorkspaceOp::Manifest {
         max_files: u32::try_from(limits.files).map_err(|_| GatewayError::Io)?,
         max_entries: u32::try_from(limits.entries).map_err(|_| GatewayError::Io)?,

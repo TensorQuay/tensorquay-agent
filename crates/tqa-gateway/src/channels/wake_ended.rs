@@ -62,7 +62,8 @@ fn refusal(reason: &str) -> Option<String> {
 
 /// A run ends on `conversation`: nothing more is charged to a channel (A5). A run a wake started that failed or was
 /// stopped is said in that channel, once, while it is open (decided on 20 Nov 2026, C-6); answers the channel and the
-/// notice's seq, to publish after the commit.
+/// notice's seq, to publish after the commit. Failures in a row over the same messages are said once (GW-I-622): the
+/// next line comes for a new message's failure, or for a failure after a run that went well.
 ///
 /// # Errors
 /// Storage failure.
@@ -83,6 +84,8 @@ pub(crate) async fn run_ended(
         )
         .fetch_optional(&mut *connection)
         .await?
+        && !(matches!(ending, Ending::Failed { .. })
+            && failure_said(connection, conversation, woken.channel_id).await?)
     {
         let (kind, code, refusal, text) = match ending {
             Ending::Failed { code, refusal } => (
@@ -128,4 +131,25 @@ pub(crate) async fn run_ended(
     .execute(&mut *connection)
     .await?;
     Ok(said)
+}
+
+/// Whether `channel` has a line about a failed run of `conversation` that still covers this one: said since its last run
+/// that didn't fail, with no newer message there that wakes it.
+async fn failure_said(
+    connection: &mut PgConnection,
+    conversation: Uuid,
+    channel: Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM channel_messages n WHERE n.channel_id = $1 AND n.type = 'notice' \
+         AND n.body->>'kind' = 'woken_run_failed' AND n.body->>'member_id' = $2::uuid::text \
+         AND n.created_at > COALESCE((SELECT max(e.created_at) FROM events e WHERE e.conversation_id = $2 \
+             AND e.lifecycle IN ('run.completed', 'run.cancelled')), '-infinity') \
+         AND NOT EXISTS (SELECT 1 FROM channel_messages c WHERE c.channel_id = $1 AND c.seq > n.seq \
+             AND $2 = ANY(c.wakes))) AS \"said!\"",
+        channel,
+        conversation
+    )
+    .fetch_one(connection)
+    .await?)
 }

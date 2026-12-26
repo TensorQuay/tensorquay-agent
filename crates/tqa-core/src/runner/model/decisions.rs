@@ -308,15 +308,15 @@ impl Execution<'_> {
         .await?;
         self.issue_act(state, &call.name, arguments).await
     }
-    /// Starts the step and journals the engine's call, named `de-<step>-<attempt>`, for the tool phase to run like any
-    /// call.
+    /// Starts the step and journals the engine's call, named `de-<run>-<step>-<attempt>`, for the tool phase to run
+    /// like any call.
     async fn issue_act(
         &mut self,
         state: &RunState,
         tool: &str,
         arguments: serde_json::Value,
     ) -> Result<StepPlan, Stop> {
-        let call_id = format!("de-{}-{}", state.step, state.attempt);
+        let call_id = self.call_name("de", state.step, state.attempt)?;
         let id: ToolCallId = call_id
             .parse()
             .map_err(|_| CoreError::Internal("invalid engine call id"))?;

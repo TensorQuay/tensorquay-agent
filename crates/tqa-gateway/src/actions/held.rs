@@ -179,6 +179,20 @@ pub(crate) fn start_failed(error: Option<&str>) -> bool {
     )
 }
 
+/// What is known beside a dropped message's stored reason, where its environment didn't start.
+fn cause(
+    stored: Option<&str>,
+    known: Option<tqa_types::StartCause>,
+) -> Option<tqa_types::StartCause> {
+    use tqa_types::ErrorCode;
+    let code = match stored? {
+        "sandbox_failed" => ErrorCode::SandboxFailed,
+        "runtime_start_failed" => ErrorCode::RuntimeStartFailed,
+        _ => return None,
+    };
+    crate::manager::start_failures::cause(code, known)
+}
+
 /// Tells the task's open streams which messages wait and which were dropped (held behind a run that failed or was
 /// stopped, or whose environment never started); `sent` names a turn that just went out.
 ///
@@ -237,6 +251,10 @@ pub(crate) struct Item {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// Why its environment didn't start, beside the reason, when that is known (GW-I-643). A field of its own: an older page
+    /// refuses the whole list at a reason it doesn't know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cause: Option<tqa_types::StartCause>,
     #[serde(
         with = "time::serde::rfc3339::option",
         skip_serializing_if = "Option::is_none"
@@ -295,6 +313,7 @@ pub(crate) async fn list(
         .await?)
     })
     .await?;
+    let known = state.manager.unsent_cause(conversation);
     let items = rows
         .into_iter()
         .filter_map(|row| {
@@ -326,6 +345,7 @@ pub(crate) async fn list(
                 },
                 created_at: row.created_at,
                 state,
+                cause: cause(row.execution_error.as_deref(), known).filter(|_| state == "dropped"),
                 reason: (state == "dropped")
                     .then_some(row.execution_error)
                     .flatten(),

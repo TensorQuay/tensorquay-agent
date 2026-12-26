@@ -105,6 +105,7 @@ async fn gw_i_007_sse_emits_sequence_ids_json_data_and_keepalive_comments() -> T
         message: "line one\nline two".into(),
         retryable: false,
         target: None,
+        cause: None,
     };
     let control = ServerFrame::Error {
         seq: None,
@@ -112,6 +113,7 @@ async fn gw_i_007_sse_emits_sequence_ids_json_data_and_keepalive_comments() -> T
         message: String::new(),
         retryable: true,
         target: None,
+        cause: None,
     };
     let items = futures::stream::iter(vec![
         Ok::<_, Infallible>(encode(&control)?),

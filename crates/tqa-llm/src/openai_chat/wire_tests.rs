@@ -157,6 +157,97 @@ fn stream(pieces: &[serde_json::Value]) -> Result<Vec<StreamChunk>, LlmError> {
     Ok(chunks)
 }
 
+// TEST: LLM-U-063
+/// A router whose provider fails after the first words ends the stream with a chunk that has both: `error`, and choices with
+/// `finish_reason: "error"`. The event is the one `OpenRouter` documents (openrouter.ai/docs/api/reference/streaming and
+/// .../errors-and-debugging, read on 25 Dec 2026). Taken as a chunk, half an answer counted as a whole one.
+#[test]
+fn llm_u_063_an_error_beside_the_last_choices_ends_the_stream() -> Result<(), Box<dyn Error>> {
+    let half = json!({"choices":[{"index":0,"delta":{"content":"The total is"}}]});
+    let last = |error: serde_json::Value| {
+        json!({"id":"gen-abc123","object":"chat.completion.chunk","created":1_234_567_890,"model":"openai/gpt-4o",
+            "provider":"OpenAI","error":error,
+            "choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]})
+    };
+    for (error, code, words) in [
+        (
+            json!({"code":429,"message":"Rate limit exceeded","metadata":{"error_type":"rate_limit_exceeded"}}),
+            "rate_limited",
+            Some("Rate limit exceeded"),
+        ),
+        (
+            json!({"code":502,"message":"Provider disconnected unexpectedly"}),
+            "unavailable",
+            Some("Provider disconnected unexpectedly"),
+        ),
+        // The finish alone says that it failed.
+        (serde_json::Value::Null, "unavailable", None),
+    ] {
+        let read = stream(&[half.clone(), last(error.clone())])
+            .err()
+            .ok_or("half an answer was taken as whole")?;
+        assert_eq!((read.code(), read.retryable()), (code, true), "{error}");
+        assert_eq!(read.provider_message().as_deref(), words, "{error}");
+    }
+    // A refusal isn't asked again, and an error counts whatever its choices say.
+    let mut refused = last(json!({"code":403,"message":"Flagged"}));
+    refused["choices"][0]["finish_reason"] = json!("stop");
+    let read = stream(&[half.clone(), refused]).err().ok_or("accepted")?;
+    assert!(!read.retryable());
+    assert_eq!(read.provider_message().as_deref(), Some("Flagged"));
+    // So does one whose code says nothing, but whose words do.
+    let mut worded = half.clone();
+    worded["error"] = json!({"code":0,"message":"Provider disconnected"});
+    let read = stream(&[half.clone(), worded]).err().ok_or("accepted")?;
+    assert_eq!(
+        read.provider_message().as_deref(),
+        Some("Provider disconnected")
+    );
+    // Filled in every chunk without a word, also in the one with the usage, it says nothing.
+    for nothing in [
+        json!(null),
+        json!({}),
+        json!(""),
+        json!(false),
+        json!(0),
+        json!({"code":null,"message":null}),
+        json!({"code":0,"message":""}),
+        json!({"code":0,"message":"","failed":false,"metadata":{},"details":[]}),
+    ] {
+        let mut chunk = half.clone();
+        chunk["error"] = nothing.clone();
+        let used = json!({"error":nothing,"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":7}});
+        let read = stream(&[chunk, used])?;
+        assert!(
+            matches!(&read[..], [StreamChunk::TextDelta(text), StreamChunk::Usage(usage)]
+                if text == "The total is" && usage.completion_tokens == 7),
+            "{nothing}"
+        );
+    }
+    Ok(())
+}
+
+// TEST: LLM-U-063
+/// What the failed call used is still counted by the gateway's meter.
+#[test]
+fn llm_u_063_the_failed_chunks_usage_counts() {
+    let usage = json!({"prompt_tokens":120,"completion_tokens":7});
+    for error in [
+        json!({"code":502,"message":"Provider disconnected"}),
+        json!(null),
+    ] {
+        let chunk = json!({"error":error,"usage":usage,
+            "choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]});
+        let read =
+            crate::relay_shaping::read_usage(crate::Protocol::OpenAiChat, &chunk.to_string());
+        assert_eq!(
+            read.map(|usage| (usage.prompt_tokens, usage.completion_tokens)),
+            Some((120, 7)),
+            "{error}"
+        );
+    }
+}
+
 fn call(
     id: Option<&str>,
     name: Option<&str>,

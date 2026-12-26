@@ -6,6 +6,7 @@ mod decide;
 pub(crate) mod files;
 pub(crate) mod give_back;
 mod hub;
+mod manage;
 pub(crate) mod runtime;
 pub(crate) mod store;
 pub(crate) mod stream;

@@ -63,6 +63,7 @@ async fn core_u_098_a_fallback_call_names_the_fallbacks_model_and_name() -> Test
             delay: Duration::ZERO,
             result: Err(LlmError::RateLimited {
                 retry_after: Some(Duration::from_secs(90)),
+                message: None,
             }),
         }],
         ToolRegistry::new(),

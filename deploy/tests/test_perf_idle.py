@@ -1,10 +1,14 @@
 """PERF-021: idle streams' own arithmetic (keep-alive cost, stream and link faults, growth over the hour), without
 Docker."""
 import http.server
+import socket
+import struct
 import threading
 import time
+import tomllib
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import perf_idle
 from soak_growth import judge
@@ -53,14 +57,14 @@ class KeepAliveCost(unittest.TestCase):
 
 class StreamFaults(unittest.TestCase):
     def test_an_hour_of_keep_alives_is_no_fault(self):
-        self.assertEqual(perf_idle.stream_faults([stream()] * 64, 3600), [])
+        self.assertEqual(perf_idle.stream_faults([stream()] * 64), [])
 
     def test_each_fault_is_named_in_plain_words(self):
         faults = perf_idle.stream_faults([
             stream(open_at_end=False, seconds=1800),
             stream(longest_silence=40.0),
             stream(keepalives=100),
-        ], 3600)
+        ])
         self.assertEqual(faults, [
             "stream 1 (conversation c) closed after 1800 s of 3600",
             "stream 2 (conversation c) was silent for 40 s (keep-alive every 15 s)",
@@ -69,11 +73,11 @@ class StreamFaults(unittest.TestCase):
 
     def test_a_client_failure_is_reported_with_its_reason(self):
         failed = dict(stream(), failure="connection reset")
-        self.assertEqual(perf_idle.stream_faults([failed], 3600),
+        self.assertEqual(perf_idle.stream_faults([failed]),
                          ["stream 1 (conversation c) failed: connection reset"])
 
     def test_events_on_an_idle_stream_are_reported_not_failed(self):
-        self.assertEqual(perf_idle.stream_faults([stream(events=2)], 3600), [])
+        self.assertEqual(perf_idle.stream_faults([stream(events=2)]), [])
 
 
 class LinkFaults(unittest.TestCase):
@@ -155,7 +159,7 @@ class KeepAlives(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(b'data: {"type":"session.ready"}\n\n')
-            while True:
+            while not self.server.ending.is_set():
                 self.wfile.write(b": keep-alive\n\n")
                 self.wfile.flush()
                 time.sleep(0.02)
@@ -169,6 +173,7 @@ class KeepAlives(http.server.BaseHTTPRequestHandler):
 class IdleClientTests(unittest.TestCase):
     def setUp(self):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), KeepAlives)
+        self.server.ending = threading.Event()
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -198,6 +203,218 @@ class IdleClientTests(unittest.TestCase):
         client.join(5)
         self.assertIn("the event stream was refused (403)", client.record()["failure"])
         self.assertFalse(client.record()["open_at_end"])
+
+    def test_followed_it_reads_on_and_says_when_the_stream_ended(self):
+        client = perf_idle.IdleClient(self.stack, "c1", 0, follow=True)
+        client.start()
+        self.assertTrue(client.connected.wait(5))
+        client.stopping.set()
+        self.assertTrue(client.rested.wait(5))
+        measured = client.record()
+        time.sleep(0.2)
+        self.assertGreater(client.later, 0, "keep-alives after the measurement are counted apart")
+        self.assertIsNone(client.ended_at)
+        before = time.monotonic()
+        self.server.ending.set()
+        client.join(5)
+        self.assertGreaterEqual(client.ended_at, before)
+        self.assertEqual(client.record(), measured, "the measurement stays as it was")
+
+
+def record(**changed):
+    """A sign-out that ended all it should."""
+    return {"streams": [0.4] * 64, "screen": 0.3, "screen_closed": [4401, "unauthorized"], "preview": 0.1,
+            "colleague_goes_on": True, **changed}
+
+
+class Rehearsal(unittest.TestCase):
+    def test_without_minutes_it_is_the_hour_and_with_them_a_rehearsal(self):
+        self.assertEqual(perf_idle.arguments([]), perf_idle.HOUR)
+        times = perf_idle.arguments(["--minutes", "4"])
+        self.assertEqual((times.duration, times.rehearsal, times.identity), (240, True, "PERF-021-rehearsal"))
+        self.assertLess(times.keepalive, perf_idle.HOUR.keepalive)
+        self.assertLess(times.preview_every, perf_idle.HOUR.preview_every)
+        self.assertEqual((perf_idle.HOUR.identity, perf_idle.HOUR.growth_rule), ("PERF-021", perf_idle.GROWTH_RULE))
+
+    def test_its_samples_give_a_cost_and_no_judgement_of_growth(self):
+        times = perf_idle.rehearsal(3)
+        samples = [{"at": 1000.0 + n * times.sample_every, "usage_usec": n * 10_000, "open_fds": 120 + n,
+                    "gateway_rss_bytes": 80_000_000 + n * 9_000_000, "database_connections": 6}
+                   for n in range(times.duration // times.sample_every + 1)]
+        self.assertAlmostEqual(perf_idle.keepalive_cost(samples, [stream()], times)["cpu_seconds_per_hour"], 3.6)
+        result = perf_idle.growth(samples, times)
+        self.assertIsNone(result["passed"])
+        self.assertEqual(perf_idle.verdict(result, [], []), ("pass", []))
+        self.assertEqual(perf_idle.verdict(result, ["x"], []), ("fail", ["x"]), "every other fault still fails it")
+
+    def test_a_stream_is_judged_by_the_rehearsals_keep_alive(self):
+        times = perf_idle.rehearsal(4)
+        self.assertEqual(perf_idle.stream_faults([stream(240, 47, longest_silence=5.1)], times), [])
+        self.assertEqual(len(perf_idle.stream_faults([stream(240, 16, longest_silence=15.0)], times)), 2)
+
+    def test_the_gateway_is_told_the_shorter_keep_alive_at_the_top_level(self):
+        text = "public_origin=\"http://x\"\n[sandbox]\nmax_live=8\n"
+        self.assertNotIn("stream_keepalive", perf_idle.idle_settings(text))
+        parsed = tomllib.loads(perf_idle.idle_settings(text, perf_idle.rehearsal(4)))
+        self.assertEqual((parsed["stream_keepalive"], parsed["sandbox"]["idle_seconds"]),
+                         (5, perf_idle.IDLE_SECONDS))
+
+
+class SignOutFaults(unittest.TestCase):
+    def test_everything_of_the_person_ended_and_nothing_else(self):
+        self.assertEqual(perf_idle.sign_out_faults(record()), [])
+
+    def test_each_that_stays_ends_early_or_ends_late_is_named(self):
+        faults = perf_idle.sign_out_faults(record(streams=[0.4, None, -3.0, 10.5], screen=None, screen_closed=None,
+                                                  preview=None))
+        self.assertEqual(faults, [
+            "stream 2 was still open 10 s after the sign-out",
+            "stream 3 ended 3.0 s before the sign-out",
+            "stream 4 ended 10.5 s after the sign-out, not within 10",
+            "the Desktop's screen was still open 10 s after the sign-out",
+            "the preview's link was still open 10 s after the sign-out"])
+
+    def test_a_screen_closed_for_another_reason_and_a_colleague_cut_off_are_faults(self):
+        faults = perf_idle.sign_out_faults(record(screen_closed=[4409, "screen_unavailable"], colleague_goes_on=False))
+        self.assertEqual(faults, [
+            "the Desktop's screen closed with [4409, 'screen_unavailable'], not [4401, 'unauthorized']",
+            "the colleague's stream did not go on after another person's sign-out"])
+
+
+def frame(opcode, payload):
+    """A server's WebSocket frame."""
+    size = bytes([len(payload)]) if len(payload) < 126 else b"\x7e" + struct.pack(">H", len(payload))
+    return bytes([0x80 | opcode]) + size + payload
+
+
+class Desktop(threading.Thread):
+    """A gateway's screen socket with a Desktop behind it, for one page."""
+    def __init__(self, status=b"101 Switching Protocols"):
+        super().__init__(daemon=True)
+        self.status, self.listener = status, socket.create_server(("127.0.0.1", 0))
+        self.request, self.got, self.pong, self.page, self.failure = b"", [], None, None, None
+
+    def message(self, reader):
+        first, second = reader.read(2)
+        assert second & 0x80, "a client masks its frames"
+        mask, body = reader.read(4), reader.read(second & 0x7f)
+        return first & 0x0f, bytes(byte ^ mask[index % 4] for index, byte in enumerate(body))
+
+    def run(self):
+        try:
+            self.page, _ = self.listener.accept()
+            reader = self.page.makefile("rb")
+            while (line := reader.readline()).strip():
+                self.request += line
+            self.page.sendall(b"HTTP/1.1 " + self.status + b"\r\nUpgrade: websocket\r\n\r\n")
+            if not self.status.startswith(b"101"):
+                return self.page.close()
+            # The first words come in pieces, and the holder's text frame before them.
+            self.page.sendall(frame(1, b'{"type":"control","holder":"none"}') + frame(2, b"RFB 003")
+                              + frame(2, b".008\n"))
+            self.got.append(self.message(reader))
+            self.page.sendall(frame(2, b"\x01\x01"))
+            self.got.append(self.message(reader))
+            self.page.sendall(frame(2, bytes(4)))
+            self.got.append(self.message(reader))
+            self.page.sendall(frame(2, bytes(20) + struct.pack(">I", 7) + b"Desktop") + frame(9, b"still there?"))
+            while True:
+                opcode, body = self.message(reader)
+                if opcode == 10:
+                    self.pong = body
+                else:
+                    self.got.append((opcode, body))
+                    self.page.sendall(frame(2, bytes(1040)))
+        except (OSError, ValueError):
+            pass
+        except BaseException as error:
+            self.failure = error
+
+
+class IdleScreenTests(unittest.TestCase):
+    def open(self, **desktop):
+        self.desktop = Desktop(**desktop)
+        self.addCleanup(self.desktop.listener.close)
+        self.addCleanup(lambda: self.desktop.page and self.desktop.page.close())
+        self.desktop.start()
+        origin = "http://127.0.0.1:{}".format(self.desktop.listener.getsockname()[1])
+        screen = perf_idle.IdleScreen(SimpleNamespace(origin=origin, cookie="session=synthetic"), "c1")
+        screen.start()
+        return screen
+
+    def test_it_opens_answers_pings_draws_and_says_how_it_was_closed(self):
+        screen = self.open()
+        self.assertTrue(screen.connected.wait(5), screen.failure)
+        self.assertIn(b"GET /api/v1/conversations/c1/screen HTTP/1.1", self.desktop.request)
+        self.assertIn(b"Cookie: session=synthetic", self.desktop.request)
+        self.assertTrue(screen.draws(within=5))
+        self.assertEqual(self.desktop.got, [(2, b"RFB 003.008\n"), (2, b"\x01"), (2, b"\x01"),
+                                            (2, bytes([3, 0, 0, 0, 0, 0, 0, 16, 0, 16]))])
+        self.assertEqual(self.desktop.pong, b"still there?")
+        self.assertIsNone(screen.ended_at)
+        self.desktop.page.sendall(frame(8, struct.pack(">H", 4401) + b"unauthorized"))
+        screen.join(5)
+        self.assertEqual((screen.closed, screen.failure), ([4401, "unauthorized"], None))
+        self.assertIsNotNone(screen.ended_at)
+        self.assertIsNone(self.desktop.failure)
+
+    def test_a_connection_that_drops_is_no_close(self):
+        screen = self.open()
+        self.assertTrue(screen.connected.wait(5), screen.failure)
+        self.desktop.page.shutdown(socket.SHUT_RDWR)
+        screen.join(5)
+        self.assertEqual((screen.closed, screen.failure), (None, "the screen's connection ended without a close"))
+        self.assertFalse(screen.draws(within=1))
+
+    def test_a_refused_screen_is_a_failure_in_words(self):
+        screen = self.open(status=b"401 Unauthorized")
+        screen.join(5)
+        self.assertFalse(screen.connected.is_set())
+        self.assertIn("the screen was refused", screen.failure)
+
+
+class SignOutTests(unittest.TestCase):
+    """`Beside.sign_out` on stand-ins: who ends, when, and who goes on."""
+    def beside(self, preview, colleague_grows=True):
+        beside = object.__new__(perf_idle.Beside)
+        beside.person, beside.times = None, perf_idle.HOUR
+        answers = iter(preview)
+        beside.preview = SimpleNamespace(status=lambda: next(answers, preview[-1]))
+        beside.screen = SimpleNamespace(ended_at=None, closed=None)
+
+        class Colleague:
+            ended_at, reads = None, 0
+
+            @property
+            def later(self):
+                self.reads += colleague_grows
+                return self.reads
+
+            def is_alive(self):
+                return colleague_grows
+        beside.colleague = Colleague()
+        return beside
+
+    def run_with(self, beside, clients, ends):
+        def signs_out(_person, path):
+            self.assertEqual(path, "/api/v1/auth/logout")
+            for item in ends:
+                item.ended_at = time.monotonic() + 0.01
+            beside.screen.closed = [4401, "unauthorized"] if beside.screen in ends else None
+        with mock.patch.object(perf_idle, "send", signs_out), mock.patch.object(perf_idle, "SIGNED_OUT_WITHIN", 0.2):
+            return beside.sign_out(clients)
+
+    def test_all_that_ended_is_timed_and_the_colleague_goes_on(self):
+        beside, clients = self.beside([200, 404]), [SimpleNamespace(ended_at=None) for _ in range(3)]
+        result = self.run_with(beside, clients, [*clients, beside.screen])
+        self.assertEqual(perf_idle.sign_out_faults(result), [])
+        self.assertGreater(result["preview"], 0)
+
+    def test_a_stream_a_link_and_a_colleague_that_are_wrong_are_faults(self):
+        beside, clients = self.beside([200], colleague_grows=False), [SimpleNamespace(ended_at=None) for _ in range(2)]
+        result = self.run_with(beside, clients, [clients[0], beside.screen])
+        self.assertEqual((result["streams"][1], result["preview"], result["colleague_goes_on"]), (None, None, False))
+        self.assertEqual(len(perf_idle.sign_out_faults(result)), 3)
 
 
 if __name__ == "__main__":

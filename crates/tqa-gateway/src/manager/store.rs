@@ -324,6 +324,9 @@ impl SandboxManager {
         ending: super::settle::Ending,
     ) -> Result<(), GatewayError> {
         let id = crate::conversations::uuid(task)?;
+        if ending == super::settle::Ending::Over {
+            self.start_failures.forget(id);
+        }
         let before = self.put_back.of(id);
         let settled = self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;

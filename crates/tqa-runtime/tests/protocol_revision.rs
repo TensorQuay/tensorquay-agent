@@ -55,6 +55,7 @@ async fn rt_i_019_a_newer_session_config_gets_one_error_then_a_close() -> TestRe
         code: ErrorCode::UnsupportedProtocol,
         message,
         retryable: false,
+        cause: None,
     } = &frames[0]
     else {
         return Err(format!("expected one unsupported_protocol error: {frames:?}").into());

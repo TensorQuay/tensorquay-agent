@@ -67,7 +67,10 @@ Both search tools use `ignore` with four traversal workers, respecting nested `.
 `.git/info/exclude`, `.ignore`, and `.tqaignore`. Ignore syntax follows Git, including literal unmatched `[` characters.
 Ignore files are individually size-bounded and validated before loading; symlinked ignore files and external Git
 metadata are refused. Global host ignore configuration and rules above the workspace are excluded. Hidden components
-must be named explicitly in the path or glob; a content regex does not enable hidden paths. Symlinks are never followed,
+must be named explicitly in the path or glob; a content regex does not enable hidden paths. What a task keeps under
+`.tqa/` is left out of every search unless the path or the glob names a file or a folder in it, such as
+`.tqa/<conversation_id>/history.md`; then the ignore files above it don't apply (the runtime's own `.tqa/.gitignore` of
+`*` is for git), and nothing beside it is searched. `.tqa` alone is refused with a hint. Symlinks are never followed,
 including in an explicitly requested search path. Paths must be bounded UTF-8 without control characters.
 
 `grep` uses `grep-regex`, `grep-matcher` and `grep-searcher`. Its default `files_with_matches` mode gives the cheapest

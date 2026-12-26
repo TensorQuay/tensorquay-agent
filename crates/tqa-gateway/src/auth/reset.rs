@@ -126,6 +126,42 @@ pub async fn reset_link(
     made
 }
 
+/// The addresses of the administrators who can sign in, in order: `reset-link` names them when it can't make a link for
+/// the address given, because whoever is locked out can't look them up in Settings. Whoever runs it controls the
+/// server and its database already; no page and no API answer ever says them.
+///
+/// # Errors
+/// A storage or connection failure.
+pub async fn active_admins(
+    config: &GatewayConfig,
+    secrets: &GatewaySecrets,
+    cancel: &CancellationToken,
+) -> Result<Vec<String>, GatewayError> {
+    let pool = Box::pin(crate::db::connect(config, secrets, cancel)).await?;
+    let found = active_admins_in(&pool, config, cancel).await;
+    pool.close().await;
+    found
+}
+
+/// [`active_admins`] on an open pool (the gateway's tests use their own database).
+///
+/// # Errors
+/// As [`active_admins`].
+pub async fn active_admins_in(
+    pool: &sqlx::PgPool,
+    config: &GatewayConfig,
+    cancel: &CancellationToken,
+) -> Result<Vec<String>, GatewayError> {
+    crate::io::bounded(config.io_timeout(), cancel, async {
+        Ok(sqlx::query_scalar!(
+            "SELECT email::text AS \"email!\" FROM users WHERE role = 'admin' AND disabled_at IS NULL ORDER BY email"
+        )
+        .fetch_all(pool)
+        .await?)
+    })
+    .await
+}
+
 /// [`reset_link`] on an open pool (the gateway's tests use their own database).
 ///
 /// # Errors

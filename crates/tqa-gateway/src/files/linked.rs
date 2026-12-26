@@ -118,6 +118,7 @@ pub(super) async fn head(
     target: &WorkspacePath,
     limit: u64,
 ) -> Result<Head, GatewayError> {
+    let _in_use = state.links.in_use(link);
     let path = target.to_string();
     let first = chunk(state, link, &path, 0, bounded(limit, 0)).await?;
     let mut head = Head {
@@ -167,6 +168,8 @@ pub(super) async fn download(
     ),
     GatewayError,
 > {
+    // Kept by the stream until its last byte, or until the client leaves.
+    let in_use = state.links.in_use(&link);
     let path = target.to_string();
     let first = chunk(&state, &link, &path, 0, WORKSPACE_CHUNK_BYTES).await?;
     if first.size > limit {
@@ -175,8 +178,8 @@ pub(super) async fn download(
     let (size, inode) = (first.size, first.inode);
     let start = u64::try_from(first.data.len()).map_err(|_| GatewayError::Io)?;
     let rest = futures::stream::try_unfold(
-        (state, link, path, start, first.eof),
-        move |(state, link, path, offset, eof)| async move {
+        (state, link, path, start, first.eof, in_use),
+        move |(state, link, path, offset, eof, in_use)| async move {
             if eof {
                 return Ok(None);
             }
@@ -187,7 +190,7 @@ pub(super) async fn download(
             let read = u64::try_from(next.data.len()).map_err(|_| GatewayError::Io)?;
             Ok(Some((
                 next.data,
-                (state, link, path, offset + read, next.eof),
+                (state, link, path, offset + read, next.eof, in_use),
             )))
         },
     );
@@ -354,6 +357,7 @@ pub(crate) async fn upload_via<S, E>(
 where
     S: Stream<Item = Result<bytes::Bytes, E>> + Unpin,
 {
+    let _in_use = via.links.in_use(via.conversation);
     let held = uploads_held(via).await?;
     let used = held
         .values()

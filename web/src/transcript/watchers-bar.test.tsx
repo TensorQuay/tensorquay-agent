@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { answered, unanswered } from "../api/reach";
@@ -215,5 +215,44 @@ describe("WEB-U-570 the watchers bar", () => {
     await vi.waitFor(() =>
       expect(screen.queryByText("w1,w2")).not.toBeInTheDocument(),
     );
+  });
+});
+
+// Decided on 25 Dec 2026: a phone showed the count with as much of a shell command as fitted, and Stop watchers on a second
+// line under it. That it is one line, and the tap itself, are measured in the browser (WEB-E2E-271).
+describe("WEB-U-800 the watchers on a phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const commands = "python3 watch_chat.py, tail -f app.log";
+
+  it("says the count alone, whose press shows the commands", () => {
+    render(<WatchersBar conversationId={TASK} watchers={RUNNING} />);
+    const words = screen.getByRole("button", { name: "Watching: 2" });
+    // Read out as its description, so nobody has to open it to hear them.
+    expect(words).toHaveAccessibleDescription(commands);
+    const tip = () => document.querySelector(".action-tooltip");
+    expect(tip()).toBeNull();
+    fireEvent.click(words);
+    expect(tip()).toHaveTextContent(commands);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(tip()).toBeNull();
+  });
+
+  it("stops them with the button beside it, which isn't part of the status", async () => {
+    const request = stopSpy(vi.fn().mockResolvedValue(undefined));
+    render(<WatchersBar conversationId={TASK} watchers={RUNNING} />);
+    const stop = screen.getByRole("button", { name: "Stop watchers" });
+    expect(screen.getByRole("status")).not.toContainElement(stop);
+    fireEvent.click(stop);
+    expect(await screen.findByText("Stopping watchers…")).toBeVisible();
+    expect(request).toHaveBeenCalledExactlyOnceWith(TASK);
+    expect(screen.getByRole("button", { name: "Watching: 2" })).toBeVisible();
   });
 });

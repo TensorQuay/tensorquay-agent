@@ -64,6 +64,21 @@ until dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus \
     waited=$((waited + 1))
 done
 keep window-manager openbox
+# The runtime starts the browser at once, so the window manager is waited for first (SBX-U-031): openbox takes over a
+# window that was there before it, but never gives it the focus, and the keys of a whole run went to no window (26 Dec
+# 2026; reproduced on the 18.6.2 image, three times of three, with the window first). It has the root window's new windows
+# sent to it before it announces itself there. Up to 10 s of the machine's own time, which nobody can set, each
+# look bounded too (a display that hangs answers none), then the desktop goes on without it.
+MANAGER_SECONDS=10
+up() { cut -d. -f1 /proc/uptime; }
+until_second=$(($(up) + MANAGER_SECONDS))
+until timeout 1 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id # 0x'; do
+    if [ "$(up)" -ge "$until_second" ]; then
+        echo "tqa-desktop-init: the window manager didn't announce itself" >&2
+        break
+    fi
+    sleep 0.1
+done
 # Loopback only, no password; one connection per viewer (-shared -forever: a second viewer never drops the first).
 # Nothing is ever copied out: no cut text is sent to a viewer (-noclipboard -noprimary, and -seldir recv: selections
 # only received). A paste in is accepted, and the gateway passes one only from the person holding Take over (section 7).

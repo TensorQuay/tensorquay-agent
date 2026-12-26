@@ -121,6 +121,8 @@ impl FakeSleeper {
     }
 
     async fn wait_until(&self, duration: Duration) {
+        // Before the wait is listed: a test may advance the clock as soon as it sees it there (TK-U-067).
+        let deadline = self.clock.now().checked_add(duration);
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -133,7 +135,6 @@ impl FakeSleeper {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(duration);
-        let deadline = self.clock.now().checked_add(duration);
         let mut receiver = self.clock.time.subscribe();
         loop {
             let now = *receiver.borrow_and_update();

@@ -150,6 +150,8 @@ export type TurnView = {
   outcome: {
     reason: string;
     next: string | null;
+    /** The same for an administrator, who may have a step of their own (WEB-U-780). */
+    admin: string | null;
     provider: string | null;
     /** A decision engine's own reason, after the plain sentence (WEB-U-328). */
     engine: string | null;

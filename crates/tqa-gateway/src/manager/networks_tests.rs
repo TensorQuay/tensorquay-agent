@@ -1,4 +1,4 @@
-use super::network_age;
+use super::{Empty, PAUSE, network_age};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
 // TEST: GW-U-244
@@ -35,4 +35,25 @@ fn gw_u_242_a_network_without_a_readable_time_reads_0_s() -> Result<(), time::er
     // A time after now (another host's clock): never a negative or huge age.
     assert_eq!(network_age(Some("2026-11-22T00:06:00Z"), now), 0);
     Ok(())
+}
+
+// TEST: GW-I-480
+#[test]
+fn gw_i_480_an_empty_pool_gives_one_try_at_a_time() {
+    let start = tokio::time::Instant::now();
+    let empty = Empty::default();
+    assert!(empty.may_try(start) && empty.may_try(start), "it has room");
+    assert!(empty.found(start), "the first refusal is news");
+    let soon = start + PAUSE / 2;
+    assert!(!empty.may_try(soon), "whoever asks");
+    let then = start + PAUSE;
+    assert!(empty.may_try(then), "one may try");
+    assert!(!empty.may_try(then), "and nobody beside it");
+    assert!(!empty.found(then), "the same episode");
+    assert!(empty.over(), "a subnet came back");
+    assert!(
+        empty.may_try(then) && empty.may_try(then),
+        "at once, for all"
+    );
+    assert!(!empty.over(), "said once");
 }

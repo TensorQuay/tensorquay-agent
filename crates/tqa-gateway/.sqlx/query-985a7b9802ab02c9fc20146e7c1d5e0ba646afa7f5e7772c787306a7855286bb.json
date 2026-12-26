@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions s SET expires_at = CURRENT_TIMESTAMP + $3::bigint * INTERVAL '1 second', updated_at = CURRENT_TIMESTAMP FROM unnest($1::uuid[], $2::bigint[]) AS held(id, seconds), users u WHERE s.id = held.id AND u.id = s.user_id AND u.disabled_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP - held.seconds * INTERVAL '1 second' AND s.expires_at < CURRENT_TIMESTAMP + $4::bigint * INTERVAL '1 second'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "985a7b9802ab02c9fc20146e7c1d5e0ba646afa7f5e7772c787306a7855286bb"
+}

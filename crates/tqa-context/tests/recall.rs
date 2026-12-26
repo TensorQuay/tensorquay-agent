@@ -168,6 +168,7 @@ fn summary_text(key_paths: Vec<String>) -> Result<String, Box<dyn Error>> {
         source: CompactionSource::Fallback,
         version: tqa_types::COMPACTION_VERSION,
         summary,
+        first_message_filed: false,
     });
     project(&frames(events))?
         .into_iter()
@@ -238,6 +239,7 @@ fn summarise_keeping(events: &mut Vec<Event>, keep: usize) -> Result<String, Box
         source: CompactionSource::Fallback,
         version: tqa_types::COMPACTION_VERSION,
         summary: plan.fallback,
+        first_message_filed: false,
     });
     Ok(filed)
 }

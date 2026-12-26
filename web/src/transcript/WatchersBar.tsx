@@ -5,6 +5,8 @@ import { useOutOfReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
 import type { Watcher } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
+import { useNarrow } from "../ui/use-narrow";
+import { WordHint } from "../ui/WordHint";
 
 import "./watchers-catalogue";
 
@@ -13,6 +15,7 @@ type Stop = "idle" | "stopping" | "failed";
 /**
  * The task's watchers (ADR-0042): what they watch, and Stop watchers. Absent while none runs. The status line holds
  * the count and the commands only; the button follows it outside, so it is met as a button, never read as the status.
+ * On a phone all of it is one line: the count, whose tap shows the commands, and the button beside it (WEB-U-800).
  */
 export function WatchersBar({
   conversationId,
@@ -30,16 +33,24 @@ export function WatchersBar({
   const setStop = (next: Stop) => setAsked({ list: running, stop: next });
   // A stop that failed because nothing of the page gets through: only a page load helps (WEB-U-729).
   const out = useOutOfReach() !== null && stop === "failed";
+  const phone = useNarrow();
   if (watchers.length === 0) return null;
+  const count = t("watchers.watching", { count: watchers.length });
   const commands = watchers.map((watcher) => watcher.command).join(", ");
   return (
     <div className="watchers-bar">
       <div role="status" aria-live="polite">
-        <p className="type-small muted watchers-line" title={commands}>
-          {t("watchers.watching", { count: watchers.length })}
-          {" · "}
-          <code className="type-code">{commands}</code>
-        </p>
+        {phone ? (
+          <p className="type-small muted">
+            <WordHint words={count} hint={commands} />
+          </p>
+        ) : (
+          <p className="type-small muted watchers-line" title={commands}>
+            {count}
+            {" · "}
+            <code className="type-code">{commands}</code>
+          </p>
+        )}
         {stop === "stopping" && (
           <p className="type-small muted">{t("watchers.stopping")}</p>
         )}

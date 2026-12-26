@@ -25,6 +25,13 @@ import "../i18n/deferred-catalogue";
 import "./start-catalogue";
 
 let sends = 0;
+/** The gateway took nothing of the message, and its sender is still signed in to a task that is there. */
+const refused = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 401 &&
+  error.status !== 404;
 const late = () => import("../transcript/left-behind");
 
 type Intent = {
@@ -39,6 +46,8 @@ type Intent = {
   create: Action<Conversation>;
   conversation?: Conversation;
   send?: Action<MessageResult>;
+  /** The task may hold the message: a press had no clear answer, or was taken and its environment didn't start. */
+  held?: boolean;
 };
 
 /** Owns create and send separately; an explicit retry reuses every uncertain request's key. */
@@ -63,7 +72,10 @@ export function useFirstMessage(
   async function send(
     message: string,
     /** Uploads the held files to the task once it exists; null when one failed. */
-    attach?: (conversationId: string) => Promise<string[] | null>,
+    attach?: (
+      conversationId: string,
+      workspaceId: string,
+    ) => Promise<string[] | null>,
     /** A focused Retry pressed it, whose focus the box takes while it is sent (WEB-U-591): as if the box had it. */
     handed = false,
   ): Promise<boolean> {
@@ -112,12 +124,14 @@ export function useFirstMessage(
           void cache.invalidateQueries({ queryKey: ["templates"] });
         if (error instanceof ApiError && error.code === "profile_unusable")
           void cache.invalidateQueries({ queryKey: ["profiles"] });
+        if (error instanceof ApiError && error.code === "model_gone")
+          void cache.invalidateQueries({ queryKey: ["models"] });
         throw error;
       }
       const conversation = current.conversation;
       setMaking(`task:${conversation.id}`);
       if (attach && current.paths === undefined) {
-        const paths = await attach(conversation.id);
+        const paths = await attach(conversation.id, conversation.workspace_id);
         // The web's own words, not a gateway code: its message is what the failed prompt shows.
         if (paths === null) throw new Error(t("failure.upload"));
         current.paths = paths;
@@ -141,10 +155,25 @@ export function useFirstMessage(
       if (unanswered.has(key)) unanswered.set(sent, one);
       const response = await current.send.execute().catch((error: unknown) => {
         givenUp(sent, one, error);
+        // Refused while its person is here, the task has nothing in it and never will: it goes, and the next press makes
+        // another (WEB-U-802). Once they left, the text is in this task's box (WEB-U-626). A refusal says nothing about
+        // an earlier press, whose message the task may hold: then it stays.
+        if (!refused(error)) current.held = true;
+        else if (!current.held && !request.left()) {
+          intent.current = null;
+          void api
+            .deleteConversation(conversation.id)
+            .catch(() => undefined)
+            .then(() => {
+              void cache.invalidateQueries({ queryKey: ["conversations"] });
+              void cache.invalidateQueries({ queryKey: ["workspaces"] });
+            });
+        }
         throw error;
       });
       answered(sent, one);
       if (response.executionStatus === "failed") {
+        current.held = true;
         delete current.send;
         throw new ApiError(
           503,

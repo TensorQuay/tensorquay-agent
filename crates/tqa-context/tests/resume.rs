@@ -91,6 +91,7 @@ fn core_u_038_ended_runs_close_dangling_calls_before_projection() -> Result<(), 
             reason: "failed".into(),
             code: tqa_types::ErrorCode::ProviderError,
             provider_message: None,
+            too_long: None,
         },
     ] {
         let mut events = vec![

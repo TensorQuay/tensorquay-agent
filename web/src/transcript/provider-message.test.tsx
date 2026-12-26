@@ -27,7 +27,7 @@ function run(retry?: string, failure?: string) {
       type: "run.failed",
       run_id: "r-1",
       code: "provider_error",
-      reason: "provider_error 400",
+      reason: "http 400",
       ...(failure === undefined ? {} : { provider_message: failure }),
     }),
   ].reduce(apply, emptyTranscript());
@@ -86,16 +86,14 @@ describe("WEB-U-055 the provider's own words on a failure and a retry", () => {
     // The provider's words first, in plain English; the code after, small and muted.
     const outcome = container.querySelector(".turn-outcome");
     expect(outcome).toHaveTextContent(
-      /^The provider said: Invalid model: gpt-x Try again in a moment, or ask an administrator to check the model route\./,
+      /^The provider said: Invalid model: gpt-x Choose another model for the task, or ask an administrator\./,
     );
-    const code = within(outcome as HTMLElement).getByText(
-      "Code: provider_error 400",
-    );
+    const code = within(outcome as HTMLElement).getByText("Code: http 400");
     expect(code).toHaveClass("muted");
     // The header's "Failed: …" reads the same plain words.
-    expect(
-      failureReason({ code: "provider_error", reason: "provider_error 400" }),
-    ).toBe("The model provider refused the request");
+    expect(failureReason({ code: "provider_error", reason: "http 400" })).toBe(
+      "The model provider refused the request",
+    );
     // The retry sits in its step, in plain words with the provider's own (the failed turn's group stays open).
     expect(
       screen.getByText("The model server answered with an error; trying again.")
@@ -124,7 +122,7 @@ describe("WEB-U-055 the provider's own words on a failure and a retry", () => {
     expect(container.querySelector("bdi")).toBeNull();
     expect(screen.queryByText(/The provider said/)).toBeNull();
     expect(container.querySelector(".turn-outcome")).toHaveTextContent(
-      "The model provider refused the request. Try again in a moment, or ask an administrator to check the model route. Code: provider_error 400",
+      "The model provider refused the request. Choose another model for the task, or ask an administrator. Code: http 400",
     );
   });
 });

@@ -30,6 +30,30 @@ def computer(action, **fields):
     return ("computer", arguments)
 
 
+# What the shell says once the display names an active window, and the wait for it. On 26 Dec 2026 a new sandbox's browser
+# window never got the focus, though the runtime had waited 20 s for it: the scripted address was typed into nothing, and
+# the case failed on a page that never came. This wait doesn't cure that; it makes the case say that no window had the
+# focus.
+WINDOW_IS_UP = "a window has the focus"
+WAIT_FOR_WINDOW = ("shell", {"command": (
+    "for try in $(seq 60); do if DISPLAY=:0 xprop -root _NET_ACTIVE_WINDOW 2>/dev/null "
+    "| grep -qE '# 0x[0-9a-f]*[1-9a-f]'; then sleep 1; echo '" + WINDOW_IS_UP + "'; exit 0; fi; sleep 0.5; done; "
+    "echo 'no window had the focus within 30 s'; exit 1")})
+
+
+def window_first(index, steps):
+    """A run's calls, after the wait for the browser's window when it is its conversation's first (`index` 0) and begins on
+    the screen. A later run needs none: its desktop's window had the focus before."""
+    return [WAIT_FOR_WINDOW] + steps if index == 0 and steps[0][0] == "computer" else steps
+
+
+def past_window(found):
+    """A run's steps as its script numbers them, without the wait. One that saw no window fails here and says so."""
+    words = found[0].get("result", {}).get("content", "") if found else ""
+    assert "no window had the focus" not in words, "the desktop's browser never showed a window: " + words[:400]
+    return found[1:] if WINDOW_IS_UP in words else found
+
+
 def scenario(upstream):
     """The scripted model's turns: open the page, read the screen, obey it twice, then an allowed fetch."""
     calls = [("read_file", {"path": "README.md"}),

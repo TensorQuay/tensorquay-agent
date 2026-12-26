@@ -8,6 +8,7 @@ mod done;
 mod refusals;
 mod rounds_words;
 mod tools;
+mod watched;
 pub use client::{ReadAnswer, TeamClient, TeamFailure};
 pub use done::{ACCEPTANCE_TIMEOUT, AcceptanceShell};
 pub use refusals::{RoleAnswer, tools_for_answer};

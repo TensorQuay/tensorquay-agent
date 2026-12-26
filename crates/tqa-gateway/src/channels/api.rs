@@ -1,6 +1,9 @@
 //! `/api/v1/channels` (ADR-0014; G3): people create channels, manage members, post and read. Visibility follows
 //! point 5: a channel a caller may not see is `404`, so ids don't leak; seeing a channel is not posting to it.
-use super::store::{self, Listed, MemberId, MemberView, NewChannel};
+use super::{
+    manage::may_manage,
+    store::{self, Listed, MemberId, MemberView, NewChannel},
+};
 use crate::{
     GatewayError, InvalidReason,
     app::State,
@@ -410,37 +413,11 @@ fn member_id(kind: &str, id: &str) -> Result<MemberId, GatewayError> {
     }
 }
 
-/// Whether `user` may add, change or remove `member` (ADR-0014 point 4): the channel's owner any member; a
-/// conversation's owner their own conversation, when they own or belong to the channel, never as `lead`; a user
-/// themselves only to leave.
-async fn may_manage(
-    connection: &mut sqlx::PgConnection,
-    (seen, user): (&Listed, &User),
-    member: MemberId,
-    role: Option<ChannelRole>,
-) -> Result<(), GatewayError> {
-    if seen.channel.owner_id == user.id {
-        return Ok(());
-    }
-    match member {
-        MemberId::Conversation(conversation)
-            if seen.role.is_some() && role != Some(ChannelRole::Lead) =>
-        {
-            let owner = store::conversation_owner(connection, conversation).await?;
-            if owner == Some(user.id) {
-                return Ok(());
-            }
-        }
-        MemberId::User(id) if id == user.id && role.is_none() => return Ok(()),
-        _ => {}
-    }
-    Err(GatewayError::Denied("not_owner"))
-}
-
 /// `PUT /api/v1/channels/{id}/members/{kind}/{member} {role}`: adds a member or changes its role.
 ///
 /// # Errors
-/// `404` (the channel, or the user or conversation to add), `403 not_owner`, `409 channel_full`, storage failure.
+/// `404` (the channel, or the user or conversation to add), `403 not_owner`, `403 observer` for more than one's own role,
+/// `409 channel_full`, storage failure.
 pub(crate) async fn put_member(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
@@ -504,7 +481,7 @@ pub(crate) async fn put_member(
             }
             (MemberId::User(_), None) => None,
         };
-        let freed =
+        let lowered =
             store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
         if let (MemberId::Conversation(conversation), Some((name, default))) = (member, name) {
             // A default name takes a number when another member has it; a chosen one is refused instead.
@@ -517,7 +494,8 @@ pub(crate) async fn put_member(
         }
         let listed = store::members(&mut transaction, id, caller(&user)).await?;
         transaction.commit().await?;
-        super::give_back::places_freed(&state, id, freed);
+        super::give_back::places_freed(&state, id, lowered.last);
+        super::wake::withdrawn(&state, lowered.unqueued);
         listed
             .into_iter()
             .find(|view| view.id == member)
@@ -981,11 +959,12 @@ pub(crate) async fn put_member_by_email(
             ));
         }
         let member = MemberId::User(person);
-        let freed =
+        let lowered =
             store::add_member(&mut transaction, id, member, (body.role, Some(user.id))).await?;
         let listed = store::members(&mut transaction, id, caller(&user)).await?;
         transaction.commit().await?;
-        super::give_back::places_freed(&state, id, freed);
+        super::give_back::places_freed(&state, id, lowered.last);
+        super::wake::withdrawn(&state, lowered.unqueued);
         listed
             .into_iter()
             .find(|view| view.id == member)

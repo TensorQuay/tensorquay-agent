@@ -8,7 +8,9 @@ use std::{error::Error, fs, sync::Arc};
 use support::*;
 use tokio_util::sync::CancellationToken;
 use tqa_core::{RouteProvider, RunOutcome, Runner, UserTurn};
-use tqa_llm::{CompletionRequest, ContentPart, LlmError, Registry, Role};
+use tqa_llm::{
+    CompletionRequest, ContentPart, FinishReason, LlmError, Registry, Role, StreamChunk,
+};
 use tqa_testkit::{FakeProvider, ProviderReply};
 use tqa_tools::{ToolRegistry, builtin::ReadFile};
 use tqa_types::{AudioMediaType, Event, ServerFrame, WireProtocol};
@@ -383,6 +385,7 @@ fn limited() -> ProviderReply {
         delay: std::time::Duration::ZERO,
         result: Err(LlmError::RateLimited {
             retry_after: Some(std::time::Duration::from_mins(2)),
+            message: None,
         }),
     }
 }
@@ -451,6 +454,40 @@ async fn core_u_101_only_a_sound_that_is_sent_makes_older_turns_fold() -> TestRe
             .iter()
             .any(|event| matches!(event, Event::Compaction { .. }));
         assert_eq!(folded, folds, "{protocol}");
+    }
+    Ok(())
+}
+
+// TEST: CORE-U-107
+/// On a route without native tool calls the result is text in the person's messages, and the sound goes with it; a
+/// model that doesn't hear reads why there too.
+#[tokio::test]
+async fn core_u_107_a_sound_read_goes_with_its_result_on_a_text_route() -> TestResult {
+    for hearing in [true, false] {
+        let call = "```tool_call\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"uploads/a.ogg\"}}\n```\n";
+        let written = reply(vec![
+            StreamChunk::TextDelta(call.into()),
+            usage(),
+            StreamChunk::Finish(FinishReason::Stop),
+        ]);
+        let mut h = harness("openai_responses", hearing, vec![written, answer()])?;
+        h.deps.route.native_tools = false;
+        h.deps.route.parallel_tools = false;
+        upload(&h, "a.ogg", &voice(2, 7))?;
+        let sent = requests(h, turn(&[])).await?;
+        let last = sent.last().ok_or("no request")?;
+        assert!(heard(last, Role::Tool).is_empty());
+        let (text, sounds) = heard(last, Role::User).pop().ok_or("no result")?;
+        assert!(
+            text.starts_with("[Tool result for call fb-1-1-1-1,"),
+            "{text}"
+        );
+        if hearing {
+            assert_eq!(sounds, [(AudioMediaType::Ogg, 7)]);
+        } else {
+            assert!(sounds.is_empty());
+        }
+        assert_eq!(text.contains(DEAF), !hearing, "{text}");
     }
     Ok(())
 }

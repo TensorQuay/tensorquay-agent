@@ -1748,6 +1748,10 @@
         {
           "description": "Older turns were replaced by a structured summary before the next model call.",
           "properties": {
+            "first_message_filed": {
+              "description": "The history file holds the task's long first message whole since this summary, so the model gets its beginning and its\nend from here on (CORE-E-047). A reader that doesn't know the field shows the message whole.",
+              "type": "boolean"
+            },
             "source": {
               "allOf": [
                 {
@@ -2532,6 +2536,17 @@
                 }
               ],
               "description": "The failed run."
+            },
+            "too_long": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TooLong"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The conversation was too long for the model: what the server counted and what the model takes. The page's words for it\nstand beside the code; a reader that doesn't know the field leaves it out."
             },
             "type": {
               "const": "run.failed",
@@ -4143,6 +4158,11 @@
           "const": "desktop_sessions",
           "description": "A free Desktop: as many desktop sandboxes as `desktop.max_sessions` allows are live (revision 14, ADR-0039).",
           "type": "string"
+        },
+        {
+          "const": "own_limit",
+          "description": "One of the same person's tasks to end: they have as many running as `admission.per_user` allows. Only browsers\nread it, and one that doesn't know it says that the run is queued, so it needed no revision (ADR-0026).",
+          "type": "string"
         }
       ]
     },
@@ -4918,6 +4938,17 @@
         {
           "description": "A classified failure, optionally tied to a sequence.",
           "properties": {
+            "cause": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/StartCause"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why a task's environment didn't start or keeps ending, beside its code; written by the gateway only, absent when\nnothing more is known. A page that doesn't know the word says what the code says."
+            },
             "code": {
               "allOf": [
                 {
@@ -5536,6 +5567,21 @@
       ],
       "type": "object"
     },
+    "StartCause": {
+      "description": "Why a task's environment didn't start (`cause` on `error`).",
+      "oneOf": [
+        {
+          "const": "memory",
+          "description": "The engine ended it for its memory. A new task in the same workspace, or more memory, helps.",
+          "type": "string"
+        },
+        {
+          "const": "history",
+          "description": "The task's history is over the runtime's limit, so no environment can go on with it; a new task in the same workspace\ncan.",
+          "type": "string"
+        }
+      ]
+    },
     "StatItem": {
       "additionalProperties": false,
       "description": "One stat answer: the kind and size are present exactly when the path exists.",
@@ -5608,6 +5654,30 @@
       },
       "required": [
         "after"
+      ],
+      "type": "object"
+    },
+    "TooLong": {
+      "description": "How long a request was that the model's server refused for its length, and what the model takes.",
+      "properties": {
+        "tokens": {
+          "description": "What the server counted, where it said so.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "The model's context window, as the route has it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window"
       ],
       "type": "object"
     },

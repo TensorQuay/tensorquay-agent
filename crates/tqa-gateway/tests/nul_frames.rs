@@ -133,6 +133,7 @@ async fn a_run_failure_with_nul_in_its_reason_ends_the_run(pool: PgPool) -> Test
                     reason: "model said \u{0}".into(),
                     code: ErrorCode::SandboxFailed,
                     provider_message: None,
+                    too_long: None,
                 },
             ))
             .await?;

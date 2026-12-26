@@ -247,10 +247,10 @@ async fn llm_e_028_http_statuses_keep_the_chat_classification_and_retry_after() 
         let delay = |seconds| Some(std::time::Duration::from_secs(seconds));
         match (code, retry_after) {
             (429, _) => assert!(
-                matches!(error, LlmError::RateLimited { retry_after } if retry_after == delay(90))
+                matches!(error, LlmError::RateLimited { retry_after, .. } if retry_after == delay(90))
             ),
             (503, Some(_)) => assert!(
-                matches!(error, LlmError::Unavailable { retry_after } if retry_after == delay(30))
+                matches!(error, LlmError::Unavailable { retry_after, .. } if retry_after == delay(30))
             ),
             _ => assert!(
                 matches!(error, LlmError::Http { status, .. } if status == code),

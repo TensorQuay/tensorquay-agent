@@ -219,6 +219,38 @@ async fn gw_i_106_a_member_without_a_profile_takes_the_helpers_route(pool: PgPoo
     .await
 }
 
+// TEST: GW-I-615
+/// The helpers' model was deleted: the lead is told so, and the helper doesn't quietly take the lead's model.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_615_a_helper_isn_t_started_on_a_model_that_is_gone(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(
+        pool,
+        Some(registry()?),
+        &config("member_route = 'spare'"),
+        async |f| {
+            let (_, admin) = f.admin().await?;
+            let (person, _) = f.member("owner@example.invalid").await?;
+            let lead = task(f, person.id).await?;
+            let path = "/api/v1/admin/routes/spare?version=1";
+            let (status, _) = call(f, Method::DELETE, path, &admin, (None, None)).await?;
+            assert_eq!(status, 204);
+            let (status, refused) = start(f, &lead.token, "c-1", &brief("helper")).await?;
+            assert_eq!(
+                (status, &refused["error"]["code"]),
+                (409, &json!("model_gone")),
+                "{refused}"
+            );
+            let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+                .fetch_one(&f.pool)
+                .await?;
+            assert_eq!(tasks, 1, "no helper");
+            Ok(())
+        },
+    ))
+    .await
+}
+
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_106_a_profile_narrows_to_the_lead_and_lists_what_it_left_out(

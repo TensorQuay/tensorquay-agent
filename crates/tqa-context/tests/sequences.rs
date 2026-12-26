@@ -30,6 +30,7 @@ fn ctx_u_010_core_u_038_gaps_fail_and_non_one_bases_are_allowed() -> Result<(), 
         code: ErrorCode::Internal,
         message: "fixture".into(),
         retryable: false,
+        cause: None,
     });
     assert_eq!(project(&history)?.len(), 1);
     assert!(resume_point(&history).is_ok());

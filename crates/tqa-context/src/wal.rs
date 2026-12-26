@@ -110,6 +110,11 @@ impl Wal {
         self.records.push((seq, frame.clone()));
         Ok(())
     }
+    /// The log's length in bytes, at most [`MAX_WAL_BYTES`].
+    #[must_use]
+    pub const fn bytes(&self) -> u64 {
+        self.bytes
+    }
     /// Flushes file data to storage at a runtime-selected durability boundary.
     ///
     /// # Errors

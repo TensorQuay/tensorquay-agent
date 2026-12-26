@@ -84,26 +84,38 @@ for (const width of [1440, 390] as const)
         composer.getByRole("button", { name: "Send" }),
       ).toBeInViewport();
       // The task's composer (the review of 20 Nov 2026): one card, + / the text / a round Send in one row, under the
-      // post's kind; at rest no taller than 140 px (it was 265 at 1440).
+      // post's kind; at rest no taller than 140 px (it was 265 at 1440). On a wide screen the empty box says in a
+      // line of its own what Enter does (WEB-U-787), so the buttons stand on the text's last line, as when it grows
+      // with typing; at a phone's width it is one line, and all three have one middle.
       const shape = await composer.evaluate((form) => {
         const row = form.querySelector(".composer-row");
         const centre = (element: Element | null | undefined) => {
           const box = element?.getBoundingClientRect();
           return box ? Math.round(box.top + box.height / 2) : -1;
         };
+        const text = row?.querySelector("textarea");
+        const style = text && getComputedStyle(text);
+        const lastLine =
+          text && style
+            ? text.getBoundingClientRect().bottom -
+              parseFloat(style.borderBottomWidth) -
+              parseFloat(style.paddingBottom) -
+              parseFloat(style.lineHeight) / 2
+            : NaN;
         return {
           card: form.classList.contains("composer-card"),
           height: Math.round(form.getBoundingClientRect().height),
-          row: [
-            centre(row?.querySelector(".composer-attach")),
-            centre(row?.querySelector("textarea")),
-            centre(row?.querySelector(".composer-submit")),
-          ],
+          attach: centre(row?.querySelector(".composer-attach")),
+          text: centre(text),
+          send: centre(row?.querySelector(".composer-submit")),
+          lastLine,
         };
       });
       expect(shape.card).toBe(true);
       expect(shape.height).toBeLessThanOrEqual(140);
-      expect(new Set(shape.row).size, shape.row.join(",")).toBe(1);
+      expect(shape.attach).toBe(shape.send);
+      if (width === 390) expect(shape.text).toBe(shape.send);
+      else expect(Math.abs(shape.lastLine - shape.send)).toBeLessThanOrEqual(3);
       expect(await pageProblems(page, `the log at ${width}, ${theme}`)).toEqual(
         [],
       );

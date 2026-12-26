@@ -317,6 +317,9 @@ struct Row {
 
 /// The running sandboxes (at most `max_live`) and the tasks waiting for a slot, read in one transaction.
 async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), GatewayError> {
+    // A run that is open without a sandbox waits for a place too, as the queue sees it (`SandboxManager::waiting`): the
+    // line knows who, the store whether it still does (GW-I-479).
+    let in_line = state.manager.runs_in_line();
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
         let mut rows: Vec<Row> = sqlx::query!(
@@ -362,8 +365,8 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         })
         .collect();
         let waiting = sqlx::query_scalar!(
-            "SELECT count(DISTINCT i.conversation_id) AS \"waiting!\" FROM idempotency i WHERE i.execution_status='queued' \
-             AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=i.conversation_id)"
+            "SELECT count(*) AS \"waiting!\" FROM (SELECT i.conversation_id AS id FROM idempotency i WHERE i.execution_status='queued' UNION SELECT c.id FROM conversations c WHERE c.id=ANY($1) AND c.state='active' AND ((SELECT e.lifecycle FROM events e WHERE e.conversation_id=c.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed') OR EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=c.id AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(r.seq) FROM events r WHERE r.conversation_id=c.id AND r.lifecycle='run.started'),0)))) w WHERE NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.id)",
+            &in_line
         )
         .fetch_one(&mut *transaction)
         .await?;

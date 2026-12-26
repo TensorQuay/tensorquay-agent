@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"waiting!\" FROM (SELECT i.conversation_id AS id FROM idempotency i WHERE i.execution_status='queued' UNION SELECT c.id FROM conversations c WHERE c.id=ANY($1) AND c.state='active' AND ((SELECT e.lifecycle FROM events e WHERE e.conversation_id=c.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed') OR EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=c.id AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(r.seq) FROM events r WHERE r.conversation_id=c.id AND r.lifecycle='run.started'),0)))) w WHERE NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waiting!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8ad70c210a49f619eddb958e9fffd9cd6bc3e19692be92417c9730bd545c042f"
+}

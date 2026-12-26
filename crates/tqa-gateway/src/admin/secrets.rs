@@ -196,6 +196,7 @@ pub(crate) async fn put(
         format!("PUT /api/v1/admin/secrets/{name}"),
         &request,
     )?;
+    let changed = reference.as_str().to_owned();
     let write = SecretWrite {
         reference,
         value,
@@ -223,6 +224,8 @@ pub(crate) async fn put(
         Ok((status, response))
     })
     .await?;
+    // Tasks whose runs failed for want of this key are woken at once, not after their pause (GW-I-620).
+    crate::woken_again::key_changed(&state, &changed).await;
     Ok((status, Json(response)).into_response())
 }
 

@@ -128,6 +128,8 @@ pub(crate) async fn change(
         transaction.commit().await?;
         Ok((account, stopping, ended))
     }).await?;
+    // What they have open ends, or goes on with their new role.
+    state.looking.look_now();
     // Before the teams, whose stop takes its time: no agent of theirs works on meanwhile.
     state.manager.access_ended(ended, MayNot::PersonOff);
     for team in stopping {

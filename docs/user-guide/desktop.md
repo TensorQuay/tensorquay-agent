@@ -1,6 +1,6 @@
 # The desktop
 
-<!-- Tests: WEB-U-241, WEB-U-242, WEB-U-243, WEB-U-244, WEB-U-245, WEB-U-246, WEB-U-247, WEB-U-248, WEB-U-259, WEB-E2E-037, GW-I-498, GW-I-499. -->
+<!-- Tests: WEB-U-241, WEB-U-242, WEB-U-243, WEB-U-244, WEB-U-245, WEB-U-246, WEB-U-247, WEB-U-248, WEB-U-259, WEB-E2E-037, GW-I-498, GW-I-499, GW-I-607, GW-I-608, WEB-U-779. -->
 Some work can only be done on a screen: a form that works only in a real browser window, a site you need to sign in to,
 or an application with no command line. For this kind of work, a task can run on a desktop. This is a screen with a
 browser, a terminal, a file manager and an office suite. The agent looks at the screen and clicks, types and scrolls on
@@ -67,8 +67,11 @@ has control at a time; the others say "Another tab of yours has control. Hand ba
 
 Control is yours for as long as you need it: it lasts until you hand back or close the page with the desktop's screen.
 Nothing ends it by itself, however long you take: the desktop doesn't stop as idle, at the installation's time limit or
-to make room for another Desktop task while you have control. Only a change of your access to the task, or a restart
-of the server, takes it back sooner. Another task on the same workspace doesn't take the workspace from it either:
+to make room for another Desktop task while you have control, and your sign-in to TensorQuay Agent doesn't run out
+either. After you hand back, it lasts at least about an hour more, or less if your administrator set shorter sign-ins. Only a
+change of your access to the task, the end of your sign-in by you or an administrator (signing out in another tab, a
+new password), or a restart of the server takes it back sooner. If you were signed out, the panel says "You were signed
+out, so the desktop was handed back. The text you were writing is kept.", with **Sign in**. Another task on the same workspace doesn't take the workspace from it either:
 its work waits until you hand back. Once you hand back, the desktop counts as idle from that moment, not from the end
 of the agent's last run, so it doesn't stop just as you give it back. If it went past the installation's time limit
 while you had control, it stops soon after you hand back.

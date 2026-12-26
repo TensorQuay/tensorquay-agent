@@ -6,7 +6,7 @@
 use super::endpoints::{Tree, blocking, directory_download, tree};
 use super::linked;
 use super::path::WorkspacePath;
-use crate::{GatewayError, app::State, auth::Authz, auth::User, request::ApiJson};
+use crate::{GatewayError, app::State, auth::Line, auth::User, auth::Viewing, request::ApiJson};
 use axum::{
     body::{Body, Bytes},
     extract::{Path as UrlPath, State as AppState},
@@ -35,13 +35,23 @@ pub(crate) const PASSES_PER_TASK: usize = 8;
 /// The page a site's root, a directory or an unknown route answers.
 const INDEX: &str = "index.html";
 
-/// What a pass serves: one folder of one task's workspace, read as the person who minted it.
+/// What a pass serves: one folder of one task's workspace, read as the person who minted it, for as long as what they
+/// signed in with lets them look (GW-I-460).
 #[derive(Clone)]
 struct Pass {
     conversation: ConversationId,
     user: User,
+    line: Arc<Line>,
     folder: WorkspacePath,
     last_used: Instant,
+}
+
+impl Pass {
+    /// Neither unused for too long nor its person's right to look over.
+    fn is_live(&self, now: Instant) -> bool {
+        now.duration_since(self.last_used) < Duration::from_secs(PASS_SECONDS)
+            && !self.line.is_over(false)
+    }
 }
 
 /// The live passes, in memory: a restart forgets them and the frame reloads on its 404.
@@ -49,7 +59,7 @@ struct Pass {
 pub(crate) struct Passes(Mutex<HashMap<String, Pass>>);
 
 impl Passes {
-    /// Mints a pass for `folder` of `conversation`, read as `user`; expired passes go first.
+    /// Mints a pass for `folder` of `conversation`, read as `user` for as long as `line` says; ended passes go first.
     ///
     /// # Errors
     /// `409 site_passes_limit` at the cap; `Io` when the random source is unavailable.
@@ -57,7 +67,7 @@ impl Passes {
         &self,
         now: Instant,
         conversation: &ConversationId,
-        user: &User,
+        (user, line): (&User, Line),
         folder: WorkspacePath,
     ) -> Result<String, GatewayError> {
         let mut bytes = [0_u8; 32];
@@ -66,9 +76,7 @@ impl Passes {
             .map_err(|_| GatewayError::Io)?;
         let pass = crate::auth::token::url_safe(&bytes);
         let mut passes = self.0.lock().map_err(|_| GatewayError::Io)?;
-        passes.retain(|_, held| {
-            now.duration_since(held.last_used) < Duration::from_secs(PASS_SECONDS)
-        });
+        passes.retain(|_, held| held.is_live(now));
         if passes
             .values()
             .filter(|held| held.conversation == *conversation)
@@ -82,6 +90,7 @@ impl Passes {
             Pass {
                 conversation: conversation.clone(),
                 user: user.clone(),
+                line: Arc::new(line),
                 folder,
                 last_used: now,
             },
@@ -94,7 +103,7 @@ impl Passes {
     fn take(&self, now: Instant, conversation: &ConversationId, pass: &str) -> Option<Pass> {
         let mut passes = self.0.lock().ok()?;
         let held = passes.get_mut(pass)?;
-        if now.duration_since(held.last_used) >= Duration::from_secs(PASS_SECONDS) {
+        if !held.is_live(now) {
             passes.remove(pass);
             return None;
         }
@@ -105,16 +114,31 @@ impl Passes {
         Some(held.clone())
     }
 
+    /// Lets the ended passes go: an open one keeps its place among the open lines, which are asked about.
+    pub(crate) fn sweep(&self, now: Instant) {
+        if let Ok(mut passes) = self.0.lock() {
+            passes.retain(|_, held| held.is_live(now));
+        }
+    }
+
+    /// Every pass was last used its whole time ago, for `Gateway::previews_unused_for_test`.
+    #[cfg(feature = "testing")]
+    pub(crate) fn unused_for_test(&self) {
+        let ago = Duration::from_secs(PASS_SECONDS);
+        if let (Ok(mut passes), Some(then)) = (self.0.lock(), Instant::now().checked_sub(ago)) {
+            for held in passes.values_mut() {
+                held.last_used = then;
+            }
+        }
+    }
+
     /// Live passes of a task (tests).
     #[cfg(test)]
     fn live(&self, now: Instant, conversation: &ConversationId) -> usize {
         self.0.lock().map_or(0, |passes| {
             passes
                 .values()
-                .filter(|held| {
-                    held.conversation == *conversation
-                        && now.duration_since(held.last_used) < Duration::from_secs(PASS_SECONDS)
-                })
+                .filter(|held| held.conversation == *conversation && held.is_live(now))
                 .count()
         })
     }
@@ -161,13 +185,15 @@ fn root_path(conversation: &ConversationId, pass: &str) -> String {
 /// `409 site_passes_limit`.
 pub(crate) async fn mint(
     AppState(state): AppState<Arc<State>>,
-    Authz(user): Authz,
+    Viewing { user, line }: Viewing,
     UrlPath(id): UrlPath<ConversationId>,
     ApiJson(body): ApiJson<SiteRequest>,
 ) -> Result<(StatusCode, Json<SitePass>), GatewayError> {
     let folder = WorkspacePath::parse(&body.folder)?;
     exists(&state, &user, &id, &folder).await?;
-    let pass = state.site_passes.mint(Instant::now(), &id, &user, folder)?;
+    let pass = state
+        .site_passes
+        .mint(Instant::now(), &id, (&user, line), folder)?;
     let url = root_path(&id, &pass);
     let (any, hosts) = state.settings.current().egress.site_hosts();
     Ok((

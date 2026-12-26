@@ -98,6 +98,11 @@ pub trait SandboxBackend: Send + Sync {
         deadline: Duration,
         cancel: CancellationToken,
     ) -> Result<(), SandboxError>;
+    /// How a sandbox that is no longer running ended ([`SandboxError::RuntimeExited`] or [`SandboxError::OutOfMemory`]), while
+    /// the engine still holds it; none when it runs, is gone, or the backend keeps no such record.
+    async fn ended(&self, _handle: &SandboxHandle) -> Option<SandboxError> {
+        None
+    }
     /// Fetches one bounded resource sample.
     ///
     /// # Errors

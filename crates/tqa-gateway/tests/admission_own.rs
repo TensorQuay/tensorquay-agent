@@ -2,6 +2,7 @@
 //! reason `own_sandbox`, so the page says it is starting, not waiting for a free slot. A wait behind another person's
 //! work stays `slot`. The idle sandbox's destroy is held, so the retirement is caught while it is in flight. GW-I-309:
 //! a sandbox whose turn its runtime took, with its run not yet started, isn't evicted for that work until the run ends.
+//! GW-I-629: a person at their own limit waits with the reason `own_limit`, whatever places are free.
 //! GW-I-408: a stopped task's idle sandbox is evicted for the queued task at once, even when the Stop's cancel is marked
 //! delivered after the run's `run.cancelled` was journaled.
 #[path = "support/fixture.rs"]
@@ -135,6 +136,48 @@ async fn gw_i_158_a_wait_behind_another_persons_work_stays_a_slot(pool: PgPool) 
             Some(QueueReason::Slot)
         );
         assert_eq!(f.backend.destroys.load(Ordering::SeqCst), 0);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-629
+// Before, a person at their own limit read "Waiting for a free slot · next" while places were free.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_629_a_person_at_their_own_limit_waits_for_one_of_their_tasks(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, "[admission]\nslots=4\nper_user=1", async |f| {
+        let (a, a_cookie) = f.admin().await?;
+        let (b, b_cookie) = f.member("b@example.invalid").await?;
+        let busy = f.conversation(a.id).await?;
+        let mut busy_runtime = f.runtime(&busy).await?;
+        busy_runtime.send(&started("busy")?).await?;
+        f.until_sequence(&busy.id, 1).await?;
+        let next = f.conversation(a.id).await?;
+        message(f, &next.id, &a_cookie, "next").await?;
+        assert_eq!(
+            reason(f, &next.id, &a_cookie).await?,
+            Some(QueueReason::OwnLimit)
+        );
+        assert!(f.backend.created(&next.id).is_none());
+        // It is their limit alone: another person's task starts beside it.
+        let other = f.conversation(b.id).await?;
+        message(f, &other.id, &b_cookie, "other").await?;
+        until(|| f.backend.created(&other.id).is_some()).await?;
+        // Their task ends, and the one that waited starts.
+        let ended = Event::RunCompleted {
+            run_id: "busy".parse()?,
+        };
+        busy_runtime.send(&frame(2, ended)).await?;
+        f.until_sequence(&busy.id, 2).await?;
+        let started = std::time::Instant::now();
+        while f.backend.created(&next.id).is_none() {
+            assert!(started.elapsed() < support::liveness(), "never started");
+            f.gateway.sandboxes().admission_pass_now().await?;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         Ok(())
     })
     .await

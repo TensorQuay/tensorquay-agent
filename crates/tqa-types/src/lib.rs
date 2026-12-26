@@ -4,6 +4,7 @@
 mod action_bytes;
 mod audio;
 mod catalog;
+mod cause;
 mod channel;
 mod chunk;
 mod client;
@@ -60,6 +61,7 @@ pub use catalog::{
     MAX_TOOL_CATALOG_BYTES, MAX_TOOL_SCHEMA_BYTES, MAX_TOOLS, ToolCatalogBudget, ToolCatalogEntry,
     ToolCatalogLimit,
 };
+pub use cause::StartCause;
 pub use channel::{
     Author, AuthorKind, ChannelFile, ChannelFilter, ChannelMessage, ChannelNoticeKind, ChannelPost,
     ChannelRole, ChannelWake, ClaimLimit, DEFAULT_PROPOSAL_WINDOW_SECONDS, DecisionRule,
@@ -69,7 +71,7 @@ pub use channel::{
 };
 pub use chunk::{ChunkError, ToolOutputAssembler, chunk_tool_output};
 pub use client::ClientFrame;
-pub use compaction::{CompactionSource, CompactionSummary, InvalidCompactionSummary};
+pub use compaction::{CompactionSource, CompactionSummary, InvalidCompactionSummary, TooLong};
 pub use context_loaded::{
     ContextLoaded, LoadedInstruction, LoadedSkill, MAX_CONTEXT_LOADED_ITEMS, SkillSkipReason,
     SkillTier, SkippedSkill,

@@ -2,7 +2,7 @@
 //! the root, a directory and a built site's own routes), the type each file is served with, the page's policy from
 //! the install's network setting, and the passes: minted per task up to a cap, renewed by use, forgotten when expired.
 use super::*;
-use crate::auth::Role;
+use crate::auth::{Looking, Role, looking::Credential};
 
 fn person() -> User {
     User {
@@ -166,12 +166,14 @@ fn gw_u_213_passes_are_minted_per_task_up_to_the_cap_renewed_by_use_and_forgotte
 -> TestResult {
     let passes = Passes::default();
     let (task, other) = (conversation()?, conversation()?);
-    let person = person();
+    let (person, looking) = (person(), Arc::new(Looking::default()));
+    let signed_in = Credential::SignIn(uuid::Uuid::now_v7());
+    let by = |person| (person, looking.open(signed_in, Role::Member));
     let folder = WorkspacePath::parse("dist")?;
     let start = Instant::now();
     let mut minted = Vec::new();
     for _ in 0..PASSES_PER_TASK {
-        minted.push(passes.mint(start, &task, &person, folder.clone())?);
+        minted.push(passes.mint(start, &task, by(&person), folder.clone())?);
     }
     assert!(
         minted.iter().all(|pass| pass.len() == 43),
@@ -185,11 +187,11 @@ fn gw_u_213_passes_are_minted_per_task_up_to_the_cap_renewed_by_use_and_forgotte
         minted.len()
     );
     assert!(matches!(
-        passes.mint(start, &task, &person, folder.clone()),
+        passes.mint(start, &task, by(&person), folder.clone()),
         Err(GatewayError::Conflict("site_passes_limit"))
     ));
     // Another task has its own cap.
-    passes.mint(start, &other, &person, folder.clone())?;
+    passes.mint(start, &other, by(&person), folder.clone())?;
     // A pass serves its own task only, and nothing says a mismatch from an unknown pass.
     let later = start + Duration::from_secs(PASS_SECONDS - 1);
     assert!(passes.take(later, &task, &minted[0]).is_some());
@@ -208,11 +210,36 @@ fn gw_u_213_passes_are_minted_per_task_up_to_the_cap_renewed_by_use_and_forgotte
     assert_eq!(passes.live(past, &task), 1);
     // Expired passes make room for new ones.
     for _ in 0..(PASSES_PER_TASK - 1) {
-        passes.mint(past, &task, &person, folder.clone())?;
+        passes.mint(past, &task, by(&person), folder.clone())?;
     }
     assert!(matches!(
-        passes.mint(past, &task, &person, folder),
+        passes.mint(past, &task, by(&person), folder),
         Err(GatewayError::Conflict("site_passes_limit"))
     ));
+    Ok(())
+}
+
+// TEST: GW-U-322
+#[test]
+fn gw_u_322_a_pass_ends_with_what_minted_it_and_gives_its_place_back() -> TestResult {
+    let (passes, task, person) = (Passes::default(), conversation()?, person());
+    let looking = Arc::new(Looking::default());
+    let (theirs, others) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    let by = |id| (&person, looking.open(Credential::SignIn(id), Role::Member));
+    let folder = WorkspacePath::parse("dist")?;
+    let now = Instant::now();
+    let kept = passes.mint(now, &task, by(others), folder.clone())?;
+    let mut minted = Vec::new();
+    for _ in 1..PASSES_PER_TASK {
+        minted.push(passes.mint(now, &task, by(theirs), folder.clone())?);
+    }
+    looking.taken_for_test(Credential::SignIn(theirs));
+    assert!(passes.take(now, &task, &minted[0]).is_none());
+    assert_eq!(passes.live(now, &task), 1, "seven places are free again");
+    assert!(passes.take(now, &task, &kept).is_some(), "somebody else's");
+    passes.mint(now, &task, by(others), folder)?;
+    // An unused pass goes by itself, and nothing is asked about for its sake.
+    passes.sweep(now + Duration::from_secs(PASS_SECONDS));
+    assert!(!looking.is_open_for_test());
     Ok(())
 }

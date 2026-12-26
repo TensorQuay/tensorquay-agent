@@ -107,9 +107,11 @@ fn delay(
 ) -> Result<Duration, LlmError> {
     if let LlmError::RateLimited {
         retry_after: Some(duration),
+        ..
     }
     | LlmError::Unavailable {
         retry_after: Some(duration),
+        ..
     }
     | LlmError::GatewayRefused {
         retry_after: Some(duration),

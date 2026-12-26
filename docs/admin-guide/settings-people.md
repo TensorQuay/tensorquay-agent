@@ -6,7 +6,9 @@ Accounts are created by invitation only. Nobody can sign up on their own.
 
 ### Invite someone
 Choose **Invite**, enter the person's **Email** and choose a **Role**: **Member** or **Administrator**. The page shows
-the **Invitation link**. Nothing is emailed: send the link to the person yourself. The link works once and expires on
+the **Invitation link**. Nothing is emailed: send the link to the person yourself. On an
+installation at `http://localhost`, the link opens on that computer only, and the page says so: set up
+[HTTPS](README.md#https-for-peoples-browsers) first. The link works once and expires on
 the date shown. Opening it lets the person choose a password and join with the role you chose.
 
 The **Invitations** list shows the invitations still open, **Pending**, and those **Expired** in the last week, so
@@ -77,20 +79,14 @@ is installed on can always get back in.
    export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
    ```
 
-3. If you don't know the account's address any more, list the administrators' addresses. This only reads:
-
-   ```sh
-   docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml exec -T postgres \
-     psql -U tqa -d gateway -Atc "SELECT email FROM users WHERE role = 'admin' AND disabled_at IS NULL"
-   ```
-
-4. Make the link, with that address in place of the example:
+3. Make the link, with the account's address in place of the example. If you don't know it any more, run the line as it is:
+   when no active account uses the address, it names the administrators who can sign in and the line to run next.
 
    ```sh
    deploy/install.sh --reset-password ana@example.com --install-dir "$TQA_INSTALL_DIR"
    ```
 
-5. Open the link in a browser, choose the new password, and sign in with the account's address. If the browser offers to
+4. Open the link in a browser, choose the new password, and sign in: the page then shows the account's address. If the browser offers to
    update the saved password, accept it: otherwise it goes on filling in the old one.
 
 To have a second way in, invite another administrator in Settings › People, or a second address of your own.

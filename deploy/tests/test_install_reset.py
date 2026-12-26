@@ -127,6 +127,22 @@ class ResetPassword(Case):
         self.assertEqual(out.lines, ["The account ana@example.org is disabled. Another administrator enables it in "
                                      "Settings › People; then run this again."])
 
+    def test_a_refused_address_names_the_administrators_and_the_line_to_run(self):
+        """18.6.3: whoever is locked out can't look an address up in Settings, nor ask an administrator who is them."""
+        self.installed()
+        named = "administrator: ana@example.org\nadministrator: root@intranet\n"
+        for refusal, first in (
+                ("tqa-gateway: no account uses that email\n", "No active account uses an@example.org."),
+                ("tqa-gateway: operation conflicts with current state: account_disabled\n",
+                 "The account an@example.org is disabled.")):
+            with self.subTest(first):
+                code, out, _ = self.reset(ResetSystem(stderr=LOGGED + named + refusal), "an@example.org")
+                self.assertEqual(code, 2, out.text)
+                self.assertEqual("\n".join(out.lines).splitlines(), [
+                    first + " These administrators can sign in:", "  ana@example.org", "  root@intranet",
+                    "For a link, run this with the address you want:",
+                    "  deploy/install.sh --reset-password ana@example.org --install-dir {}".format(self.install_dir)])
+
     def test_a_stopped_gateway_is_said_with_how_to_start_it(self):
         self.installed()
         code, out, _ = self.reset(ResetSystem(stderr=STOPPED))

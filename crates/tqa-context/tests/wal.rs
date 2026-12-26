@@ -1,4 +1,4 @@
-//! CTX-U-007, CTX-E-008/011: durable tails, strict recovery and writer exclusion.
+//! CTX-U-007, CTX-E-008/011/012: durable tails, strict recovery and writer exclusion.
 use std::{
     error::Error,
     fs::{self, OpenOptions},
@@ -204,5 +204,37 @@ fn ctx_e_011_a_journal_path_that_is_not_a_regular_file_is_refused_as_corrupt()
         fs::read(&outside)?.is_empty(),
         "the link's target is untouched"
     );
+    Ok(())
+}
+
+// TEST: CTX-E-012
+/// A process that died while it rewrote the log left the half-written copy beside it. The log itself is whole, and the
+/// next process, which may well get the same number in its container, can shorten it: the copy is no obstacle and goes.
+#[test]
+fn ctx_e_012_a_rewrite_cut_in_the_middle_costs_nothing() -> Result<(), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let (mut wal, _) = Wal::open(directory.path())?;
+    for seq in 1..=4 {
+        wal.append(&frame(seq))?;
+    }
+    drop(wal);
+    // The name a rewrite gives its copy: the process and a count from 0. Other tests may have counted here already.
+    for count in 0..64 {
+        let copy = format!(".events-{}-{count}", std::process::id());
+        fs::write(directory.path().join(copy), "{\"seq\":3,\"fra")?;
+    }
+    let (mut wal, recovery) = Wal::open(directory.path())?;
+    assert_eq!(recovery.records.len(), 4, "the log is as it was");
+    assert!(!recovery.truncated_tail);
+    wal.truncate_through(Seq::from(2))?;
+    assert_eq!(
+        wal.records_after(Seq::ZERO),
+        vec![(Seq::from(3), frame(3)), (Seq::from(4), frame(4))]
+    );
+    let left = fs::read_dir(directory.path())?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(".events-"))
+        .count();
+    assert_eq!(left, 0, "no half copy stays in the task's state");
     Ok(())
 }

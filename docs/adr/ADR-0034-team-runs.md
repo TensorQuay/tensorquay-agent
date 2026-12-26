@@ -236,6 +236,11 @@ of that forum, with every member reading the channel and the team deciding by vo
        still starting gets its brief instead, and a reader with an active run or a turn already queued isn't woken.
        A post wakes its readers just after its commit; the reconciler's pass does the same from stored state, so a
        wake lost to a restart still comes.
+       **Amended on 25 Dec 2026:** each failure makes a new key, so every pass woke a lead or a helper into its next
+       failure while a message waited. After failures in a row the next wake waits: until the next pass, then 1, 5 and
+       every 15 minutes, read from the stored runs. A message since the last failed run started, another model for the task, or a changed route or
+       key of that model wakes it at once (GW-I-618 to GW-I-621). The lead is told of a helper's failures in a row once
+       (`member_failed`), and again when a new message to that helper fails too (GW-I-623).
      - **The wake is the gateway's, and says so (protocol revision 13, 5 Oct 2026; a pass over the pages found a
        helper's page showing the wake as the person's own message).** The wake's `user.message` carries `team_wake`: the
        reader's place in the log, after which new team messages wait. It names no writer, since what waits may be
@@ -293,6 +298,11 @@ of that forum, with every member reading the channel and the team deciding by vo
      Two `my_files` members take turns as well.
      - So that no wait can hang (point 9), a lead's `read_reports(wait)` answers at once, not after the wait, when a
        `my_files` member is queued for the lease. It names the member and says to end the turn.
+     - A lead that watches keeps its files past its turn's end (ADR-0042 section 5), so ending the turn isn't enough. It
+       reads so as it starts or brings back such a member, and in that wait, with both ways out: first a member
+       with a copy, which keeps the watchers; stopping them only if their work is done. The runtime adds the running
+       watchers to the gateway's answer (`watchers`), since the gateway hears of one that starts or stops in a run only
+       at the run's end (amended 25 Dec 2026; RT-I-105, TOOL-U-176).
      - This mode suits work that has to happen in place, one step after another.
    - **No git requirement.** The product is general purpose (PRD §12 item 11): files move through reports, whatever
      they are. The 28 Sep bundle and merge flow is dropped. A lead on a git workspace can still use ordinary git in its
