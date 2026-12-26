@@ -15,7 +15,8 @@ memory with its next environment; the [upgrade notes](deploy/README.md) say how 
 - **Answers go on without the key they were asked with (GW-U-317, GW-U-318, GW-I-609, GW-I-610).** The gateway takes
   the key it sent with a request out of the answer of a model server, a connector or a decision engine. Use keys of at
   least 16 characters where you choose them yourself; the administrator's guide says why. A model server that
-  compresses its answers unasked, which no task can read, is refused with words that say so.
+  compresses its answers unasked, which no task can read, is refused with words that say so. Answers stored before the
+  upgrade stay as they are: if one of them shows a key, change that key.
 
 ### Fixed
 

@@ -980,6 +980,8 @@ from this release's images.
   isn't working, choose **Stop now** in its row's ⋯ menu. The task isn't told, and its watchers don't start again by
   themselves: write to it, for example "Your environment was renewed. Start your watchers again." What a watcher held
   only in memory, such as a password you typed for it, it asks for again.
+- **Answers stored before the upgrade stay as they are.** Some model servers repeat the key in their answer, mostly when they
+  refuse it. If a task's page shows one, change that key; deleting the task removes the stored answer too.
 - **To go back to 18.6.1** you need no restore: see "Without restoring the database" under
   [Upgrading to a new release](#upgrading-to-a-new-release). Environments of 18.6.2 that still run go on working with
   the earlier gateway. The file with the summarised turns is plain text: 18.6.1 leaves in it what 18.6.2 put back, the
