@@ -99,6 +99,17 @@ pub(crate) fn absent(value: Option<String>) -> Option<String> {
     value.filter(|text| !text.trim().is_empty() && !null_word(text))
 }
 
+/// A paging tool's cursor: absent as [`absent`] takes it, and for `"0"`, which a small model sends for the beginning
+/// (TOOL-U-184). No cursor of ours reads so.
+pub(crate) fn cursor_given(value: Option<String>) -> Option<String> {
+    absent(value).filter(|text| !from_start(text))
+}
+
+/// Whether a cursor says the beginning.
+pub(crate) fn from_start(cursor: &str) -> bool {
+    cursor.trim() == "0"
+}
+
 /// A tool's arguments, with null members dropped at any depth first: every optional property is required and nullable
 /// in the schemas (strict endpoints need both), and a null means the same as leaving it out.
 fn arguments<T: DeserializeOwned>(mut args: Value) -> Result<T, ToolError> {

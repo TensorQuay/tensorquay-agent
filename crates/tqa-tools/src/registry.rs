@@ -389,8 +389,9 @@ fn drop_null_optionals(schema: &Value, value: &mut Value) {
                     && text.is_some_and(|text| {
                         crate::builtin::null_word(text) && !lists(property, text)
                     });
+                let start = key == "cursor" && text.is_some_and(crate::builtin::from_start);
                 !(nullable(property)
-                    && (member.is_null() || ((blank || word) && takes_string(property))))
+                    && (member.is_null() || ((blank || word || start) && takes_string(property))))
             });
             for (key, member) in members.iter_mut() {
                 if let Some(property) = properties.get(key) {

@@ -126,6 +126,12 @@ pub fn plan_compaction_keeping(
     let Some(&first_kept) = turns.len().checked_sub(keep).and_then(|cut| turns.get(cut)) else {
         return Ok(None);
     };
+    // One that ends where the last one ended replaces no turn, and no reader accepts it. The long first message alone, which
+    // is due to be filed, is no reason for one: the next that replaces a turn files it (CTX-U-037).
+    let through_seq = history.starts[first_kept].1;
+    if previous.is_some_and(|previous| through_seq <= previous) {
+        return Ok(None);
+    }
     let first = crate::first_message::due(&history).filter(|(index, _)| *index < first_kept);
     let pinned = pinned_users(&history);
     // The message the last summary kept whole beside it lies before that summary's end. It leaves the model's view with
@@ -153,7 +159,7 @@ pub fn plan_compaction_keeping(
     let previous_summary = history.compacted.as_ref().map(|done| done.summary.clone());
     let fallback = fallback(&history, previous_summary.as_ref(), &candidates);
     Ok(Some(CompactionPlan {
-        through_seq: history.starts[first_kept].1,
+        through_seq,
         fallback,
         previous: previous_summary,
         replaced: replaced.into(),

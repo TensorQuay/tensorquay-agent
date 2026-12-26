@@ -73,6 +73,9 @@ must be named explicitly in the path or glob; a content regex does not enable hi
 `*` is for git), and nothing beside it is searched. `.tqa` alone is refused with a hint. Symlinks are never followed,
 including in an explicitly requested search path. Paths must be bounded UTF-8 without control characters.
 
+A glob is held against a file's path from the workspace, also when `path` narrows the search. One without a slash is held
+against the file's name as well, so `alpha.rs` finds `src/deep/alpha.rs`. `*` also matches across slashes.
+
 `grep` uses `grep-regex`, `grep-matcher` and `grep-searcher`. Its default `files_with_matches` mode gives the cheapest
 discovery result. Narrow the path and request `content` to obtain `path:line:text`; optional context uses
 `path-line-text` and `--` between separated groups. Rows are capped at 500 bytes with `[truncated]`, or fewer bytes for
@@ -91,7 +94,7 @@ between files and during reads, and all workers are joined before the call retur
 
 Search pages are sorted by relative path and fit 8 KiB including notices. `max_results` caps rows per page; the
 configured result limits are ceilings. Search cursors contain a version, a SHA-256 digest of normalized options and a
-result position. Repeat the same options; a mismatch or unavailable position requires a new search. Pagination
+result position. In every paging tool, `"0"` or an empty cursor is the beginning. Repeat the same options; a mismatch or unavailable position requires a new search. Pagination
 rescans the current tree, so edits between pages require searching again. No index or server-side cursor state is kept.
 
 `ToolOutput.search` supplies `complete`, `scanned_files`, `scanned_bytes`, `reason`, and `next_cursor`. Complete means

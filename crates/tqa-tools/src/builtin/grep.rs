@@ -27,7 +27,7 @@ impl Grep {
         Self {
             spec: specification(
                 "grep",
-                "Search workspace text. Start with files_with_matches to find relevant files cheaply, then use content on a narrowed path to locate lines, then read_file with start_line from a result. Supports regex or fixed_string, case_insensitive, glob and ripgrep file_type filters. Respects ignore files, skips unnamed hidden paths and symlinks. Sorted results fit 8 KiB; repeat identical options with cursor to continue. On an incomplete notice, narrow path or glob. Content lines are capped at 500 bytes; context_lines (0-10) applies only to content. Null takes the default: path the workspace root, output_mode files_with_matches, case_insensitive and fixed_string false.",
+                "Search workspace text. Start with files_with_matches to find relevant files cheaply, then use content on a narrowed path to locate lines, then read_file with start_line from a result. Supports regex or fixed_string, case_insensitive, glob and ripgrep file_type filters. Respects ignore files, skips unnamed hidden paths and symlinks. Sorted results fit 8 KiB; repeat identical options with cursor to continue. A glob without a slash is also a file name at any depth; one with a slash is a path from the workspace root. On an incomplete notice, narrow path or glob. Content lines are capped at 500 bytes; context_lines (0-10) applies only to content. Null takes the default: path the workspace root, output_mode files_with_matches, case_insensitive and fixed_string false.",
                 json!({"type":"object","additionalProperties":false,
                 "required":["pattern","path","glob","file_type","case_insensitive","fixed_string","output_mode","context_lines","max_results","cursor"],
                 "properties":{
@@ -85,7 +85,7 @@ impl Tool for Grep {
         cx.check()?;
         let mut args: Args = arguments(args)?;
         // Closed or opaque fields take a blank or null-word value as absent (TOOL-U-034).
-        args.cursor = super::absent(args.cursor);
+        args.cursor = super::cursor_given(args.cursor);
         args.file_type = super::absent(args.file_type);
         validate(&args)?;
         let matcher = matcher(&args)?;
