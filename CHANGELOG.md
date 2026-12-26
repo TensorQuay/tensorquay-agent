@@ -3,7 +3,7 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## 18.6.2 (27 December 2026)
+## 18.6.2 (26 December 2026)
 
 A fix release for long tasks. The agent no longer forgets a message of yours when a long task is summarised more than once, and
 a task that lost one gets it back. A very long message is never answered twice. A model server's answer goes on without the

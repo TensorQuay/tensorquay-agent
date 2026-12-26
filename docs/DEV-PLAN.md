@@ -298,7 +298,7 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.2 (27 Dec), a fix release: a long task no longer forgets a message, and one that did gets it
+**Done since 4 Dec 2026:** 18.6.2 (26 Dec), a fix release: a long task no longer forgets a message, and one that did gets it
 back. 18.6.1 (26 Dec): a model that hears gets voice messages itself, a watcher runs until it is
 stopped, and tasks, Desktops and open pages find their way back after a cut line or a restart. 18.6.0 (25 Dec): a thinking level for each task, passwords people change and
 reset themselves, times on a task's page, and one block for waiting messages. 18.5.2 (21 Dec), a fix release: a model
