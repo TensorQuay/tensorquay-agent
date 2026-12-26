@@ -19,6 +19,9 @@ pub enum RuntimeError {
     /// An explicit allocation or queue bound was reached.
     #[error("runtime resource limit reached")]
     Limit,
+    /// The task's history is over the runtime's bound: no start can go on with it, so its exit code is its own.
+    #[error("the task's history is over the runtime's limit")]
+    HistoryFull,
     /// A durable append, sync or worker acknowledgement failed: which step, and the system's error kind when there is
     /// one, so the log names the WAL write, its sync or a closed channel (GUARDRAILS §1.5).
     #[error("runtime storage I/O failed: {0}")]
@@ -51,6 +54,7 @@ impl RuntimeError {
             Self::Configuration(_) => 2,
             Self::StartDeadline => 3,
             Self::SnapshotChanged(_) => 4,
+            Self::HistoryFull => 5,
             Self::Stopped => 0,
             _ => 1,
         }
@@ -63,7 +67,8 @@ impl RuntimeError {
             Self::Frame | Self::Configuration(_) | Self::SnapshotChanged(_) => {
                 ErrorCode::InvalidFrame
             }
-            Self::Limit => ErrorCode::Budget,
+            // No code of its own: an older runtime couldn't read a history that holds it.
+            Self::Limit | Self::HistoryFull => ErrorCode::Budget,
             Self::Timeout
             | Self::StartDeadline
             | Self::Io(_)
@@ -74,6 +79,11 @@ impl RuntimeError {
         }
     }
 }
+
+/// The step that writes an event to the log.
+pub(crate) const WAL_APPEND: &str = "wal append";
+/// The log is at its limit.
+const WAL_FULL: &str = "full";
 
 /// Which durable step failed, and how: fixed words and the system's error kind, never a path or a payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,13 +114,22 @@ impl IoCause {
             kind: Some(error.kind()),
         }
     }
+    /// Whether the log refused an event for want of room, its own or the disk's: nothing of it was written, so it can be
+    /// journaled later (RT-I-111). An uncertain write isn't one: said again, it might be there twice.
+    #[must_use]
+    pub fn no_room(&self) -> bool {
+        self.step == WAL_APPEND
+            && (self.reason == Some(WAL_FULL)
+                || self.kind == Some(std::io::ErrorKind::StorageFull)
+                || self.kind == Some(std::io::ErrorKind::QuotaExceeded))
+    }
     /// A write-ahead log step: why the log refused, or the system's kind when its I/O failed.
     #[must_use]
     pub fn wal(step: &'static str, error: &tqa_context::WalError) -> Self {
         use tqa_context::WalError;
         let reason = match error {
             WalError::Locked => "locked",
-            WalError::Full => "full",
+            WalError::Full => WAL_FULL,
             WalError::Sequence(_) => "sequence",
             WalError::InvalidFrame => "invalid frame",
             WalError::Corrupt => "corrupt",

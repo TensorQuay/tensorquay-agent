@@ -107,6 +107,9 @@ impl SandboxManager {
                 }
                 other => other.map_err(failure("create"))?,
             };
+            if kind == tqa_sandbox::BackendKind::Docker {
+                self.pool_serves();
+            }
             self.report_pool();
             if let Err(error) = self.activate(&reservation, &handle).await {
                 // The backend owns private token-file cleanup along with its container.
@@ -304,7 +307,14 @@ impl SandboxManager {
             .await?;
         let skills = self.skills(uuid, bound.block_images()).await?;
         // Boxed: its transaction would otherwise enlarge every create future (clippy::large_futures).
-        Box::pin(self.bounded(crate::environments::refresh(&self.services.pool, uuid))).await?;
+        // Counted once: this start is the next one, whatever becomes of it.
+        let died = self.start_failures.begin(uuid);
+        Box::pin(self.bounded(crate::environments::refresh(
+            &self.services.pool,
+            uuid,
+            died,
+        )))
+        .await?;
         let binding = self
             .bounded(crate::environments::binding(&self.services.pool, uuid))
             .await?;

@@ -29,8 +29,8 @@ pub(crate) struct ForkBody {
 }
 
 /// # Errors
-/// An invalid name, `404`, `403` without access, `409 workspace_not_ready` for a source still forking or failed, or
-/// a store or storage failure.
+/// An invalid name, `404`, `403` without access, `409 workspace_not_ready` for a source still forking,
+/// `409 workspace_copy_failed` for one whose own copy failed, or a store or storage failure.
 pub(crate) async fn fork(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
@@ -88,7 +88,8 @@ pub(crate) async fn fork(
 /// transaction commits. A copy of a workspace a sandbox has mounted is marked `consistent: false`.
 ///
 /// # Errors
-/// `404`, `403` without access, `409 workspace_not_ready` for a source still forking or failed, storage failure.
+/// `404`, `403` without access, `409 workspace_not_ready` for a source still forking,
+/// `409 workspace_copy_failed` for one whose own copy failed, storage failure.
 pub(crate) async fn begin(
     connection: &mut sqlx::PgConnection,
     owner: Uuid,
@@ -103,7 +104,7 @@ pub(crate) async fn begin(
     .fetch_one(&mut *connection)
     .await?;
     if row.state != "ready" {
-        return Err(GatewayError::Conflict("workspace_not_ready"));
+        return Err(super::not_ready(&row.state));
     }
     sqlx::query!(
         // A fork keeps its source's quota (the environment sizes design) and backend: its files are copied as they

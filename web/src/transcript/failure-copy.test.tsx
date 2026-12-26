@@ -96,21 +96,19 @@ describe("WEB-U-016 every failure in plain words", () => {
     (said) => {
       const run = {
         code: "provider_error",
-        reason: "provider_error 400",
+        reason: "http 400",
         providerMessage: said,
       };
       expect(failureReason(run)).toBe(
         "The conversation is too long for the model",
       );
       expect(failureNext(run)).toBe(
-        "Start a new task, or ask for a short summary first.",
+        "Attach a long text as a file, send it in parts, or choose a model with a larger context window.",
       );
-      expect(failureCode(run)).toBe("provider_error 400");
+      expect(failureCode(run)).toBe("http 400");
       expect(
         failureNext({ ...run, providerMessage: "Invalid model: gpt-x" }),
-      ).toBe(
-        "Try again in a moment, or ask an administrator to check the model route.",
-      );
+      ).toBe("Choose another model for the task, or ask an administrator.");
     },
   );
 
@@ -129,7 +127,9 @@ describe("WEB-U-016 every failure in plain words", () => {
     );
     expect(
       failureNext({ code: "budget", reason: "context window exceeded" }),
-    ).toBe("Start a new task, or ask for a short summary first.");
+    ).toBe(
+      "Attach a long text as a file, send it in parts, or choose a model with a larger context window.",
+    );
   });
 
   // WEB-U-547 (18.2.2; CORE-U-097): a thinking cut the guessed window narrowed names the window's setting, not Max output.
@@ -197,6 +197,17 @@ describe("WEB-U-016 every failure in plain words", () => {
       "sandbox_failed",
       "The task's environment couldn't be started",
       "Send the message again; if it fails again, choose another environment or ask an administrator.",
+    ],
+    // WEB-U-817: sending it again can only fail again, so neither says so.
+    [
+      "start_memory",
+      "The task's environment ran out of memory",
+      "Start a new task in the same workspace, or ask an administrator to give this environment more memory.",
+    ],
+    [
+      "start_history",
+      "This task has grown too long for the agent to go on with it",
+      "Start a new task in the same workspace: the files are still there.",
     ],
   ])("words %s as its start notice does", (code, reason, next) => {
     const run = { code, reason: "diagnostic detail" };
@@ -348,7 +359,7 @@ describe("WEB-U-016 every failure in plain words", () => {
       reason: "rate_limited 429",
       providerMessage: "Slow down",
     };
-    expect(failureReason(run)).toBe("The model provider refused the request");
+    expect(failureReason(run)).toBe("The model server is limiting requests");
     expect(failureProvider(run)).toBe("Slow down");
     expect(failureCode(run)).toBe("rate_limited 429");
   });

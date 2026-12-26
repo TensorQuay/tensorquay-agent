@@ -1,4 +1,4 @@
-use super::{FrameSink, LinkRegistry, Received, StoreBounds, receive};
+use super::{FrameSink, Given, LinkRegistry, Received, StoreBounds, Told, receive};
 use crate::{GatewayError, wire};
 use async_trait::async_trait;
 use std::sync::Mutex;
@@ -35,6 +35,41 @@ async fn gw_i_006_runtime_queues_fail_closed_at_capacity_and_after_shutdown() ->
         registry.register(id, "last".parse()?),
         Err(GatewayError::Cancelled)
     ));
+    Ok(())
+}
+
+// TEST: GW-I-483
+/// From a link's start until its session is built, nobody knows what its runtime will be told: no turn may go then, also
+/// not the instant the task's servers change meanwhile. A replaced link's late word says nothing about the new one.
+#[tokio::test]
+async fn gw_i_483_a_link_counts_as_told_only_what_its_own_session_gave() -> TestResult {
+    let given = |names: &[&str]| -> Result<Given, serde_json::Error> {
+        let servers = names
+            .iter()
+            .map(|name| serde_json::json!({"name": name, "transport": {"kind": "gateway", "connector": name}}));
+        Ok(Given {
+            servers: serde_json::from_value(servers.collect())?,
+            profile: None,
+        })
+    };
+    let (docs, lint) = (given(&["docs"])?, given(&["lint"])?);
+    let others = Told::Others {
+        profile: false,
+        in_use: None,
+    };
+    let registry = LinkRegistry::new(2, 1, CancellationToken::new());
+    let id: ConversationId = "told".parse()?;
+    assert_eq!(registry.was_told(&id, &docs)?, Told::NotYet, "no link");
+    let first = registry.register(id.clone(), "instance".parse()?)?;
+    assert_eq!(registry.was_told(&id, &docs)?, Told::NotYet, "not built");
+    registry.told(&id, first.generation, docs.clone())?;
+    assert_eq!(registry.was_told(&id, &docs)?, Told::These);
+    assert_eq!(registry.was_told(&id, &lint)?, others);
+    let second = registry.register(id.clone(), "instance".parse()?)?;
+    registry.told(&id, first.generation, docs.clone())?;
+    assert_eq!(registry.was_told(&id, &docs)?, Told::NotYet, "replaced");
+    registry.told(&id, second.generation, lint)?;
+    assert_eq!(registry.was_told(&id, &docs)?, others);
     Ok(())
 }
 
@@ -84,6 +119,7 @@ async fn proto_u_004_link_rejects_a_gap_then_accepts_correct_sequence_on_redial(
             message: String::new(),
             retryable: false,
             target: None,
+            cause: None,
         };
         let result = receive(&store, &id, &serde_json::to_vec(&frame)?, BOUNDS).await;
         if accepted {
@@ -130,6 +166,7 @@ async fn proto_u_003_control_frames_are_ephemeral_and_bound_to_the_authenticated
         message: "failed".into(),
         retryable: true,
         target: None,
+        cause: None,
     };
     receive(&store, &id, &serde_json::to_vec(&error)?, BOUNDS).await?;
     // A busy refusal is handed to the link, which puts a held turn back or forwards it (GW-I-129).
@@ -139,6 +176,7 @@ async fn proto_u_003_control_frames_are_ephemeral_and_bound_to_the_authenticated
         message: "busy".into(),
         retryable: true,
         target: None,
+        cause: None,
     };
     assert_eq!(
         receive(&store, &id, &serde_json::to_vec(&busy)?, BOUNDS).await?,
@@ -325,5 +363,62 @@ fn gw_u_301_each_fallback_takes_the_level_only_where_it_allows_it() -> TestResul
         .collect();
     let defaults: Vec<_> = fallbacks.iter().map(default_of).collect();
     assert_eq!(defaults, [Some("high"), Some("minimal")]);
+    Ok(())
+}
+
+// TEST: GW-U-320
+/// What a task runs on once its model was deleted: every runtime takes it, whatever the model was called, and it names
+/// nothing but the model.
+#[test]
+fn gw_u_320_a_deleted_models_stand_in_passes_the_runtimes_own_check() -> TestResult {
+    let longest = "n".repeat(128);
+    for name in [
+        "local",
+        "Qwen 3 (local)",
+        "a/b",
+        "50%",
+        "模型",
+        longest.as_str(),
+    ] {
+        let snapshot = super::session::gone(name, tqa_types::DEFAULT_MAX_REQUEST_BYTES)?;
+        assert_eq!(
+            snapshot.validate().map_err(|error| error.path),
+            Ok(()),
+            "{name}"
+        );
+        assert_eq!(
+            (snapshot.name.as_str(), snapshot.model.as_str()),
+            (name, name)
+        );
+        assert!(snapshot.relay_path.starts_with("/relay/r/"), "{name}");
+        // Without a window the runtime guesses a small one, and folds a long history before it hears the model is gone.
+        assert_eq!(snapshot.context_window, Some(16_777_216));
+        let budget = tqa_context::Budget {
+            context_window: snapshot.context_window.unwrap_or_default(),
+            // What a runtime keeps for the answer when the route sets no Max output.
+            reserve_output: 4_096,
+            guessed: snapshot.context_window.is_none(),
+        };
+        // The runtime's own sums: what a request can hold, and where folding would begin.
+        assert_eq!(budget.input_capacity(), 16_773_120);
+        let folds = u64::from(budget.input_capacity()) * tqa_types::COMPACT_AT_PERCENT / 100;
+        assert!(folds > 10_000_000, "{folds}");
+        // A runtime already out may take a share in 32 bits: a percentage of it never wraps.
+        assert!(budget.context_window.checked_mul(100).is_some());
+        assert_eq!(
+            (snapshot.max_output, snapshot.reasoning.is_none()),
+            (None, true)
+        );
+        // An older runtime refuses a field it doesn't know, so none of the newer ones is written.
+        let written = serde_json::to_value(&snapshot)?;
+        for newer in [
+            "hearing",
+            "pixel_grounding",
+            "first_response_secs",
+            "cache_hint",
+        ] {
+            assert!(written.get(newer).is_none(), "{newer}");
+        }
+    }
     Ok(())
 }

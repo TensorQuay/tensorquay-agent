@@ -268,19 +268,34 @@
     var(--table-note-share)
   );
 }
-/* A few words a row always shows (Limits, the longest life; WEB-U-775) hold their own width there, up to that share, so
-   they never turn into cards a table that fits without them. */
+/* On Limits a note is often two words ("Set here"), and its column takes the rest of the table: there a note holds its own
+   words' width, up to that share, so it never turns into cards a table that fits without it (WEB-U-775, WEB-U-801). An
+   unseen copy of the words holds the width; the words themselves count for nothing and take the whole column, cut with "…"
+   only where that ends. */
 :where(.data-table-scroll:not([data-cards]))
   .data-table
   td:not(:first-child)
   .cell-note-own {
   contain: none;
-  width: max-content;
   min-width: 0;
+}
+:where(.data-table-scroll:not([data-cards]))
+  .data-table
+  .cell-note-own::before {
+  content: attr(data-words);
+  display: block;
+  width: max-content;
   max-width: min(
     calc(var(--table-note-width) - 2 * var(--space-2)),
     var(--table-note-share)
   );
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+:where(.data-table-scroll:not([data-cards])) .data-table .cell-note-own > * {
+  display: block;
+  contain: inline-size;
 }
 /* In a tight table area's row form (600 to 800 px; as cards its notes wrap in full), a note's words take the room its
    link leaves and are cut there with "…", the link whole right after them (17.4.1). They count for nothing in the
@@ -1344,7 +1359,6 @@ tr[data-expired] td:not(.data-cell-action) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-inline-start: calc(-1 * var(--space-4));
 }
 
 /* The environment form's build help: its starter file and commands, wrapped rather than widen the dialog. */

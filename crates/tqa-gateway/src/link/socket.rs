@@ -65,6 +65,11 @@ async fn run(
         }
         config => config?,
     };
+    // Before anything can go over this link: no turn does until it is known what its runtime was given (GW-I-483).
+    let (config, given) = config;
+    state
+        .links
+        .told(conversation, registration.generation, given)?;
     send(socket, Message::Text(config.into()), state, registration).await?;
     // Notify existing client streams before receiving this registration's durable replay.
     super::session::ready(state, conversation).await?;

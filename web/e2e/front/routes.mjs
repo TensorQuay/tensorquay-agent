@@ -380,6 +380,22 @@ export async function routesRoute(url, method, read, key, answer) {
       });
     return true;
   }
+  const used = /^\/api\/v1\/admin\/routes\/([^/]+)\/uses$/.exec(
+    url.pathname,
+  )?.[1];
+  if (used && method === "GET") {
+    if (routes.has(decodeURIComponent(used)))
+      answer.ok(200, {
+        conversations: 2,
+        recent_conversations: 1,
+        watching: 1,
+        profiles: ["Reviewer"],
+        personal_profiles: 0,
+        helpers: false,
+      });
+    else answer.refuse(404, "not_found");
+    return true;
+  }
   if (url.pathname === "/api/v1/admin/routes" && method === "GET")
     answer.ok(200, {
       items: [...routes.values()]

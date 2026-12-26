@@ -38,6 +38,7 @@ async fn rt_i_001_unknown_configuration_field_reports_protocol_error_and_exits_t
             code,
             message,
             retryable,
+            cause: None,
         } = &frames[0]
         else {
             return Err("expected one unsequenced configuration error".into());
@@ -236,8 +237,9 @@ async fn rt_i_003_only_the_active_run_can_be_cancelled() -> TestResult {
 
 #[tokio::test]
 async fn rt_i_001_history_memory_cap_stops_before_a_partial_run_can_start() -> TestResult {
-    let history = vec![ServerFrame::Event {
-        seq: Seq::from(1),
+    // Two events, each a page of its own.
+    let event = |seq: u64| ServerFrame::Event {
+        seq: Seq::from(seq),
         run_id: None,
         step: None,
         ts: "2000-01-01T00:00:00Z".into(),
@@ -246,22 +248,40 @@ async fn rt_i_001_history_memory_cap_stops_before_a_partial_run_can_start() -> T
             team_wake: None,
             channel_wake: None,
             origin: None,
-            text: "question".repeat(64),
+            text: "question".repeat(256),
             attachments: vec![],
         },
-    }];
+    };
+    let history = vec![event(1), event(2)];
+
     let f = Fixture::with_history(vec![answer()], history).await?;
     f.gateway.set_bound(true);
     let mut deps = f.deps()?;
-    deps.limits.history_bytes = 64;
+    deps.limits.history_page = 1;
     deps.limits.history_page_bytes = 64;
-    let runtime = Runtime::new(deps)?;
-    assert_eq!(
-        runtime
+    let refused = async |deps| {
+        Runtime::new(deps)?
             .run(tokio_util::sync::CancellationToken::new())
-            .await,
-        Err(RuntimeError::Limit)
+            .await
+            .err()
+            .ok_or_else(|| Box::<dyn std::error::Error>::from("a history over the limit was taken"))
+    };
+    let error = refused(deps).await?;
+    assert_eq!(
+        (error.exit_code(), error.code()),
+        (1, ErrorCode::Budget),
+        "one page"
     );
+    let mut deps = f.deps()?;
+    // Room for either of them, not for both.
+    deps.limits.history_page = 1;
+    deps.limits.history_page_bytes = 3 * 1024;
+    deps.limits.history_bytes = 3 * 1024;
+    let error = refused(deps).await?;
+    // TEST: RT-I-113
+    // An exit of its own: the gateway tells the person that this task can't go on, and what to do instead. What the runtime
+    // itself writes stays a code that every version reads.
+    assert_eq!((error.exit_code(), error.code()), (5, ErrorCode::Budget));
     assert!(f.gateway.model_requests().is_empty());
     assert_eq!(RuntimeError::Limit.code(), ErrorCode::Budget);
     f.gateway.shutdown().await?;

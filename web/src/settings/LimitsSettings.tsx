@@ -250,7 +250,7 @@ function LimitRow({
           <span>{display(t, item.unit, item.value)}</span>
           {/* One muted line (17.3): where it was set, when a change applies, and its notes; its Edit dialog says
               each in full. */}
-          {words && <CellNote ownWidth={spares}>{words}</CellNote>}
+          {words && <CellNote ownWidth>{words}</CellNote>}
         </div>
       </td>
       <td className="data-cell-action">
@@ -340,7 +340,7 @@ function Helpers({
             <td>
               <div className="stack route-name">
                 <span>{t("limits.on")}</span>
-                <CellNote>{t("limits.switchFromFile")}</CellNote>
+                <CellNote ownWidth>{t("limits.switchFromFile")}</CellNote>
               </div>
             </td>
             <td />

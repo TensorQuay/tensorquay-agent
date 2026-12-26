@@ -156,6 +156,7 @@ fn ctx_u_016_compaction_drops_the_states_of_summarised_turns_only() -> TestResul
         source: CompactionSource::Fallback,
         version: COMPACTION_VERSION,
         summary: plan.fallback.clone(),
+        first_message_filed: false,
     });
     let after = project(&frames(events))?;
     let kept: Vec<&str> = after

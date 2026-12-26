@@ -505,6 +505,26 @@ describe("WEB-U-637 a message whose environment didn't start stands in one place
     expect(cards()[1]).toHaveTextContent("The agent stopped while starting.");
   });
 
+  // WEB-U-817: sent again it can only fail again.
+  it("offers no Send again where the task can't go on, and does where memory was short", async () => {
+    list = [
+      record("7", TEXT, { cause: "history" }),
+      record("8", "And two tables", { cause: "memory" }),
+    ];
+    const stream = page();
+    await stream();
+    expect(cards()).toHaveLength(2);
+    const again = (card: number) =>
+      within(cards()[card] as HTMLElement).queryByRole("button", {
+        name: "Send again",
+      });
+    expect(cards()[0]).toHaveTextContent(
+      "Start a new task in the same workspace",
+    );
+    expect(again(0)).toBeNull();
+    expect(again(1)).not.toBeNull();
+  });
+
   it("goes back to the bar once a later run has started, and only there", async () => {
     list = [record("7", TEXT)];
     const stream = page();
@@ -564,6 +584,10 @@ describe("WEB-U-637 a message whose environment didn't start stands in one place
     expect(cards()).toHaveLength(1);
     expect(button("Retry message")).toHaveLength(1);
     expect(box()).toHaveValue(TEXT);
+    // WEB-U-781: its text stands once, in the box; an edit there brings it back to the card, whose Retry sends it.
+    expect(cards()[0]).not.toHaveTextContent("Can you make 12 chairs");
+    fireEvent.change(box(), { target: { value: "Something else" } });
+    expect(cards()[0]).toHaveTextContent("Can you make 12 chairs");
   });
 });
 

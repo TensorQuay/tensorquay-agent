@@ -148,13 +148,9 @@ impl Execution<'_> {
                 sent.push((result.index, pngs));
             }
         }
-        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
-        let mut route = self.provider().route().clone();
-        route.vision = true;
         loop {
             let rendered = render(&request, &results, &sent);
-            let fits =
-                tqa_llm::request_body_len(&route, &rendered).is_ok_and(|length| length <= budget);
+            let fits = self.fits(&rendered);
             if fits {
                 request = rendered;
                 break;

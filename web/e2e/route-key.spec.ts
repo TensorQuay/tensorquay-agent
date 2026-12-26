@@ -25,6 +25,12 @@ for (const [width, theme] of [
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await signIn(page);
     await page.goto("/settings/models/local");
+    // The key's two buttons stand in the column of the fields above them, not 16 px left of it.
+    const name = page.getByLabel("Display name", { exact: true });
+    const first = page.getByRole("button", { name: "Replace key" });
+    expect(Math.round((await box(first)).x)).toBe(
+      Math.round((await box(name)).x),
+    );
     await page.getByRole("button", { name: "Use another shared key" }).click();
     const key = page.getByLabel("Shared key", { exact: true });
     const look = (field: Locator) =>

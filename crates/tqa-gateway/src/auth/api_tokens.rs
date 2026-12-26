@@ -134,6 +134,7 @@ pub(crate) async fn revoke(
     if revoked.is_none() {
         return Err(GatewayError::NotFound);
     }
+    state.looking.look_now();
     tracing::info!(user_id = %user.id, token_id = %id, "personal API token revoked");
     Ok(StatusCode::NO_CONTENT)
 }

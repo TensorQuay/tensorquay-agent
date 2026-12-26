@@ -1,17 +1,23 @@
 //! Blocking storage ownership; no async task holds a file or lock across an await.
-use super::{Command, JournalOptions, Records, Reply};
-use crate::{IoCause, RuntimeError};
+use super::{Command, JournalOptions, LogSize, Records, Reply};
+use crate::{IoCause, RuntimeError, error::WAL_APPEND};
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 use tqa_context::{Wal, wal_should_sync};
 use tqa_core::EventContext;
 use tqa_types::{Event, Seq, ServerFrame};
 
+/// What the writer tells the others.
+pub(super) struct Out {
+    pub frames: mpsc::Sender<ServerFrame>,
+    pub changes: watch::Sender<Option<Arc<ServerFrame>>>,
+    pub size: watch::Sender<LogSize>,
+}
+
 pub(super) fn run(
     options: JournalOptions,
     mut commands: mpsc::Receiver<Command>,
-    frames: mpsc::Sender<ServerFrame>,
-    changes: watch::Sender<Option<Arc<ServerFrame>>>,
+    out: Out,
     ready: Reply<()>,
 ) {
     let Ok((wal, recovery)) = Wal::open(&options.directory) else {
@@ -22,14 +28,14 @@ pub(super) fn run(
         tracing::warn!("recovered an incomplete final journal record");
     }
     let last = recovery.records.last().map_or(Seq::ZERO, |(seq, _)| *seq);
+    out.size.send_modify(|size| size.bytes = wal.bytes());
     let mut worker = Worker {
         wal,
         last,
         registered: false,
         unsynced: 0,
         options,
-        frames,
-        changes,
+        out,
     };
     if ready.send(Ok(())).is_err() {
         return;
@@ -49,6 +55,9 @@ pub(super) fn run(
             Command::Records { after, reply } => {
                 let _ = reply.send(Ok(worker.records(after)));
             }
+            Command::Stored { through, reply } => {
+                let _ = reply.send(worker.stored(through));
+            }
             Command::Sync(reply) => {
                 let _ = reply.send(worker.sync());
             }
@@ -67,21 +76,35 @@ struct Worker {
     registered: bool,
     unsynced: usize,
     options: JournalOptions,
-    frames: mpsc::Sender<ServerFrame>,
-    changes: watch::Sender<Option<Arc<ServerFrame>>>,
+    out: Out,
 }
 impl Worker {
     fn register(&mut self, watermark: Seq) -> Result<Records, RuntimeError> {
         if self.registered && watermark > self.last {
             return Err(RuntimeError::History);
         }
-        self.wal
-            .truncate_through(watermark)
-            .map_err(|error| RuntimeError::Io(IoCause::wal("wal truncate", &error)))?;
+        self.shorten(watermark)?;
         self.last = self.last.max(watermark);
         self.registered = true;
-        self.unsynced = 0;
         Ok(self.records(watermark))
+    }
+    fn stored(&mut self, through: Seq) -> Result<(), RuntimeError> {
+        if !self.registered || through > self.last {
+            return Err(RuntimeError::History);
+        }
+        self.shorten(through)
+    }
+    /// Drops the events up to `through`; those left are synced with the file they are written to.
+    fn shorten(&mut self, through: Seq) -> Result<(), RuntimeError> {
+        self.wal
+            .truncate_through(through)
+            .map_err(|error| RuntimeError::Io(IoCause::wal("wal truncate", &error)))?;
+        self.unsynced = 0;
+        self.out.size.send_modify(|size| {
+            size.bytes = self.wal.bytes();
+            size.shortened += 1;
+        });
+        Ok(())
     }
     fn records(&self, after: Seq) -> Records {
         let records = self
@@ -129,15 +152,19 @@ impl Worker {
         }
         self.wal
             .append(&frame)
-            .map_err(|error| RuntimeError::Io(IoCause::wal("wal append", &error)))?;
+            .map_err(|error| RuntimeError::Io(IoCause::wal(WAL_APPEND, &error)))?;
+        self.out
+            .size
+            .send_modify(|size| size.bytes = self.wal.bytes());
         self.last = seq;
         self.unsynced += 1;
         if sync {
             self.sync()?;
         }
         // This one-slot notification can coalesce: the WAL retains every omitted sequence.
-        self.changes.send_replace(Some(Arc::new(frame.clone())));
-        self.frames
+        self.out.changes.send_replace(Some(Arc::new(frame.clone())));
+        self.out
+            .frames
             .blocking_send(frame)
             .map_err(|_| RuntimeError::io("link frames closed"))?;
         Ok(seq)

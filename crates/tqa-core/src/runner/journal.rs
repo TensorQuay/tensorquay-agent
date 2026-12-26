@@ -1,7 +1,7 @@
 //! Read-only views rebuilt from emitted events; execution caches never determine recovery.
 use crate::EventContext;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use tqa_types::{Event, RunId, Seq, ServerFrame, ToolCallId, ToolStatus};
 
 #[derive(Clone)]
@@ -56,8 +56,11 @@ pub(super) fn ends_parked(frames: &[ServerFrame]) -> bool {
 }
 pub(super) fn attempts(frames: &[ServerFrame]) -> Vec<Attempt> {
     let mut attempts: Vec<Attempt> = Vec::new();
+    // Where each step stands in the list. A long task has thousands of steps, and most events belong to the newest or to
+    // none: searching the list for each event grew with the square of the task's length.
+    let mut places: HashMap<(Option<&RunId>, Option<u32>), usize> = HashMap::new();
     // Steps where a decision engine acted: an attempt there is complete once its one call is journaled (ADR-0013).
-    let mut acts: Vec<EventContext> = Vec::new();
+    let mut acts: Vec<(Option<&RunId>, Option<u32>)> = Vec::new();
     for frame in frames {
         let ServerFrame::Event {
             event,
@@ -68,13 +71,8 @@ pub(super) fn attempts(frames: &[ServerFrame]) -> Vec<Attempt> {
         else {
             continue;
         };
-        let context = EventContext {
-            run_id: run_id.clone(),
-            step: *step,
-        };
-        let index = attempts
-            .iter()
-            .position(|attempt| attempt.context == context);
+        let own = (run_id.as_ref(), *step);
+        let index = places.get(&own).copied();
         if matches!(
             event,
             Event::Decision {
@@ -83,11 +81,14 @@ pub(super) fn attempts(frames: &[ServerFrame]) -> Vec<Attempt> {
                 ..
             }
         ) {
-            acts.push(context.clone());
+            acts.push(own);
         }
         if let Event::StepStarted { attempt, .. } = event {
             let next = Attempt {
-                context,
+                context: EventContext {
+                    run_id: run_id.clone(),
+                    step: *step,
+                },
                 number: *attempt,
                 complete: false,
                 calls: vec![],
@@ -95,11 +96,12 @@ pub(super) fn attempts(frames: &[ServerFrame]) -> Vec<Attempt> {
             if let Some(index) = index {
                 attempts[index] = next;
             } else {
+                places.insert(own, attempts.len());
                 attempts.push(next);
             }
         } else if let Some(index) = index {
             apply(&mut attempts[index], event);
-            if matches!(event, Event::ToolCall { .. }) && acts.contains(&attempts[index].context) {
+            if matches!(event, Event::ToolCall { .. }) && acts.contains(&own) {
                 attempts[index].complete = true;
             }
         }
@@ -274,4 +276,111 @@ fn failure_counts(
         }
     }
     failures
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attempts;
+    use serde_json::{Value, json};
+    use std::time::{Duration, Instant};
+    use tqa_types::ServerFrame;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// An event of `run`, in `step` or in none, as the journal has it.
+    fn event(
+        seq: usize,
+        run: &str,
+        step: Option<u32>,
+        event: &Value,
+    ) -> serde_json::Result<ServerFrame> {
+        serde_json::from_value(json!({
+            "type": "event", "seq": seq, "run_id": run, "step": step, "ts": "2026-12-26T08:00:00Z", "event": event,
+        }))
+    }
+
+    // CORE-U-114: each event finds its own step, whatever stands between, and a step started again takes its old place.
+    #[test]
+    fn core_u_114_an_event_belongs_to_its_own_step() -> TestResult {
+        let started = |attempt: u32| json!({"type": "step.started", "step": 1, "attempt": attempt});
+        let called = |id: &str| json!({"type": "tool.call", "call_id": id, "name": "shell", "arguments": {}});
+        let frames = [
+            event(1, "r-1", Some(1), &started(1))?,
+            event(2, "r-1", Some(1), &called("replaced"))?,
+            event(3, "r-2", Some(1), &started(1))?,
+            event(4, "r-1", Some(1), &started(2))?,
+            event(5, "r-1", Some(1), &called("kept"))?,
+            event(6, "r-2", Some(1), &called("other"))?,
+            event(
+                7,
+                "r-1",
+                None,
+                &json!({"type": "text.delta", "text": "of no step"}),
+            )?,
+        ];
+        let seen: Vec<_> = attempts(&frames)
+            .into_iter()
+            .map(|attempt| {
+                let calls: Vec<_> = attempt
+                    .calls
+                    .iter()
+                    .map(|call| call.id.to_string())
+                    .collect();
+                let run = attempt.context.run_id.map(|run| run.to_string());
+                (run.unwrap_or_default(), attempt.number, calls.join(","))
+            })
+            .collect();
+        let expected = [("r-1", 2, "kept"), ("r-2", 1, "other")];
+        assert_eq!(
+            seen,
+            expected.map(|(run, number, calls)| (run.to_owned(), number, calls.to_owned()))
+        );
+        Ok(())
+    }
+
+    // CORE-U-114: a task that watches for days has thousands of short runs, and a wake lists their steps three times.
+    // Searching the list for every event took a time that grew with the square of the task's length. The bound is far
+    // above what one pass needs, also in a debug build on a busy computer.
+    #[test]
+    fn core_u_114_the_steps_of_seventy_thousand_events_are_listed_at_once() -> TestResult {
+        let mut frames = Vec::with_capacity(70_000);
+        for run in 0..10_000 {
+            // As the gateway names them: the names of a day's runs begin alike.
+            let name = format!("0195d8c0-0000-7000-8000-{run:012}");
+            for (step, said) in [
+                (None, json!({"type": "run.started", "run_id": name})),
+                (None, json!({"type": "text.delta", "text": "of no step"})),
+                (
+                    Some(1),
+                    json!({"type": "step.started", "step": 1, "attempt": 1}),
+                ),
+                (
+                    Some(1),
+                    json!({"type": "text.delta", "text": "Nothing new."}),
+                ),
+                (
+                    Some(1),
+                    json!({"type": "model.completed", "step": 1, "attempt": 1, "finish_reason": "stop"}),
+                ),
+                (
+                    Some(1),
+                    json!({"type": "step.completed", "step": 1, "duration_ms": 1}),
+                ),
+                (None, json!({"type": "text.delta", "text": "of no step"})),
+            ] {
+                frames.push(event(frames.len() + 1, &name, step, &said)?);
+            }
+        }
+        let begun = Instant::now();
+        let listed = attempts(&frames);
+        let took = begun.elapsed();
+        assert_eq!(listed.len(), 10_000);
+        assert!(listed.iter().all(|attempt| attempt.complete));
+        assert!(
+            took < Duration::from_secs(1),
+            "{} events took {took:?}",
+            frames.len()
+        );
+        Ok(())
+    }
 }

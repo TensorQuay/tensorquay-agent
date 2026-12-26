@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { catalogue, translator } from "../i18n/translate";
 
-import { levelName, ThinkingPicker } from "./ThinkingPicker";
+import { levelName, levelWord, ThinkingPicker } from "./ThinkingPicker";
 
 const reasoning = {
   allowed: ["low", "medium", "high", "xhigh"],
@@ -27,7 +27,7 @@ describe("WEB-U-700 the Thinking choice lists the model's levels", () => {
       "Low",
       "Medium (default)",
       "High",
-      "Extra high",
+      "Extra high xhigh",
     ]);
     expect(items[1]).toHaveAttribute("aria-checked", "true");
   });
@@ -82,7 +82,9 @@ describe("WEB-U-701 choosing a level", () => {
       <ThinkingPicker reasoning={reasoning} level="high" onChange={onChange} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Thinking: High" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Extra high" }));
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: "Extra high xhigh" }),
+    );
     expect(onChange).toHaveBeenLastCalledWith("xhigh");
     fireEvent.click(screen.getByRole("button", { name: "Thinking: High" }));
     // Back to the default: the task follows the route's default from then on, even if the administrator changes it.
@@ -90,6 +92,22 @@ describe("WEB-U-701 choosing a level", () => {
       screen.getByRole("menuitemradio", { name: "Medium (default)" }),
     );
     expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  // TEST: WEB-U-791
+  it("shows the administrator's own word only beside a name that is another word", () => {
+    render(
+      <ThinkingPicker
+        reasoning={{ allowed: ["low", "max", "turbo-2"], default: "low" }}
+        level="max"
+        onChange={vi.fn()}
+      />,
+    );
+    // The closed button stays short.
+    fireEvent.click(screen.getByRole("button", { name: "Thinking: Maximum" }));
+    expect(
+      screen.getAllByRole("menuitemradio").map((row) => row.textContent),
+    ).toEqual(["Low (default)", "Maximum max", "turbo-2"]);
   });
 
   it("is muted with its reason", () => {
@@ -142,6 +160,28 @@ describe("WEB-U-704 every language has the Thinking texts", () => {
     expect(new Set(words).size).toBe(KNOWN.length);
     // Any other level is shown as the administrator wrote it.
     expect(levelName("turbo-2", t)).toBe("turbo-2");
+    expect(levelWord("turbo-2", t)).toBeNull();
+    // Its own word stands beside the name, except where they differ by capitals alone (WEB-U-791).
+    for (const [index, level] of KNOWN.entries())
+      expect(levelWord(level, t), `${code} ${level}`).toBe(
+        words[index]?.toLowerCase() === level ? null : level,
+      );
+  });
+
+  it("says a level's own word in English for two of them, in Spanish for all (WEB-U-791)", () => {
+    const said = (code: string) => {
+      const t = translator(
+        code,
+        catalogue(
+          JSON.parse(readFileSync(join(LOCALES, `${code}.json`), "utf8")) as {
+            messages: Record<string, string>;
+          },
+        ),
+      );
+      return KNOWN.map((level) => levelWord(level, t));
+    };
+    expect(said("en")).toEqual([null, null, null, null, "xhigh", "max"]);
+    expect(said("es")).toEqual(KNOWN);
   });
 
   it("reads the usual levels in English", () => {

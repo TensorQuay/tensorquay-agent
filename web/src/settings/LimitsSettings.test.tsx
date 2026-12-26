@@ -230,7 +230,7 @@ describe("WEB-U-041 limits", () => {
     choose("Unit", "Hours", dialog());
     // The message says the range while it stands, in the unit chosen (WEB-U-733).
     expect(
-      within(dialog()).getByText("Enter a number from 0.02 to 24."),
+      within(dialog()).getByText("Enter a number from 1 min to 24 h."),
     ).toBeVisible();
     save();
     expect(
@@ -702,6 +702,32 @@ describe("WEB-U-733 a limit's range is said once", () => {
   });
 });
 
+// Seen in the first hour of a new installation (25 Dec 2026): "From 0.02 to 1440." under a number of minutes.
+describe("WEB-U-798 a duration's range is one a person can read", () => {
+  it("names each bound in its own unit where the chosen one doesn't hold it whole", async () => {
+    const limits = ADMIN_LIMITS.map((each) =>
+      each.key === "sandbox.idle_seconds" ? { ...each, min: 1 } : each,
+    );
+    const fake = fakeLimits({ limits });
+    show(fake.api);
+    await screen.findByRole("table", { name: "Limits" });
+    edit("Sleep after idle");
+    expect(chosen("Unit", dialog())).toBe("Minutes");
+    expect(within(dialog()).getByText("From 1 s to 24 h.")).toBeVisible();
+    enter("2000");
+    save();
+    expect(
+      await within(dialog()).findByText("Enter a number from 1 s to 24 h."),
+    ).toBeVisible();
+    expect(fake.writes).toEqual([]);
+    // In seconds both are whole: plain numbers, as for every other limit.
+    choose("Unit", "Seconds", dialog());
+    expect(
+      within(dialog()).getByText("Enter a number from 1 to 86400."),
+    ).toBeVisible();
+  });
+});
+
 // WEB-U-280 (ADR-0039 §9-10): the computer-use caps per run sit in the Desktop section beside the Desktop's limits,
 // counted in words, and each says when it applies: in a few words on its row, and whole in its edit dialog.
 describe("WEB-U-280 the computer-use caps per run", () => {
@@ -756,5 +782,24 @@ describe("WEB-U-361 a limit's card names no Value", () => {
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
     ).toEqual(["Limit", "Value", "Actions"]);
+  });
+});
+
+// F197, found by a measurement on 25 Dec 2026: one limit set by hand held 30 % of the table for its two words, and "Set here"
+// read as an order in most languages ("Establecer aquí", "Définir ici"). The widths are measured in limits-settings.spec.ts.
+describe("WEB-U-801 the notes on Limits", () => {
+  it("hold only their own words' width, every one of them", async () => {
+    show(fakeLimits().api);
+    const table = await screen.findByRole("table", { name: "Limits" });
+    const notes = [...table.querySelectorAll(".cell-note")];
+    expect(notes.length).toBeGreaterThan(1);
+    for (const note of notes) {
+      expect(note, note.textContent).toHaveClass("cell-note-own");
+      // The words once in the page; what holds the width is drawn from an attribute and never read out.
+      expect(note.firstElementChild).toHaveTextContent(
+        note.getAttribute("title")!,
+      );
+      expect(note).toHaveAttribute("data-words", note.textContent);
+    }
   });
 });

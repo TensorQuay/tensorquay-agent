@@ -86,23 +86,87 @@ fn host_ca(state: &State, revision: u16) -> Option<String> {
         .map(|ca| ca.bundle_pem())
 }
 
-/// The `session.config` for a runtime at or above the protocol floor.
+/// What a session is made from: the task's row.
+pub(crate) struct Record {
+    model_route: String,
+    template: String,
+    mcp_servers: Vec<String>,
+    connectors: Vec<String>,
+    profile: Option<serde_json::Value>,
+    keep_sign_in: bool,
+    reasoning_level: Option<String>,
+}
+
+/// The task's row, for a session or to compare with what one was told.
+///
+/// # Errors
+/// `404` for a task that isn't active; a store failure.
+pub(crate) async fn record(pool: &sqlx::PgPool, id: uuid::Uuid) -> Result<Record, GatewayError> {
+    let row = sqlx::query!(
+        "SELECT model_route,template,mcp_servers,connectors,profile,keep_sign_in,reasoning_level FROM conversations WHERE id=$1 AND state='active'",
+        id
+    )
+    .fetch_optional(pool)
+    .await?
+    .ok_or(GatewayError::NotFound)?;
+    Ok(Record {
+        model_route: row.model_route,
+        template: row.template,
+        mcp_servers: row.mcp_servers,
+        connectors: row.connectors,
+        profile: row.profile,
+        keep_sign_in: row.keep_sign_in,
+        reasoning_level: row.reasoning_level,
+    })
+}
+
+/// What a task's runs may use, as its session is told it. The link keeps this, and a turn goes only while it is what the
+/// task has now (GW-I-482, GW-I-483).
+#[derive(Clone, Eq, PartialEq)]
+pub(crate) struct Given {
+    /// The tool servers and connectors: a runtime takes another list with a new registration.
+    pub servers: Vec<tqa_types::McpServer>,
+    /// Its profile's tools, instructions and skills: a runtime never takes others, so they need a new sandbox.
+    pub profile: Option<tqa_types::ProfileSnapshot>,
+}
+
+/// What a session of the task would be given now.
+///
+/// # Errors
+/// A profile copy this gateway can't read or send.
+pub(crate) fn given(
+    config: &crate::GatewayConfig,
+    settings: &crate::settings::Snapshot,
+    record: &Record,
+) -> Result<Given, GatewayError> {
+    let (_, profile) = crate::profiles::effective(config.run_limits, record.profile.clone())?;
+    Ok(Given {
+        servers: super::mcp::entries(
+            &config.mcp,
+            &settings.connectors,
+            &record.template,
+            (&record.mcp_servers, &record.connectors),
+        ),
+        profile,
+    })
+}
+
+/// The `session.config` for a runtime at or above the protocol floor, and what it gives the task's runs.
 pub(super) async fn encode(
     state: &State,
     conversation: &ConversationId,
     revision: u16,
-) -> Result<String, GatewayError> {
+) -> Result<(String, Given), GatewayError> {
     let id = crate::conversations::uuid(conversation)?;
-    let record = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        sqlx::query!(
-            "SELECT model_route,template,mcp_servers,connectors,profile,keep_sign_in,reasoning_level FROM conversations WHERE id=$1 AND state='active'",
-            id
-        )
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(GatewayError::NotFound)
-    })
+    let record = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        record(&state.pool, id),
+    )
     .await?;
+    // One snapshot for the primary route, its fallbacks and the connectors (ADR-0028).
+    let settings = state.settings.current();
+    let given = given(&state.config, &settings, &record)?;
     let name = record.model_route;
     // The profile's engine, from the conversation's own copy (never a ProfileSnapshot field): the link has already
     // refused a runtime older than revision 9 for it.
@@ -121,15 +185,7 @@ pub(super) async fn encode(
     .environment()?;
     // The install's limits apply at every session; a profile copy only narrows them (ADR-0012).
     let install = install_limits(state.config.run_limits, &environment);
-    let (limits, profile) = crate::profiles::effective(install, record.profile)?;
-    // One snapshot for the primary route, its fallbacks and the connectors (ADR-0028).
-    let settings = state.settings.current();
-    let mcp = super::mcp::entries(
-        &state.config.mcp,
-        &settings.connectors,
-        &record.template,
-        (&record.mcp_servers, &record.connectors),
-    );
+    let (limits, _) = crate::profiles::effective(install, record.profile)?;
     let decision_engine = engine
         .map(|engine| decision_engine(&settings.decision_engines, &engine))
         .transpose()?;
@@ -169,14 +225,14 @@ pub(super) async fn encode(
         },
         protocol: 1,
         fallback_routes,
-        mcp,
-        profile,
+        mcp: given.servers.clone(),
+        profile: given.profile.clone(),
         decision_engine,
     };
     let encoded = serde_json::to_string(&frame)?;
     ClientFrame::parse(encoded.as_bytes())
         .map_err(|_| GatewayError::Configuration("invalid runtime session snapshot"))?;
-    Ok(encoded)
+    Ok((encoded, given))
 }
 
 /// The runtime's view of the engine a profile names: its relay path, deadline and exposure, never its address or
@@ -242,7 +298,8 @@ pub(crate) fn fallback_snapshots(
 
 /// The task's route and its fallbacks as the runtime sees them, each with the task's reasoning level in place of its
 /// default where it allows that level (ADR-0047). `revision` is the runtime's: one below 18 can't read `hearing`, so it
-/// isn't told, and its model hears nothing until its environment is built again.
+/// isn't told, and its model hears nothing until its environment is built again. A model that was deleted gets a stand-in,
+/// so the task keeps its sandbox and its watchers until someone chooses another one (GW-I-612).
 ///
 /// # Errors
 /// As [`route_snapshot`] and [`fallback_snapshots`].
@@ -253,6 +310,9 @@ pub(crate) fn snapshots_at(
     level: Option<&str>,
     revision: u16,
 ) -> Result<(RouteSnapshot, Vec<RouteSnapshot>), GatewayError> {
+    if registry.get(name).is_none() {
+        return Ok((stand_in(state, name)?, Vec::new()));
+    }
     let as_read = |route| for_revision(with_level(route, level), revision);
     let route = as_read(route_snapshot(state, registry, name)?);
     let fallbacks = fallback_snapshots(state, registry, name)?
@@ -260,6 +320,47 @@ pub(crate) fn snapshots_at(
         .map(as_read)
         .collect();
     Ok((route, fallbacks))
+}
+
+/// What a task whose model was deleted runs on: the name and its relay path, where the relay answers that the model is
+/// gone. The runtime needs a model only once a run asks it something, and that run then ends with the cause.
+///
+/// # Errors
+/// A request limit outside the protocol's range, or a name no runtime takes.
+fn stand_in(state: &State, name: &str) -> Result<RouteSnapshot, GatewayError> {
+    let max_request_bytes = u32::try_from(state.config.relay.body_bytes)
+        .map_err(|_| GatewayError::Configuration("relay body limit exceeds the protocol range"))?;
+    let snapshot = gone(name, max_request_bytes)?;
+    snapshot
+        .validate()
+        .map_err(|_| GatewayError::Configuration("invalid runtime route snapshot"))?;
+    Ok(snapshot)
+}
+
+/// The window of a deleted model's stand-in, beyond any history. With none the runtime guesses a small one, and a long
+/// history would be folded, or refused as too long, before the relay could say why. Not the largest number there is:
+/// every runtime already out computes with it, so one hundred times this still fits its 32 bits.
+const GONE_WINDOW: u32 = 16_777_216;
+
+/// [`stand_in`]'s snapshot, not yet checked by the runtime's rules.
+pub(super) fn gone(name: &str, max_request_bytes: u32) -> Result<RouteSnapshot, GatewayError> {
+    Ok(RouteSnapshot {
+        name: name.to_owned(),
+        protocol: WireProtocol::OpenAiChat,
+        model: name.to_owned(),
+        relay_path: relay_path(name)?,
+        context_window: Some(GONE_WINDOW),
+        max_output: None,
+        native_tools: true,
+        parallel_tools: false,
+        vision: false,
+        reasoning: None,
+        max_request_bytes: Some(max_request_bytes),
+        cache_hint: tqa_types::CacheHint::default(),
+        first_response_secs: None,
+        pixel_grounding: false,
+        hearing: false,
+    })
 }
 
 /// The snapshot without what a runtime announcing `revision` would refuse as unknown.

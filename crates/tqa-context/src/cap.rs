@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
-use tqa_types::{ConversationId, ToolCallId};
+use tqa_types::{ConversationId, RunId, ToolCallId};
 
 /// The smallest cap the window imposes on a tool result: the head, the tail and the spill notice always fit, and it
 /// equals [`cap_tool_result`]'s own lower bound (CTX-E-004).
@@ -38,6 +38,25 @@ pub struct CappedResult {
     pub spilled: Option<PathBuf>,
 }
 
+/// Which result a spill file holds. The call's name alone may come again in a later step or run: some servers name each
+/// answer's first call the same (CORE-U-111).
+#[derive(Clone, Debug)]
+pub struct SpillName {
+    /// The run and the step the call belongs to.
+    pub place: Option<(RunId, u32)>,
+    /// The call's own name.
+    pub call: ToolCallId,
+}
+impl SpillName {
+    /// `<run>-<step>-<call>.txt`; every part is an identifier or a number, so it is one safe path component.
+    fn file(&self) -> String {
+        match &self.place {
+            Some((run, step)) => format!("{run}-{step}-{}.txt", self.call),
+            None => format!("{}.txt", self.call),
+        }
+    }
+}
+
 /// Caps tool text without splitting UTF-8; spills only when needed.
 /// The caller supplies a trusted directory ending in `.tqa/<conversation>/spill`.
 /// This performs bounded synchronous I/O and should run in the runtime's blocking worker.
@@ -45,7 +64,7 @@ pub struct CappedResult {
 /// # Errors
 /// Rejects limits below 1024, invalid spill suffixes, and storage failures.
 pub fn cap_tool_result(
-    call_id: &ToolCallId,
+    name: &SpillName,
     text: &str,
     max_bytes: usize,
     spill_dir: &Path,
@@ -60,7 +79,8 @@ pub fn cap_tool_result(
         });
     }
     let conversation = conversation(spill_dir)?;
-    let relative = format!(".tqa/{conversation}/spill/{call_id}.txt");
+    let file = name.file();
+    let relative = format!(".tqa/{conversation}/spill/{file}");
     let marker = format!(
         "\n[output truncated: {} bytes total; full output saved to {relative}]\n",
         text.len()
@@ -75,7 +95,7 @@ pub fn cap_tool_result(
         tail_start += 1;
     }
     let content = format!("{}{marker}{}", &text[..head_end], &text[tail_start..]);
-    let path = spill_dir.join(format!("{call_id}.txt"));
+    let path = spill_dir.join(file);
     write_spill(spill_dir, &path, text)?;
     Ok(CappedResult {
         content,

@@ -121,5 +121,17 @@ The runtime binary is each image's last layer (17.0, REL-U-011), so a change to 
 package layer. The label moves with it: every stage that copies the binary sets it, every copy equal to the
 constant, and `runtime-base` sets neither (SBX-U-001). Images built from `tqa-runtime:base` still inherit it.
 
+## Note 2026-12-25: a word that only browsers read needs no revision
+Rule: a new word in a notice that goes to browsers alone, and that a page which doesn't know it shows neutrally, raises
+no revision. No runtime receives it, and a raise would name every running environment's runtime as older for one word.
+The first is the queue reason `own_limit` (a person's own tasks fill `admission.per_user`; GW-I-629): an older page says
+"Queued". PROTO-U-008 lists such words by name, so none is added without this decision.
+
+A second kind followed on 26 Dec 2026: `cause` on `error`, why an environment ended or didn't start (GW-I-642), from a closed
+list, `memory` and `history`. The gateway alone writes it. A page left open over an upgrade ignores a new field, but at a new word
+in a closed list it refuses the whole answer or frame. So a new word never goes into a field that an older page reads: the code
+and a waiting message's `reason` stay as they were, and the cause stands beside them. From this version on a page leaves out a
+cause it doesn't know (WEB-U-819).
+
 ## Planned
 - A gateway-initiated `run.stop{run_id, reason}` that the runtime ends with `run.failed{code: workspace_quota | state_quota}`, so the history records why a run over its workspace or state quota ended. Until then the gateway cancels such a run with `run.cancel` and explains it only in its own typed notice (`workspace_quota`, `state_quota`).

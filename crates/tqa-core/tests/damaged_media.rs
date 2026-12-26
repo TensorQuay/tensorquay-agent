@@ -452,7 +452,10 @@ async fn core_u_102_a_conversation_too_long_keeps_its_own_words() -> TestResult 
 async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> TestResult {
     let limited = || ProviderReply {
         delay: std::time::Duration::ZERO,
-        result: Err(LlmError::RateLimited { retry_after: None }),
+        result: Err(LlmError::RateLimited {
+            retry_after: None,
+            message: None,
+        }),
     };
     let good = || vec![GOOD];
     for (failures, expected, reason) in [

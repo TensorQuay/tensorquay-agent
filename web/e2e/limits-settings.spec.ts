@@ -115,22 +115,30 @@ test("WEB-U-041 members see no Limits section", async ({ page }) => {
 
 // WEB-U-775 (25 Dec 2026): on an ordinary installation ("file-limits"), the longest life's note is the only
 // long one in its table, so its words alone decide whether the rows are cards. They never do, and are never cut.
-for (const by of ["the file", "hand"])
-  test(`WEB-U-775 the longest life's note never turns the limits into cards, set by ${by}`, async ({
+// WEB-U-801 (F197): nor does "Set here" on any other limit, which held 30 % of the table for its two words.
+for (const [id, by, key, value] of [
+  ["WEB-U-775", "the file", null, 0],
+  // Seven days, set here: what an administrator does whose watchers ended overnight.
+  ["WEB-U-775", "hand", "sandbox.max_lifetime_seconds", 604_800],
+  ["WEB-U-801", "hand, another limit", "sandbox.idle_seconds", 1_800],
+] as const)
+  test(`${id} a note never turns the limits into cards, set by ${by}`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await resetFront(page.request, ["file-limits"]);
     await signIn(page);
-    if (by === "hand") {
-      // Seven days, set here: what an administrator does whose watchers ended overnight.
-      const set = await page.request.put(
-        "/api/v1/admin/limits/sandbox.max_lifetime_seconds",
-        {
-          data: { value: 604_800, version: 1 },
-          headers: { "Idempotency-Key": randomUUID() },
+    if (key) {
+      const listed = (await (
+        await page.request.get("/api/v1/admin/limits")
+      ).json()) as { items: { key: string; version: number }[] };
+      const set = await page.request.put(`/api/v1/admin/limits/${key}`, {
+        data: {
+          value,
+          version: listed.items.find((item) => item.key === key)?.version,
         },
-      );
+        headers: { "Idempotency-Key": randomUUID() },
+      });
       expect(set.status()).toBe(200);
     }
     // The language is kept by the page's own address: it must be open first.
@@ -154,9 +162,9 @@ for (const by of ["the file", "hand"])
       );
       await page.goto("/settings/limits");
       const note = table.locator(".cell-note");
-      await expect(note).toHaveCount(1);
+      await expect(note).toHaveCount(id === "WEB-U-801" ? 2 : 1);
       await page.evaluate(() => document.fonts.ready);
-      /** At each width: a table or cards, and whether the note is cut. */
+      /** At each width: a table or cards, and whether a note is cut. */
       const forms = async () => {
         const seen: { width: number; cards: boolean; cut: boolean }[] = [];
         for (const width of [1024, 1224, 1280, 1366, 1440]) {
@@ -165,27 +173,28 @@ for (const by of ["the file", "hand"])
             await table.evaluate(async (area, at) => {
               for (let frame = 0; frame < 3; frame += 1)
                 await new Promise(requestAnimationFrame);
-              const words = area.querySelector(".cell-note");
+              // The words are in a box of their own, which is what is cut.
+              const words = [...area.querySelectorAll(".cell-note > span")];
               return {
                 width: at,
                 cards: area.hasAttribute("data-cards"),
-                cut: words !== null && words.scrollWidth > words.clientWidth,
+                cut: words.some((each) => each.scrollWidth > each.clientWidth),
               };
             }, width),
           );
         }
         return seen;
       };
-      const words = await note.textContent();
+      const words = (await note.allTextContents()).join('", "');
       const withNote = await forms();
-      await note.evaluate((line) => {
-        (line as HTMLElement).style.display = "none";
+      await note.evaluateAll((lines) => {
+        for (const line of lines) (line as HTMLElement).style.display = "none";
       });
       const without = await forms();
       const cards = (seen: typeof withNote) =>
         seen.filter((form) => form.cards).map((form) => form.width);
       console.log(
-        `WEB-U-775 limits, set by ${by}, ${language}: "${words}", cards at ${JSON.stringify(cards(withNote))}, without the note ${JSON.stringify(cards(without))}, cut at ${JSON.stringify(withNote.filter((form) => form.cut).map((form) => form.width))}`,
+        `${id} limits, set by ${by}, ${language}: "${words}", cards at ${JSON.stringify(cards(withNote))}, without the note ${JSON.stringify(cards(without))}, cut at ${JSON.stringify(withNote.filter((form) => form.cut).map((form) => form.width))}`,
       );
       expect
         .soft(cards(withNote), `${language}: where the limits are cards`)

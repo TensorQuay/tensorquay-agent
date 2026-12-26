@@ -112,7 +112,7 @@ impl Execution<'_> {
                         .collect::<BTreeSet<_>>(),
                 }
             } else {
-                self.model_phase(step, attempt).await?
+                Box::pin(self.model_phase(step, attempt)).await?
             };
             let has_calls = !self.current_attempt()?.calls.is_empty();
             self.tool_phase(&selected).await?;

@@ -27,15 +27,17 @@ const MAX_ATTEMPTS: usize = 4;
 impl DockerBackend {
     /// Makes sure the microVM network `name` exists and is this instance's, with the gateway container attached to it
     /// at the subnet's second address, and answers that address. `subnet` is the administrator's choice for a new
-    /// network; without one, the first free /24 of the 10.215/16 range is used.
+    /// network; without one, the first free /24 of the 10.215/16 range is used. It never takes in an address of
+    /// `kept_free`, the proxies in front of the gateway, neither a new network nor one that exists (GW-I-472).
     ///
     /// # Errors
-    /// `Preflight` without per-sandbox networks or a gateway container, for a network another owner made, or a
-    /// gateway attached at another address; `Capacity` when no candidate is free; transport errors.
+    /// `Preflight` without per-sandbox networks or a gateway container, for a network another owner made, one that takes in
+    /// an address of `kept_free`, or a gateway attached at another address; `Capacity` when no candidate is free; transport errors.
     pub async fn ensure_vm_network(
         &self,
         name: &str,
         subnet: Option<Cidr>,
+        kept_free: &[Cidr],
     ) -> Result<Ipv4Addr, SandboxError> {
         if self.config.network != NetworkMode::Internal {
             return Err(SandboxError::Preflight(
@@ -71,9 +73,10 @@ impl DockerBackend {
                 }
                 existing
             }
-            Err(SandboxError::NotFound) => self.create_vm_network(name, subnet).await?,
+            Err(SandboxError::NotFound) => self.create_vm_network(name, subnet, kept_free).await?,
             Err(error) => return Err(error),
         };
+        apart(subnet, kept_free)?;
         let address = gateway_address(subnet)?;
         self.attach_at(name, &gateway, address).await?;
         Ok(address)
@@ -83,11 +86,15 @@ impl DockerBackend {
         &self,
         name: &str,
         wanted: Option<Cidr>,
+        kept_free: &[Cidr],
     ) -> Result<Cidr, SandboxError> {
-        let mut refused = Vec::new();
+        let mut refused = kept_free.to_vec();
         for _ in 0..MAX_ATTEMPTS {
             let subnet = match wanted {
-                Some(subnet) => subnet,
+                Some(subnet) => {
+                    apart(subnet, kept_free)?;
+                    subnet
+                }
                 None => self.free_subnet(&refused).await?,
             };
             let created = tokio::time::timeout(
@@ -133,9 +140,7 @@ impl DockerBackend {
             .chain([self.config.network_pool.cidr()])
             .chain(refused.iter().copied())
             .collect();
-        candidates()
-            .find(|candidate| !taken.iter().any(|other| other.overlaps(*candidate)))
-            .ok_or(SandboxError::Capacity)
+        first_free(&taken).ok_or(SandboxError::Capacity)
     }
 
     fn vm_network_request(&self, name: &str, subnet: Cidr) -> NetworkCreateRequest {
@@ -220,6 +225,22 @@ fn candidates() -> impl Iterator<Item = Cidr> {
     let count = 1_u32 << (24 - prefix);
     (0..count)
         .filter_map(move |index| Cidr::new(Ipv4Addr::from(u32::from(base) + (index << 8)), 24))
+}
+
+/// The first candidate that none of `taken` overlaps.
+fn first_free(taken: &[Cidr]) -> Option<Cidr> {
+    candidates().find(|candidate| !taken.iter().any(|other| other.overlaps(*candidate)))
+}
+
+/// Refuses a microVM network that takes in an address of `kept_free`.
+fn apart(subnet: Cidr, kept_free: &[Cidr]) -> Result<(), SandboxError> {
+    if kept_free.iter().any(|free| free.overlaps(subnet)) {
+        return Err(SandboxError::Preflight(
+            "the microVM network takes in an address of [server] trusted_proxies: name the proxy's address alone, or choose \
+             another [firecracker] subnet",
+        ));
+    }
+    Ok(())
 }
 
 /// The gateway's address on a microVM network: the subnet's second, after the bridge.

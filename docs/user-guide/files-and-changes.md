@@ -53,7 +53,7 @@ preview it as what it is:
   damaged or password-protected PDF says so. To get a PDF, ask for one: on the Workstation the agent writes the
   document as a web page and prints it to PDF, with no extra software to install.
 - A spreadsheet (XLSX, XLSM, XLSB or ODS, up to 10 MB) shows one sheet at a time as a table of its first 500 rows and
-  50 columns, with the saved results of its formulas; choose another sheet above the table (from 8 sheets, **Sheets** opens a list you can search). A damaged or
+  50 columns, with the saved results of its formulas. A new spreadsheet from the agent often has none yet, and charts aren't shown: a line above the table says so, and **Download** opens the file in your spreadsheet program, which works them out. Choose another sheet above the table (from 8 sheets, **Sheets** opens a list you can search). A damaged or
   password-protected spreadsheet says so. An old XLS file is not previewed: the panel says "This old .xls spreadsheet
   can't be previewed. Save it as .xlsx to see it here, or download it to open it."
 - Any other text file shows with line numbers.

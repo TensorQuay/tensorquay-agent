@@ -142,6 +142,7 @@ pub(super) async fn change_password(
         Ok(())
     })
     .await?;
+    state.looking.look_now();
     tracing::info!(user_id = %user.id, "password changed; other sessions ended");
     Ok(())
 }

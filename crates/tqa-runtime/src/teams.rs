@@ -27,6 +27,8 @@ pub struct GatewayTeams {
     authorization: HeaderValue,
     /// How long a call keeps trying through a gateway that is restarting ([`crate::channels::send_retrying`]).
     retry_window: Duration,
+    /// This task's watchers, whose ids a lead's answers get when a helper waits for its files (RT-I-105).
+    watchers: Option<crate::watchers::Watchers>,
 }
 
 impl GatewayTeams {
@@ -49,7 +51,35 @@ impl GatewayTeams {
             origin: origin.clone(),
             authorization,
             retry_window: crate::channels::RETRY_WINDOW,
+            watchers: None,
         })
+    }
+
+    /// The same client, whose answers name `watchers` while they run.
+    #[must_use]
+    pub(crate) fn with_watchers(mut self, watchers: crate::watchers::Watchers) -> Self {
+        self.watchers = Some(watchers);
+        self
+    }
+
+    /// Adds `watchers`, the running ones' ids, to what says that a helper waits for this task's files: a watching task
+    /// keeps them past its turn's end (ADR-0042 section 5). From here, not from the gateway: it learns of a watcher that
+    /// started or stopped in a run only once that run has ended (RT-I-079).
+    async fn name_watchers(&self, said: &mut Value) {
+        let Some(watchers) = &self.watchers else {
+            return;
+        };
+        let ids: Vec<String> = watchers
+            .list()
+            .await
+            .into_iter()
+            .map(|watcher| watcher.id)
+            .collect();
+        if let Some(said) = said.as_object_mut()
+            && !ids.is_empty()
+        {
+            said.insert("watchers".into(), ids.into());
+        }
     }
 
     /// The same client with another retry window (a test's own).
@@ -120,7 +150,11 @@ impl TeamClient for GatewayTeams {
             .request(Method::POST, "/runtime/teams/members", call, CALL_TIMEOUT)
             .json(body);
         let (_, answer) = send_retrying(request, self.retry_window, cancel).await?;
-        parse(&answer)
+        let mut answer: Value = parse(&answer)?;
+        if answer["member"]["workspace"] == "my_files" {
+            self.name_watchers(&mut answer).await;
+        }
+        Ok(answer)
     }
 
     async fn post(
@@ -221,7 +255,11 @@ impl TeamClient for GatewayTeams {
             query.push(("wait", wait.to_string()));
         }
         let (_, answer) = send_retrying(request.query(&query), self.retry_window, cancel).await?;
-        parse(&answer)
+        let mut answer: Value = parse(&answer)?;
+        if answer["hint"]["kind"] == "yield_files" {
+            self.name_watchers(&mut answer["hint"]).await;
+        }
+        Ok(answer)
     }
 
     async fn acceptance(

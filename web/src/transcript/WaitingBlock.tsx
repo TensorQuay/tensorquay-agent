@@ -12,6 +12,9 @@ import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
 import "./waiting-catalogue";
 import { WaitingText } from "./waiting-text";
 
+// One load brings both (waiting-loader.ts).
+export { WaitingOthers } from "./WaitingOthers";
+
 type Props = {
   /** The person's waiting messages (a turn no person typed is not one of them), in the order they go. */
   messages: readonly QueuedMessage[];

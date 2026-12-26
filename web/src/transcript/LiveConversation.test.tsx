@@ -251,16 +251,22 @@ describe("WEB-U-015 composer resumes following", () => {
         return 3000 + this.querySelectorAll(".user-message").length * 100;
       },
     );
+    // A fresh, whole answer each time: with less, the message read as refused.
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
+      vi.fn(() =>
+        Promise.resolve(
           Response.json(
-            { accepted: true, conversation_id: conversationId },
+            {
+              accepted: true,
+              conversation_id: conversationId,
+              message_id: "1",
+              held: false,
+            },
             { status: 202 },
           ),
         ),
+      ),
     );
     const view = page();
     const region = screen.getByRole("region", { name: "Transcript" });
@@ -271,6 +277,7 @@ describe("WEB-U-015 composer resumes following", () => {
     expect(
       screen.getAllByRole("article", { name: "Your message" }).at(-1),
     ).toHaveTextContent("Continue after replay");
+    expect(screen.queryByText(/Not sent/)).toBeNull();
     expect(region.scrollTop).toBe(region.scrollHeight - region.clientHeight);
     fireEvent.scroll(region);
     const next = apply(

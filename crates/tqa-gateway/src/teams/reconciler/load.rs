@@ -86,7 +86,8 @@ async fn active(connection: &mut PgConnection, conversation: Uuid) -> Result<boo
     ))
 }
 
-/// A team's members in the order they were started, each with its run and what the lead was already told.
+/// A team's members in the order they were started, each with its run and what the lead was already told. A failure is
+/// told once for a row of them (GW-I-623): again only after a run that didn't fail, or a new message to the member.
 async fn members(
     connection: &mut PgConnection,
     team: Uuid,
@@ -113,7 +114,12 @@ async fn members(
                   AND e.seq >= lc.seq)) AS \"stuck_notified!\", \
          EXISTS (SELECT 1 FROM channel_messages n WHERE n.channel_id = $2 AND n.type = 'notice' \
                  AND n.body->>'kind' = 'member_failed' AND n.body->>'member' = m.name \
-                 AND n.created_at >= lc.created_at) AS \"failed_notified!\" \
+                 AND n.created_at >= COALESCE((SELECT MAX(e.created_at) FROM events e \
+                     WHERE e.conversation_id = m.conversation_id \
+                     AND e.lifecycle IN ('run.completed', 'run.cancelled')), '-infinity') \
+                 AND NOT EXISTS (SELECT 1 FROM channel_messages a WHERE a.channel_id = $2 AND a.seq > n.seq \
+                     AND a.type <> 'notice' AND (a.to_conversation = m.conversation_id \
+                     OR a.to_kind IN ('members', 'team')))) AS \"failed_notified!\" \
          FROM agent_team_members m LEFT JOIN LATERAL (SELECT seq, lifecycle, created_at, frame FROM events \
          WHERE conversation_id = m.conversation_id AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1) lc ON true \
          WHERE m.team_id = $1 ORDER BY m.created_at",

@@ -68,7 +68,8 @@ enough that ordinary answers are never mistaken for calls, and must not weaken a
   an offered tool whose arguments validate, is a call; any other `json` fence stays the answer, never a `text_call`
   failure. A readable call whose arguments validate runs like a native
   one (it is named
-  `fb-<step>-<attempt>-<n>`), and its markup is never shown: as for the text protocol, text that could begin one of
+  `fb-<run>-<step>-<attempt>-<n>`, the run by its message's number; amended 26 Dec 2026, CORE-U-111: without the run,
+  two calls of one task had one name), and its markup is never shown: as for the text protocol, text that could begin one of
   these forms (a reply that starts with `{`, a line that is or could become a `tqa_call`, `tool_call` or `json` fence, a `<`
   that is or could become a markup tag) waits until the reply is whole, and then only the narration is streamed and
   journaled, so the transcript, its replay and the model's own history hold no call markup (amended 30 Sep 2026,

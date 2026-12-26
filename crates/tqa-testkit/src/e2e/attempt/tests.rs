@@ -312,6 +312,7 @@ async fn tk_u_006_an_undelivered_task_ends_the_attempt_at_once() -> TestResult {
         message: "The last message was not delivered: its sandbox failed.".into(),
         retryable: true,
         target: None,
+        cause: None,
     };
     let scripts = vec![Script {
         frames: vec![notice],
@@ -394,6 +395,7 @@ async fn tk_u_006_a_failed_run_sends_no_follow_up() -> TestResult {
                 reason: "r".into(),
                 code: tqa_types::ErrorCode::Budget,
                 provider_message: None,
+                too_long: None,
             },
         ),
     ];

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channel_members m SET role = 'observer' FROM conversations c, channels h WHERE m.channel_id = $1 AND h.id = m.channel_id AND h.owner_id <> $2 AND c.id = m.conversation_id AND c.owner_id = $2 AND m.role <> 'observer' RETURNING c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5578bed3deedfe9e17be5de78f2c0cb64c2d48092cd2ac032307901adf986f3d"
+}

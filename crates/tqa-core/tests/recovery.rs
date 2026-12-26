@@ -259,6 +259,7 @@ async fn core_u_038_ended_run_dangling_calls_close_before_next_user_message() ->
             code: ErrorCode::SandboxFailed,
             reason: "stopped".into(),
             provider_message: None,
+            too_long: None,
         },
     ]);
     let history = history(events)?;

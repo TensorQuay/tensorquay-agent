@@ -21,7 +21,13 @@ async fn gw_i_004_creation_binds_a_known_route_and_a_delete_takes_the_runtime_to
                 &json!({"title":"Draft", "model_route":"missing"}),
             )
             .await?;
-        assert_eq!(wrong.status(), 403);
+        assert_eq!(wrong.status(), 409);
+        let said: serde_json::Value = wrong.json().await?;
+        assert_eq!(said["error"]["code"], "model_gone");
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM conversations")
+            .fetch_one(&fixture.pool)
+            .await?;
+        assert_eq!(stored, 0, "nothing is stored");
         let response = fixture
             .action(
                 "/api/v1/conversations",

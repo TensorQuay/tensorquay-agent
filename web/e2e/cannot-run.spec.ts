@@ -56,7 +56,10 @@ for (const [width, height] of [
     await input.fill("Add the new chairs");
     await form.getByRole("button", { name: "Send" }).click();
     await expect(reason).toBeVisible();
-    await expect(yours.last()).toContainText("Add the new chairs");
+    // The text is back in the box, to send again; the card says why and doesn't repeat it (WEB-U-781).
+    await expect(input).toHaveValue("Add the new chairs");
+    await expect(yours.last()).toContainText(`Not sent. ${REASON}`);
+    await expect(yours.last()).not.toContainText("Add the new chairs");
     await capture(page, `cannot-run-refused-${width}`);
 
     // Opened again later, with nothing sent: it still says so, between the messages and the box.

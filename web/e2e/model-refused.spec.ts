@@ -57,7 +57,7 @@ for (const role of ["member", "admin"] as const)
         await box.fill("Add the new chairs");
         await page.getByRole("button", { name: "Send", exact: true }).click();
         const why = page.getByRole("alert").filter({ hasText: WHY });
-        const link = why.getByRole("link", { name: "Open local" });
+        const link = why.getByRole("link", { name: "Open Local model" });
         if (role === "admin") {
           await expect(why).toContainText(
             "Check its allowed reasoning levels.",
@@ -81,6 +81,17 @@ for (const role of ["member", "admin"] as const)
           `model-refused-${role}-${path === "/" ? "new" : "task"}-${width}`,
         );
       }
+
+      // The new task that couldn't take its message isn't in the list, empty (WEB-U-802).
+      await expect
+        .poll(async () => {
+          const answer = await page.request.get("/api/v1/conversations");
+          const { items } = (await answer.json()) as {
+            items: { title: string }[];
+          };
+          return items.filter((item) => item.title === "Add the new chairs");
+        })
+        .toEqual([]);
 
       // Put right: the same message goes with Retry.
       model.fixed = true;

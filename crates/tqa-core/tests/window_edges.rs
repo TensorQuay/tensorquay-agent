@@ -193,7 +193,7 @@ async fn ctx_e_004_a_nearly_full_window_still_keeps_the_floor_with_head_tail_and
             && content.ends_with("F 02999 result line of the oversized output\n")
     );
     assert!(
-        content.contains(".tqa/conversation/spill/floor.txt"),
+        content.contains(".tqa/conversation/spill/r-1-1-floor.txt"),
         "the spill path is stated"
     );
     Ok(())

@@ -70,7 +70,10 @@ export function useAttachments(
   const count = useRef(0);
   const serial = useRef(0);
   const queue = useRef<{ key: string; file: File }[]>([]);
+  /** The files themselves, until they are cleared: another task's workspace needs them again (WEB-U-802). */
   const held = useRef(new Map<string, File>());
+  /** The workspace each held file went into. */
+  const places = useRef(new Map<string, string>());
   const running = useRef<{ key: string; controller: AbortController } | null>(
     null,
   );
@@ -210,24 +213,32 @@ export function useAttachments(
   }
   /**
    * Uploads the held files, in the order they were added, to the task that now exists; answers every uploaded path,
-   * or null when one failed (it shows as failed, and the others stay uploaded for a retry).
+   * or null when one failed (it shows as failed, and the others stay uploaded for a retry). A message sent again to
+   * another task takes them there too, unless both work in one workspace.
    */
-  async function uploadHeld(id: string): Promise<string[] | null> {
+  async function uploadHeld(
+    id: string,
+    workspace = id,
+  ): Promise<string[] | null> {
     const paths: string[] = [];
     let failed = false;
     for (const item of items) {
-      if (item.status === "done" && item.path) {
+      const file = held.current.get(item.key);
+      if (
+        item.status === "done" &&
+        item.path &&
+        (!file || places.current.get(item.key) === workspace)
+      ) {
         paths.push(item.path);
         continue;
       }
-      const file = held.current.get(item.key);
       if (!file) continue;
       change(item.key, { status: "uploading", loaded: 0, error: null });
       try {
         const stored = await upload(id, file, {
           onProgress: (loaded) => change(item.key, { loaded }),
         });
-        held.current.delete(item.key);
+        places.current.set(item.key, workspace);
         change(item.key, {
           status: "done",
           name: stored.name,

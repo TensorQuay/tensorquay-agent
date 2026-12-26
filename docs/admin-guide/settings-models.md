@@ -89,6 +89,8 @@ Some failures say what to try next:
   know): "The server has no endpoint for this route's protocol at this address." It names the protocol the route
   speaks and the two others to try under **Advanced** › **Connection**, and says the address often ends in `/v1`. A model
   name the server doesn't know still reads "The server does not know this model or address."
+- A server that wants a key, when the route has none: "The server asks for a key, and this route has none." **Add a
+  key** opens the route at its **Key**, unsaved: type it, save, then check again.
 - A server that refuses usage reporting: the rest of the check worked without it, and **Edit the route with this
   setting** opens the route with **Ask the server for token usage** unticked and focused, unsaved.
 
@@ -151,11 +153,12 @@ or **Something else** (every setting, with **Advanced** open). What most routes 
 | Part | Fields |
 |---|---|
 | **Route** | **Display name** (required: it is what people pick), **Description** (optional: one line on what it is good for, shown under its name where people pick a model), **Address** (its hint gives an example that fits the answer to **Where does the model run?**, such as `https://api.openai.com/v1`, or `http://ollama:11434/v1` and "Not localhost"), **Model** (the name the server expects; when adding, its hint says **List models** comes once the route is saved) |
-| **Key** | Adding: the **Key** itself, stored as a shared key named after the route when you save (numbered if the name is taken; a shared key is never overwritten), or **Use an existing shared key** for the **Shared key** field with **Paste key**. A route that sends no key says so |
+| **Key** | Adding: the **Key** itself, stored as a shared key named after the route when you save (numbered if the name is taken; a shared key is never overwritten), or **Use an existing shared key** for the **Shared key** field with **Paste key**. A saved route that sends no key says so: tick **It needs a key** and type it, and saving stores it the same way |
 | **Advanced** | **Route name** when adding (made from the display name until you type one; fixed once created, because tasks store it; `new` is reserved, in the page and in `models.toml`), **Connection** (**Protocol**; **Send the key**: **No key**, **As a bearer token**, **In a header** with a **Header name**, or **In a query parameter** with a **Parameter name**), **Limits**, **Capabilities**, **Fallbacks, in order**, **Reasoning**, and **Tool calls and instructions** with **Extra headers** and **Extra body** |
 
 Saving a new route goes back to the list, which says it was saved and to check it before people pick it (a minute and
-a few tokens), with **Check … now**, which opens its check.
+a few tokens), with **Check … now**, which opens its check. An edited route has the same button after its address, model,
+protocol or key changed.
 
 When you edit a route, its connection reads as one line, "Connects to … · …", with **Change**, and its key as "Uses
 the shared key …" with **Replace key**, which stores a new key for this route and never changes a shared key other
@@ -193,7 +196,9 @@ when this setting is on, and fails if the model didn't see or hear them. Text st
 setting off, or try another protocol or model.
 **Fallbacks, in order** are up to three other routes the gateway switches to when this one is unavailable, shown and
 chosen by their display names; **Up**, **Down** and **Remove** reorder them. **Reasoning**, when **This route accepts a reasoning level** is on, sets the
-**Request field**, the **Allowed levels**, the **Default level** and optional **Token budgets** per level. Tasks start at
+**Request field**, the **Allowed levels**, the **Default level** and optional **Token budgets** per level. The request field
+counts on **Chat Completions** only; **Responses** and **Messages** have a place of their own for the level, and the page says
+so. People see the usual levels by a name in their language, with your word beside it where it is another one (Maximum, max), and any other word as you typed it. Tasks start at
 the default level, and people choose among the allowed levels per task with **Thinking** in the task header; an agent
 profile can set the level for its tasks. Removing a level from the allowed list puts the tasks that chose it back on
 the default from their next run.
@@ -224,7 +229,8 @@ every 30 seconds; within that wait, the page shows the last list it got and says
 Keys never go in the form's fields. Store the key as a shared key (see [Shared keys](settings-shared-keys.md#shared-keys)) and choose it under
 **Shared key**, or use **Paste key**: it stores what you paste as a new secret, with a **Secret name** (the route's name and
 `-key` by default) and the **Key**, then **Store key**. The secret is allowed for this route (if that step fails, saving
-offers to allow it), and the form picks it; save the route to use it. A name already taken is refused, and nothing is
+offers to allow it), and the form picks it; save the route to use it. If you press **Save** with a key typed and not
+stored, the page asks first: **Store key and save**, or **Save without it** when the route already has a key. A name already taken is refused, and nothing is
 overwritten. A route whose key is deleted later, or one the configuration file gives a key not stored yet, is shown as
 **Key missing**, and its model requests fail until the key is added; it can still be edited and saved. **Shared key** takes the name of a key listed there, as Keys › Shared shows it (or its `secrets/<name>` reference, as
 configuration files write it); store a new key first, with **Paste key** or under Keys › Shared. Anything else, such
@@ -248,8 +254,10 @@ common refusals:
 | Name the request field, and make the default one of the allowed levels. | Complete the **Reasoning** part |
 
 ### Delete a route
-**Delete** asks for confirmation. Tasks on a deleted route fail their next model request until the person picks
-another model, so move people to another route first. A route that other routes use as a fallback cannot be deleted;
+**Delete** says who uses the route before you confirm: how many tasks and how many of them are watching, the agent
+profiles that set it, and whether new helpers use it. Tasks on a deleted route keep their files, their sandbox and their
+watchers, but they can't answer until someone chooses another model for them. An agent profile that set the route no
+longer holds its tasks to it. A route that other routes use as a fallback cannot be deleted;
 the page names those routes ("Other routes fall back to it: …"). Remove it from their fallbacks first. A route from the
 configuration file stays deleted after a restart unless its entry in the file changes, and the confirmation says so.
 

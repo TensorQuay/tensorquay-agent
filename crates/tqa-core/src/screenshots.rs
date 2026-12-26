@@ -66,7 +66,8 @@ impl Screenshots {
         let (_, _, path) = listed(&self.run_dir(run))
             .await
             .into_iter()
-            .find(|(_, kept, _)| kept == call.as_str())?;
+            // The latest, when the server gives two calls of a run the same name.
+            .rfind(|(_, kept, _)| kept == call.as_str())?;
         if plain && let Ok(bytes) = tokio::fs::read(with_plain(&path)).await {
             return Some(bytes);
         }

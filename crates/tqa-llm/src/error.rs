@@ -104,6 +104,8 @@ pub enum LlmError {
     RateLimited {
         /// The requested delay before another attempt.
         retry_after: Option<Duration>,
+        /// The provider's own words, sanitised; never part of this error's text, which is logged, and they decide nothing.
+        message: Option<String>,
     },
     /// The gateway relay's own limit asked the caller to wait; not a provider failure, so a caller waits it out
     /// instead of spending its retry budget.
@@ -130,11 +132,16 @@ pub enum LlmError {
     Unavailable {
         /// The requested delay before another attempt.
         retry_after: Option<Duration>,
+        /// The provider's own words, as for [`Self::RateLimited`].
+        message: Option<String>,
     },
     /// The server failed inside the stream it had begun, by its own word or status: what an HTTP 500 or 502 says before
     /// one. An overload is [`Self::Unavailable`], since it says nothing about the request.
     #[error("service unavailable")]
-    ServerFailed,
+    ServerFailed {
+        /// The server's own words, as for [`Self::RateLimited`].
+        message: Option<String>,
+    },
     /// One configured network deadline expired.
     #[error("{0} timeout")]
     Timeout(TimeoutKind),
@@ -217,7 +224,7 @@ impl LlmError {
             Self::RateLimited { .. }
                 | Self::Throttled { .. }
                 | Self::Unavailable { .. }
-                | Self::ServerFailed
+                | Self::ServerFailed { .. }
                 | Self::Timeout(_)
                 | Self::Connection(_)
                 | Self::StreamCut { .. }
@@ -239,7 +246,7 @@ impl LlmError {
             Self::Http { .. } => "http",
             Self::GatewayRefused { .. } => "gateway",
             Self::RateLimited { .. } | Self::Throttled { .. } => "rate_limited",
-            Self::Unavailable { .. } | Self::ServerFailed => "unavailable",
+            Self::Unavailable { .. } | Self::ServerFailed { .. } => "unavailable",
             Self::Timeout(_) => "timeout",
             Self::StreamCut { .. } => "stream_cut",
             Self::Protocol(_) | Self::Model { .. } => "protocol",
@@ -274,18 +281,53 @@ impl LlmError {
     pub(crate) fn refused_in_stream(code: &str, message: Option<&serde_json::Value>) -> Self {
         Self::Model {
             code: code.into(),
-            message: message
-                .and_then(serde_json::Value::as_str)
-                .and_then(crate::provider_message::sanitise),
+            message: crate::provider_message::in_stream(message),
         }
     }
-    /// The provider's own words about an HTTP failure or a refusal inside the stream, sanitised and bounded for
-    /// `run.failed` and `provider.retry` (LLM-U-036, LLM-U-059); `None` for every other error and for an empty body.
+    /// A rate limit inside the stream, which names no wait, with the server's words (LLM-U-062).
+    pub(crate) fn limited_in_stream(message: Option<&serde_json::Value>) -> Self {
+        Self::RateLimited {
+            retry_after: None,
+            message: crate::provider_message::in_stream(message),
+        }
+    }
+    /// An overload inside the stream, as [`Self::limited_in_stream`].
+    pub(crate) fn overloaded_in_stream(message: Option<&serde_json::Value>) -> Self {
+        Self::Unavailable {
+            retry_after: None,
+            message: crate::provider_message::in_stream(message),
+        }
+    }
+    /// A failure of the server inside the stream, as [`Self::limited_in_stream`].
+    pub(crate) fn failed_in_stream(message: Option<&serde_json::Value>) -> Self {
+        Self::ServerFailed {
+            message: crate::provider_message::in_stream(message),
+        }
+    }
+    /// The same error whose provider's words don't hold the route's own key: a stream is read without knowing it.
+    pub(crate) fn without_key(mut self, key: &str) -> Self {
+        if let Self::Model { message, .. }
+        | Self::RateLimited { message, .. }
+        | Self::Unavailable { message, .. }
+        | Self::ServerFailed { message } = &mut self
+        {
+            *message = message
+                .take()
+                .and_then(|words| crate::provider_message::without_key(&words, key));
+        }
+        self
+    }
+    /// The provider's own words about an HTTP failure, a rate limit and an outage included, or a refusal inside the
+    /// stream, sanitised and bounded for `run.failed` and `provider.retry` (LLM-U-036, LLM-U-059, LLM-U-062); `None` for
+    /// every other error and for an empty body.
     #[must_use]
     pub fn provider_message(&self) -> Option<String> {
         match self {
             Self::Http { body_excerpt, .. } => crate::provider_message::sanitise(body_excerpt),
-            Self::Model { message, .. } => message.clone(),
+            Self::Model { message, .. }
+            | Self::RateLimited { message, .. }
+            | Self::Unavailable { message, .. }
+            | Self::ServerFailed { message } => message.clone(),
             _ => None,
         }
     }

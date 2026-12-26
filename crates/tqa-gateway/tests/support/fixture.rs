@@ -217,6 +217,16 @@ where
 /// The line that keeps Docker the fixture's configured backend beside a `[firecracker]` section.
 pub const BESIDE_DOCKER: &str = "# fixture: beside docker";
 
+/// A line of a test's extra settings that belongs before the first section, such as `# fixture: top session_ttl=60`.
+const TOP: &str = "# fixture: top ";
+
+fn top_settings(extra_config: &str) -> String {
+    extra_config
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(TOP))
+        .fold(String::new(), |top, line| top + line + "\n")
+}
+
 /// Whether the fixture's configured backend is the microVMs': a `[firecracker]` section selects them, unless
 /// `# fixture: beside docker` keeps Docker with the section beside it (ADR-0006's amendment of 29 Nov 2026); the one
 /// fake engine then serves both kinds.
@@ -268,8 +278,9 @@ impl Fixture {
         let extra_config = forced.as_deref().unwrap_or(extra_config);
         let firecracker = microvm_configured(extra_config);
         let backend = if firecracker { "firecracker" } else { "docker" };
+        let top = top_settings(extra_config);
         let source = format!(
-            "listen='127.0.0.1:0'\npublic_origin='{origin}'\nmodels_path='models.toml'\nstream_keepalive=1\n[runtime]\nbackend='{backend}'\nimage='example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n[storage]\nroot='{}'",
+            "{top}listen='127.0.0.1:0'\npublic_origin='{origin}'\nmodels_path='models.toml'\nstream_keepalive=1\n[runtime]\nbackend='{backend}'\nimage='example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n[storage]\nroot='{}'",
             storage.path().join("storage").display()
         );
         let config = GatewayConfig::from_toml(&format!("{source}\n{extra_config}"))?;

@@ -10,8 +10,13 @@ import { OptimisticMessage } from "./OptimisticMessage";
 const WHY =
   "Not sent. This model's settings aren't valid, so no task can start with it.";
 
-function refused(role: "admin" | "member", field: string) {
+function refused(
+  role: "admin" | "member",
+  field: string,
+  items: { name: string; model: string; display_name: string | null }[] = [],
+) {
   const client = new QueryClient();
+  client.setQueryData(["models"], { items });
   client.setQueryData(["session"], { id: "1", role });
   const error = new ApiError(
     409,
@@ -61,4 +66,21 @@ describe("WEB-U-759 a model no task can start with", () => {
       );
     },
   );
+});
+
+// F176: the link read "Open local", the route's internal name, where the pickers say what people call the model.
+describe("WEB-U-803 the link to the model at fault", () => {
+  it.each([
+    ["My Qwen", "Open My Qwen"],
+    [null, "Open Qwen3 8b"],
+  ])("says its name as the pickers do (%s)", (display_name, name) => {
+    refused("admin", "local.reasoning", [
+      { name: "local", model: "qwen3-8b", display_name },
+      { name: "other", model: "other", display_name: "Other" },
+    ]);
+    expect(screen.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      "/settings/models/local",
+    );
+  });
 });

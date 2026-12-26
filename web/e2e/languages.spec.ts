@@ -99,7 +99,7 @@ for (const width of [1024, 1440])
       await chooseLanguage(page, "English", "简体中文");
       await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
       await expect(
-        page.getByRole("heading", { name: "要让代理做什么？" }),
+        page.getByRole("heading", { name: "要让智能体做什么？" }),
       ).toBeVisible();
       expect(await untranslated(page)).toEqual([]);
       await capture(page, `zh-start-${width}-${colorScheme}`);

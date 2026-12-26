@@ -248,7 +248,9 @@ class Stack:
         if engine_proxy:
             self.start_engine_proxy()
         with socket.socket() as reservation:
-            reservation.bind(("127.0.0.1", 0))
+            # TQA_STACK_PORT: a port of one's own, above those the engine hands out, free again right after a run.
+            reservation.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            reservation.bind(("127.0.0.1", int(self.env.get("TQA_STACK_PORT", "0"))))
             port = reservation.getsockname()[1]
             compose.prepare(self.directory, self.env, runtime=self.images["runtime"], port=port,
                             max_live=soak_mix.max_live(slots, self.mix.teams, self.mix.desktops, self.mix.watchers),

@@ -18,6 +18,8 @@ export type Environment = {
   sleep: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
   /** Told of every answer's headers as it arrives, a refusal's too: they carry the server's time (WEB-U-732). */
   heard?: (headers: Headers) => void;
+  /** Whether the page must stay where it is now, whatever a request is answered (stay.ts). */
+  stays?: () => boolean;
 };
 export type RequestOptions = {
   parameters?: Record<string, string>;
@@ -98,7 +100,8 @@ export class Transport {
       this.environment.heard?.(response.headers);
       if (
         response.status === 401 &&
-        this.sessionRedirect.permitsExpiry(name, session)
+        this.sessionRedirect.permitsExpiry(name, session) &&
+        !this.environment.stays?.()
       ) {
         const path = this.environment.currentPath();
         if (!/^\/(login|setup)(\?|$)/.test(path))

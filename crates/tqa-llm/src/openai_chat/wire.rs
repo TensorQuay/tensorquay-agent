@@ -7,7 +7,8 @@ use serde::Deserialize;
 struct Envelope {
     choices: Option<Vec<Choice>>,
     usage: Option<WireUsage>,
-    /// What a server sends in place of a chunk when it fails or refuses inside the stream (LLM-U-061).
+    /// What a server sends in place of a chunk when it fails or refuses inside the stream (LLM-U-061), or in its last
+    /// chunk, beside choices that say `finish_reason: "error"` (LLM-U-063).
     error: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
@@ -154,6 +155,47 @@ impl CallIndex {
     }
 }
 
+/// An `error` field that some servers fill in every chunk although nothing failed: null, false, 0 and no words, also as
+/// the fields of an object, such as `{"code":0,"message":""}`.
+fn says_nothing(error: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match error {
+        Value::Null => true,
+        Value::Bool(failed) => !failed,
+        Value::Number(code) => code.as_f64() == Some(0.0),
+        Value::String(words) => words.is_empty(),
+        Value::Array(items) => items.iter().all(says_nothing),
+        Value::Object(fields) => fields.values().all(says_nothing),
+    }
+}
+
+/// Whether a chunk's choices end because the server failed.
+fn says_failed(choices: &[Choice]) -> bool {
+    choices
+        .iter()
+        .any(|choice| choice.finish_reason.as_deref() == Some("error"))
+}
+
+/// The usage that a chunk which failed the stream still reports, so what was used is counted (LLM-U-063).
+pub(crate) fn failed_usage(data: &str) -> Option<Usage> {
+    let envelope: Envelope = serde_json::from_str(data).ok()?;
+    let failed = envelope.error.is_some() || envelope.choices.as_deref().is_some_and(says_failed);
+    envelope.usage.filter(|_| failed).map(usage)
+}
+
+fn usage(usage: WireUsage) -> Usage {
+    Usage {
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        cached_tokens: usage
+            .prompt_tokens_details
+            .and_then(|details| details.cached_tokens),
+        reasoning_tokens: usage
+            .completion_tokens_details
+            .and_then(|details| details.reasoning_tokens),
+    }
+}
+
 /// One data field on its own, as a stream's first: for readers that need no stream state.
 pub(crate) fn decode(data: &str) -> Result<Vec<StreamChunk>, LlmError> {
     decode_in(data, &mut CallIndex::default())
@@ -164,11 +206,17 @@ pub(crate) fn decode_in(data: &str, calls: &mut CallIndex) -> Result<Vec<StreamC
     let envelope: Envelope = serde_json::from_str(data)
         .map_err(|error| LlmError::Malformed(crate::redact(&error.to_string())))?;
     let choices = match (envelope.choices, &envelope.error) {
-        (Some(choices), _) if !choices.is_empty() => choices,
+        // Beside choices, only an error that says something: the answer so far is no whole one (LLM-U-063). The chunk with
+        // the usage has an empty list of them.
+        (Some(choices), Some(error)) if says_nothing(error) => choices,
         (_, Some(error)) => return Err(crate::stream_error::nested(error)),
         (Some(choices), None) => choices,
         (None, None) => return Err(LlmError::Malformed("missing field `choices`".into())),
     };
+    // No answer ends so by itself: the server's failure, without its words.
+    if says_failed(&choices) {
+        return Err(LlmError::failed_in_stream(None));
+    }
     let mut result = Vec::new();
     for choice in choices {
         if choice.index != 0 {
@@ -221,17 +269,8 @@ pub(crate) fn decode_in(data: &str, calls: &mut CallIndex) -> Result<Vec<StreamC
             }));
         }
     }
-    if let Some(usage) = envelope.usage {
-        result.push(StreamChunk::Usage(Usage {
-            prompt_tokens: usage.prompt_tokens,
-            completion_tokens: usage.completion_tokens,
-            cached_tokens: usage
-                .prompt_tokens_details
-                .and_then(|details| details.cached_tokens),
-            reasoning_tokens: usage
-                .completion_tokens_details
-                .and_then(|details| details.reasoning_tokens),
-        }));
+    if let Some(reported) = envelope.usage {
+        result.push(StreamChunk::Usage(usage(reported)));
     }
     Ok(result)
 }

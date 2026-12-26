@@ -4,6 +4,9 @@
 //! at most `MAX_PROVIDER_MESSAGE_CHARS` characters, cut on a character boundary.
 use tqa_types::MAX_PROVIDER_MESSAGE_CHARS;
 
+/// The shortest beginning of a key that counts as the key when the bound cut the words there.
+const MIN_KEY_PART: usize = 4;
+
 /// The sanitised message, or `None` when nothing is left.
 pub(crate) fn sanitise(body: &str) -> Option<String> {
     let text = message_field(body).unwrap_or_else(|| body.to_owned());
@@ -29,6 +32,28 @@ pub(crate) fn sanitise(body: &str) -> Option<String> {
     let mut cut: String = text.chars().take(MAX_PROVIDER_MESSAGE_CHARS - 1).collect();
     cut.push('…');
     Some(cut)
+}
+
+/// The words of an error inside a stream: its message when that is text (LLM-U-059, LLM-U-062).
+pub(crate) fn in_stream(message: Option<&serde_json::Value>) -> Option<String> {
+    message
+        .and_then(serde_json::Value::as_str)
+        .and_then(sanitise)
+}
+
+/// The words without the route's own key, which may look like no known credential. A key cut off by the bound goes too.
+pub(crate) fn without_key(words: &str, key: &str) -> Option<String> {
+    let mut text = words.replace(key, "[redacted]");
+    if let Some(stem) = text.strip_suffix('…') {
+        let cut = (MIN_KEY_PART..key.len())
+            .rev()
+            .filter_map(|end| key.get(..end))
+            .find_map(|part| stem.strip_suffix(part));
+        if let Some(before) = cut {
+            text = format!("{before}…");
+        }
+    }
+    sanitise(&text)
 }
 
 /// The provider's message field: `error.message`, then `message`, `error` or `detail` as a string, in an object or a

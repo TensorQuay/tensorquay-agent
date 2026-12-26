@@ -20,7 +20,7 @@ use std::{
 };
 use tokio::{sync::mpsc, task::JoinSet};
 use tokio_util::sync::CancellationToken;
-use tqa_core::{RunOutcome, UserTurn};
+use tqa_core::UserTurn;
 use tqa_types::{Event, RunId, Seq, ServerFrame};
 
 pub(crate) async fn run(
@@ -51,15 +51,15 @@ struct Supervisor {
     /// The task's watchers (ADR-0042).
     watching: watching::Watching,
     link: JoinSet<Result<(), RuntimeError>>,
-    runs: JoinSet<Result<RunOutcome, RuntimeError>>,
+    runs: JoinSet<Result<Vec<ServerFrame>, RuntimeError>>,
     link_shutdown: CancellationToken,
     /// The screen bridge of a session whose environment declares `desktop` (ADR-0039 section 5); it ends with the link.
     screen: JoinSet<()>,
     run_shutdown: CancellationToken,
     cancel: CancellationToken,
     session: Option<Session>,
-    history: Vec<ServerFrame>,
-    history_bytes: usize,
+    /// Nothing reads it while a run has the frames (RT-I-117).
+    history: history::Kept,
     last: Seq,
     active: Option<RunId>,
     heartbeat: Option<Instant>,
@@ -99,6 +99,7 @@ impl Supervisor {
         let journal = Journal::open(journal_options(&deps)).await?;
         let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
         let watching = watching::open(&deps, journal.journal.clone());
+        let watchers = watching.watchers.clone();
         let time = Time {
             clock: deps.clock,
             sleeper: deps.sleeper,
@@ -135,6 +136,7 @@ impl Supervisor {
                 controls.clone(),
             ),
             services: Services {
+                watchers,
                 #[cfg(feature = "testing")]
                 testing: deps.testing.clone(),
                 mcp,
@@ -160,8 +162,7 @@ impl Supervisor {
             run_shutdown: CancellationToken::new(),
             cancel: CancellationToken::new(),
             session: None,
-            history: vec![],
-            history_bytes: 0,
+            history: history::Kept::new(),
             last: Seq::ZERO,
             active: None,
             heartbeat: None,
@@ -190,7 +191,8 @@ impl Supervisor {
                 },
                 frame=self.frames.recv()=>self.record(frame.ok_or(RuntimeError::Worker)?)?,
                 result=self.runs.join_next(),if !self.runs.is_empty()=>{
-                    result.ok_or(RuntimeError::Worker)?.map_err(|_|RuntimeError::Worker)??;
+                    let given=result.ok_or(RuntimeError::Worker)?.map_err(|_|RuntimeError::Worker)??;
+                    self.history.give_back(given)?;
                     self.bootstrap_idle=false;self.active=None;self.heartbeat=None;
                     self.signed_out_after_run().await;
                     if let Some((message, host_keys)) = self.pending_message.take() { self.start(Some(message), host_keys).await?; }
@@ -250,7 +252,7 @@ impl Supervisor {
         self.cancel = CancellationToken::new();
         let input = Invocation {
             session,
-            history: self.history.clone(),
+            history: self.history.take(),
             message,
             host_keys,
             cancel: self.cancel.clone(),
@@ -263,19 +265,6 @@ impl Supervisor {
         Ok(())
     }
     fn record(&mut self, frame: ServerFrame) -> Result<(), RuntimeError> {
-        let bytes = serde_json::to_vec(&frame)
-            .map_err(|_| RuntimeError::Frame)?
-            .len();
-        if self.history.len() >= self.services.limits.history_frames
-            || bytes
-                > self
-                    .services
-                    .limits
-                    .history_bytes
-                    .saturating_sub(self.history_bytes)
-        {
-            return Err(RuntimeError::Limit);
-        }
         history::advance(&mut self.last, &frame)?;
         if let ServerFrame::Event { event, .. } = &frame {
             match event {
@@ -297,9 +286,7 @@ impl Supervisor {
                 _ => {}
             }
         }
-        self.history_bytes += bytes;
-        self.history.push(frame);
-        Ok(())
+        self.history.push(frame, self.services.limits)
     }
     fn heartbeat(&mut self) {
         if let Some(run_id) = &self.active {

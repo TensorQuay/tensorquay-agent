@@ -13,6 +13,20 @@ const MIN_INTERVAL: Duration = Duration::from_secs(2);
 /// A walk may use at most one tenth of the time between walks.
 const COST_FACTOR: u32 = 10;
 
+/// What a run may add to a workspace that was past its limit as the run began: a photo or a video must fit, or the agent
+/// couldn't sort anything. What protects the disk is how often the workspace is measured, not this number.
+const FULL_ALLOWANCE: u64 = 64 << 20;
+
+/// Where a run is stopped: at the workspace's `hard` limit, or, when it `began` past that, a little above where it began
+/// (GW-I-473), so its agent can make room but not go on collecting.
+pub(super) const fn stop_line(hard: u64, began: u64) -> u64 {
+    if began > hard {
+        began.saturating_add(FULL_ALLOWANCE)
+    } else {
+        hard
+    }
+}
+
 /// The usage past which a run is stopped: the quota plus `margin_percent` of it, the margin kept within
 /// [`MIN_MARGIN`]..=[`MAX_MARGIN`].
 pub(super) fn hard_limit(quota: u64, margin_percent: u8) -> u64 {

@@ -29,21 +29,25 @@ import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
-import { useKeptFocus, useOnGoneFocused } from "../ui/use-kept-focus";
+import { useKeptFocus } from "../ui/use-kept-focus";
 import { unsent } from "../unsent/boxes";
 
+import { actionFailure, failureSentence } from "./action-failure";
 import { focusFree } from "./carried-focus";
 import { ComposerHandoff } from "./composer-handoff";
 import { useNewestInView } from "./newest-in-view";
-import { notStarted } from "./not-started";
 import { composerReason } from "./presentation";
 import { warmTurns } from "./turns-loader";
 import type { RunStatus, Transcript } from "./types";
 import { useComposerSize } from "./use-composer-size";
 import type { RemoveOutcome } from "./use-held";
 import { warmWaiting } from "./waiting-loader";
-import { StopAndSendNowPart, WaitingBlockPart } from "./waiting-part";
-import { turnsOf, WaitingText } from "./waiting-text";
+import {
+  StopAndSendNowPart,
+  WaitingBlockPart,
+  WaitingOthersPart,
+} from "./waiting-part";
+import { tooLong, turnsOf } from "./waiting-text";
 
 // Only a box with a sound file loads what is said about it (WEB-U-770); where that can't load, the file goes all the same.
 const SoundLine = lazy(() =>
@@ -122,7 +126,8 @@ export type HeldMessages = {
   untilHandBack?: boolean | null;
   /** A leading lead's page (WEB-U-402): the lead reads a held message at its next check of the team, in these words. */
   line?: ((text: string, author: string | null) => string) | null;
-  onCancel: (id: string) => void;
+  /** Cancels or dismisses it, and answers what the gateway did: several in one row stop at one that went (WEB-U-806). */
+  onCancel: (id: string) => Promise<RemoveOutcome> | void;
   onSendAgain: (message: QueuedMessage) => void;
   /**
    * Stop and send now: stops the run, and every waiting message goes out as the next turn (none is dropped); answers
@@ -150,31 +155,8 @@ type Said =
   | { kind: "now"; run: string | null; editing: boolean; mine: boolean }
   | { kind: "editAlreadySent" };
 const NONE: readonly QueuedMessage[] = [];
-const maximumCharacters = 60000; // Leaves room for the JSON envelope in the gateway's 256 KiB action limit.
 
 /** One paper card carries the draft and Send/Sending/Stop state; a rejected send restores its captured draft. */
-/** Whose a turn no person typed is (ADR-0042), as the transcript names it. */
-function originLabel(
-  origin: NonNullable<QueuedMessage["origin"]>,
-  t: ReturnType<typeof useT>,
-): string {
-  return origin.kind === "watcher"
-    ? t("prompt.watcher", { watcher: origin.watcher })
-    : t("prompt.fromTask", { title: origin.title });
-}
-
-/** Why a dropped message wasn't sent, in the composer's words. */
-function droppedKey(
-  reason: string | undefined,
-):
-  | "composer.droppedStopped"
-  | "composer.droppedNotStarted"
-  | "composer.droppedFailed" {
-  if (reason === "run_cancelled") return "composer.droppedStopped";
-  if (notStarted(reason)) return "composer.droppedNotStarted";
-  return "composer.droppedFailed";
-}
-
 export function Composer({
   run,
   sandbox,
@@ -207,7 +189,7 @@ export function Composer({
   const draft = value ?? localDraft;
   // The person's waiting messages stand in the waiting block; a turn no person typed keeps its own line (ADR-0042).
   const people = (held?.held ?? NONE).filter((message) => !message.origin);
-  const others = (held?.held ?? NONE).filter((message) => message.origin);
+  const others = (held?.held ?? NONE).some((message) => message.origin);
   const heldList = useNewestInView(people, held?.me ?? null);
   // Something can wait: the block's code starts loading now, so it shows at once when the person sends (WEB-U-681).
   const canWait =
@@ -240,6 +222,7 @@ export function Composer({
   ]);
   const submitting = useRef(false);
   const helpId = useId();
+  const overId = useId();
   const noticeId = useId();
   const t = useT();
   const sounds = (attachments?.items ?? [])
@@ -310,7 +293,10 @@ export function Composer({
   // is the same for one file and for several, so a New task retry after the files changed is still the same message.
   // Not where the box answers something that takes no files (`filesAlone` false): there Send still needs words.
   const files = filesAlone ? (attachments?.items.length ?? 0) : 0;
-  const sendable = draft.trim() !== "" || files > 0;
+  // Past the gateway's bound it is said before anything is sent: a waiting message whose edit this is stays where it is,
+  // and New task makes no task (WEB-U-815). The box itself cuts nothing off.
+  const over = tooLong(draft);
+  const sendable = !over && (draft.trim() !== "" || files > 0);
   const blocked = active
     ? cancelling
     : reason !== null || waiting !== null || !canSend || !sendable;
@@ -319,13 +305,15 @@ export function Composer({
     ? (stopHint ?? label)
     : sending
       ? label
-      : sendable
-        ? t("composer.sendTip")
-        : t(
-            attachable && filesAlone
-              ? "composer.sendEmptyOrFileTip"
-              : "composer.sendEmptyTip",
-          );
+      : over
+        ? t("refuse.tooLong")
+        : sendable
+          ? t("composer.sendTip")
+          : t(
+              attachable && filesAlone
+                ? "composer.sendEmptyOrFileTip"
+                : "composer.sendEmptyTip",
+            );
   async function send() {
     if (
       reason ||
@@ -380,7 +368,7 @@ export function Composer({
     // The box keeps an edit of the message removed, as an ordinary draft.
     if (id === editing) setEditing(null);
     setSaid(null);
-    held?.onCancel(id);
+    void held?.onCancel(id);
   }
   // Stop and send now sends the waiting messages as they are: an edit in the box stays there, and the line says so.
   async function stopAndSend() {
@@ -490,67 +478,9 @@ export function Composer({
               <StopAndSendNowPart {...stopAlone} />
             </div>
           )}
-          {held && (others.length > 0 || held.dropped.length > 0) && (
-            <ul
-              className="composer-others"
-              aria-label={t("composer.heldOthers")}
-            >
-              {/* A turn no person typed goes alone, never joined (held::join `alone`): its own line under the block. */}
-              {others.map((message) => (
-                <li key={message.id} className="type-small composer-queued">
-                  <span>
-                    {t("composer.queuedOrigin", {
-                      from: originLabel(message.origin!, t),
-                    })}
-                  </span>
-                  <div className="composer-queued-actions">
-                    {held.canCancel(message) && (
-                      <RowAction
-                        onGone={handToBox}
-                        onClick={() => held.onCancel(message.id)}
-                      >
-                        {t("common.cancel")}
-                      </RowAction>
-                    )}
-                  </div>
-                </li>
-              ))}
-              {held.dropped.map((message) => (
-                <li key={message.id} className="type-small composer-queued">
-                  {message.origin ? (
-                    <span>
-                      {t("composer.droppedOrigin", {
-                        from: originLabel(message.origin, t),
-                      })}
-                    </span>
-                  ) : (
-                    <WaitingText
-                      text={message.text}
-                      say={(text) => t(droppedKey(message.reason), { text })}
-                    />
-                  )}
-                  <div className="composer-queued-actions">
-                    {/* A turn no person typed is never sent again as the person's message. */}
-                    {!message.origin && (
-                      <RowAction
-                        onGone={handToBox}
-                        onClick={() => held.onSendAgain(message)}
-                      >
-                        {t("composer.sendAgain")}
-                      </RowAction>
-                    )}
-                    {held.canCancel(message) && (
-                      <RowAction
-                        onGone={handToBox}
-                        onClick={() => held.onCancel(message.id)}
-                      >
-                        {t("composer.dismiss")}
-                      </RowAction>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+          {/* Off the first load too (WEB-U-681): the turns no person typed, and the messages not sent. */}
+          {held && (others || held.dropped.length > 0) && (
+            <WaitingOthersPart held={held} onGone={handToBox} />
           )}
           {/* One row (§7 Composer): + at its start, the text, then what sends or stops at its end. */}
           <div className="composer-row">
@@ -568,7 +498,6 @@ export function Composer({
               label={t("composer.message")}
               labelHidden
               rows={lines}
-              maxLength={maximumCharacters}
               // The browser puts no text back itself after Back or a reload, as far as it listens (shell/typed-early.ts);
               // what a person left comes back by itself, to them alone (unsent/boxes.ts).
               autoComplete="off"
@@ -589,7 +518,11 @@ export function Composer({
                 if (document.hasFocus()) setTyping(false);
               }}
               aria-describedby={
-                [notice ? noticeId : null, reason ? helpId : null]
+                [
+                  notice ? noticeId : null,
+                  reason ? helpId : null,
+                  over ? overId : null,
+                ]
                   .filter(Boolean)
                   .join(" ") || undefined
               }
@@ -661,6 +594,11 @@ export function Composer({
               {reason}
             </p>
           )}
+          {over && (
+            <p className="type-small composer-reason" id={overId} role="status">
+              {failureSentence(actionFailure("body_too_large"), t)}
+            </p>
+          )}
           {!reason && waiting && (
             <p className="type-small muted composer-reason">{waiting}</p>
           )}
@@ -698,27 +636,5 @@ export function Composer({
         )}
       </form>
     </ComposerHandoff.Provider>
-  );
-}
-
-/**
- * A waiting or dropped message's own action (Cancel, Send again, Dismiss): its row goes once it is done, so if it still
- * has the focus then, the composer hands the focus to the message box (WEB-U-586), as Stop and send now's does.
- */
-function RowAction({
-  onClick,
-  onGone,
-  children,
-}: {
-  onClick: () => void;
-  onGone: () => void;
-  children: ReactNode;
-}) {
-  const own = useRef<HTMLButtonElement>(null);
-  useOnGoneFocused(own, onGone);
-  return (
-    <Button ref={own} variant="ghost" type="button" onClick={onClick}>
-      {children}
-    </Button>
   );
 }

@@ -133,9 +133,7 @@ async function deleteRoute(page: Page, name: string) {
   await page.keyboard.press("Escape");
   await rowAction(page, name, `Delete route ${name}`);
   const dialog = page.getByRole("dialog", { name: `Delete route ${name}?` });
-  await expect(dialog).toContainText(
-    "Tasks on this route will fail until they switch to another model.",
-  );
+  await expect(dialog).toContainText("2 tasks use it, 1 in the last 7 days.");
   await dialog.getByRole("button", { name: "Delete route" }).click();
   await expect(page.getByText(`Deleted route ${name}.`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(

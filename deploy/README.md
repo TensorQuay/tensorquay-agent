@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.2 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.3 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -332,8 +332,10 @@ checks plus the network mode. Members receive 403; anonymous requests receive 40
 gateway's separate internal listener, never the public port.
 
 Sign-in limit: login allows ten attempts per minute per client address, successful or not; further attempts in that
-minute, including the right password, get 429. Forwarded-address headers are not trusted, so put no proxy in front of
-the gateway that hides client addresses (SEC-009).
+minute, including the right password, get 429. Failed API tokens have a limit of their own, thirty a minute. Behind an
+HTTPS proxy every request comes from the proxy, so everyone would share one limit: name the proxy in `[server]
+trusted_proxies` ([HTTPS for people's browsers](../docs/admin-guide/README.md#https-for-peoples-browsers) shows how).
+Without that setting, and from any other address, a forwarded-address header counts for nothing (SEC-009).
 
 ## Settings and operations
 
@@ -501,8 +503,14 @@ release made it":
 
 **Without restoring the database,** and so without losing anything, only where the newer release's upgrade notes say so: it
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
-its gateway doesn't start and its log says "a stored model route has an invalid record". From 18.6.2 to 18.6.1 there is
-none. From 18.6.2 or 18.6.1 to 18.6.0 it is **This model can hear**. With the gateway stopped, take it out of every model:
+its gateway doesn't start:
+
+- **From 18.6.3 to an earlier release** it is the section `[server]` in `gateway.toml`, if you named a proxy there. Take the
+  whole section out before the earlier gateway starts; with it, that gateway's log says "server: unknown field". Without it,
+  everyone who comes through the proxy shares one limit for sign-ins again.
+- **From 18.6.2 to 18.6.1** there is none.
+- **From 18.6.1 or later to 18.6.0** it is **This model can hear**; with it, that gateway's log says "a stored model route has
+  an invalid record". With the gateway stopped, take it out of every model:
 
 ```sh
 compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
@@ -963,6 +971,28 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.3: name your HTTPS proxy, and look through your channels' members once
+No migration, and one new setting. If you come from a release before 18.6.2, read its note below too.
+
+- **If people reach the server through an HTTPS proxy,** name the proxy in `[server] trusted_proxies`; the [administrator's
+  guide](../docs/admin-guide/README.md#https-for-peoples-browsers) shows how. Until then one person's wrong passwords can keep
+  everyone out for a minute, as before.
+- **Agents that are already in a channel keep their role,** also where their person only reads it. Look through **Members** of
+  your channels once. An agent added from now on can do no more than its person.
+- **What is new for long tasks is in the environment.** A task gets it with its next one: once the present one has gone to
+  sleep and you write again. A task whose watcher runs never goes to sleep; the note on 18.6.2 below says how it gets a new
+  environment. One you built yourself has it once you have built it again from this release's images.
+- **If a program of yours uses the API,** these refusals answer with another code: `429 messages_waiting` (it was `busy`), `409
+  workspace_copy_failed` (it was `workspace_not_ready`), `409 model_gone` (it was `403 forbidden`) and `413 body_too_large`
+  for a message that is too long (it was `400 invalid_frame`).
+- **To go back to 18.6.2** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release). Three things to know:
+  1. If you named a proxy in `gateway.toml`, take the section `[server]` out first, or the earlier gateway doesn't start.
+  2. Environments of 18.6.3 that still run go on working with the earlier gateway. Agents that became **Reads only** in a
+     channel stay so.
+  3. A task whose first message is too long for its model stands still again until the next upgrade: 18.6.3 sends such a
+     message with its middle left out, 18.6.2 sends it whole, and the model's server refuses it. Nothing of the task is lost.
 
 ### 18.6.2: a task remembers all your messages once its environment is new
 No migration, no new setting. The new gateway's own fixes hold for every task from its first start on: a very long

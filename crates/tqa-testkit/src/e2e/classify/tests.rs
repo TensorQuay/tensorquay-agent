@@ -37,6 +37,7 @@ fn failed(code: ErrorCode) -> Result<ServerFrame, serde_json::Error> {
             reason: "r".into(),
             code,
             provider_message: None,
+            too_long: None,
         },
     ))
 }

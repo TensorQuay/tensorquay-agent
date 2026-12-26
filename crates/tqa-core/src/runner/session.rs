@@ -33,6 +33,10 @@ impl From<tqa_context::ProjectionError> for Stop {
 pub(super) struct Execution<'a> {
     pub runner: &'a Runner,
     pub frames: Vec<ServerFrame>,
+    /// How many of `frames` the run was given; the rest are its own.
+    given: usize,
+    /// The given summary that names the history file for this run only, as it was (CORE-E-046).
+    pub renamed: Option<(usize, tqa_types::CompactionSummary)>,
     pub context: EventContext,
     pub cancel: CancellationToken,
     pub shutdown: CancellationToken,
@@ -47,6 +51,10 @@ pub(super) struct Execution<'a> {
     pub route_synced: bool,
     /// The provider's own words, sanitised, for the `run.failed` of a provider failure (CORE-U-052).
     pub provider_message: Option<String>,
+    /// The size of the request that the model's server refused for its length, for the `run.failed` (CORE-E-049).
+    pub too_long: Option<tqa_types::TooLong>,
+    /// What this run learned from such a refusal, and the estimate of the request it last sent (CORE-E-049).
+    pub refused: super::model::Refused,
     /// The PDF pages this run drew for the model, so a page shown on every request is drawn once (CORE-U-092).
     pub drawn_pages: std::sync::Mutex<super::model::DrawnPages>,
     /// The files this run's requests go without, since the model's server failed with them (CORE-U-102).
@@ -60,13 +68,15 @@ pub(super) struct Execution<'a> {
 impl<'a> Execution<'a> {
     pub fn new(
         runner: &'a Runner,
-        history: &[ServerFrame],
+        history: Vec<ServerFrame>,
         cancel: CancellationToken,
         shutdown: CancellationToken,
     ) -> Self {
         Self {
             runner,
-            frames: history.to_vec(),
+            given: history.len(),
+            frames: history,
+            renamed: None,
             context: EventContext::default(),
             cancel,
             shutdown,
@@ -77,6 +87,8 @@ impl<'a> Execution<'a> {
             active_route: 0,
             route_synced: false,
             provider_message: None,
+            too_long: None,
+            refused: super::model::Refused::default(),
             drawn_pages: std::sync::Mutex::default(),
             held_media: super::model::HeldMedia::default(),
             native_retry: super::model::NativeRetry::default(),
@@ -89,6 +101,14 @@ impl<'a> Execution<'a> {
             .run_id
             .clone()
             .ok_or_else(|| CoreError::Internal("missing active run").into())
+    }
+    /// The start of a name the runtime gives a call: who made it, then the run, the step and the attempt. Every run
+    /// counts its steps from one, so only the run, by its message's number, keeps two calls of a task apart: in the
+    /// history the model reads and in the names of the files that hold long results (CORE-U-111).
+    pub fn call_name(&self, maker: &str, step: u32, attempt: u32) -> Result<String, Stop> {
+        let run = self.run_id()?;
+        let run = run.as_str().strip_prefix("r-").unwrap_or(run.as_str());
+        Ok(format!("{maker}-{run}-{step}-{attempt}"))
     }
     pub fn watch(&self) -> Watch {
         Watch {
@@ -135,25 +155,37 @@ impl<'a> Execution<'a> {
     }
     pub async fn emit(&mut self, event: Event) -> Result<tqa_types::Seq, Stop> {
         self.guard()?;
+        // A run faster than its journal is emptied waits here, where Stop and the run's own time still count.
+        if self.runner.sink.nearly_full() {
+            // Boxed: every run's future would carry this wait (clippy::large_futures).
+            Box::pin(self.watch().wait(self.runner.sink.room())).await?;
+        }
         self.append(event).await
     }
     pub async fn append(&mut self, event: Event) -> Result<tqa_types::Seq, Stop> {
         if self.shutdown.is_cancelled() {
             return Err(Stop::Shutdown);
         }
-        let seq = self
-            .runner
-            .sink
-            .emit(event.clone(), self.context.clone())
-            .await
-            .map_err(CoreError::Sink)?;
+        let context = self.context.clone();
+        let (kept, seq) = if matches!(event, Event::ToolOutput { .. }) {
+            let seq = self.runner.sink.emit(event.clone(), context).await;
+            (tqa_context::kept(event), seq)
+        } else {
+            (event.clone(), self.runner.sink.emit(event, context).await)
+        };
+        let seq = seq.map_err(CoreError::Sink)?;
+        if let Event::Compaction { through_seq, .. } = &kept {
+            let before =
+                tqa_context::summarised_through(&self.frames).unwrap_or(tqa_types::Seq::ZERO);
+            tqa_context::forget_states(&mut self.frames, before, *through_seq);
+        }
         self.record(
             ServerFrame::Event {
                 seq,
                 run_id: self.context.run_id.clone(),
                 step: self.context.step,
                 ts: LOCAL_PROJECTION_TIMESTAMP.into(),
-                event,
+                event: kept,
             },
             seq,
         )?;
@@ -216,12 +248,14 @@ impl<'a> Execution<'a> {
         }
         self.context.run_id = Some(run_id.clone());
         let provider_message = self.provider_message.take();
+        let too_long = self.too_long.take();
         if let Some((code, reason)) = failure {
             self.append(Event::RunFailed {
                 run_id,
                 code,
                 reason: reason.clone(),
                 provider_message: provider_message.filter(|_| code == ErrorCode::ProviderError),
+                too_long: too_long.filter(|_| code == ErrorCode::ProviderError),
             })
             .await?;
             Ok(RunOutcome::Failed { code, reason })
@@ -278,6 +312,20 @@ impl<'a> Execution<'a> {
             .await?;
         }
         Ok(())
+    }
+    /// The history as the run was given it, without the run's own events: those have a time of their own here, and the
+    /// journal's are the ones to go on with (CORE-U-110). Only the states that a summary of this run replaced are gone.
+    pub fn into_given(mut self) -> Vec<ServerFrame> {
+        self.frames.truncate(self.given);
+        if let Some((index, before)) = self.renamed.take()
+            && let Some(ServerFrame::Event {
+                event: Event::Compaction { summary, .. },
+                ..
+            }) = self.frames.get_mut(index)
+        {
+            *summary = before;
+        }
+        self.frames
     }
     pub async fn join_workers(&mut self) {
         self.children.cancel();

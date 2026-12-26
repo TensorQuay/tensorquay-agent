@@ -1,5 +1,6 @@
 //! GW-I-074 (ADR-0021 amendment): when the per-sandbox network pool is exhausted, accepted work waits in the queue
-//! instead of failing, the episode is counted, and the work starts once a subnet is free again.
+//! instead of failing, the episode is counted, and the work starts once a subnet is free again. GW-I-480: until then it
+//! is tried about once a second, however much waits, and not at every turn of the admission.
 #[path = "support/fixture.rs"]
 mod support;
 use serde_json::json;
@@ -95,6 +96,80 @@ async fn gw_i_074_an_exhausted_network_pool_queues_work_until_a_subnet_is_free(
             "a sandbox exists"
         );
         Ok(())
+    })
+    .await
+}
+
+/// Sends a message to a new task of `owner`'s, which then waits for its sandbox.
+async fn waits(
+    f: &Fixture,
+    (owner, cookie): (uuid::Uuid, &str),
+    key: &str,
+) -> Result<tqa_types::ConversationId, Box<dyn std::error::Error>> {
+    let task = f.conversation(owner).await?.id;
+    let path = format!("/api/v1/conversations/{task}/messages");
+    let accepted = f
+        .action(&path, cookie, Some(key), &json!({"text": key}))
+        .await?;
+    assert_eq!(accepted.status(), 202);
+    Ok(task)
+}
+
+/// Waits until each of `tasks` has a sandbox.
+async fn all_start(f: &Fixture, tasks: &[tqa_types::ConversationId]) -> TestResult {
+    tokio::time::timeout(support::liveness(), async {
+        while tasks.iter().any(|id| f.backend.created(id).is_none()) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the work never started once a subnet was free")?;
+    Ok(())
+}
+
+// TEST: GW-I-480
+/// Each try writes the record, a token's reservation and a log line, and deletes the first two again. Waiting costs the
+/// work nothing: it starts soon after a subnet is free.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_480_work_that_finds_no_subnet_is_tried_again_about_once_a_second(
+    pool: PgPool,
+) -> TestResult {
+    run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        f.backend.pool_exhausted.store(true, Ordering::SeqCst);
+        let task = waits(f, (owner.id, &cookie), "no-subnet").await?;
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let tries = f.backend.creates.load(Ordering::SeqCst);
+        assert!((2..=5).contains(&tries), "{tries} tries in 3 seconds");
+        f.backend.pool_exhausted.store(false, Ordering::SeqCst);
+        all_start(f, &[task]).await
+    })
+    .await
+}
+
+// TEST: GW-I-480
+/// The pause is the pool's, not each task's. With a subnet free again nobody waits for a turn of their own.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_480_four_tasks_without_a_subnet_are_tried_no_more_often_than_one(
+    pool: PgPool,
+) -> TestResult {
+    run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        f.backend.pool_exhausted.store(true, Ordering::SeqCst);
+        let mut tasks = Vec::new();
+        for key in ["a", "b", "c", "d"] {
+            tasks.push(waits(f, (owner.id, &cookie), key).await?);
+        }
+        // Each message may find a place itself as it comes: counted from here on.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let before = f.backend.creates.load(Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let tries = f.backend.creates.load(Ordering::SeqCst) - before;
+        assert!((2..=5).contains(&tries), "{tries} tries in 3 seconds");
+        f.backend.pool_exhausted.store(false, Ordering::SeqCst);
+        all_start(f, &tasks).await
     })
     .await
 }

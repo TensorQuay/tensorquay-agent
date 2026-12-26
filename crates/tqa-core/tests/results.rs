@@ -26,7 +26,11 @@ async fn core_u_002_large_tool_output_is_chunked_and_spilled_before_the_result()
     let result = tool_results(&h.sink.events());
     assert!(result[0].2.len() <= 1024 && result[0].2.contains("output truncated"));
     assert_eq!(
-        std::fs::read_to_string(h.directory.path().join(".tqa/conversation/spill/a.txt"))?,
+        std::fs::read_to_string(
+            h.directory
+                .path()
+                .join(".tqa/conversation/spill/r-1-1-a.txt")
+        )?,
         text
     );
     let mut assembled = tqa_types::ToolOutputAssembler::new(1, 200_000);
@@ -150,11 +154,14 @@ async fn core_u_024_a_mebibyte_of_output_keeps_head_and_tail_under_a_64_kib_cap(
         "the total size is stated"
     );
     assert!(
-        content.contains(".tqa/conversation/spill/big.txt"),
+        content.contains(".tqa/conversation/spill/r-1-1-big.txt"),
         "the spill path is stated"
     );
-    let spilled =
-        std::fs::read_to_string(h.directory.path().join(".tqa/conversation/spill/big.txt"))?;
+    let spilled = std::fs::read_to_string(
+        h.directory
+            .path()
+            .join(".tqa/conversation/spill/r-1-1-big.txt"),
+    )?;
     assert_eq!(spilled.len(), TOTAL);
     assert_eq!(spilled, text);
     Ok(())

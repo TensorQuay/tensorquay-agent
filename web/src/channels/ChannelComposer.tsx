@@ -9,13 +9,16 @@ import { AttachButton } from "../files/AttachButton";
 import { useT } from "../i18n/I18nProvider";
 import { formatSize } from "../i18n/message";
 import type { MessageKey } from "../i18n/translate";
+import { useComposerSize } from "../transcript/use-composer-size";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconAction } from "../ui/IconAction";
 import { Input } from "../ui/Input";
 import { Select } from "../ui/Select";
 import { Textarea } from "../ui/Textarea";
+import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useHandOn } from "../ui/use-hand-on";
+import { useNarrow } from "../ui/use-narrow";
 import { useUnsent } from "../unsent/use-unsent";
 
 import type {
@@ -118,6 +121,12 @@ export function ChannelComposer({
   const [pending, setPending] = useState(false);
   const [files, setFiles] = useState<ChannelUpload[]>([]);
   const [uploading, setUploading] = useState(0);
+  /** Enter was pressed during an upload: the box says why nothing went. */
+  const [waits, setWaits] = useState(false);
+  // Said for the uploads it was pressed in, never for a later one.
+  if (waits && uploading === 0) setWaits(false);
+  const coarse = useCoarsePointer();
+  const narrow = useNarrow();
   const writes = state !== "ended" && role !== null && role !== "observer";
   const filesLost = useUnsent({
     name,
@@ -129,6 +138,29 @@ export function ChannelComposer({
     mode: kind,
     setMode: (mode) => setKind(KINDS.find((one) => one === mode) ?? "text"),
   });
+  /** The box says what it holds, as its placeholder; its label stays for readers (the mock's compact composer). */
+  const boxLabel = t(
+    thread
+      ? "channels.replyInThread"
+      : kind === "text"
+        ? "channels.messageText"
+        : kind === "proposal"
+          ? "channels.proposalFirstLine"
+          : "channels.todoFirstLine",
+  );
+  /**
+   * What Enter does here (WEB-U-787): it sends a message, as in a task; a proposal or a to-do has its title in the first
+   * line, so there it goes on to the next one, and Ctrl+Enter sends. Not on a touch keyboard, as in a task, nor at
+   * a phone's width or in a thread, where it took a third line in an empty box.
+   */
+  const hint =
+    coarse || narrow || thread
+      ? null
+      : t(kind === "text" ? "composer.hint" : "channels.hintNewLine");
+  const placeholder = hint ? `${boxLabel}\n${hint}` : boxLabel;
+  /** As high as its text or, when empty, its words. */
+  const lines = hint ? 2 : 1;
+  const input = useComposerSize(text || placeholder, false, lines);
   if (state === "ended")
     return <p className="type-small muted">{t("channels.readOnlyEnded")}</p>;
   if (role === "observer")
@@ -195,7 +227,11 @@ export function ChannelComposer({
       return;
     }
     const next = body();
-    if (!next || pending || uploading > 0) return;
+    if (!next || pending) return;
+    if (uploading > 0) {
+      setWaits(true);
+      return;
+    }
     setFailure(null);
     setPending(true);
     try {
@@ -212,18 +248,6 @@ export function ChannelComposer({
       setPending(false);
     }
   }
-  /** The box says what it holds, as its placeholder; its label stays for readers (the mock's compact composer). */
-  const boxLabel = t(
-    thread
-      ? "channels.replyInThread"
-      : kind === "text"
-        ? "channels.messageText"
-        : kind === "proposal"
-          ? "channels.proposalFirstLine"
-          : "channels.todoFirstLine",
-  );
-  /** The box grows with its text, from one line to six, as the task's composer does. */
-  const lines = Math.min(6, Math.max(1, text.split("\n").length));
   const modes: readonly [Kind, MessageKey][] = [
     ["text", "channels.modeMessage"],
     ["proposal", "channels.modePropose"],
@@ -321,6 +345,11 @@ export function ChannelComposer({
           {t(failure.key, { name: failure.name ?? "" })}
         </p>
       )}
+      {waits && (
+        <p className="type-small" role="alert">
+          {t("channels.uploadWait")}
+        </p>
+      )}
       {/* One row, as the task's composer (§7 Composer, the review of 20 Nov 2026): + at its start, the text, then the
           round Send at its end. */}
       <div className="composer-row">
@@ -331,16 +360,26 @@ export function ChannelComposer({
           />
         )}
         <Textarea
+          ref={input}
           className="composer-input"
           label={boxLabel}
           labelHidden
-          placeholder={boxLabel}
+          placeholder={placeholder}
           value={text}
           rows={lines}
           // Only a new channel's first step or its suggested message asks for the focus.
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={focusBox}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // Never the Enter that ends a word of an input method (Japanese, Chinese, Korean).
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            const always = event.ctrlKey || event.metaKey;
+            if (!always && (kind !== "text" || event.shiftKey)) return;
+            event.preventDefault();
+            // A post can't be taken back: a held key sends one.
+            if (!event.repeat) event.currentTarget.form?.requestSubmit();
+          }}
         />
         <IconAction
           className="composer-submit"

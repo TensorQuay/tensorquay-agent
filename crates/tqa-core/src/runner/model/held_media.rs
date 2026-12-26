@@ -97,14 +97,24 @@ fn readings(request: &CompletionRequest) -> BTreeMap<usize, Reading<'_>> {
     results
 }
 
-/// The path each result of `tool` in `request` is about, by the result's place.
-pub(super) fn paths_read(request: &CompletionRequest, tool: &str) -> BTreeMap<usize, String> {
+/// The results of `tool` in `request`, in order: each one's place and the call it answers.
+pub(super) fn calls_answered<'a>(
+    request: &'a CompletionRequest,
+    tool: &str,
+) -> Vec<(usize, &'a ToolCall)> {
     readings(request)
         .into_iter()
         .filter(|(_, reading)| reading.call.name == tool)
-        .filter_map(|(index, reading)| {
-            let arguments: serde_json::Value =
-                serde_json::from_str(&reading.call.arguments).ok()?;
+        .map(|(index, reading)| (index, reading.call))
+        .collect()
+}
+
+/// The path each result of `tool` in `request` is about, by the result's place.
+pub(super) fn paths_read(request: &CompletionRequest, tool: &str) -> BTreeMap<usize, String> {
+    calls_answered(request, tool)
+        .into_iter()
+        .filter_map(|(index, call)| {
+            let arguments: serde_json::Value = serde_json::from_str(&call.arguments).ok()?;
             Some((index, arguments["path"].as_str()?.to_owned()))
         })
         .collect()
@@ -214,22 +224,11 @@ fn refusal(error: &LlmError) -> bool {
     match error {
         LlmError::Http {
             status: 400 | 413 | 415 | 422,
-            body_excerpt,
-        } => !too_long(body_excerpt),
-        LlmError::Model { code, message } => {
-            !too_long(code) && !message.as_deref().is_some_and(too_long)
+            ..
         }
+        | LlmError::Model { .. } => error.too_long().is_none(),
         _ => false,
     }
-}
-
-/// Whether a server's words are about the length of the conversation: `context_length_exceeded`, "maximum context
-/// length", "exceeds the available context size", "prompt is too long: 210000 tokens".
-fn too_long(words: &str) -> bool {
-    let words = words.to_ascii_lowercase();
-    ["length", "size", "window"].iter().any(|what| {
-        words.contains(&format!("context_{what}")) || words.contains(&format!("context {what}"))
-    }) || words.contains("too long") && words.contains("token")
 }
 
 /// The server failed over the request: some answer so to a file they can't decode. A limit, an overload with its own
@@ -240,7 +239,7 @@ const fn server_failed(error: &LlmError) -> bool {
         LlmError::Http {
             status: 500 | 502 | 503 | 504,
             ..
-        } | LlmError::ServerFailed
+        } | LlmError::ServerFailed { .. }
             | LlmError::StreamCut { .. }
             | LlmError::Timeout(tqa_llm::TimeoutKind::FirstByte | tqa_llm::TimeoutKind::Idle)
     )

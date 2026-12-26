@@ -73,9 +73,15 @@ test("WEB-E2E-166 a forgotten password is reset with a link an administrator mak
   await expect(person.getByRole("status")).toHaveText(
     "Your password is changed. Sign in with the new one.",
   );
+  // Whose password it is comes along, never in the address (WEB-U-790).
+  await expect(person.getByRole("textbox", { name: "Email" })).toHaveValue(
+    "colleague@example.invalid",
+  );
+  await expect(person.getByLabel("Password", { exact: true })).toBeFocused();
+  expect(person.url()).not.toContain("colleague");
   await expect(
     person.getByText(
-      "Forgot your password? Ask your administrator for a reset link.",
+      "Forgot your password? Ask your administrator for a reset link. If you are the only administrator, the admin guide says how to make one on the server (Get back in as the administrator).",
     ),
   ).toBeVisible();
   await person.goto(path);

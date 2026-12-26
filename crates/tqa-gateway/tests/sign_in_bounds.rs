@@ -56,11 +56,22 @@ async fn slow_session_insert(pool: &PgPool, seconds: f64) -> Plain<()> {
     Ok(())
 }
 
-// Both ask of this test's own database: the others beside it on the server sleep and wait in the same statements.
+/// Makes the activity mark sleep 5 s, and leaves it to be made.
+async fn slow_activity_mark(pool: &PgPool) -> Plain<()> {
+    sqlx::raw_sql(
+        "UPDATE users SET last_active_at = NULL; \
+         CREATE FUNCTION slow_mark() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN PERFORM pg_sleep(5); RETURN NEW; END $$; \
+         CREATE TRIGGER zz_slow_mark BEFORE UPDATE OF last_active_at ON users FOR EACH ROW EXECUTE FUNCTION slow_mark();",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// It asks of this test's own database: the others beside it on the server sleep in the same statements.
 const INSERT_SLEEPING: &str = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
                                AND query LIKE 'INSERT INTO sessions%' AND wait_event = 'PgSleep')";
-const SESSION_READ_WAITING: &str = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
-                                    AND wait_event_type = 'Lock' AND query LIKE '%FROM sessions s JOIN%')";
 
 /// Holds the users table for `held` once `after` holds (if given), from a connection of its own.
 fn hold_users(
@@ -185,43 +196,42 @@ async fn gw_i_442_a_sign_in_counts_its_account_read_too(pool: PgPool) -> TestRes
 
 // TEST: GW-I-442
 /// The account answer's store calls (the session, the activity mark, the reset notice) each stay within `io_timeout`
-/// 2 s: the session's read waits out a 1.2 s hold, and the call after it a second one, queued once that read has its
-/// lock. Together they pass the 2 s every request is allowed; `me` answers 200, never a 504.
+/// 8 s: the session's read waits out a 5 s hold, and the activity mark takes 5 s. Together they pass the 8 s every
+/// request is allowed; `me` answers 200, never a 504. Each call has 3 s to spare: 0.8 s was too little on a loaded machine
+/// (26 Dec 2026). A second hold can't stand for the slow mark: the read asks for the table twice, to be prepared and to
+/// run, so it meets that hold too, or the answer is out before it.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_442_the_account_answer_within_each_bound_is_not_cut_off(pool: PgPool) -> TestResult {
-    support::run_configured(pool, None, "[limits]\nio_timeout=2\n", async |f| {
+    support::run_configured(pool, None, "[limits]\nio_timeout=8\n", async |f| {
         f.admin().await?;
         let (_, cookie) = f.member("ana@example.invalid").await?;
+        slow_activity_mark(&f.pool).await?;
         let mut first = f.pool.begin().await?;
         sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *first)
             .await?;
-        let pool = f.pool.clone();
-        let second = tokio::spawn(async move {
-            until(&pool, SESSION_READ_WAITING, true).await?;
-            until(&pool, SESSION_READ_WAITING, false).await?;
-            let mut lock = pool.begin().await?;
-            sqlx::query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *lock)
-                .await?;
-            tokio::time::sleep(Duration::from_millis(1200)).await;
-            lock.commit().await?;
-            Sent::Ok(())
-        });
+        let from = tokio::time::Instant::now();
         let asked = tokio::spawn({
             let client = f.client.clone();
             let url = f.url("/api/v1/auth/me");
-            async move { client.get(url).header("cookie", cookie).send().await }
+            async move {
+                let request = client.get(url).timeout(ANSWERED_WITHIN);
+                request.header("cookie", cookie).send().await
+            }
         });
-        tokio::time::sleep(Duration::from_millis(1200)).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
         first.commit().await?;
         let response = tokio::time::timeout(ANSWERED_WITHIN, asked).await???;
-        joined(second).await?;
+        let took = from.elapsed();
         assert_eq!(
             response.status(),
             200,
             "the account answer, within each call's bound"
+        );
+        assert!(
+            took > Duration::from_secs(8),
+            "the calls weren't slow one after the other: {took:?}"
         );
         Ok(())
     })

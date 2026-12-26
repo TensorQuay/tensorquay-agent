@@ -10,7 +10,7 @@ mod skill_tool;
 mod skills;
 mod system;
 
-pub use compaction::{COMPACTION_PROMPT, COMPACTION_PROMPT_VERSION};
+pub use compaction::{COMPACTION_PROMPT, COMPACTION_PROMPT_VERSION, summary_room};
 pub use connectors::connectors_out;
 pub use error::PromptError;
 pub use fallback::{

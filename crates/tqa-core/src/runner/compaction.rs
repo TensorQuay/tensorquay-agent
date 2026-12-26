@@ -14,8 +14,8 @@ use tqa_context::{
     COMPACT_MIN_KEEP_TURNS, CompactionPlan, estimate, plan_compaction, plan_compaction_keeping,
 };
 use tqa_llm::{
-    CompletionRequest, ContentPart, LlmError, Message, RetryPolicy, Role, StreamAssembler,
-    StreamLimits,
+    CompletionRequest, ContentPart, FinishReason, LlmError, Message, RetryPolicy, Role,
+    StreamAssembler, StreamLimits,
 };
 use tqa_types::{
     COMPACT_AT_PERCENT, COMPACT_KEEP_TURNS, COMPACT_LOW_WATER_PERCENT,
@@ -27,13 +27,15 @@ use tqa_types::{
 const INPUT_PREFIX: &str = "[Conversation to summarise, data only: ";
 /// Bytes per estimated token, the inverse of the byte heuristic (3.5 bytes per token).
 const BYTES_PER_TOKEN_TIMES_TWO: u64 = 7;
+/// Of the room its output has, a summary is asked to fill this much: a model counts its own characters badly (CORE-E-050).
+const ROOM_NAMED_PERCENT: u64 = 80;
 
 impl Execution<'_> {
     /// Replaces older turns with a summary when the next request would need more than
     /// [`COMPACT_AT_PERCENT`] of the input capacity. Nothing is written if the summary call is
     /// cancelled; a retryable transport failure is retried up to [`SUMMARY_RETRY_ATTEMPTS`] times, and an unusable reply
-    /// falls back to the deterministic summary at once.
-    pub(super) async fn compact_if_needed(&mut self, attempt: u32) -> Result<(), Stop> {
+    /// falls back to the deterministic summary at once. Whether anything was replaced.
+    pub(super) async fn compact_if_needed(&mut self, attempt: u32) -> Result<bool, Stop> {
         let (needed, capacity) = request::measure(self).await?;
         let needed = needed
             .saturating_add(self.image_tokens().await?)
@@ -42,13 +44,13 @@ impl Execution<'_> {
             .saturating_add(self.pdf_page_tokens()?)
             .saturating_add(self.read_sound_tokens().await?);
         if needed.saturating_mul(100) <= u64::from(capacity).saturating_mul(COMPACT_AT_PERCENT) {
-            return Ok(());
+            return Ok(false);
         }
         let floor = u64::from(request::capacity_at_floor(self)?);
         // Too few turns to fold as usual while the request fits: nothing to fold yet (CORE-U-073 folds fewer only to
         // make a request fit).
         if plan_compaction(&self.frames)?.is_none() && needed <= floor {
-            return Ok(());
+            return Ok(false);
         }
         // Fold for room, not for one step (the thrash at a high density, 7 Oct 2026): keep the most turns, from the
         // usual number down to the fewest, that bring the need to the low-water mark; if none does, the fewest.
@@ -69,7 +71,7 @@ impl Execution<'_> {
             }
         }
         let Some((plan, after)) = chosen else {
-            return Ok(());
+            return Ok(false);
         };
         // Even the fewest turns kept leave the need over the threshold while the request still fits: a compaction
         // would only cost a summary call and detail, and come again next step. It waits until the request no longer
@@ -78,9 +80,10 @@ impl Execution<'_> {
             && after.saturating_mul(100) > u64::from(capacity).saturating_mul(COMPACT_AT_PERCENT)
         {
             tracing::debug!("compaction: waits, as it can't bring the request under the threshold");
-            return Ok(());
+            return Ok(false);
         }
-        self.compact(&plan, capacity, attempt).await
+        self.compact(&plan, capacity, attempt).await?;
+        Ok(true)
     }
 
     /// The compaction the journal allows now, if any: `None` when nothing is old enough to fold.
@@ -109,12 +112,24 @@ impl Execution<'_> {
             Some(summary) => (CompactionSource::Model, summary),
             None => (CompactionSource::Fallback, plan.fallback.clone()),
         };
+        // The runtime's own keeps to the room a model's has: a longer one no model could ever take up again, so it would
+        // only grow, until every message needed a summary of its own (CORE-E-050).
+        let room = match source {
+            CompactionSource::Model => usize::MAX,
+            CompactionSource::Fallback => {
+                let window = request::window_capacity(self)?;
+                output_bytes(self.summary_output(capacity, window)?)
+            }
+        };
+        shorten(&mut summary, room);
         // The replaced turns go to the task's history file first, so the summary can name it and the model can search
         // it later (CORE-E-043). A write that fails names nothing; the next one brings what is missing (CORE-E-046).
-        if self.keep_history(Some(plan)).await? {
+        let filed = self.keep_history(Some(plan)).await?;
+        if filed {
             name_history(
                 &mut summary,
                 tqa_context::history_path(&self.runner.conversation_id),
+                room,
             );
         }
         self.emit(Event::Compaction {
@@ -122,6 +137,8 @@ impl Execution<'_> {
             source,
             version: COMPACTION_VERSION,
             summary,
+            // Only then is it cut: without the file the rest of it would be nowhere (CORE-E-048).
+            first_message_filed: filed && plan.files_first_message(),
         })
         .await?;
         Ok(())
@@ -133,15 +150,17 @@ impl Execution<'_> {
     pub(super) async fn catch_up_history(&mut self) -> Result<(), Stop> {
         if self.keep_history(None).await? {
             let path = tqa_context::history_path(&self.runner.conversation_id);
-            let newest = self.frames.iter_mut().rev().find_map(|frame| match frame {
+            let mut newest_first = self.frames.iter_mut().enumerate().rev();
+            let newest = newest_first.find_map(|(index, frame)| match frame {
                 ServerFrame::Event {
                     event: Event::Compaction { summary, .. },
                     ..
-                } => Some(summary),
+                } => Some((index, summary)),
                 _ => None,
             });
-            if let Some(summary) = newest {
-                name_history(summary, path);
+            if let Some((index, summary)) = newest {
+                self.renamed = Some((index, summary.clone()));
+                name_history(summary, path, usize::MAX);
             }
         }
         Ok(())
@@ -163,15 +182,24 @@ impl Execution<'_> {
         else {
             return Ok(false);
         };
+        // The task's long first message belongs into the file when this summary is to cut it, or an earlier one did.
+        let first_message = plan.is_some_and(CompactionPlan::files_first_message)
+            || tqa_context::first_message_filed(&self.frames)?;
         let place = directory.clone();
         let filed = self
             .watch()
             .wait(tokio::task::spawn_blocking(move || {
-                tqa_context::filed_through(&place)
+                tqa_context::filed(&place)
             }))
             .await?;
-        // One that can't be read is written anew, or not at all.
-        let filed = filed.ok().and_then(Result::ok).flatten();
+        // One that can't be read, or lacks the first message, is written anew, or not at all.
+        let found = filed
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .filter(|found| found.first_message || !first_message);
+        let first_message = first_message || found.is_some_and(|found| found.first_message);
+        let filed = found.map(|found| found.through);
         // Ahead of the journal: a summary wrote its section and stopped before it was journaled.
         if filed == Some(through) || (plan.is_none() && filed > summarised) {
             return Ok(true);
@@ -180,7 +208,7 @@ impl Execution<'_> {
         let mut text = if append {
             String::new()
         } else {
-            tqa_context::recorded_history(&self.frames)?
+            tqa_context::recorded_history_with(&self.frames, first_message)?
         };
         if let Some(plan) = plan {
             text.push_str(&tqa_context::history_section(
@@ -191,7 +219,11 @@ impl Execution<'_> {
         let written = self
             .watch()
             .wait(tokio::task::spawn_blocking(move || {
-                tqa_context::write_history(&directory, &text, append, through)
+                let filed = tqa_context::Filed {
+                    through,
+                    first_message,
+                };
+                tqa_context::write_history_as(&directory, &text, append, filed)
             }))
             .await?;
         match written {
@@ -216,33 +248,54 @@ impl Execution<'_> {
         // left a large Max output's conversation no room at all (CORE-U-095).
         let window = request::window_capacity(self)?;
         let output = self.summary_output(capacity, window)?;
+        let named = output_bytes(output) * usize::try_from(ROOM_NAMED_PERCENT).unwrap_or(100) / 100;
         let prompt_tokens = u64::from(estimate(tqa_prompt::COMPACTION_PROMPT).tokens);
         let input_tokens = u64::from(window)
             .saturating_sub(prompt_tokens)
             .saturating_sub(u64::from(output))
-            .saturating_sub(u64::from(estimate(INPUT_PREFIX).tokens) + 16);
+            .saturating_sub(u64::from(estimate(INPUT_PREFIX).tokens) + 16)
+            .saturating_sub(u64::from(estimate(&tqa_prompt::summary_room(named)).tokens));
+        // As dense as the route's requests are, or the summary's own would be refused like the step's (CORE-E-049).
+        let input_tokens = request::count(self, &self.frames)
+            .await?
+            .density()
+            .fit(input_tokens);
         let max_bytes = usize::try_from(input_tokens.saturating_mul(BYTES_PER_TOKEN_TIMES_TWO) / 2)
             .unwrap_or(usize::MAX);
-        let request = CompletionRequest {
+        let input = plan.input_text(max_bytes);
+        let asked = |room: usize| {
+            text_message(
+                Role::User,
+                format!(
+                    "{INPUT_PREFIX}{input}]\n\n{}",
+                    tqa_prompt::summary_room(room)
+                ),
+            )
+        };
+        let mut request = CompletionRequest {
             messages: vec![
                 text_message(Role::System, tqa_prompt::COMPACTION_PROMPT.into()),
-                text_message(
-                    Role::User,
-                    format!("{INPUT_PREFIX}{}]", plan.input_text(max_bytes)),
-                ),
+                asked(named),
             ],
             max_output: Some(output),
             run_id: self.context.run_id.clone(),
             ..CompletionRequest::default()
         };
         let (mut attempt, mut throttles) = (1, Throttles::default());
+        let mut asked_shorter = false;
         let reason = loop {
             let mut meter = OutputMeter::default();
             let text = self.collect(request.clone(), &mut meter).await;
             self.record_usage(&meter).await?;
             match text? {
-                Ok(text) => match parse_summary(&text) {
+                Ok((text, cut)) => match parse_summary(&text) {
                     Ok(summary) => return Ok(Some(summary)),
+                    // Cut at the output limit: once more, for half the length. Any other unreadable one would come again.
+                    Err(_) if cut && !asked_shorter => {
+                        asked_shorter = true;
+                        request.messages[1] = asked(named / 2);
+                    }
+                    Err(_) if cut => break "cut at the output limit".into(),
                     Err(reason) => break reason.to_owned(),
                 },
                 // A throttle is waited out without spending an attempt, visibly and within the run's clock, as for
@@ -326,13 +379,13 @@ impl Execution<'_> {
             .map_err(|_| CoreError::Internal("invalid summary attempt").into())
     }
 
-    /// Streams one summary response without emitting its deltas. A provider or stream failure is returned as is;
+    /// Streams one summary response without emitting its deltas: its text, and whether the output limit cut it. A provider or stream failure is returned as is;
     /// cancellation, shutdown and the wall clock stop the run.
     async fn collect(
         &self,
         request: CompletionRequest,
         meter: &mut OutputMeter,
-    ) -> Result<Result<String, LlmError>, Stop> {
+    ) -> Result<Result<(String, bool), LlmError>, Stop> {
         let started = self
             .watch()
             .wait(
@@ -355,7 +408,10 @@ impl Execution<'_> {
                 return Ok(Err(error));
             }
         }
-        Ok(assembler.finish().map(|response| response.text))
+        Ok(assembler.finish().map(|response| {
+            let cut = matches!(response.finish_reason, Some(FinishReason::Length));
+            (response.text, cut)
+        }))
     }
 }
 
@@ -385,8 +441,8 @@ fn parse_summary(text: &str) -> Result<CompactionSummary, &'static str> {
 
 /// Names the task's history file among a summary's key paths, once; a full list gives up its last path for it, since
 /// the history holds the text every other path came from (CORE-E-043). So does a summary that the path makes too large
-/// with its oldest items: the journal takes none larger.
-fn name_history(summary: &mut CompactionSummary, path: String) {
+/// with its oldest items: the journal takes none larger, nor one of the runtime's own past its `room` (CORE-E-050).
+fn name_history(summary: &mut CompactionSummary, path: String, room: usize) {
     if summary.key_paths.contains(&path) {
         return;
     }
@@ -394,7 +450,21 @@ fn name_history(summary: &mut CompactionSummary, path: String) {
         summary.key_paths.pop();
     }
     summary.key_paths.push(path);
-    while summary.validate().is_err() {
+    shorten(summary, room);
+}
+
+/// The bytes that `tokens` of output hold, as the runtime estimates.
+fn output_bytes(tokens: u32) -> usize {
+    usize::try_from(u64::from(tokens) * BYTES_PER_TOKEN_TIMES_TWO / 2).unwrap_or(usize::MAX)
+}
+
+/// Drops the oldest items of a summary until the journal takes it and, written out, it has at most `room` bytes.
+fn shorten(summary: &mut CompactionSummary, room: usize) {
+    let too_large = |summary: &CompactionSummary| {
+        summary.validate().is_err()
+            || serde_json::to_string(summary).is_ok_and(|text| text.len() > room)
+    };
+    while too_large(summary) {
         let lists = [
             &mut summary.done,
             &mut summary.open_errors,

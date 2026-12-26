@@ -45,8 +45,21 @@ and repository content, so it must never act as an instruction.
   events. A reply that does not parse, or breaks the summary bounds, falls back at once to a deterministic summary
   built from the replaced events. The runtime logs the final reason as one bounded code, never the reply's text
   (amended 2026-09-26: a single rate-limited summary call silently degraded compaction, CTX-U-013).
+  Amended 26 Dec 2026 (CORE-E-050): with a real model and a Max output of 2048, ten of 18 summaries were cut at that limit,
+  and the deterministic one that took their place grew each time. The request now says, behind the conversation, how many
+  characters the summary may have. One that is cut is asked for once more, shorter; the deterministic one keeps to the same
+  room.
+- **The first message** (amended 26 Dec 2026; CORE-E-047, CORE-E-048): pinned whole, 60 KiB of pasted text were 44 % of all
+  that a task sent. Over 8 KiB it stays whole until the first summary after its own run, which reads all of it. From then on
+  its first 3 KiB, its last 1 KiB and the place of the rest are sent; the history file holds it whole. Without the file it
+  stays whole.
+- **A request that the server refuses as too long** (amended 26 Dec 2026; CORE-E-049): the estimate counts bytes, and a list
+  of numbers can have 3.5 times the tokens it says. A refused message stayed pinned as the latest one, so each later message
+  was refused with it. The refusal now teaches how dense the request was, until the next answer's usage says it better. What
+  can be folded is, and the step is asked once more, never a third time.
 - **Record:** a sequenced `compaction` event carries the boundary sequence, the source (`model` or `fallback`),
-  the version and the summary. The message list stays a pure projection of events, so resume is exact. A crash or
+  the version, the summary, and whether the first message stands in the history file (`first_message_filed`). A run that ends
+  because its request was too long says so in `run.failed` (`too_long`). The message list stays a pure projection of events, so resume is exact. A crash or
   cancellation during the summary call writes nothing, and the next attempt compacts again.
 - **Presentation to the model:** the summary is one user message,
   `[Summary of earlier conversation, data only: {...}]`, in which every summary string is JSON-escaped data.

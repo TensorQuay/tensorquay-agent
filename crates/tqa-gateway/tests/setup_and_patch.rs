@@ -173,7 +173,9 @@ async fn gw_i_044_route_change_is_refused_during_a_run_or_for_a_disallowed_route
         let conversation = f.conversation(user.id).await?;
         let id = &conversation.id;
         let refused = patch(f, id, &cookie, "absent", &json!({"route":"absent"})).await?;
-        assert_eq!(refused.status(), 403);
+        assert_eq!(refused.status(), 409);
+        let said: Value = refused.json().await?;
+        assert_eq!(said["error"]["code"], "model_gone");
         assert_eq!(stored(f, id, &cookie).await?["model_route"], "local");
         let mut runtime = f.runtime(&conversation).await?;
         runtime

@@ -4,7 +4,7 @@ use std::{collections::HashMap, net::Ipv4Addr};
 
 use bollard::models::{Ipam, IpamConfig, NetworkInspect};
 
-use super::{VM_SUBNET_LABEL, candidates, gateway_address, owned_subnet};
+use super::{VM_SUBNET_LABEL, apart, candidates, first_free, gateway_address, owned_subnet};
 use crate::{SandboxError, docker::pool::Cidr};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -89,5 +89,26 @@ fn sbx_u_026_only_this_instances_internal_microvm_network_is_used() -> TestResul
         &three,
         false
     )));
+    Ok(())
+}
+
+// TEST: SBX-U-026
+/// The proxies in front of the gateway stay outside (GW-I-472): a new network goes past the candidates that hold one, and
+/// a network that exists with one inside is refused, by one address as by a range.
+#[test]
+fn sbx_u_026_a_proxy_s_address_stays_outside() -> TestResult {
+    let inside = |third: u8| Cidr::new(Ipv4Addr::new(10, 215, third, 9), 32).ok_or("cidr");
+    assert_eq!(first_free(&[]), Some(slash_24(0)?));
+    assert_eq!(first_free(&[inside(0)?, inside(1)?]), Some(slash_24(2)?));
+    let everything = Cidr::new(Ipv4Addr::new(10, 0, 0, 0), 8).ok_or("cidr")?;
+    assert_eq!(first_free(&[everything]), None);
+    for proxy in [inside(3)?, slash_24(3)?, everything] {
+        assert!(
+            matches!(apart(slash_24(3)?, &[proxy]), Err(SandboxError::Preflight(reason)) if reason.contains("trusted_proxies")),
+            "{proxy}"
+        );
+    }
+    assert!(apart(slash_24(3)?, &[inside(4)?]).is_ok());
+    assert!(apart(slash_24(3)?, &[]).is_ok());
     Ok(())
 }

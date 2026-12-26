@@ -600,3 +600,101 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
   }
   await result(checked);
 });
+
+// WEB-E2E-267 (GW-I-607 and GW-I-608 on the real stack; ADR-0039 §6, amended 25 Dec 2026): the driver's `held` case. A
+// sign-in lasts 120 s on this stack. The person holds the desktop and types past that end, with the browser's own cookie:
+// a browser drops a cookie by its own clock, whatever the gateway has stored, so only this case sees that half.
+test("WEB-E2E-267 a desktop held longer than a sign-in lasts", async ({
+  page,
+  context,
+}) => {
+  test.skip(PHASE !== "held", "The driver's held case");
+  test.setTimeout(budget(0, 480_000));
+  const checked: string[] = [];
+  const refused: string[] = [];
+  page.on("response", (answer) => {
+    if (answer.status() === 401) refused.push(new URL(answer.url()).pathname);
+  });
+  await signIn(page);
+  const signedIn = Date.now();
+  await page.goto(`/c/${TASK}`);
+  const panel = await screenPanel(page);
+  const status = panel.getByRole("status").first();
+  const input = page.getByLabel("Message", { exact: true });
+  const takeOver = async () => {
+    await panel.getByRole("button", { name: "Take over" }).click();
+    await expect(status).toHaveText(words("screen.control"), {
+      timeout: afterStart(45_000),
+    });
+  };
+  await takeOver();
+  await input.fill("Do the form steps again.");
+  await input.press("Enter");
+  await expect(
+    page.getByText("Do the form steps again.").first(),
+  ).toBeVisible();
+  // The run left the form open; its Name field is the page's first: a click on the page, then Tab.
+  await panel
+    .getByRole("application", { name: words("screen.pictureControl") })
+    .click();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("before", { delay: 30 });
+  expect(await cue("typed")).toBe("before");
+  checked.push("control");
+
+  // Typing on, a letter every five seconds, until well past the end and past the page's next regular read (30 s).
+  let typed = "before";
+  while (Date.now() - signedIn < 200_000) {
+    await page.keyboard.type("x");
+    typed += "x";
+    await expect(status).toHaveText(words("screen.control"));
+    await page.waitForTimeout(5_000);
+  }
+  expect(refused, "requests answered 401 while holding").toEqual([]);
+  expect(new URL(page.url()).pathname).toBe(`/c/${TASK}`);
+  expect(await cue("read"), "every letter reached the desktop").toBe(typed);
+  await expect(page.getByLabel("Run status")).not.toHaveText(/^Working/);
+  checked.push("held-past-the-end");
+  await capture(page, "held-past-the-end");
+
+  await panel.getByRole("button", { name: "Hand back" }).click();
+  await expect(page.getByLabel("Run status")).not.toHaveText("Done");
+  await expect(page.getByLabel("Run status")).toHaveText("Done", {
+    timeout: afterStart(90_000),
+  });
+  checked.push("message-went-after");
+
+  // Held once more, and signed out in another tab of the same browser.
+  await takeOver();
+  await input.fill("Two lines\nnot sent yet");
+  const other = await context.newPage();
+  await other.goto("/");
+  await other
+    .getByRole("button", { name: words("account.label"), exact: true })
+    .click();
+  await other.getByRole("menuitem", { name: words("account.signOut") }).click();
+  await expect(other).toHaveURL(/\/login/);
+  await expect(status).toHaveText(words("screen.signInEnded"), {
+    timeout: 30_000,
+  });
+  // Past the page's next regular read, it still stands there.
+  await page.waitForTimeout(35_000);
+  expect(new URL(page.url()).pathname).toBe(`/c/${TASK}`);
+  await capture(page, "held-signed-out");
+  checked.push("says-why");
+  await panel
+    .getByRole("button", { name: words("screen.signInAgain") })
+    .click();
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await page
+    .getByLabel("Email", { exact: true })
+    .fill(process.env.TQA_SCREEN_EMAIL ?? "");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(process.env.TQA_STACK_PASSWORD ?? "");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/c/${TASK}`));
+  await expect(input).toHaveValue("Two lines\nnot sent yet");
+  checked.push("back-with-the-text");
+  await result(checked);
+});

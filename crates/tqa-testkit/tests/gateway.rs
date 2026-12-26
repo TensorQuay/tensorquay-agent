@@ -51,6 +51,7 @@ async fn rt_i_001_fake_gateway_binding_registration_and_history() -> TestResult 
         code: ErrorCode::Io,
         message: "test".into(),
         retryable: false,
+        cause: None,
     };
     socket
         .send(Message::Text(serde_json::to_string(&frame)?.into()))
@@ -97,6 +98,7 @@ async fn rt_i_002_fake_gateway_refuses_duplicate_or_gapped_frames() -> TestResul
         code: ErrorCode::Io,
         message: "test".into(),
         retryable: false,
+        cause: None,
     };
     socket
         .send(Message::Text(serde_json::to_string(&frame)?.into()))

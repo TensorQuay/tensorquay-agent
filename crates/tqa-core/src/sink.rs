@@ -26,4 +26,13 @@ pub trait EventSink: Send + Sync {
     /// # Errors
     /// Reports an unsuccessful append; callers must not attempt a compensating event.
     async fn emit(&self, event: Event, context: EventContext) -> Result<Seq, SinkError>;
+
+    /// Whether the journal is nearly full, so that a run waits for [`EventSink::room`] before its next event. What ends a run
+    /// doesn't wait: the room still left is for that.
+    fn nearly_full(&self) -> bool {
+        false
+    }
+
+    /// Ends when there is room again, or when waiting longer is no use; the core may drop it, since nothing is appended.
+    async fn room(&self) {}
 }

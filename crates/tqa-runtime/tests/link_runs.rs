@@ -64,6 +64,7 @@ async fn rt_i_038_a_routine_retire_ends_the_runtime_cleanly() -> TestResult {
         code: tqa_types::ErrorCode::Restarting,
         message: "restarting".into(),
         retryable: true,
+        cause: None,
     };
     f.gateway
         .send_text(serde_json::to_string(&retired)?)
@@ -112,6 +113,7 @@ async fn rt_i_038_a_link_that_let_go_of_its_channels_is_not_a_failed_worker() ->
         code: ErrorCode::Restarting,
         message: "restarting".into(),
         retryable: true,
+        cause: None,
     };
     f.gateway
         .send_text(serde_json::to_string(&retired)?)

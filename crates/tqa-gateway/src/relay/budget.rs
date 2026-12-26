@@ -134,6 +134,7 @@ pub(super) async fn check(
                         .into(),
                 retryable: false,
                 target: None,
+                cause: None,
             },
         ) {
             tracing::warn!(engine = %document.name, %error, "the budget notice could not be published");

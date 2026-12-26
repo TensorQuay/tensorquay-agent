@@ -1,7 +1,12 @@
 import type { MessageKey } from "../i18n/translate";
 
 /** What happened, and what the person can do about it: every failure reads as both (found on a Mac before 17.0). */
-export type Failure = { reason: MessageKey; next: MessageKey };
+export type Failure = {
+  reason: MessageKey;
+  next: MessageKey;
+  /** What an administrator can do about it, where that is more than `next` (WEB-U-780). */
+  admin?: MessageKey;
+};
 
 /** The gateway's own code, when the gateway refused the call itself ("gateway.<code> <status>"). */
 export const gatewayCode = (reason: string) => {

@@ -64,11 +64,11 @@ def field(stack, task):
     return found["value"]
 
 
-def phase(stack, task, result, cue, width, away):
-    """Runs the spec's `bridge` phase in the background and answers its cues: `typed` (the field, once what was typed
+def phase(stack, task, result, cue, width, away, name="bridge"):
+    """Runs the spec's phase `name` in the background and answers its cues: `typed` (the field, once what was typed
     before the cut has reached it), `cut` (the cut, done before the answer)
     and `read` or `read-again` (the field's value then). Returns what the phase wrote."""
-    env = dict(stack.env, TQA_STACK_URL=stack.origin, TQA_STACK_SUITE="screen", TQA_SCREEN_PHASE="bridge",
+    env = dict(stack.env, TQA_STACK_URL=stack.origin, TQA_STACK_SUITE="screen", TQA_SCREEN_PHASE=name,
                TQA_STACK_RESULT=str(result), TQA_SCREEN_EMAIL=EMAIL, TQA_SCREEN_TASK=task, TQA_SCREEN_CUE=str(cue),
                TQA_SCREEN_WIDTH=str(width), TQA_SCREEN_AWAY=away)
     answer = cue.with_name(cue.name + ".done")
@@ -102,7 +102,7 @@ def phase(stack, task, result, cue, width, away):
         browser.kill()
     output = browser.communicate()[0]
     print(stack.redact(output)[-OUTPUT_TAIL_CHARACTERS:], flush=True)
-    assert browser.returncode == 0, "the browser's bridge phase at {} px ({}) failed".format(width, away)
+    assert browser.returncode == 0, "the browser's {} phase at {} px ({}) failed".format(name, width, away)
     return json.loads(result.read_text())
 
 

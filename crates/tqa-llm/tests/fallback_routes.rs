@@ -101,7 +101,7 @@ async fn llm_e_008_a_503_with_retry_after_is_unavailable_with_its_delay()
         .err()
         .ok_or("accepted 503")?;
     assert!(
-        matches!(first, LlmError::Unavailable { retry_after: Some(delay) } if delay == Duration::from_secs(90))
+        matches!(first, LlmError::Unavailable { retry_after: Some(delay), .. } if delay == Duration::from_secs(90))
     );
     assert!(first.retryable());
     assert_eq!(first.code(), "unavailable");

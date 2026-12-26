@@ -268,7 +268,8 @@ impl SandboxManager {
                 desktop_waiting.push(entry.conversation);
                 continue;
             }
-            let grant = if free > 0 {
+            // A container may have to wait for a network of its own; asked last, as asking takes the second's one try.
+            let grant = if free > 0 && self.pool_may_serve(entry.backend) {
                 self.admit_waiting(entry.conversation).await?
             } else {
                 Grant::Waiting
@@ -290,21 +291,7 @@ impl SandboxManager {
             self.evict_for(None, true, admission.desktop_max_sessions)
                 .await?;
         }
-        // Owners at their cap are not counted ahead of anyone; everyone eligible is served before them.
-        let ahead_of_capped = u32::try_from(queue.len()).unwrap_or(u32::MAX);
-        let positions: Vec<(Uuid, QueuePosition)> = queue
-            .iter()
-            .zip(0_u32..)
-            .map(|((id, _), ahead)| (*id, ahead))
-            .chain(capped.iter().map(|(id, _)| (*id, ahead_of_capped)))
-            .filter_map(|(id, ahead)| {
-                let position = if starting == Some(id) {
-                    own_position()?
-                } else {
-                    slot_position(ahead)?
-                };
-                Some((id, position))
-            })
+        let positions: Vec<(Uuid, QueuePosition)> = place_positions(&queue, &capped, starting)
             .chain(
                 leased
                     .iter()
@@ -519,6 +506,8 @@ impl SandboxManager {
                 || self.lease_block(conversation).await?.is_some()
             {
                 workspace_position()
+            } else if entry.live >= i64::from(limits.per_user) {
+                own_limit_position(ahead)
             } else {
                 slot_position(ahead)
             },
@@ -775,6 +764,34 @@ fn still_evicting(unconfirmed: Option<bool>, elapsed: Duration) -> bool {
     unconfirmed == Some(false) && elapsed < EVICTION_BOUND
 }
 
+/// What each task waiting for a place reads, `queue` in its order and `capped` whose owners are at their cap; `starting`
+/// is the one its owner's own idle sandbox makes room for. Owners at their cap are not counted ahead of anyone; everyone
+/// eligible is served before them.
+fn place_positions(
+    queue: &[(Uuid, Uuid)],
+    capped: &[(Uuid, Uuid)],
+    starting: Option<Uuid>,
+) -> impl Iterator<Item = (Uuid, QueuePosition)> {
+    let ahead_of_capped = u32::try_from(queue.len()).unwrap_or(u32::MAX);
+    queue
+        .iter()
+        .zip(0_u32..)
+        .map(|((id, _), ahead)| (*id, slot_position(ahead)))
+        .chain(
+            capped
+                .iter()
+                .map(move |(id, _)| (*id, own_limit_position(ahead_of_capped))),
+        )
+        .filter_map(move |(id, position)| {
+            let position = if starting == Some(id) {
+                own_position()
+            } else {
+                position
+            };
+            Some((id, position?))
+        })
+}
+
 /// The unsequenced `session.ready` a waiting conversation receives.
 /// A place in the slot queue, clamped to the protocol bound.
 fn slot_position(ahead: u32) -> Option<QueuePosition> {
@@ -788,6 +805,14 @@ fn own_position() -> Option<QueuePosition> {
     QueuePosition::new(0)
         .ok()
         .map(|position| position.with_reason(QueueReason::OwnSandbox))
+}
+
+/// Waiting for one of the same person's tasks to end: as many of theirs run as `admission.per_user` allows, whatever
+/// places are free (GW-I-629).
+fn own_limit_position(ahead: u32) -> Option<QueuePosition> {
+    QueuePosition::new(ahead.min(tqa_types::MAX_QUEUE_AHEAD))
+        .ok()
+        .map(|position| position.with_reason(QueueReason::OwnLimit))
 }
 
 /// Waiting for a free Desktop under `desktop.max_sessions` (ADR-0039), each behind the desktop tasks before it.

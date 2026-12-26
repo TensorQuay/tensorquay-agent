@@ -37,6 +37,8 @@ const sheet = (overrides: Partial<SheetPreview> = {}): SheetPreview => ({
   more_rows: false,
   more_columns: false,
   truncated_cells: 0,
+  unsaved_formulas: 0,
+  charts: false,
   ...overrides,
 });
 
@@ -484,6 +486,44 @@ describe("WEB-U-088 a spreadsheet in the Files panel", () => {
         "Showing 500 of 12 000 rows · the first 50 columns · 3 long cells cut short",
       ),
     ).toBeTruthy();
+  });
+
+  // WEB-U-786: openpyxl saves a formula without its result: a new spreadsheet's totals are empty, and the page says why.
+  it("says why a total is empty and that charts aren't shown, and neither otherwise", async () => {
+    const unsaved =
+      "Some formulas have no saved result yet, so their cells are empty here. Download the file to see them in your spreadsheet program.";
+    const charts =
+      "This file has charts, which aren’t shown here. Download it to see them.";
+    files["sales.xlsx"] = content("sales.xlsx", 5000, null);
+    const answer = (overrides: Partial<SheetPreview>) => {
+      sheets[""] = { status: 200, body: sheet(overrides) };
+      return show("sales.xlsx");
+    };
+    const rows = [
+      ["North", "1200"],
+      ["Total", ""],
+    ];
+    const both = answer({
+      rows,
+      total_rows: 2,
+      unsaved_formulas: 1,
+      charts: true,
+    });
+    expect(await screen.findByText(unsaved)).toBeTruthy();
+    expect(screen.getByText(charts)).toBeTruthy();
+    expect(screen.getByRole("table")).toBeTruthy();
+    both.unmount();
+
+    const neither = answer({});
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.queryByText(unsaved)).toBeNull();
+    expect(screen.queryByText(charts)).toBeNull();
+    neither.unmount();
+
+    // A sheet of such formulas alone isn't an empty sheet.
+    answer({ rows: [], total_rows: 0, unsaved_formulas: 2 });
+    expect(await screen.findByText(unsaved)).toBeTruthy();
+    expect(screen.queryByText("This sheet is empty.")).toBeNull();
   });
 
   it("says 'the first' rows when the file doesn't declare how many there are", async () => {

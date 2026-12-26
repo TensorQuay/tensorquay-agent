@@ -1,18 +1,21 @@
 //! The task's watchers (ADR-0042): `tqa-watch`'s socket; their starts, wakes and ends journaled outside any run.
-use crate::RuntimeDeps;
-use crate::journal::Journal;
+use crate::journal::{Journal, LogSize};
 use crate::watchers::{
     MAX_WATCHERS, StoppedBy, WAKE_BYTES, WAKE_GAP, WAKE_LINES, WatcherEvent, WatcherSettings,
     Watchers,
 };
+use crate::{RuntimeDeps, RuntimeError};
 use std::collections::VecDeque;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::{Mutex, mpsc};
+use tokio::{
+    sync::{Mutex, mpsc, watch},
+    time::Instant,
+};
 use tokio_util::sync::CancellationToken;
-use tqa_core::{EventContext, EventSink};
+use tqa_core::EventContext;
 use tqa_types::{Event, WatcherEndReason, WatcherExit};
 
 /// The most watcher events waiting for the supervisor.
@@ -158,6 +161,7 @@ impl Watching {
 /// Journals each watcher's start, wakes and end, in their order, whenever no run holds the gate (a run's frames are
 /// contiguous: RT-I-079), until `closing`; then what is left, and ends. A wake made during a run waits for its end, as
 /// the turn it starts would anyway; one made while the link is down is in the journal, replayed at the redial (RT-I-080).
+/// One the log has no room for waits, with all after it, until the log was shortened (RT-I-111).
 async fn forward(forwarding: Forwarding, closing: CancellationToken) {
     let Forwarding {
         mut events,
@@ -165,15 +169,21 @@ async fn forward(forwarding: Forwarding, closing: CancellationToken) {
         gate,
     } = forwarding;
     let mut waiting: VecDeque<Event> = VecDeque::new();
+    let mut log = journal.log();
+    // The log had no room: how often it had been shortened by then, and when to try all the same.
+    let mut full: Option<(u64, Instant)> = None;
     loop {
         tokio::select! {
             biased;
-            held = gate.clone().lock_owned(), if !waiting.is_empty() => {
-                while let Some(event) = waiting.pop_front() {
-                    journal_notice(event, &journal).await;
+            held = gate.clone().lock_owned(), if !waiting.is_empty() && full.is_none() => {
+                // Read first, so a log shortened from here on counts.
+                let shortened = log.borrow_and_update().shortened;
+                if !journal_waiting(&mut waiting, &journal).await {
+                    full = Some((shortened, Instant::now() + TRY_AGAIN));
                 }
                 drop(held);
             }
+            () = room(&mut log, full) => full = None,
             next = events.recv() => match next {
                 Some((id, event)) => take(id, event, &mut waiting),
                 None => break,
@@ -192,6 +202,33 @@ async fn forward(forwarding: Forwarding, closing: CancellationToken) {
         journal_notice(event, &journal).await;
     }
     drop(held);
+}
+
+/// How long notices wait for room in a log that doesn't get shorter: a full disk may have room again.
+const TRY_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+/// The most notices that wait. A watcher's lines join its waiting wake, so only many starts and ends come near it.
+const WAITING: usize = 1024;
+
+/// Ends when the log was shortened since it was `full`, or it is time to try again; never while it wasn't full.
+async fn room(log: &mut watch::Receiver<LogSize>, full: Option<(u64, Instant)>) {
+    let Some((before, until)) = full else {
+        return std::future::pending().await;
+    };
+    let shorter = log.wait_for(|size| size.shortened != before);
+    let _ = tokio::time::timeout_at(until, shorter).await;
+}
+
+/// Keeps `waiting` within its bound: the oldest wake goes first, since a start or an end left out would leave the
+/// gateway with a wrong list of what runs.
+fn bound(waiting: &mut VecDeque<Event>) {
+    while waiting.len() > WAITING {
+        let oldest = waiting
+            .iter()
+            .position(|event| matches!(event, Event::WatcherWoke { .. }))
+            .unwrap_or(0);
+        waiting.remove(oldest);
+        tracing::warn!("watchers: too many notices wait; the oldest is left out");
+    }
 }
 
 /// How long the forwarder's last events wait for the gate when the sandbox ends.
@@ -260,6 +297,7 @@ fn take(id: String, event: WatcherEvent, waiting: &mut VecDeque<Event>) {
             });
         }
     }
+    bound(waiting);
 }
 
 /// Adds `more` lines to a waiting wake's `lines` within a wake's bounds (the first kept, as the watcher's own pacing
@@ -277,11 +315,32 @@ fn join(lines: &mut Vec<String>, left_out: &mut u32, more: Vec<String>, more_lef
     *left_out = left_out.saturating_add(more_left_out);
 }
 
-/// A watcher's notice into the journal.
-async fn journal_notice(event: Event, journal: &Journal) {
-    if journal.emit(event, EventContext::default()).await.is_err() {
-        tracing::warn!("watchers: a watcher's notice wasn't journaled");
+/// Journals what waits, in order; `false` when the log has no room for the first of what is left. Only then is a notice
+/// kept: nothing of it was written, so it can't come twice.
+async fn journal_waiting(waiting: &mut VecDeque<Event>, journal: &Journal) -> bool {
+    while let Some(event) = waiting.pop_front() {
+        match journal.append(event.clone(), EventContext::default()).await {
+            Ok(_) => {}
+            Err(RuntimeError::Io(cause)) if cause.no_room() => {
+                tracing::warn!(%cause, "watchers: a watcher's notice waits for room in the journal");
+                waiting.push_front(event);
+                return false;
+            }
+            Err(error) => not_journaled(&error),
+        }
     }
+    true
+}
+
+/// A watcher's last notice into the journal; the sandbox ends, so nothing waits any more.
+async fn journal_notice(event: Event, journal: &Journal) {
+    if let Err(error) = journal.append(event, EventContext::default()).await {
+        not_journaled(&error);
+    }
+}
+
+fn not_journaled(error: &RuntimeError) {
+    tracing::warn!(%error, "watchers: a watcher's notice wasn't journaled");
 }
 
 #[cfg(test)]

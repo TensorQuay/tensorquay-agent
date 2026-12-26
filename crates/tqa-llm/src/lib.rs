@@ -22,6 +22,7 @@ mod stored_route;
 mod stream;
 mod stream_error;
 mod time;
+mod too_long;
 pub mod tool_schemas;
 #[cfg(test)]
 mod tool_schemas_tests;
@@ -49,6 +50,7 @@ pub use stream::{
     StreamLimits, Usage,
 };
 pub use time::{SystemClock, TokioSleeper};
+pub use too_long::TooLong;
 pub use tqa_types::MAX_FALLBACK_ROUTES;
 pub use tqa_types::redact;
 pub use transport::RUN_HEADER;

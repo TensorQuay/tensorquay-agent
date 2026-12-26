@@ -10,6 +10,7 @@ import { ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { passwordProblem, type FieldProblem } from "../auth/field-problems";
 import { PasswordField } from "../auth/PasswordField";
+import { leaveAddress } from "../auth/reset-address";
 import { useT } from "../i18n/I18nProvider";
 import { APP_NAME } from "../lib/app";
 import { BrandLockup } from "../ui/BrandLockup";
@@ -88,7 +89,9 @@ export function ResetForm({ token }: { token: string }) {
     }
     setPassword("");
     setConfirm("");
-    if (!request.left()) router.replace("/login?reset=done");
+    if (request.left()) return;
+    if (person.data) leaveAddress(person.data.email);
+    router.replace("/login?reset=done");
   }
   const invalid = unusable(person.error) || unusable(request.error);
   // A weak password is said under its field instead, so the form's own message is for everything else.

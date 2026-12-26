@@ -4,7 +4,10 @@ use crate::{IoCause, RuntimeError, RuntimeLimits, WallClock};
 use async_trait::async_trait;
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -12,6 +15,10 @@ use tokio::{
 };
 use tqa_core::{EventContext, EventSink, SinkError};
 use tqa_types::{Event, Seq, ServerFrame, Sleeper};
+
+/// How long the log may get before a run waits: what is left is for what doesn't wait, a run's end and a watcher's
+/// notices, each at most one frame.
+const NEARLY_FULL: u64 = tqa_context::MAX_WAL_BYTES - 1024 * 1024;
 
 type Records = Vec<(Seq, ServerFrame)>;
 type Reply<T> = oneshot::Sender<Result<T, RuntimeError>>;
@@ -30,8 +37,20 @@ enum Command {
         after: Seq,
         reply: Reply<Records>,
     },
+    Stored {
+        through: Seq,
+        reply: Reply<()>,
+    },
     Sync(Reply<()>),
     Stop(Reply<()>),
+}
+/// The log as its writer last left it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LogSize {
+    /// Its length.
+    pub bytes: u64,
+    /// How often it was shortened, so a notice that found it full knows when to try again.
+    pub shortened: u64,
 }
 /// Explicit resources for the blocking journal worker.
 pub struct JournalOptions {
@@ -101,6 +120,10 @@ pub struct Journal {
     sleeper: Arc<dyn Sleeper>,
     limits: RuntimeLimits,
     workspace_sync: Option<Arc<dyn WorkspaceSync>>,
+    log: watch::Receiver<LogSize>,
+    /// How often the log had been shortened when a run last waited for room in vain, and one more; zero for never. Until it is
+    /// shortened again, no event waits a second time.
+    in_vain: AtomicU64,
     /// The cause of the last append the core's sink refused: the core keeps only a code, so the run's error takes the
     /// cause from here (GUARDRAILS §1.5).
     failure: Mutex<Option<RuntimeError>>,
@@ -117,6 +140,7 @@ impl Journal {
         let (commands, receive) = mpsc::channel(options.limits.queue_capacity);
         let (frames, frame_receive) = mpsc::channel(options.limits.queue_capacity);
         let (changes, change_receive) = watch::channel(None);
+        let (size, log) = watch::channel(LogSize::default());
         let (ready, opened) = oneshot::channel();
         let sleeper = options.sleeper.clone();
         let limits = options.limits;
@@ -124,7 +148,12 @@ impl Journal {
         #[cfg(feature = "testing")]
         let testing = options.testing.clone();
         let task = tokio::task::spawn_blocking(move || {
-            worker::run(options, receive, frames, changes, ready);
+            let out = worker::Out {
+                frames,
+                changes,
+                size,
+            };
+            worker::run(options, receive, out, ready);
         });
         let journal = Arc::new(Self {
             commands,
@@ -132,6 +161,8 @@ impl Journal {
             sleeper,
             limits,
             workspace_sync,
+            log,
+            in_vain: AtomicU64::new(0),
             failure: Mutex::new(None),
             #[cfg(feature = "testing")]
             testing,
@@ -152,6 +183,21 @@ impl Journal {
         let (reply, receive) = oneshot::channel();
         self.request(Command::Register { watermark, reply }, receive)
             .await
+    }
+    /// Drops the events up to `through`, which the gateway has stored, while the link stands. The log is the old one or
+    /// the shortened one at any moment, each whole.
+    ///
+    /// # Errors
+    /// Rejects a sequence this writer never wrote; a storage or acknowledgement failure, after which the log still
+    /// holds every event that isn't stored.
+    pub async fn stored(&self, through: Seq) -> Result<(), RuntimeError> {
+        let (reply, receive) = oneshot::channel();
+        self.request(Command::Stored { through, reply }, receive)
+            .await
+    }
+    /// The log's length, and when it gets shorter.
+    pub(crate) fn log(&self) -> watch::Receiver<LogSize> {
+        self.log.clone()
     }
     /// Returns the next retained WAL page after a sequence without mutating the log.
     /// Each page holds at most `queue_capacity` frames; an empty page marks the current end.
@@ -267,6 +313,27 @@ impl EventSink for Journal {
             *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             SinkError { code }
         })
+    }
+    fn nearly_full(&self) -> bool {
+        let log = *self.log.borrow();
+        log.bytes > NEARLY_FULL && self.in_vain.load(Ordering::Relaxed) != log.shortened + 1
+    }
+    async fn room(&self) {
+        let mut log = self.log.clone();
+        let shortened = log.borrow().shortened;
+        tracing::info!(
+            "the journal is nearly full: the run waits until the gateway has stored more"
+        );
+        let emptied = async {
+            let _ = log.wait_for(|size| size.bytes <= NEARLY_FULL).await;
+        };
+        tokio::select! {biased;
+            () = emptied => {}
+            () = self.sleeper.sleep(self.limits.room_wait) => {
+                tracing::warn!("the journal stayed nearly full: the run goes on in the room that is left");
+                self.in_vain.store(shortened + 1, Ordering::Relaxed);
+            }
+        }
     }
 }
 impl Drop for Journal {

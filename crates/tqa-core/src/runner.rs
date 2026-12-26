@@ -189,13 +189,23 @@ impl Runner {
         cancel: CancellationToken,
         shutdown: CancellationToken,
     ) -> Result<RunOutcome, CoreError> {
-        let point = tqa_context::resume_point(history)?;
-        if message.is_some() && !matches!(point, tqa_context::ResumePoint::Idle { .. }) {
-            return Err(CoreError::Busy);
-        }
-        if let Some(message) = &message {
-            validate_turn(message)?;
-        }
+        Box::pin(self.run_owned(history.to_vec(), message, cancel, shutdown))
+            .await
+            .0
+    }
+    /// [`Self::run`] with a history that is handed over and given back with the outcome as it was, without the run's own
+    /// events: a long task's history then stands in memory once (CORE-U-110).
+    pub async fn run_owned(
+        &self,
+        history: Vec<ServerFrame>,
+        message: Option<UserTurn>,
+        cancel: CancellationToken,
+        shutdown: CancellationToken,
+    ) -> (Result<RunOutcome, CoreError>, Vec<ServerFrame>) {
+        let point = match checked(&history, message.as_ref()) {
+            Ok(point) => point,
+            Err(error) => return (Err(error), history),
+        };
         // A new run first removes the screenshots earlier runs left (ended, or cut by a crash); a resumed run keeps its
         // own. Done here, never after a run's last event: the next turn may arrive the moment run.completed is out.
         if message.is_some()
@@ -207,8 +217,22 @@ impl Runner {
         let result = execution.execute(point, message).await;
         let outcome = execution.resolve(result).await;
         execution.join_workers().await;
-        outcome
+        (outcome, execution.into_given())
     }
+}
+/// Where `history` stands, once it and a new message fit together.
+fn checked(
+    history: &[ServerFrame],
+    message: Option<&UserTurn>,
+) -> Result<tqa_context::ResumePoint, CoreError> {
+    let point = tqa_context::resume_point(history)?;
+    if let Some(message) = message {
+        if !matches!(point, tqa_context::ResumePoint::Idle { .. }) {
+            return Err(CoreError::Busy);
+        }
+        validate_turn(message)?;
+    }
+    Ok(point)
 }
 fn validate_turn(message: &UserTurn) -> Result<(), CoreError> {
     let frame = tqa_types::ClientFrame::UserMessage {

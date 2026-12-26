@@ -17,7 +17,7 @@ use axum::{
     body::Body,
     extract::{Path as UrlPath, Query, State as AppState},
 };
-use calamine::{DataRef, Reader, Xlsb, Xlsx, XlsxError};
+use calamine::{Cell, DataRef, Reader, Xlsb, Xlsx, XlsxError};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -72,6 +72,11 @@ pub(crate) struct SheetPreview {
     pub(super) more_columns: bool,
     /// Shown cells cut at [`CELL_CHARS`].
     pub(super) truncated_cells: u32,
+    /// Formulas of the shown rows and columns that the file holds without a saved result, so their cells are empty
+    /// here: programs that write a spreadsheet without calculating it leave them so. Counted in `.xlsx` and `.xlsm`.
+    pub(super) unsaved_formulas: u32,
+    /// The file holds a chart, on any of its sheets; none is shown. Told for `.xlsx`, `.xlsm` and `.xlsb`.
+    pub(super) charts: bool,
 }
 
 /// The formats a preview reads, by extension.
@@ -150,25 +155,15 @@ pub(super) fn read(
     if bytes.starts_with(&CFB) {
         return Err(sealed(bytes));
     }
-    check_zip(bytes, &mut budget)?;
-    match format {
+    let charts = check_zip(bytes, &mut budget)?;
+    let preview = match format {
         Format::Xlsx => {
             let mut book = Xlsx::new(Cursor::new(bytes)).map_err(|error| xlsx_error(&error))?;
             let (sheets, name) = choose(book.sheet_names(), sheet)?;
-            let mut table = Table::default();
-            let declared = match book.worksheet_cells_reader(&name) {
-                Ok(mut cells) => {
-                    let declared = cells.dimensions().end.0;
-                    fill(&mut table, &mut budget, || {
-                        cells.next_cell().map_err(|error| xlsx_error(&error))
-                    })?;
-                    Some(declared.into())
-                }
-                // A chart sheet has no cells.
-                Err(XlsxError::NotAWorksheet(_)) => None,
-                Err(error) => return Err(xlsx_error(&error)),
-            };
-            Ok(table.finish(sheets, name, declared))
+            // A formula the counting pass can't take never hides a sheet: the cells are then read without them.
+            let (table, declared) = xlsx_cells(&mut book, &name, &mut budget, true)
+                .or_else(|_| xlsx_cells(&mut book, &name, &mut budget, false))?;
+            table.finish(sheets, name, declared)
         }
         Format::Xlsb => {
             let mut book =
@@ -182,17 +177,55 @@ pub(super) fn read(
             fill(&mut table, &mut budget, || {
                 cells.next_cell().map_err(|_| GatewayError::PreviewDamaged)
             })?;
-            Ok(table.finish(sheets, name, Some(declared.into())))
+            table.finish(sheets, name, Some(declared.into()))
         }
-        Format::Ods => sheet_ods::read(bytes, sheet, &mut budget),
-    }
+        Format::Ods => sheet_ods::read(bytes, sheet, &mut budget)?,
+    };
+    Ok(SheetPreview { charts, ..preview })
+}
+
+/// One pass over an `.xlsx` sheet's cells: the table and the last row the file declares. With `formulas`, it counts
+/// the shown ones without a saved result; no formula's text is kept.
+fn xlsx_cells(
+    book: &mut Xlsx<Cursor<&[u8]>>,
+    name: &str,
+    budget: &mut Budget,
+    formulas: bool,
+) -> Result<(Table, Option<u64>), GatewayError> {
+    let mut table = Table::default();
+    let mut cells = match book.worksheet_cells_reader(name) {
+        Ok(cells) => cells,
+        // A chart sheet has no cells.
+        Err(XlsxError::NotAWorksheet(_)) => return Ok((table, None)),
+        Err(error) => return Err(xlsx_error(&error)),
+    };
+    let declared = cells.dimensions().end.0;
+    let mut unsaved = 0;
+    fill(&mut table, budget, || {
+        if !formulas {
+            return cells.next_cell().map_err(|error| xlsx_error(&error));
+        }
+        let cell = cells
+            .next_cell_with_formula_metadata()
+            .map_err(|error| xlsx_error(&error))?;
+        Ok(cell.map(|cell| {
+            let (row, column) = cell.pos;
+            let shown = u64::from(row) < ROWS && u64::from(column) < COLUMNS;
+            if shown && cell.formula.is_some() && matches!(cell.value, DataRef::Empty) {
+                unsaved += 1;
+            }
+            Cell::new(cell.pos, cell.value)
+        }))
+    })?;
+    table.unsaved = unsaved;
+    Ok((table, Some(declared.into())))
 }
 
 /// Streams cells in row order into the table until they pass the shown rows.
 fn fill<'a>(
     table: &mut Table,
     budget: &mut Budget,
-    mut next: impl FnMut() -> Result<Option<calamine::Cell<DataRef<'a>>>, GatewayError>,
+    mut next: impl FnMut() -> Result<Option<Cell<DataRef<'a>>>, GatewayError>,
 ) -> Result<(), GatewayError> {
     while let Some(cell) = next()? {
         budget.tick()?;
@@ -238,14 +271,15 @@ fn xlsx_error(error: &XlsxError) -> GatewayError {
 
 /// Checks the zip's directory, then inflates every entry once, counting: an entry's declared size can lie, so the
 /// real sizes are what's bounded. Afterwards every entry is known to inflate to its declared size, together at most
-/// [`EXPANDED_BYTES`].
-pub(super) fn check_zip(bytes: &[u8], budget: &mut Budget) -> Result<(), GatewayError> {
+/// [`EXPANDED_BYTES`]. Answers whether one of them is an Office chart, by its name.
+pub(super) fn check_zip(bytes: &[u8], budget: &mut Budget) -> Result<bool, GatewayError> {
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| GatewayError::PreviewDamaged)?;
     if archive.len() > ENTRIES {
         return Err(GatewayError::PreviewTooLarge);
     }
     let mut total = 0_u64;
+    let mut charts = false;
     let mut buffer = vec![0; 64 * 1024];
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|error| match error {
@@ -256,6 +290,10 @@ pub(super) fn check_zip(bytes: &[u8], budget: &mut Budget) -> Result<(), Gateway
             }
             _ => GatewayError::PreviewDamaged,
         })?;
+        // A name that can't be read is no chart's.
+        charts |= entry
+            .name()
+            .is_ok_and(|name| name.starts_with("xl/charts/chart"));
         let declared = entry.size();
         if declared > EXPANDED_BYTES - total {
             return Err(GatewayError::PreviewTooLarge);
@@ -275,7 +313,7 @@ pub(super) fn check_zip(bytes: &[u8], budget: &mut Budget) -> Result<(), Gateway
         }
         total += actual;
     }
-    Ok(())
+    Ok(charts)
 }
 
 /// The parse deadline, checked every so often in the loops that could run long.
@@ -315,6 +353,7 @@ pub(super) struct Table {
     more_rows: bool,
     more_columns: bool,
     truncated: u32,
+    unsaved: u32,
     /// The last row holding a non-empty cell, shown or not.
     last_row: Option<u64>,
 }
@@ -428,6 +467,8 @@ impl Table {
             more_rows: self.more_rows,
             more_columns: self.more_columns,
             truncated_cells: self.truncated,
+            unsaved_formulas: self.unsaved,
+            charts: false,
         }
     }
 }

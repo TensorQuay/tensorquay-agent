@@ -1,5 +1,5 @@
 //! RT-I-080, the forwarder's queue: what waits for the gate while a run goes on (ADR-0042 point 2, amended 13 Dec 2026).
-use super::{WAKE_BYTES, WAKE_LINES, take};
+use super::{WAITING, WAKE_BYTES, WAKE_LINES, take};
 use crate::watchers::{StoppedBy, WatcherEvent};
 use std::collections::VecDeque;
 use tqa_types::{Event, WatcherEndReason};
@@ -122,4 +122,29 @@ fn rt_i_080_a_stop_takes_the_watcher_s_waiting_wakes_but_the_sandbox_s_end_keeps
             "{by:?}"
         );
     }
+}
+
+// TEST: RT-I-111
+#[test]
+fn rt_i_111_what_waits_is_bounded_and_lines_go_before_a_start_or_an_end() {
+    let mut waiting = VecDeque::new();
+    let started = |n: usize| WatcherEvent::Started {
+        command: format!("watch {n}"),
+    };
+    take("w0".into(), started(0), &mut waiting);
+    take("w0".into(), printed(&["first"], 0), &mut waiting);
+    take("w1".into(), printed(&["second"], 0), &mut waiting);
+    for n in 2..WAITING {
+        take(format!("w{n}"), started(n), &mut waiting);
+    }
+    assert_eq!(waiting.len(), WAITING);
+    assert_eq!(
+        wakes(&waiting),
+        vec![("w1".into(), vec!["second".into()], 0)],
+        "the oldest lines went"
+    );
+    assert!(
+        matches!(waiting.front(), Some(Event::WatcherStarted { watcher, .. }) if watcher == "w0"),
+        "the first start stays"
+    );
 }

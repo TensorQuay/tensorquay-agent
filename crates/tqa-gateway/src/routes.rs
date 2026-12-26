@@ -678,6 +678,11 @@ pub(crate) const ROUTES: &[Route] = &[
     },
     Route {
         method: "GET",
+        path: "/api/v1/admin/routes/{name}/uses",
+        handler: Handler::AdminRouteUses,
+    },
+    Route {
+        method: "GET",
         path: "/api/v1/invitations",
         handler: Handler::Invitations,
     },

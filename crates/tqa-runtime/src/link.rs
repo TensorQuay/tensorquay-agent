@@ -3,6 +3,7 @@ mod gateway_link;
 pub(crate) mod history;
 mod probing;
 mod registration;
+mod shortening;
 mod writer;
 use crate::{Journal, RuntimeConfig, RuntimeError, RuntimeLimits, session::Session, time::Time};
 use futures::{SinkExt as _, StreamExt as _};
@@ -225,11 +226,13 @@ impl Link {
             self.limits.link_silence,
             self.limits.io_timeout,
         );
+        let mut shortening = shortening::Shortening::new(sleeper.as_ref(), watermark);
         let mut probes_closed = false;
         self.replay(&mut write, &mut cursor)
             .await
             .map_err(|e| (true, e))?;
         loop {
+            self.ask_what_is_stored(&mut shortening, cursor);
             tokio::select! {biased;
                 ()=self.shutdown.cancelled()=>{
                     // What the journal published before the stop goes out before the close: the gateway reads the
@@ -252,6 +255,7 @@ impl Link {
                     let _=self.time.wait(self.limits.io_timeout,&CancellationToken::new(),answered).await;
                     return Ok(());
                 }
+                answer=shortening.next()=>self.shorten(&mut shortening,answer).await,
                 changed=self.changes.changed()=>{
                     changed.map_err(|_|(true,RuntimeError::Worker))?;
                     let latest=self.changes.borrow_and_update().clone();

@@ -106,6 +106,8 @@ function queued(
           : "run.workspace",
     );
   if (reason === "own_sandbox") return t("run.starting");
+  // Places may be free: the person's own tasks fill their limit (WEB-U-795). No place in line, since none is ahead.
+  if (reason === "own_limit") return t("run.ownLimit");
   // Desktop waiters have their own place in line (the gateway's desktop_positions), said as the slot's is.
   if (reason === "desktop_sessions")
     return queue && queue.ahead > 0
@@ -117,15 +119,23 @@ function queued(
     : t("run.freeSlot");
 }
 
+/** Whether the last failure told what to do instead of sending a message. */
+const advised = ({ actionFailure }: Transcript) =>
+  actionFailure?.code === "start_memory" ||
+  actionFailure?.code === "start_history";
+
 /** How often the environment stopped and when it restarts, counting down on the reader's clock (WEB-U-068). */
 function recovered(
   recovery: Transcript["recovery"],
   nowMs: number,
   t: Translate,
+  hasAdvice: boolean,
 ): string | null {
   if (!recovery) return null;
   const { losses, seconds, from, at } = recovery;
-  if (seconds === null) return t("run.recoveryStopped", { losses });
+  // Its reason, where the gateway knows it, has its own advice, and sending a message isn't it (WEB-U-818).
+  if (seconds === null)
+    return hasAdvice ? null : t("run.recoveryStopped", { losses });
   // A view's clock may predate the notice (it stood still on an idle page): count from the notice at the earliest.
   const clock = from === null ? nowMs : Math.max(nowMs, from);
   const left = at === null ? seconds : Math.ceil((at - clock) / 1000);
@@ -140,7 +150,9 @@ export function recoveryAnnouncement(
   t: Translate = english,
 ): string | null {
   const recovery = transcript.recovery;
-  return recovery ? recovered({ ...recovery, at: null }, 0, t) : null;
+  return recovery
+    ? recovered({ ...recovery, at: null }, 0, t, advised(transcript))
+    : null;
 }
 
 /** The task's last run as its listing has it (`run_status`), before the stream has replayed anything. */
@@ -240,8 +252,8 @@ export function runPresentation(
     const reason: string = queue?.reason ?? "slot";
     // The waits are sentences, and the header shows one word for each (WEB-U-155, WEB-U-393), the whole in its tooltip
     // and read. The message box says the workspace's and the desktop's; a slot's, with its place in the queue, stands
-    // on the page (WEB-U-638: a phone's header cut it, and nothing else told it).
-    if (reason === "slot")
+    // on the page (WEB-U-638: a phone's header cut it, and nothing else told it), as does the person's own limit.
+    if (reason === "slot" || reason === "own_limit")
       return {
         ...waiting,
         short: t("run.waitingShort"),
@@ -251,7 +263,12 @@ export function runPresentation(
       ? { ...waiting, short: t("run.waitingShort") }
       : waiting;
   }
-  const recovery = recovered(transcript.recovery, nowMs, t);
+  const recovery = recovered(
+    transcript.recovery,
+    nowMs,
+    t,
+    advised(transcript),
+  );
   if (sandbox === "creating")
     return status(t("run.starting"), "info", recovery);
   // A stored "idle" needs no stand-in: with no run yet, the live state reads Ready too, and also says when the

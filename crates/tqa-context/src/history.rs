@@ -9,7 +9,7 @@ use tqa_types::{
 };
 
 /// The builtin whose successful calls set the run notes.
-const WRITE_NOTES: &str = "write_notes";
+pub(crate) const WRITE_NOTES: &str = "write_notes";
 /// A `provider.retry` reason with this prefix records an unreadable text-protocol reply (ADR-0007).
 pub const FALLBACK_RETRY_PREFIX: &str = "fallback_parse: ";
 /// Where the sandbox mounts the workspace that upload paths are relative to.
@@ -28,8 +28,12 @@ pub(crate) struct History {
     pub(crate) summaries: Vec<(Seq, Option<usize>)>,
     /// Attachment paths of user entries that have any, keyed by entry index.
     pub(crate) attachments: std::collections::BTreeMap<usize, Vec<String>>,
-    /// The text of the latest successful `write_notes` call (ADR-0024).
-    pub(crate) notes: Option<String>,
+    /// A run has ended: the first message's own, whichever came after it.
+    pub(crate) run_ended: bool,
+    /// A summary has filed the long first message whole, so it is shown cut (CORE-E-047).
+    pub(crate) first_message_filed: bool,
+    /// The last event whose streamed text and results aren't copied: a summary has replaced them, and nothing shows them again.
+    without_text: Seq,
     previous_seq: Seq,
     current: Option<usize>,
     /// The run and step of a journaled engine action whose step hasn't started yet.
@@ -40,6 +44,17 @@ pub(super) struct Envelope<'a> {
     seq: Seq,
     run: Option<&'a RunId>,
     step: Option<u32>,
+}
+/// An environment's capabilities as the agent reads them, always in one order.
+fn capability_names(capabilities: &[tqa_types::Capability]) -> String {
+    let mut capabilities = capabilities.to_vec();
+    capabilities.sort_unstable();
+    let names: Vec<&str> = capabilities.iter().map(|one| one.as_str()).collect();
+    if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
 }
 pub(crate) fn invalid(seq: Seq, reason: &'static str) -> ProjectionError {
     ProjectionError::Invalid { seq, reason }
@@ -63,8 +78,19 @@ fn user_text(text: &str, attachments: &[String]) -> Option<String> {
 }
 
 impl History {
+    /// The history as the next request sees it: of the turns that the last summary replaced, only what the person wrote has its
+    /// text. It is read several times in each step, and a long task's replaced results are most of it (RT-I-116).
     pub(crate) fn parse(frames: &[ServerFrame]) -> Result<Self, ProjectionError> {
+        let replaced = crate::summarised_through(frames).unwrap_or(Seq::ZERO);
+        Self::parse_from(frames, replaced)
+    }
+    /// The history with every text, for the file that holds what the summaries replaced.
+    pub(crate) fn parse_whole(frames: &[ServerFrame]) -> Result<Self, ProjectionError> {
+        Self::parse_from(frames, Seq::ZERO)
+    }
+    fn parse_from(frames: &[ServerFrame], without_text: Seq) -> Result<Self, ProjectionError> {
         let mut history = Self {
+            without_text,
             entries: Vec::new(),
             starts: Vec::new(),
             steps: Vec::new(),
@@ -73,7 +99,8 @@ impl History {
             compacted: None,
             summaries: Vec::new(),
             attachments: std::collections::BTreeMap::new(),
-            notes: None,
+            run_ended: false,
+            first_message_filed: false,
             pending_act: None,
             previous_seq: Seq::ZERO,
             current: None,
@@ -118,21 +145,10 @@ impl History {
                 capabilities,
                 ..
             } => {
-                let mut capabilities = capabilities.clone();
-                capabilities.sort_unstable();
-                let names = capabilities
-                    .iter()
-                    .map(|capability| capability.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let names = if names.is_empty() { "none" } else { &names };
-                self.push_entry(
-                    Entry::Notice(Message::new(
-                        Role::System,
-                        format!("Environment changed to {template}. Capabilities: {names}."),
-                    )),
-                    envelope.seq,
-                );
+                let names = capability_names(capabilities);
+                let text = format!("Environment changed to {template}. Capabilities: {names}.");
+                let notice = Entry::Notice(Message::new(Role::System, text));
+                self.push_entry(notice, envelope.seq);
             }
             Event::MessageUser {
                 text, attachments, ..
@@ -160,9 +176,10 @@ impl History {
                         Some((code.to_owned(), fallback_problem.clone()));
                 }
             }
-            Event::TextDelta { text } => self.streaming(envelope)?.text.push_str(text),
-            Event::ReasoningDelta { .. } | Event::ReasoningState { .. } => {
-                self.reasoning(event, envelope)?;
+            Event::TextDelta { .. }
+            | Event::ReasoningDelta { .. }
+            | Event::ReasoningState { .. } => {
+                self.streamed(event, envelope)?;
             }
             Event::ToolCall {
                 call_id,
@@ -179,8 +196,9 @@ impl History {
             Event::Compaction {
                 through_seq,
                 summary,
+                first_message_filed,
                 ..
-            } => self.compact(*through_seq, summary, envelope)?,
+            } => self.compact(*through_seq, summary, *first_message_filed, envelope)?,
             // The engine acts in the step this decision is journaled with, which starts next.
             Event::Decision {
                 point: tqa_types::DecisionPoint::BeforeStep,
@@ -207,10 +225,15 @@ impl History {
         );
         Ok(())
     }
-    /// Reasoning text and opaque reasoning states belong to the attempt being streamed (ADR-0027).
-    fn reasoning(&mut self, event: &Event, envelope: Envelope<'_>) -> Result<(), ProjectionError> {
+    /// Text, reasoning text and opaque reasoning states belong to the attempt being streamed (ADR-0027).
+    fn streamed(&mut self, event: &Event, envelope: Envelope<'_>) -> Result<(), ProjectionError> {
+        let replaced = envelope.seq <= self.without_text;
         let attempt = self.streaming(envelope)?;
+        if replaced {
+            return Ok(());
+        }
         match event {
+            Event::TextDelta { text } => attempt.text.push_str(text),
             Event::ReasoningDelta { text } => attempt.reasoning.push_str(text),
             Event::ReasoningState {
                 protocol,
@@ -269,6 +292,7 @@ impl History {
             return Err(invalid(envelope.seq, "invalid run end"));
         }
         self.active = None;
+        self.run_ended = true;
         for step in self.steps.iter_mut().filter(|step| &step.run_id == run) {
             step.ended = true;
         }

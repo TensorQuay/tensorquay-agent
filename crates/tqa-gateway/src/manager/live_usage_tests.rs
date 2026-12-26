@@ -1,5 +1,5 @@
 //! GW-U-052: the live quota's margin and its measurement schedule.
-use super::{MAX_MARGIN, MIN_MARGIN, Sample, hard_limit, next_due};
+use super::{MAX_MARGIN, MIN_MARGIN, Sample, hard_limit, next_due, stop_line};
 use std::time::{Duration, Instant};
 
 const GIB: u64 = 1 << 30;
@@ -16,6 +16,20 @@ fn gw_u_052_the_margin_is_a_percentage_of_the_quota_within_its_bounds() {
     assert_eq!(hard_limit(1024 * GIB, 10), 1024 * GIB + MAX_MARGIN);
     // No overflow at the extremes.
     assert_eq!(hard_limit(u64::MAX, 100), u64::MAX);
+}
+
+// TEST: GW-I-473
+#[test]
+fn gw_i_473_a_run_that_began_past_the_limit_may_add_a_little() {
+    let mib = 1 << 20;
+    let hard = 257 * mib;
+    // Within the limit, up to its last byte: the limit is the line.
+    for began in [0, 250 * mib, hard] {
+        assert_eq!(stop_line(hard, began), hard, "{began}");
+    }
+    assert_eq!(stop_line(hard, hard + 1), hard + 1 + 64 * mib);
+    assert_eq!(stop_line(hard, 300 * mib), 364 * mib);
+    assert_eq!(stop_line(hard, u64::MAX), u64::MAX, "no overflow");
 }
 
 // TEST: GW-U-052

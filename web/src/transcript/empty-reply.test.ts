@@ -35,7 +35,7 @@ describe("WEB-U-364 an empty model reply says so", () => {
   });
 
   it("keeps a real refusal's words", () => {
-    const run = { code: "provider_error", reason: "provider_error 403" };
+    const run = { code: "provider_error", reason: "http 400" };
     expect(failureReason(run)).toBe("The model provider refused the request");
     expect(english(retryWords("http 503"))).toBe(
       "The model server answered with an error",

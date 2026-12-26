@@ -1,13 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { clearTasks } from "./queue-stack";
+import { clearTasks, OWN_LIMIT } from "./queue-stack";
 import { afterStart } from "./stack-start";
 import { bootstrap, signIn } from "./ux/flow";
 
 // Keep environment on (WEB-U-204), on the real one-slot admission stack: a task's kept environment stays running and
 // counts toward the tasks running at once, so with one slot it isn't made room for. The same person's next task waits
-// for a free slot while it's kept, and starts once it isn't. The control first: a task that isn't kept is made room for
-// (the gateway retires the owner's own idle sandbox), so the wait is the keeping's alone.
+// while it's kept, for one of their own tasks to finish (GW-I-629), and starts once it isn't. The control first: a task
+// that isn't kept is made room for (the gateway retires the owner's own idle sandbox), so the wait is the keeping's
+// alone.
 // Each task's first message contains the queue fixture's "Wait for a free slot", whose reply answers at once.
 
 test.skip(
@@ -111,9 +112,9 @@ test("WEB-E2E-041 Keep environment on: a kept environment keeps its slot until i
       page,
       "a task that waits for the kept one",
     );
-    await expect(status(page)).toHaveText("Waiting for a free slot · next");
+    await expect(status(page)).toHaveText(OWN_LIMIT);
     await page.waitForTimeout(Math.max(10_000, 3 * startedWithin));
-    await expect(status(page)).toHaveText("Waiting for a free slot · next");
+    await expect(status(page)).toHaveText(OWN_LIMIT);
     const read = await page.request.get(`/api/v1/conversations/${waiting}`);
     expect(
       ((await read.json()) as { run_status?: string }).run_status ?? "idle",

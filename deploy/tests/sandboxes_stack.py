@@ -259,6 +259,9 @@ def stop_case(stack):
     assert audited == ["sandboxes|stop|{}|admin".format(task)], "one audit row of the stop, by an administrator: {}".format(
         audited)
     assert retired(stack) == retired_before + 1, "the administrator's retired counter went up by one"
+    # The container goes before its row does, and until then the row says it is stopping: a stop sent now would be
+    # answered 202 for the old sandbox. So the next message waits until the task isn't listed any more.
+    wait(lambda: row(listing(admin), task) is None, GONE_WITHIN, "the stopped sandbox off the list")
     # The next message starts another sandbox; a stop while it starts is refused and harms nothing.
     other.ok("/api/v1/conversations/{}/messages".format(task), {"text": "Read the note", "attachments": []})
     status, answer = admin.request("/api/v1/admin/sandboxes/{}/stop".format(task), {})

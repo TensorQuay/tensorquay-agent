@@ -1,4 +1,4 @@
-//! CTX-U-014 / CTX-U-013: the latest run notes are pinned after compaction, from the journal alone.
+//! CTX-U-014 / CTX-U-013 / CTX-U-033: the run notes as they were at a compaction are pinned after it, from the journal alone.
 #[allow(
     dead_code,
     reason = "This suite uses only the frame builder from the shared vocabulary."
@@ -98,6 +98,7 @@ fn compacted(mut events: Vec<Event>) -> Result<Vec<Event>, Box<dyn Error>> {
         source: CompactionSource::Fallback,
         version: tqa_types::COMPACTION_VERSION,
         summary: plan.fallback,
+        first_message_filed: false,
     });
     Ok(events)
 }
@@ -144,6 +145,89 @@ fn ctx_u_014_notes_survive_a_second_compaction() -> TestResult {
     }
     let messages = project(&frames(compacted(events)?))?;
     assert_eq!(notes(&messages)?, vec!["latest \"notes\"\n".to_owned()]);
+    Ok(())
+}
+
+/// The messages that stay the same from one request to the next are the ones a provider's cache can serve.
+#[test]
+fn ctx_u_033_a_note_written_after_a_compaction_stands_once_and_changes_nothing_before_it()
+-> TestResult {
+    let mut events = compacted(history(8)?)?;
+    let before = project(&frames(events.clone()))?;
+    events.extend(step(
+        12,
+        "write_notes",
+        json!({"text": "newer notes"}),
+        ToolStatus::Ok,
+    )?);
+    let after = project(&frames(events.clone()))?;
+    assert_eq!(
+        after[..before.len()],
+        before[..],
+        "an earlier message changed"
+    );
+    let times = after
+        .iter()
+        .flat_map(|message| {
+            std::iter::once(message.text.as_str()).chain(
+                message
+                    .tool_calls
+                    .iter()
+                    .map(|call| call.arguments.as_str()),
+            )
+        })
+        .filter(|text| text.contains("newer notes"))
+        .count();
+    assert_eq!(
+        times, 1,
+        "the newer notes stand once, in the call that wrote them"
+    );
+    assert_eq!(notes(&after)?, vec!["latest \"notes\"\n".to_owned()]);
+    // The next compaction folds that call: from then on its notes are the pinned ones.
+    for number in 13..23 {
+        events.extend(step(
+            number,
+            "read_file",
+            json!({"path": "x"}),
+            ToolStatus::Ok,
+        )?);
+    }
+    let messages = project(&frames(compacted(events)?))?;
+    assert_eq!(notes(&messages)?, vec!["newer notes".to_owned()]);
+    Ok(())
+}
+
+/// The first notes of a task written after its first compaction: nothing is pinned while the call itself is there.
+#[test]
+fn ctx_u_033_first_notes_after_a_compaction_are_pinned_by_the_next() -> TestResult {
+    let mut events = history(0)?;
+    events.truncate(2);
+    for number in 1..10 {
+        events.extend(step(
+            number,
+            "read_file",
+            json!({"path": "x"}),
+            ToolStatus::Ok,
+        )?);
+    }
+    let mut events = compacted(events)?;
+    events.extend(step(
+        10,
+        "write_notes",
+        json!({"text": "first notes"}),
+        ToolStatus::Ok,
+    )?);
+    assert!(notes(&project(&frames(events.clone()))?)?.is_empty());
+    for number in 11..21 {
+        events.extend(step(
+            number,
+            "read_file",
+            json!({"path": "x"}),
+            ToolStatus::Ok,
+        )?);
+    }
+    let messages = project(&frames(compacted(events)?))?;
+    assert_eq!(notes(&messages)?, vec!["first notes".to_owned()]);
     Ok(())
 }
 

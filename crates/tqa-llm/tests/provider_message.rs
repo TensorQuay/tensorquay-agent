@@ -105,10 +105,16 @@ fn llm_u_036_the_message_is_bounded_on_a_character_boundary() {
 }
 
 #[test]
-fn llm_u_036_only_http_errors_carry_the_providers_words() {
+fn llm_u_036_an_error_without_words_has_none() {
     for error in [
-        LlmError::RateLimited { retry_after: None },
-        LlmError::Unavailable { retry_after: None },
+        LlmError::RateLimited {
+            retry_after: None,
+            message: None,
+        },
+        LlmError::Unavailable {
+            retry_after: None,
+            message: None,
+        },
         LlmError::Timeout(tqa_llm::TimeoutKind::Idle),
     ] {
         assert_eq!(error.provider_message(), None, "{error:?}");

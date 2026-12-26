@@ -1125,7 +1125,7 @@
             }
           },
           "409": {
-            "description": "Bootstrap closed, idempotency route conflict or deleted conversation; template_unavailable: the template exists but is not offered now (disabled, not yet verified, or refused by a check); profile_unusable: the profile names a route, template, server or connector the install lacks, disables or does not offer (details name the field)",
+            "description": "Bootstrap closed, idempotency route conflict or deleted conversation; template_unavailable: the template exists but is not offered now (disabled, not yet verified, or refused by a check); profile_unusable: the profile names a route, template, server or connector the install lacks, disables or does not offer (details name the field); model_gone: the route was deleted, or never existed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1610,7 +1610,7 @@
             }
           },
           "409": {
-            "description": "run_active (a route change during an active run; nothing changes), idempotency route conflict or deleted conversation",
+            "description": "run_active (a route change during an active run; nothing changes), idempotency route conflict or deleted conversation; model_gone: the route was deleted, or never existed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2148,7 +2148,7 @@
             }
           },
           "409": {
-            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still forking or failed), workspace_quota (the workspace is over its quota), or workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled), or model_settings_invalid (no task can start on the conversation's model until its settings are changed; details names the model and its setting, as model.setting)",
+            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still being copied), workspace_copy_failed (that copy failed), workspace_quota (the workspace is over its quota), workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled), model_settings_invalid (no task can start on the conversation's model until its settings are changed; details names the model and its setting, as model.setting), or model_gone (the conversation's model was deleted; choose another, then send again)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2168,7 +2168,7 @@
             }
           },
           "429": {
-            "description": "The conversation's pending-action bound is reached",
+            "description": "messages_waiting: as many messages wait in the conversation already as it takes; take one back, or wait until the agent has read some",
             "content": {
               "application/json": {
                 "schema": {
@@ -8161,7 +8161,7 @@
             }
           },
           "409": {
-            "description": "workspace_not_ready (the source is still forking or failed)",
+            "description": "workspace_not_ready (the source is still being copied); workspace_copy_failed (that copy failed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10663,7 +10663,7 @@
       "delete": {
         "operationId": "adminRouteDelete",
         "summary": "Delete a model route",
-        "description": "Deletes the version read. Conversations keep the name, and their next model request fails plainly. A seeded route returns at a later start only if its models.toml entry changes. Administrators only; a session or a personal token. Audited.",
+        "description": "Deletes the version read. Conversations keep the name: their next message is refused with model_gone until another route is chosen, their sandboxes and watchers go on, and a watcher's wake becomes a run that ends with the cause. GET .../uses says who uses it. A seeded route returns at a later start only if its models.toml entry changes. Administrators only; a session or a personal token. Audited.",
         "security": [
           {
             "sessionCookie": []
@@ -16081,7 +16081,7 @@
       "get": {
         "operationId": "runtimeListTasks",
         "summary": "A run's person's tasks",
-        "description": "The calling task's person's own tasks, the most recently active first, at most 50, each with its id, title, environment, whether a run is going and when it was last active; the caller is marked this_task (ADR-0042). Never another person's task, a deleted one or an agent team's helper. A runtime token only. An agent team's helper is 403 team_helper.",
+        "description": "The calling task's person's own tasks, the most recently active first, at most 50, each with its id, title, environment, whether a run is going and when it was last active; the caller is marked this_task (ADR-0042). Never another person's task, a deleted one or an agent team's helper. A runtime token only. An agent team's helper is 403 team_helper; a task whose profile has a list of tools without list_tasks is 403 tool_not_allowed.",
         "security": [
           {
             "runtimeBearer": []
@@ -16177,7 +16177,7 @@
       "post": {
         "operationId": "runtimeSendTaskMessage",
         "summary": "Message another of the person's tasks from a run",
-        "description": "The message becomes the target's next turn as its person's would (it waits behind a run in progress), marked with the sender's id, title and hop and framed as another agent's message, never the person's instruction (ADR-0042). By id only: an id that is unknown, deleted, another person's or an agent team helper's is the same 404; the sender itself is 409 own_task. The Idempotency-Key is required; a retry answers as the first call did and sends nothing more. Its attachments (workspace paths of the sender's files, at most 32) are read from the sender's workspace and placed in the target's uploads/ as a person's attachments before its turn; a missing, too large or escaping file refuses the whole send, naming it in details.path, before anything is placed. The gateway bounds it itself: a message answering a task message carries its hop plus one, and the fourth agent-to-agent message in a row is 409 hop_limit until a person's message starts the count again; past [tasks] task_messages_per_hour (60 by default) in the last hour it is 429 task_messages_limit with Retry-After, and 0 is 403 task_messages_off. An agent team's helper is 403 team_helper. A runtime token only.",
+        "description": "The message becomes the target's next turn as its person's would (it waits behind a run in progress), marked with the sender's id, title and hop and framed as another agent's message, never the person's instruction (ADR-0042). By id only: an id that is unknown, deleted, another person's or an agent team helper's is the same 404; the sender itself is 409 own_task. The Idempotency-Key is required; a retry answers as the first call did and sends nothing more. Its attachments (workspace paths of the sender's files, at most 32) are read from the sender's workspace and placed in the target's uploads/ as a person's attachments before its turn; a missing, too large or escaping file refuses the whole send, naming it in details.path, before anything is placed. The gateway bounds it itself: a message answering a task message carries its hop plus one, and the fourth agent-to-agent message in a row is 409 hop_limit until a person's message starts the count again; past [tasks] task_messages_per_hour (60 by default) in the last hour it is 429 task_messages_limit with Retry-After, and 0 is 403 task_messages_off. An agent team's helper is 403 team_helper; a task whose profile has a list of tools without send_to_task is 403 tool_not_allowed. A runtime token only.",
         "security": [
           {
             "runtimeBearer": []
@@ -16885,6 +16885,96 @@
           },
           "504": {
             "description": "The probe exceeded its 60-second bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/routes/{name}/uses": {
+      "get": {
+        "operationId": "adminRouteUses",
+        "summary": "Who uses a model route",
+        "description": "What a delete of the route would leave without a model: counts of tasks, and the shared agent profiles by display name. No task's title or owner, and no personal profile's name. Administrators only; a session or a personal token.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "The route name: immutable, because conversations store it; no control characters. `new` is reserved (the web's Add route page lives at that address): a write naming it is refused with `name_reserved` on `name`, and models.toml may not name it either."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Who uses it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRouteUses"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name (see details)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
             "content": {
               "application/json": {
                 "schema": {
@@ -23843,7 +23933,9 @@
           "total_rows",
           "more_rows",
           "more_columns",
-          "truncated_cells"
+          "truncated_cells",
+          "unsaved_formulas",
+          "charts"
         ],
         "properties": {
           "sheets": {
@@ -23889,6 +23981,15 @@
             "type": "integer",
             "minimum": 0,
             "description": "Shown cells cut at 200 characters."
+          },
+          "unsaved_formulas": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Formulas of the shown rows and columns that the file holds without a saved result: their cells are empty here. Counted in .xlsx and .xlsm; 0 for other files."
+          },
+          "charts": {
+            "type": "boolean",
+            "description": "The file holds a chart, on any of its sheets; charts aren't shown. Told for .xlsx, .xlsm and .xlsb; false for .ods."
           }
         }
       },
@@ -25896,6 +25997,51 @@
           "protocol",
           "base_url",
           "model"
+        ]
+      },
+      "AdminRouteUses": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "conversations": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tasks on the route that aren't deleted."
+          },
+          "recent_conversations": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Those with activity in the last seven days."
+          },
+          "watching": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Those with a watcher running."
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The shared agent profiles that set it, by display name."
+          },
+          "personal_profiles": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Personal agent profiles that set it; counted, never named."
+          },
+          "helpers": {
+            "type": "boolean",
+            "description": "Whether new helpers of agent teams use it."
+          }
+        },
+        "required": [
+          "conversations",
+          "recent_conversations",
+          "watching",
+          "profiles",
+          "personal_profiles",
+          "helpers"
         ]
       },
       "ReadyDetail": {
@@ -29521,6 +29667,11 @@
               "decision_engine_unavailable"
             ],
             "description": "Why a dropped message was dropped: the run it waited behind failed or was stopped, or the task's environment never started for it (the sandbox could not be created, the runtime exited before it registered, or the task's decision engine is gone); a start that failed is retryable by sending the message again."
+          },
+          "cause": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Why the environment didn't start, beside a reason of sandbox_failed or runtime_start_failed, when more is known: memory (it ran out of memory; a new task in the same workspace, or more memory, helps) or history (the task's history is over the runtime's limit; a new task in the same workspace goes on). An open list: a later version may name more, and a client that doesn't know the word goes by the reason."
           },
           "sent_at": {
             "type": "string",

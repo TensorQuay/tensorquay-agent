@@ -198,7 +198,8 @@ async fn gw_i_143_a_spreadsheet_is_served_as_a_table_and_nothing_else_is(
         assert_eq!(
             first,
             json!({"sheets": ["Totals", "Notes"], "sheet": "Totals", "rows": [["Region", "=HYPERLINK(\"x\")"]],
-                   "total_rows": 1, "more_rows": false, "more_columns": false, "truncated_cells": 0})
+                   "total_rows": 1, "more_rows": false, "more_columns": false, "truncated_cells": 0,
+                   "unsaved_formulas": 0, "charts": false})
         );
         let (status, notes) = body(
             sheet(f, &owner, &id, &[("path", "uploads/report.xlsx"), ("sheet", "Notes")])

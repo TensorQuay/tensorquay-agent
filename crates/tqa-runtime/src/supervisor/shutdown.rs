@@ -79,6 +79,7 @@ impl Supervisor {
             code: ErrorCode::Io,
             message: "runtime storage I/O failed; the run can be resumed".into(),
             retryable: false,
+            cause: None,
         };
         if self
             .controls

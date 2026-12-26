@@ -40,6 +40,7 @@ impl Link {
         };
         let frame = ServerFrame::Error {
             target: None,
+            cause: None,
             seq: None,
             code: ErrorCode::UnsupportedProtocol,
             message: format!(

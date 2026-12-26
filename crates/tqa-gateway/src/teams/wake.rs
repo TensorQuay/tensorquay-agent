@@ -3,7 +3,8 @@
 //! reader's place in the log, so several messages before it reads make one wake, two posts at once make one too, and a
 //! woken run that ends without reading isn't woken again for the same messages: nothing retries in a loop. A failed
 //! run is the exception: it leaves the reader's place where it was, so after one the key also names the failure, and
-//! the next message wakes it once more (E2E-AGENTS-021). Only a running team wakes anyone: a wake is stored only while
+//! the next message wakes it once more (E2E-AGENTS-021), and what it left unread wakes it after a pause that grows with
+//! each failure in a row ([`crate::woken_again`], GW-I-618). Only a running team wakes anyone: a wake is stored only while
 //! its team runs with the reader in it, under the team's row lock, so a stop never meets a wake made after it began
 //! (GW-I-395).
 use crate::{GatewayError, app::State};
@@ -92,7 +93,7 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
            FROM readers r \
          ) \
          SELECT p.conversation AS \"conversation!\", p.lead AS \"lead!\", p.after AS \"after!\", \
-                p.owner_id AS \"owner!\", p.given_up AS \"given_up!\", p.failed \
+                p.owner_id AS \"owner!\", p.channel_id AS \"channel!\", p.given_up AS \"given_up!\", p.failed \
          FROM placed p \
          WHERE EXISTS (SELECT 1 FROM channel_messages c WHERE c.channel_id = p.channel_id AND c.seq > p.after \
                 AND ((p.lead AND c.to_kind IN ('lead', 'team')) OR (NOT p.lead AND ((c.to_kind = 'member' \
@@ -110,14 +111,12 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
     .fetch_all(&state.pool)
     .await?;
     for reader in readers {
-        let active = {
-            let mut connection = state.pool.acquire().await?;
-            super::store::current_run(&mut connection, reader.conversation).await?
+        let unread = crate::woken_again::Unread::Team {
+            channel: reader.channel,
+            after: reader.after,
+            lead: reader.lead,
         };
-        // An active run reads with its own tools; if it ends without reading, the next pass wakes it. A helper whose
-        // sandbox was given up still reads as running (its cut run has no end stored, backlog B1), and nothing runs
-        // it: its wake is what starts it again, resuming the cut run on a new sandbox (GW-I-254).
-        if active.is_some() && !reader.given_up {
+        if stays(state, reader.conversation, unread, reader.given_up).await? {
             continue;
         }
         let user = super::first_turn::person(state, reader.owner).await?;
@@ -153,6 +152,27 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
         }
     }
     Ok(())
+}
+
+/// Whether this pass leaves `reader` alone. An active run reads with its own tools; if it ends without reading, the next
+/// pass wakes it. A helper whose sandbox was given up still reads as running (its cut run has no end stored, backlog B1),
+/// and nothing runs it: its wake is what starts it again, resuming the cut run on a new sandbox (GW-I-254). One whose last
+/// runs failed, with nothing new for it, is woken again after a pause (GW-I-618, GW-I-623).
+///
+/// # Errors
+/// Storage failure.
+async fn stays(
+    state: &State,
+    reader: Uuid,
+    unread: crate::woken_again::Unread,
+    given_up: bool,
+) -> Result<bool, GatewayError> {
+    let mut connection = state.pool.acquire().await?;
+    let active = super::store::current_run(&mut connection, reader).await?;
+    if active.is_some() && !given_up {
+        return Ok(true);
+    }
+    crate::woken_again::waits(&mut connection, reader, unread).await
 }
 
 /// [`team`] in the background, after a commit that may have addressed someone: a failure is logged, and the next pass

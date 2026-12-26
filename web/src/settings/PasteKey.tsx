@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -28,13 +28,25 @@ export function PasteKey({
   api,
   route,
   open: startOpen,
+  ask = false,
+  onTyped,
   onStored,
+  onWithout,
 }: {
   api: RoutesApi;
   route: string;
   open: boolean;
-  /** `allowed` is false when the secret was stored but could not yet be allowed for the route. */
-  onStored: (ref: string, allowed: boolean) => void;
+  /** Save was pressed with a key typed here and not stored: the panel asks what to do with it (WEB-U-793). */
+  ask?: boolean;
+  /** Whether a typed key waits here, not stored. The same function each time. */
+  onTyped: (typed: boolean) => void;
+  /**
+   * `allowed` is false when the secret was stored but could not yet be allowed for the route; `andSave` when it was
+   * stored so that the route can be saved with it.
+   */
+  onStored: (ref: string, allowed: boolean, andSave: boolean) => void;
+  /** Saves the route with the key it has; absent when it has none. */
+  onWithout?: () => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(startOpen);
@@ -53,7 +65,21 @@ export function PasteKey({
     return () => cancelAnimationFrame(frame);
   }, [open, keyId]);
 
-  async function store() {
+  const waits = open && value !== "";
+  useEffect(() => {
+    onTyped(waits);
+    // Gone with the panel, or typed on: what Save asked about is another key now.
+    return () => onTyped(false);
+  }, [waits, value, onTyped]);
+  // Pressed at the page's end, Save is answered here: the way on takes the focus, and so comes into view.
+  const storeNow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!ask) return;
+    storeNow.current?.focus();
+    storeNow.current?.scrollIntoView?.({ block: "center" });
+  }, [ask]);
+
+  async function store(andSave = false) {
     const write = { name: name.trim(), value };
     setProblem(null);
     setConflict(null);
@@ -79,7 +105,7 @@ export function PasteKey({
         () => true,
         () => false,
       );
-      onStored(ref, allowed);
+      onStored(ref, allowed, andSave);
     } catch (error) {
       const detail = fieldProblems(error)[0];
       if (error instanceof ApiError && error.code === "conflict")
@@ -98,7 +124,7 @@ export function PasteKey({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    if (!pending) void store();
+    if (!pending) void store(ask);
   };
 
   if (!open)
@@ -151,15 +177,35 @@ export function PasteKey({
           {t(problem.copy)}
         </p>
       )}
+      {ask && (
+        <p className="field-error" role="alert">
+          {t("models.keyUnstored")}
+        </p>
+      )}
       <div className="panel-actions">
         <Button
+          ref={storeNow}
           variant="secondary"
           type="button"
           loading={pending}
-          onClick={() => void store()}
+          onClick={() => void store(ask)}
         >
-          {t("models.storeKey")}
+          {t(ask ? "models.storeAndSave" : "models.storeKey")}
         </Button>
+        {ask && onWithout && (
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setValue("");
+              setOpen(false);
+              onWithout();
+            }}
+          >
+            {t("models.saveWithout")}
+          </Button>
+        )}
         <Button
           variant="ghost"
           type="button"

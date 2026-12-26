@@ -51,12 +51,16 @@ export function failureReason(run: Run, t: Translate = english): string | null {
   );
 }
 
-/** What the person can do next about a failed run. */
-export function failureNext(run: Run, t: Translate = english): string {
+/** What the person can do next about a failed run; an administrator may have a step of their own (WEB-U-780). */
+export function failureNext(
+  run: Run,
+  t: Translate = english,
+  admin = false,
+): string {
   const known = run?.code
     ? knownFailure(run.code, run.reason ?? "", run.providerMessage)
     : null;
-  return t(known?.next ?? "summary.failedNext");
+  return t((admin && known?.admin) || (known?.next ?? "summary.failedNext"));
 }
 
 /** The most of a decision engine's reason the page shows; the runtime already bounds it (ADR-0013). */

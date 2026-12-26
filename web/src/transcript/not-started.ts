@@ -13,6 +13,18 @@ export const notStarted = (reason: string | undefined) =>
   reason === "decision_engine_unavailable";
 
 /**
+ * The key of a failed start's words: its cause where this page knows it, else its code. The gateway keeps the
+ * code one that every page knows and names the cause beside it (WEB-U-817); a cause newer than this page says no more than
+ * the code (WEB-U-819).
+ */
+export const startFailure = (code: string, cause?: string | null): string =>
+  cause === "memory"
+    ? "start_memory"
+    : cause === "history"
+      ? "start_history"
+      : code;
+
+/**
  * Whether the answer to a message says so. A 4xx refused it before anything was stored, as for a decision engine that is
  * switched off: the message is nowhere but here.
  */

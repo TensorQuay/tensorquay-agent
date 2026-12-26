@@ -199,6 +199,17 @@ impl SandboxBackend for DockerBackend {
     }
 
     #[tracing::instrument(skip_all, fields(conversation_id = %handle.conversation_id))]
+    async fn ended(&self, handle: &SandboxHandle) -> Option<SandboxError> {
+        let state = self.inspect_owned(handle).await.ok()?.state;
+        super::runtime_state::running(state).err().filter(|error| {
+            matches!(
+                error,
+                SandboxError::RuntimeExited { .. } | SandboxError::OutOfMemory
+            )
+        })
+    }
+
+    #[tracing::instrument(skip_all, fields(conversation_id = %handle.conversation_id))]
     async fn stats(&self, handle: &SandboxHandle) -> Result<SandboxStats, SandboxError> {
         self.inspect_owned(handle).await?;
         let mut stream = self.docker.stats(

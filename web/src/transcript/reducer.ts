@@ -10,6 +10,7 @@ import type { ParsedFrame } from "../protocol/validate";
 import { quotaKey } from "./action-failure";
 import { blockedAccess, destination, EGRESS_REPEAT_MS } from "./egress";
 import { failureCopy, gatewayCode } from "./failure-copy";
+import { startFailure } from "./not-started";
 import { message, type Copy } from "./notice-copy";
 import { recordRun, recordUsage } from "./runs";
 import {
@@ -108,7 +109,10 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
         recovery: frame.sandbox.recovery
           ? {
               losses: frame.sandbox.recovery.losses,
-              seconds: frame.sandbox.recovery.retry_in_secs ?? null,
+              // No time also while the next one is being started: only a failed one stays gone (WEB-U-818).
+              seconds:
+                frame.sandbox.recovery.retry_in_secs ??
+                (frame.sandbox.state === "failed" ? null : 0),
               from: null,
               at: null,
             }
@@ -121,9 +125,10 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       // gap is mended by the store itself, which replays from the last frame it has (WEB-U-236).
       if (frame.code === "restarting" || frame.code === "seq_gap") return state;
       const quota = quotaKey(frame.code, frame.retryable);
+      const failure = startFailure(frame.code, frame.cause);
       return {
         ...state,
-        banner: quota ? message(quota) : { failureOf: frame.code },
+        banner: quota ? message(quota) : { failureOf: failure },
         bannerEndsOnReconnect: quota === null,
         actionFailure: [
           "sandbox_failed",
@@ -132,7 +137,7 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
         ].includes(frame.code)
           ? {
               generation: (state.actionFailure?.generation ?? 0) + 1,
-              code: frame.code,
+              code: failure,
             }
           : state.actionFailure,
       };

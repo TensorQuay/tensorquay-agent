@@ -15,6 +15,13 @@ declare global {
   }
 }
 
+/**
+ * What a queued task reads on this stack (GW-I-629). Its one slot is also the person's own limit, which the gateway
+ * never lets exceed the slots, so one person's next task always waits for that person's own.
+ */
+export const OWN_LIMIT =
+  "Waiting for one of your own tasks to finish. You have as many running as allowed.";
+
 /** Keep live snapshots separate from durable events and record bounded failure evidence. */
 export async function observeQueue(page: Page) {
   const session = await page.context().newCDPSession(page);
@@ -134,9 +141,7 @@ export async function queuedPrompt(page: Page, suffix: string) {
   const response = await accepted;
   expect(response.status()).toBe(202);
   expect(response.headers()["x-tqa-execution-status"]).toBe("queued");
-  await expect(page.getByLabel("Run status")).toHaveText(
-    "Waiting for a free slot · next",
-  );
+  await expect(page.getByLabel("Run status")).toHaveText(OWN_LIMIT);
   // Sent with Enter, the box keeps the focus while the task waits, on New task's first message too (WEB-U-579):
   // read-only and aria-disabled, not natively disabled.
   await expect(input).toBeFocused();
@@ -158,9 +163,7 @@ export async function queuedPrompt(page: Page, suffix: string) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await queueCapture(page, `${suffix}-queued`);
   await page.reload();
-  await expect(page.getByLabel("Run status")).toHaveText(
-    "Waiting for a free slot · next",
-  );
+  await expect(page.getByLabel("Run status")).toHaveText(OWN_LIMIT);
   // After the reload the box has no focus: natively disabled.
   await expect(input).toHaveJSProperty("disabled", true);
   await expect(page.getByText(/Send a message to begin/)).toHaveCount(0);

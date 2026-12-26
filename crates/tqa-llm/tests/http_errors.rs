@@ -58,7 +58,7 @@ async fn llm_e_008_http_statuses_and_retry_after() -> Result<(), Box<dyn Error>>
         );
         if status == 429 {
             assert!(
-                matches!(error, LlmError::RateLimited { retry_after } if retry_after == expected)
+                matches!(error, LlmError::RateLimited { retry_after, .. } if retry_after == expected)
             );
         } else {
             assert!(
@@ -172,13 +172,13 @@ async fn llm_u_032_the_relays_own_throttle_is_told_apart_from_a_provider_429()
     }
     // Only the relay's own 429 with a known scope is a throttle; anything else keeps its ordinary meaning.
     assert!(
-        matches!(errors[2], LlmError::RateLimited { retry_after: Some(delay) } if delay == three)
+        matches!(errors[2], LlmError::RateLimited { retry_after: Some(delay), .. } if delay == three)
     );
     assert!(
-        matches!(errors[3], LlmError::RateLimited { retry_after: Some(delay) } if delay == three)
+        matches!(errors[3], LlmError::RateLimited { retry_after: Some(delay), .. } if delay == three)
     );
     assert!(
-        matches!(errors[4], LlmError::Unavailable { retry_after: Some(delay) } if delay == three)
+        matches!(errors[4], LlmError::Unavailable { retry_after: Some(delay), .. } if delay == three)
     );
     Ok(())
 }

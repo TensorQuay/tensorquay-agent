@@ -1,8 +1,8 @@
 """What the installer (install.py) and the integration harness (deploy/tests/compose.py) print about a command that
 failed: its name and its last stderr lines, with the installation's secrets removed. One copy, imported by both.
 Also the installer's two refusals, Refused and StepFailed: here, so install.py run as __main__ and imported again by
-microvms.py raises and catches the same classes; run_pull, the one retry an image pull gets; and local_opener, the
-installer's own calls to its gateway."""
+microvms.py raises and catches the same classes; run_pull, the one retry an image pull gets; local_opener, the
+installer's own calls to its gateway; and administrators, whom a refused reset link names."""
 import re
 import shlex
 import subprocess
@@ -102,3 +102,16 @@ def local_opener():
     its own status. Keeps its cookies."""
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                        urllib.request.HTTPCookieProcessor())
+
+
+def administrators(said, install_dir, otherwise):
+    """What to do when no reset link can be made for the address given: the administrators who can sign in, which the
+    gateway names beside its refusal, and the line that makes a link for one of them. `otherwise` for a gateway that
+    names nobody (one from before 18.6.3, or an installation without an active administrator)."""
+    found = re.findall(r"^administrator: ([^\s@]+@[^\s@]+)$", said, re.MULTILINE)
+    if not found:
+        return otherwise
+    return "\n".join(["These administrators can sign in:", *("  " + address for address in found),
+                      "For a link, run this with the address you want:",
+                      "  deploy/install.sh --reset-password {} --install-dir {}".format(
+                          shlex.quote(found[0]), shlex.quote(str(install_dir)))])

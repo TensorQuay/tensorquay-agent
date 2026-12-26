@@ -178,8 +178,60 @@ fn gw_u_088_xlsx_cells_are_cached_values_as_plain_text() -> Outcome {
             more_rows: false,
             more_columns: false,
             truncated_cells: 0,
+            unsaved_formulas: 1,
+            charts: false,
         }
     );
+    Ok(())
+}
+
+// TEST: GW-U-323
+#[test]
+fn gw_u_323_a_formula_without_a_saved_result_and_a_chart_are_told() -> Outcome {
+    // As openpyxl writes a new file: `<v></v>` or `<v/>` after the formula, or no `<v>` at all.
+    let body = concat!(
+        r#"<sheetData><row r="1"><c r="A1"><v>1200</v></c><c r="B1"><v>800</v></c></row>"#,
+        r#"<row r="2"><c r="A2"><f>SUM(A1:A1)</f><v></v></c><c r="B2"><f>SUM(B1:B1)</f><v/></c>"#,
+        r#"<c r="C2"><f>A1+B1</f></c>"#,
+        // Not counted: a saved result, a saved result that is an empty text, an empty cell, a column that isn't shown.
+        r#"<c r="D2"><f>A1</f><v>1200</v></c><c r="E2" t="str"><f>IF(A1&gt;0,"","x")</f><v></v></c>"#,
+        r#"<c r="F2" s="1"/><c r="AZ2"><f>A1</f></c></row></sheetData>"#,
+    );
+    let sheets = [
+        ("Totals", body.to_owned()),
+        (
+            "Plain",
+            String::from(r#"<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>"#),
+        ),
+    ];
+    let plain = xlsx(&sheets, &[])?;
+    let totals = sheet_of(Format::Xlsx, &plain, None)?;
+    assert_eq!((totals.unsaved_formulas, totals.charts), (3, false));
+    assert_eq!(
+        sheet_of(Format::Xlsx, &plain, Some("Plain"))?.unsaved_formulas,
+        0
+    );
+
+    // A chart counts for the whole file; its styles and colours alone aren't one.
+    let with = |part: &str| -> Outcome<bool> {
+        let mut writer = zip::ZipWriter::new_append(Cursor::new(plain.clone()))?;
+        writer.start_file(part, zip::write::SimpleFileOptions::default())?;
+        let file = writer.finish()?.into_inner();
+        Ok(sheet_of(Format::Xlsx, &file, Some("Plain"))?.charts)
+    };
+    assert!(with("xl/charts/chart1.xml")?);
+    assert!(!with("xl/charts/style1.xml")?);
+    Ok(())
+}
+
+// TEST: GW-U-324
+#[test]
+fn gw_u_324_a_formula_the_count_cannot_take_never_hides_the_sheet() -> Outcome {
+    // A shared formula without its index: the reader that counts formulas refuses it, the one for values never looks.
+    let body = r#"<sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><f t="shared">A1</f><v>8</v></c></row></sheetData>"#;
+    let preview = sheet_of(Format::Xlsx, &xlsx(&[("Data", body.into())], &[])?, None)?;
+    assert_eq!(preview.rows, table(&[&["7", "8"]]));
+    assert_eq!(preview.unsaved_formulas, 0);
     Ok(())
 }
 
@@ -357,6 +409,8 @@ fn gw_u_088_ods_cells_are_their_display_text() -> Outcome {
             more_rows: false,
             more_columns: false,
             truncated_cells: 0,
+            unsaved_formulas: 0,
+            charts: false,
         }
     );
     let other = sheet_of(Format::Ods, &bytes, Some("Other"))?;

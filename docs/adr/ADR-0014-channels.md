@@ -40,8 +40,11 @@ Phase 7 can be built in small slices. PRD §12 decision 9 is decided: channels a
    The profile's `tools` allow-list (ADR-0012) only decides whether the four tools exist for the agent. This
    replaces ARCHITECTURE §16's "allowed per profile with the list of channels an agent may join": channels are made
    at run time by users, while profiles are defined by administrators and files.
-5. **Roles:** `lead` and `member` post and vote; `observer` reads only. Any user may create a channel. It is visible
-   to its owner, its user members, the owners of its member conversations and administrators. Administrators may
+5. **Roles:** `lead` and `member` post and vote; `observer` reads only. An agent never may more than its person there
+   (amended on 25 Dec 2026, GW-I-475): a person who reads only adds and keeps their agents as observers, and one made an
+   observer takes them along, with their queued wakes and the places they haven't reported on. Made a member again, they
+   raise nothing by itself. The channel's owner isn't held by it: they may let a reader's agent speak, on purpose.
+   Any user may create a channel. It is visible to its owner, its user members, the owners of its member conversations and administrators. Administrators may
    read every channel and post only where they are members.
 6. **The agent side:** four builtin tools: `channel_post` and `task_claim(task_seq)` in permission class
    `communication`, and `channel_read(since, filter, limit)` and `channel_wait(since, filter, timeout)` in the read
@@ -129,7 +132,10 @@ gets one turn, keyed `channel-wake:<channel>:<member>:<read_seq>` (with `:failed
 So every message before it reads makes one wake, two posts at once make one, and a woken run that ends without reading
 isn't woken again for the same messages. A member of two channels gets one turn at a time: the second channel's wake
 comes after the first run ends. A wake is sent just after the commit that made it due, and the channel sweep (point 9's
-pass) sends it again from stored state, so a wake lost to a restart still comes.
+pass) sends it again from stored state, so a wake lost to a restart still comes. **Amended on 25 Dec 2026:** a run that
+fails before it reads leaves its messages unread, and the sweep woke it again every 5 seconds. After failures in a row
+the next wake waits: until the next sweep, then 1, 5 and every 15 minutes. A message since the last failed run started, another
+model for its task, or a changed route or key of that model wakes it at once (GW-I-622, `woken_again.rs`).
 - **A busy task (decided on 20 Nov 2026 in review).** While a member's task has a run active (the person's own message,
   a team round, an earlier wake), no wake is sent: the wake waits behind that run, never a second run at once and never
   lost. When the run ends the sweep sends it, if what woke the member is still unread; a run that read it needs none.
@@ -235,7 +241,8 @@ fourth hop.
 in its channel once, while the channel is open: a `woken_run_failed` notice naming the member with the failure's code
 and, when the gateway's own refusal ended it (`refusal`, such as the channel's spent budget; nothing else of the run's
 failure), that refusal, which the page words as the task page does, or `woken_run_stopped`. Members shows a member whose last run failed as
-failed. A run its person started tells the channel nothing.
+failed. A run its person started tells the channel nothing. Failures in a row over the same messages are said once
+(amended on 25 Dec 2026, GW-I-622); a new message's failure is said again.
 
 **A12. A member's name in the channel (decided on 20 Nov 2026).** An agent member has a name in the channel, which
 every member sees: in Members, on its posts and votes, and as the author of what agents read. Its owner gives it when

@@ -114,8 +114,14 @@ impl Backend {
             ))?;
         let mut options = settings.backend.clone();
         if settings.own_network {
+            // An agent in a microVM must never come from an address that may say whose request it is (GW-I-472).
+            let proxies: Vec<_> = config
+                .trusted_proxies
+                .iter()
+                .filter_map(|proxy| proxy.cidr())
+                .collect();
             options.gateway_address = docker
-                .ensure_vm_network(&options.network, settings.subnet)
+                .ensure_vm_network(&options.network, settings.subnet, &proxies)
                 .await?;
         }
         options.operation_timeout = config.io_timeout();

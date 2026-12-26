@@ -47,14 +47,16 @@ pub(super) async fn dispatch_copying(
         .ok_or(GatewayError::Io)
 }
 
-/// Refuses a message to a task whose decision engine is gone or off, or whose model no task can start on.
+/// Refuses a message to a task whose decision engine is gone or off, whose model no task can start on, or whose model was
+/// deleted. The gateway's own `wake` goes through for a deleted one: its run ends at once and says so.
 ///
 /// # Errors
-/// `409 decision_engine_unavailable`, `409 model_settings_invalid`, storage failure.
+/// `409 decision_engine_unavailable`, `409 model_settings_invalid`, `409 model_gone`, storage failure.
 async fn brain_ready(
     state: &State,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     conversation: uuid::Uuid,
+    wake: bool,
 ) -> Result<(), GatewayError> {
     // A profile's decision engine the install no longer has, or has disabled, is refused, never silently
     // replaced by the model's own decisions (ADR-0013 point 6).
@@ -83,12 +85,65 @@ async fn brain_ready(
     .fetch_optional(&mut **transaction)
     .await?
     {
-        crate::settings::route_reasons::task_can_start(
-            &state.settings.current().registry,
-            &task.model_route,
-        )?;
+        let settings = state.settings.current();
+        // Before a sandbox is started for a message that nothing could answer (GW-I-613).
+        if !wake && settings.registry.get(&task.model_route).is_none() {
+            return Err(GatewayError::Conflict("model_gone"));
+        }
+        crate::settings::route_reasons::task_can_start(&settings.registry, &task.model_route)?;
     }
     Ok(())
+}
+
+/// Refuses a message to a task whose workspace isn't ready, or whose model or decision engine can't run it: nothing is
+/// queued. One past its quota refuses only what no `person` sent: theirs goes, or nobody could ask the agent to make room
+/// (GW-I-473), and the live check bounds what its run may add.
+///
+/// # Errors
+/// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, those of [`brain_ready`].
+async fn run_ready(
+    state: &State,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conversation: uuid::Uuid,
+    wake: bool,
+    person: bool,
+) -> Result<(), GatewayError> {
+    let workspace = sqlx::query!("SELECT w.state, w.size_bytes, w.quota_bytes FROM workspaces w JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1", conversation)
+        .fetch_one(&mut **transaction)
+        .await?;
+    if workspace.state != "ready" {
+        return Err(crate::workspaces::not_ready(&workspace.state));
+    }
+    let quota = crate::workspaces::quota(&state.config, workspace.quota_bytes);
+    if !person
+        && workspace
+            .size_bytes
+            .and_then(|size| u64::try_from(size).ok())
+            .is_some_and(|size| size > quota)
+    {
+        return Err(GatewayError::Conflict("workspace_quota"));
+    }
+    brain_ready(state, transaction, conversation, wake).await
+}
+
+/// Whether the task would take another task's message now, asked before that message's files are placed in its workspace
+/// (GW-I-632). It stores and holds nothing, and [`stored`] asks the same again: what changes in between is refused there.
+///
+/// # Errors
+/// As the message route: a person who may no longer run the task, those of [`run_ready`], `429 messages_waiting`.
+pub(super) async fn would_take(state: &State, id: &ConversationId) -> Result<(), GatewayError> {
+    let conversation = conversations::uuid(id)?;
+    crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut transaction = state.pool.begin().await?;
+        crate::workspaces::may_run::refuse(&mut transaction, conversation).await?;
+        // Another task's message is refused like a person's when the model is gone.
+        run_ready(state, &mut transaction, conversation, false, false).await?;
+        let most = state.config.limits.action_capacity;
+        room(&mut transaction, id, conversation, (true, most)).await?;
+        transaction.rollback().await?;
+        Ok(())
+    })
+    .await
 }
 
 /// One pass of [`dispatch_copying`]: the files checked unless `checks` is off and the key has a record, then the
@@ -140,14 +195,13 @@ async fn stored(
             return Err(error);
         }
         if attachments {
-            // A new run needs a ready workspace within its quota: refused, nothing is queued.
-            let workspace = sqlx::query!("SELECT w.state, w.size_bytes, w.quota_bytes FROM workspaces w JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1", conversation)
-                .fetch_one(&mut *transaction).await?;
-            if workspace.state != "ready" { return Err(GatewayError::Conflict("workspace_not_ready")); }
-            if workspace.size_bytes.and_then(|size| u64::try_from(size).ok()).is_some_and(|size| size > crate::workspaces::quota(&state.config, workspace.quota_bytes)) {
-                return Err(GatewayError::Conflict("workspace_quota"));
-            }
-            brain_ready(state, &mut transaction, conversation).await?;
+            // A new run needs a ready workspace within its quota: refused, nothing is queued. The gateway sends its own turns
+            // through `send_turn`, which always waits; a person's come by the route.
+            run_ready(state, &mut transaction, conversation, action.wake, !action.always_wait).await?;
+        }
+        // Pressed again while the first press waits, a Stop is that Stop: one answer and no second row (GW-I-631).
+        if !attachments && same_stop_waits(&mut transaction, conversation, &action.route).await? {
+            return response(StatusCode::ACCEPTED, accepted(id), "queued").map(Some);
         }
         // A new sandbox's slot comes with its admission and is held until its worker is scheduled (PERF-020).
         let (admission, _slot) = state.manager.admit(&mut transaction,conversation).await?;
@@ -159,8 +213,7 @@ async fn stored(
         {
             return Err(GatewayError::Conflict("workspace_busy"));
         }
-        let pending=sqlx::query_scalar!("SELECT count(*) FROM idempotency WHERE conversation_id=$1 AND execution_status='queued'",conversation).fetch_one(&mut *transaction).await?.unwrap_or(0);
-        if pending>=i64::try_from(state.config.limits.action_capacity).map_err(|_|GatewayError::Busy)? {return Err(GatewayError::Busy);}
+        room(&mut transaction, id, conversation, (attachments, state.config.limits.action_capacity)).await?;
         let (response, held) = record(&mut transaction, user, id, conversation, action).await?;
         let copied = copy_for_lead(&mut transaction, state, (conversation, user), (action, copy.is_some(), held)).await?;
         transaction.commit().await?;
@@ -183,6 +236,61 @@ async fn stored(
         }
         self::response(StatusCode::ACCEPTED,response,"queued").map(Some)
     }).await
+}
+
+/// An action's answer: the task took it.
+fn accepted(id: &ConversationId) -> serde_json::Value {
+    serde_json::json!({"accepted":true, "conversation_id":id})
+}
+
+/// The most stops of one task that may wait to go out. Each names a run of its own, so more is no person's doing.
+const STOPS_WAITING: usize = 8;
+
+/// Whether a stop recorded under `route` (its run's Stop, or its Send now) hasn't gone out yet.
+async fn same_stop_waits(
+    transaction: &mut sqlx::PgConnection,
+    conversation: uuid::Uuid,
+    route: &str,
+) -> Result<bool, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND route=$2 AND execution_status='queued') AS \"waits!\"",
+        conversation,
+        route
+    )
+    .fetch_one(transaction)
+    .await?)
+}
+
+/// Refuses an action whose kind already fills its place: a message at `[limits] action_capacity` waiting messages, a
+/// stop at its own small bound. Each counts its own kind alone: a stop is never refused for the messages that wait
+/// behind the run it ends (GW-I-631).
+///
+/// # Errors
+/// `429 messages_waiting` for a message, `429 busy` for a stop, storage failure.
+async fn room(
+    transaction: &mut sqlx::PgConnection,
+    id: &ConversationId,
+    conversation: uuid::Uuid,
+    (message, messages): (bool, usize),
+) -> Result<(), GatewayError> {
+    let waiting = sqlx::query_scalar!(
+        "SELECT count(*) AS \"waiting!\" FROM idempotency \
+         WHERE conversation_id=$1 AND execution_status='queued' AND (route=$2)=$3",
+        conversation,
+        super::held::route(id),
+        message
+    )
+    .fetch_one(transaction)
+    .await?;
+    let (most, full) = if message {
+        (messages, GatewayError::MessagesWaiting)
+    } else {
+        (STOPS_WAITING, GatewayError::Busy)
+    };
+    if usize::try_from(waiting).map_or(true, |waiting| waiting >= most) {
+        return Err(full);
+    }
+    Ok(())
 }
 
 /// A message's files checked before [`stored`]'s transaction: whether the check was skipped for a key with a record
@@ -258,7 +366,7 @@ async fn record(
     conversation: uuid::Uuid,
     action: &Action,
 ) -> Result<(serde_json::Value, bool), GatewayError> {
-    let mut response = serde_json::json!({"accepted":true, "conversation_id":id});
+    let mut response = accepted(id);
     let message = matches!(&action.frame, tqa_types::ClientFrame::UserMessage { .. });
     // A message waits while the run is in progress, or behind messages still waiting, and goes out with them as one
     // turn when the run ends (GW-I-129); or while the desktop is taken over, until the hand-back (GW-I-219).

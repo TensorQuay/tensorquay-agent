@@ -111,7 +111,7 @@ test("WEB-U-016 a server refusing too long an input: its words, then what helps"
     "Failed: The conversation is too long for the model",
   );
   await expect(page.locator(".turn-outcome")).toHaveText(
-    "The provider said: the request exceeds the available context size, try increasing it Start a new task, or ask for a short summary first. Code: provider_error 400",
+    "The provider said: the request exceeds the available context size, try increasing it Attach a long text as a file, send it in parts, or choose a model with a larger context window. Code: http 400",
   );
 });
 

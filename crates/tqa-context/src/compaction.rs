@@ -27,9 +27,17 @@ pub struct CompactionPlan {
     replaced: Box<[Message]>,
     /// The first of `replaced` is the message that the earlier summary had kept whole beside it.
     kept_beside: bool,
+    /// The task's long first message, which this summary is the first to read and the history file gets whole; the model has it
+    /// cut from then on (CORE-E-047).
+    first: Option<Message>,
 }
 
 impl CompactionPlan {
+    /// Whether the history file must hold the task's first message whole for this summary, so that it can be cut.
+    #[must_use]
+    pub const fn files_first_message(&self) -> bool {
+        self.first.is_some()
+    }
     /// The replaced turns as readable text, in order, for the task's history file (CTX-U-023): each person's message
     /// and each answer whole, each tool call with its arguments, each result up to [`HISTORY_RESULT_BYTES`] with the
     /// size of the rest. Reasoning stays out: it was never shown to the person and the model doesn't reread it.
@@ -52,6 +60,12 @@ impl CompactionPlan {
                 budget -= text.len();
                 head.push(text);
             }
+        }
+        // Nor does any know the first message, whose middle leaves the model's view now: whole, or as much of its beginning
+        // and its end as half of the room holds.
+        if let Some(text) = self.first.as_ref().and_then(|first| excerpt(first, budget)) {
+            budget -= text.len() + 1;
+            head.push(text);
         }
         // No summary knows it yet, and as the oldest it would be the first to go (CORE-E-044).
         let (beside, replaced) = self.replaced.split_at(usize::from(self.kept_beside));
@@ -112,6 +126,7 @@ pub fn plan_compaction_keeping(
     let Some(&first_kept) = turns.len().checked_sub(keep).and_then(|cut| turns.get(cut)) else {
         return Ok(None);
     };
+    let first = crate::first_message::due(&history).filter(|(index, _)| *index < first_kept);
     let pinned = pinned_users(&history);
     // The message the last summary kept whole beside it lies before that summary's end. It leaves the model's view with
     // this one, unless it is still pinned, so it is replaced with the rest: nothing else would hold it (CTX-U-031).
@@ -123,10 +138,11 @@ pub fn plan_compaction_keeping(
         .filter(|&index| after_previous(index) || Some(index) == kept_beside)
         .filter(|index| !pinned.contains(index))
         .collect();
-    if !candidates
-        .iter()
-        .filter(|&&index| after_previous(index))
-        .any(|&index| matches!(history.entries[index], Entry::User(_) | Entry::Step(_)))
+    if first.is_none()
+        && !candidates
+            .iter()
+            .filter(|&&index| after_previous(index))
+            .any(|&index| matches!(history.entries[index], Entry::User(_) | Entry::Step(_)))
     {
         return Ok(None);
     }
@@ -142,6 +158,7 @@ pub fn plan_compaction_keeping(
         previous: previous_summary,
         replaced: replaced.into(),
         kept_beside: kept_beside.is_some_and(|index| candidates.contains(&index)),
+        first: first.map(|(_, message)| message.clone()),
     }))
 }
 
@@ -175,6 +192,35 @@ pub(crate) fn summary_message(summary: &CompactionSummary) -> Message {
 }
 
 fn message_data(message: &Message) -> Value {
+    message_data_within(message, MAX_INPUT_TEXT_BYTES)
+}
+
+/// The first message as data within about half of `budget`. JSON's own signs take room too, so a text full of quotes is cut
+/// further.
+fn excerpt(message: &Message, budget: usize) -> Option<String> {
+    let most = budget / 2;
+    std::iter::successors(Some(most), |room| Some(room / 2))
+        .take_while(|room| *room >= 64)
+        .map(|room| message_data_within(message, room).to_string())
+        .find(|text| text.len() < budget.min(most + 256))
+}
+
+/// `message` as data, its text within `room` bytes: a longer first message's beginning and end, any other's beginning.
+fn message_data_within(message: &Message, room: usize) -> Value {
+    let text = if room == MAX_INPUT_TEXT_BYTES || message.text.len() <= room {
+        trim_bytes(&message.text, room).to_owned()
+    } else {
+        let head = trim_bytes(&message.text, room / 3 * 2);
+        let mut tail = message.text.len() - room / 3;
+        while !message.text.is_char_boundary(tail) {
+            tail += 1;
+        }
+        format!(
+            "{head}\n[… {} bytes left out …]\n{}",
+            tail - head.len(),
+            &message.text[tail..]
+        )
+    };
     let calls: Vec<Value> = message
         .tool_calls
         .iter()
@@ -186,7 +232,7 @@ fn message_data(message: &Message) -> Value {
         Role::Assistant => "assistant",
         Role::Tool => "tool",
     };
-    json!({"role": role, "text": trim_bytes(&message.text, MAX_INPUT_TEXT_BYTES), "tool_calls": calls})
+    json!({"role": role, "text": text, "tool_calls": calls})
 }
 
 fn fallback(
@@ -353,11 +399,31 @@ pub fn history_path(conversation: &tqa_types::ConversationId) -> String {
 
 const HISTORY_HEADER: &str = "# The task's summarised turns\n\nEach section below is the text of turns a summary \
                               replaced, oldest first.\n";
-/// The file's last line begins so, then comes the last event the file is complete through.
+/// The file's last line begins so, then comes the last event the file is complete through, and [`WITH_FIRST`] when the task's
+/// first message is in it too. A version that doesn't know that word makes the file anew from the journal.
 const COMPLETE: &str = "<!-- complete through_seq ";
 const COMMENT_END: &str = " -->\n";
+const WITH_FIRST: &str = " with-first-message";
 /// More than that last line ever has.
-const COMPLETE_BYTES: u64 = 64;
+const COMPLETE_BYTES: u64 = 96;
+
+/// What the history file says it holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Filed {
+    /// Every turn that the summaries replaced through this event.
+    pub through: Seq,
+    /// And the task's long first message, whole.
+    pub first_message: bool,
+}
+
+/// Whether a summary in `frames` has filed the task's long first message, so that the model gets it cut (CORE-E-047).
+///
+/// # Errors
+/// Rejects an invalid history, as [`crate::project`] does.
+pub fn first_message_filed(frames: &[ServerFrame]) -> Result<bool, ProjectionError> {
+    let history = History::parse(frames)?;
+    Ok(history.first_message_filed && crate::first_message::long(&history).is_some())
+}
 
 /// One summary's replaced turns, `text`, as a section of the history file.
 #[must_use]
@@ -386,9 +452,25 @@ pub fn summarised_through(frames: &[ServerFrame]) -> Option<Seq> {
 /// # Errors
 /// Rejects an invalid history, as [`crate::project`] does.
 pub fn recorded_history(frames: &[ServerFrame]) -> Result<String, ProjectionError> {
-    let history = History::parse(frames)?;
+    recorded_history_with(frames, false)
+}
+
+/// [`recorded_history`], with the task's long first message before all else, whole, when the model is to get it cut
+/// (`first_message`).
+///
+/// # Errors
+/// Rejects an invalid history, as [`crate::project`] does.
+pub fn recorded_history_with(
+    frames: &[ServerFrame],
+    first_message: bool,
+) -> Result<String, ProjectionError> {
+    let history = History::parse_whole(frames)?;
     let first = pinned_users(&history).first().copied();
     let mut text = HISTORY_HEADER.to_owned();
+    if let Some((_, message)) = crate::first_message::long(&history).filter(|_| first_message) {
+        text.push_str("\n## The task's first message\n\n");
+        text.push_str(&readable(std::slice::from_ref(message)));
+    }
     let mut previous: Option<(Seq, Option<usize>)> = None;
     for &(through, beside) in &history.summaries {
         let mut replaced = Vec::new();
@@ -411,6 +493,14 @@ pub fn recorded_history(frames: &[ServerFrame]) -> Result<String, ProjectionErro
 /// # Errors
 /// Any other I/O error.
 pub fn filed_through(directory: &std::path::Path) -> std::io::Result<Option<Seq>> {
+    Ok(filed(directory)?.map(|filed| filed.through))
+}
+
+/// [`filed_through`], and whether the task's long first message is in it.
+///
+/// # Errors
+/// Any I/O error but that there is no file.
+pub fn filed(directory: &std::path::Path) -> std::io::Result<Option<Filed>> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let mut file = match std::fs::File::open(directory.join("history.md")) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -425,8 +515,13 @@ pub fn filed_through(directory: &std::path::Path) -> std::io::Result<Option<Seq>
     Ok(end
         .rsplit_once(COMPLETE)
         .and_then(|(_, line)| line.strip_suffix(COMMENT_END))
-        .and_then(|number| number.parse::<u64>().ok())
-        .map(Seq::from))
+        .and_then(|line| {
+            let number = line.strip_suffix(WITH_FIRST);
+            Some(Filed {
+                through: number.unwrap_or(line).parse::<u64>().ok()?.into(),
+                first_message: number.is_some(),
+            })
+        }))
 }
 
 /// Writes the history file in `directory` (the task's `.tqa/<id>`), complete through `through`: `text` whole, or, to
@@ -439,6 +534,27 @@ pub fn write_history(
     text: &str,
     append: bool,
     through: Seq,
+) -> std::io::Result<()> {
+    write_history_as(
+        directory,
+        text,
+        append,
+        Filed {
+            through,
+            first_message: false,
+        },
+    )
+}
+
+/// [`write_history`], the file's last line saying what `filed` says.
+///
+/// # Errors
+/// Any I/O error; the file is then as it was.
+pub fn write_history_as(
+    directory: &std::path::Path,
+    text: &str,
+    append: bool,
+    filed: Filed,
 ) -> std::io::Result<()> {
     std::fs::create_dir_all(directory)?;
     let path = directory.join("history.md");
@@ -453,7 +569,11 @@ pub fn write_history(
     let staged = directory.join(".history.md.tmp");
     let written = std::fs::write(
         &staged,
-        format!("{before}{text}{COMPLETE}{through}{COMMENT_END}"),
+        format!(
+            "{before}{text}{COMPLETE}{}{}{COMMENT_END}",
+            filed.through,
+            if filed.first_message { WITH_FIRST } else { "" },
+        ),
     )
     .and_then(|()| std::fs::rename(&staged, path));
     if written.is_err() {
@@ -464,7 +584,7 @@ pub fn write_history(
 }
 
 /// Whether `path` is a task's history file as [`history_path`] makes it.
-fn is_history_path(path: &str) -> bool {
+pub(crate) fn is_history_path(path: &str) -> bool {
     path.strip_prefix(".tqa/")
         .and_then(|rest| rest.strip_suffix("/history.md"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))

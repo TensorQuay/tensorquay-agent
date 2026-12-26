@@ -75,6 +75,7 @@ pub async fn fail_before_run(
             code: input.code,
             reason: input.reason.into(),
             provider_message: None,
+            too_long: None,
         })
         .await?
         .is_none()

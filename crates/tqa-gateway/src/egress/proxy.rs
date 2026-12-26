@@ -197,6 +197,7 @@ impl Proxy {
             message: format!("Blocked network access to {host}:{port}; {reason}."),
             retryable: false,
             target,
+            cause: None,
         };
         if let Err(error) = self.state.events.control(conversation, notice) {
             tracing::debug!(code = error.code(), "egress notice could not be published");

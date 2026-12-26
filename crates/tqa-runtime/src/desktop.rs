@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 use tqa_tools::builtin::computer::{
     a11y::{A11y, Unreachable, atspi_tree::AtspiTree},
     cdp::{Browser, profile_dir},
-    desktop::{Desktop, OwnBrowser},
+    desktop::{Desktop, OwnBrowser, PAGE_WINDOW_SUFFIX},
     driver::{DriverError, ScreenDriver},
     framebuffer::{Framebuffer, SCREEN_FILE},
     x11::{Process, XDo},
@@ -45,7 +45,46 @@ pub(crate) async fn driver(
     spared: &SupervisedGroups,
     launch: bool,
 ) -> Arc<dyn ScreenDriver> {
-    Box::pin(opened(slot, spared, launch)).await.0
+    let opened = Box::pin(opened(slot, spared, launch)).await;
+    begun(opened, XDo::new(Arc::new(Process)))
+}
+
+/// The driver of a run that is about to start. A browser this start launched is looked after beside the run, which never
+/// waits for it ([`looked_after`]); its handle goes, since the driver keeps the browser.
+fn begun<H>(
+    (driver, started): (Arc<dyn ScreenDriver>, Option<(u32, H)>),
+    x: XDo,
+) -> Arc<dyn ScreenDriver> {
+    if let Some((pid, _)) = started {
+        tokio::spawn(async move { looked_after(&x, pid, BESIDE_WAIT, FOCUS_POLL).await });
+    }
+    driver
+}
+
+/// How long a browser started for a run is looked after.
+const BESIDE_WAIT: Duration = Duration::from_secs(10);
+
+/// Gives browser `pid`'s window the focus while no window has it (RT-I-121), until a program's window has it or `bound`
+/// has passed. Whatever window has the focus keeps it.
+async fn looked_after(x: &XDo, pid: u32, bound: Duration, poll: Duration) {
+    let deadline = tokio::time::Instant::now() + bound;
+    while tokio::time::Instant::now() < deadline {
+        match x.active().await {
+            Ok(Some(active)) if active.pid.is_some() => return,
+            Ok(None) => give_focus(x, pid).await,
+            _ => {}
+        }
+        tokio::time::sleep(poll).await;
+    }
+}
+
+/// Gives browser `pid`'s window the focus, if it is there; asked only while no window has it.
+async fn give_focus(x: &XDo, pid: u32) {
+    if let Some(window) = x.window_of(pid, PAGE_WINDOW_SUFFIX).await
+        && let Err(error) = x.activate(&window).await
+    {
+        tracing::debug!(%error, "desktop: the browser's window wasn't given the focus");
+    }
 }
 
 /// [`driver`], with the browser's process and a handle on it when this call started it.
@@ -318,15 +357,20 @@ const FOCUS_POLL: Duration = Duration::from_millis(100);
 
 /// Whether `pid`'s window has the focus within `bound`: the window manager's active window and the X input focus,
 /// where the VNC server's keys go, both its (RT-I-057: the manager names a window active, then moves the input focus as
-/// a step of its own). The time running out is only said.
+/// a step of its own). While no window at all has the focus, the browser's is given it (RT-I-121: a window that was there
+/// before the window manager is taken over without the focus, and none came however long this looked). The time running
+/// out is only said.
 async fn focused(x: &XDo, pid: u32, bound: Duration, poll: Duration) -> bool {
     let deadline = tokio::time::Instant::now() + bound;
     loop {
-        if let Ok(Some(active)) = x.active().await
-            && active.pid == Some(pid)
-            && x.input_focus().await.ok().flatten() == Some(pid)
-        {
-            return true;
+        match x.active().await {
+            Ok(Some(active))
+                if active.pid == Some(pid) && x.input_focus().await.ok().flatten() == Some(pid) =>
+            {
+                return true;
+            }
+            Ok(None) => give_focus(x, pid).await,
+            _ => {}
         }
         if tokio::time::Instant::now() >= deadline {
             tracing::warn!(
@@ -484,6 +528,9 @@ fn holders(profile: &Path) -> Vec<(Pid, String)> {
         .collect()
 }
 
+#[cfg(test)]
+#[path = "desktop_focus_tests.rs"]
+mod focus_tests;
 #[cfg(test)]
 #[path = "desktop_tests.rs"]
 mod tests;

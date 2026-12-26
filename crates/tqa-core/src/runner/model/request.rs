@@ -20,42 +20,71 @@ pub(in crate::runner) async fn measure(execution: &Execution<'_>) -> Result<(u64
 /// result, so the projection is complete and a result's cap reflects what the step's earlier results took
 /// (CTX-E-004).
 pub(in crate::runner) async fn measure_pending(
-    execution: &Execution<'_>,
+    execution: &mut Execution<'_>,
     context: &crate::EventContext,
 ) -> Result<(u64, u32), Stop> {
-    let mut frames = execution.frames.clone();
-    let last = frames.iter().rev().find_map(|frame| match frame {
-        ServerFrame::Event { seq, ts, .. } => Some((*seq, ts.clone())),
-        _ => None,
-    });
-    let pending = super::super::journal::attempts(&frames)
+    let pending = super::super::journal::attempts(&execution.frames)
         .into_iter()
         .rev()
         .find(|attempt| &attempt.context == context)
         .map(|attempt| attempt.calls)
         .unwrap_or_default();
+    let results = pending
+        .into_iter()
+        .filter(|call| call.result.is_none())
+        .map(|call| Event::ToolResult {
+            call_id: call.id,
+            status: ToolStatus::Ok,
+            content: String::new(),
+            target: None,
+            evidence: None,
+        })
+        .collect();
+    measure_with(execution, context, results).await
+}
+
+/// [`measure`] as if `events` came next in `context`. They stand behind the run's own only while it measures: a copy of a
+/// long history for each result was the most memory a run ever took (CORE-U-110).
+async fn measure_with(
+    execution: &mut Execution<'_>,
+    context: &crate::EventContext,
+    events: Vec<Event>,
+) -> Result<(u64, u32), Stop> {
+    let last = execution.frames.iter().rev().find_map(|frame| match frame {
+        ServerFrame::Event { seq, ts, .. } => Some((*seq, ts.clone())),
+        _ => None,
+    });
+    let mut added = Vec::with_capacity(events.len());
     if let Some((mut seq, ts)) = last {
-        for call in pending.into_iter().filter(|call| call.result.is_none()) {
+        for event in events {
             seq = seq
                 .next()
                 .ok_or(CoreError::Internal("sequence exhausted"))?;
-            frames.push(ServerFrame::Event {
+            added.push(ServerFrame::Event {
                 seq,
                 run_id: context.run_id.clone(),
                 step: context.step,
                 ts: ts.clone(),
-                event: Event::ToolResult {
-                    call_id: call.id,
-                    status: ToolStatus::Ok,
-                    content: String::new(),
-                    target: None,
-                    evidence: None,
-                },
+                event,
             });
         }
     }
-    let count = count(execution, &frames).await?;
-    measure_frames(execution, &frames, count)
+    let before = execution.frames.len();
+    execution.frames.extend(added);
+    let tried = Tried { execution, before };
+    measure(tried.execution).await
+}
+
+/// Events that only a measurement sees. They go with it, also when it is dropped while it waits: the run would else go on
+/// with events that the journal doesn't have.
+struct Tried<'a, 'run> {
+    execution: &'a mut Execution<'run>,
+    before: usize,
+}
+impl Drop for Tried<'_, '_> {
+    fn drop(&mut self) {
+        self.execution.frames.truncate(self.before);
+    }
 }
 
 /// How much more densely the route counts than the byte estimate (CORE-U-084): a step call's real input, less the
@@ -80,7 +109,7 @@ impl Density {
     /// At most 3.5x, the estimator's own bound: it counts a token per 3.5 bytes, and a byte-level tokenizer never
     /// counts more than a token a byte, so a higher figure is a corrupt count, not a denser text. At least one: the
     /// estimate is the floor.
-    fn new(real: u64, estimated: u64) -> Self {
+    pub(super) fn new(real: u64, estimated: u64) -> Self {
         let most = estimated.saturating_mul(7) / 2;
         if estimated == 0 || real <= estimated {
             return Self::ONE;
@@ -92,10 +121,16 @@ impl Density {
     }
 
     /// The larger of two densities.
-    fn max(self, other: Self) -> Self {
+    pub(super) fn max(self, other: Self) -> Self {
         let left = u128::from(self.real) * u128::from(other.estimated);
         let right = u128::from(other.real) * u128::from(self.estimated);
         if left >= right { self } else { other }
+    }
+
+    /// The estimated tokens that take `tokens` at this density.
+    pub(in crate::runner) fn fit(self, tokens: u64) -> u64 {
+        let fitting = u128::from(tokens) * u128::from(self.estimated) / u128::from(self.real);
+        u64::try_from(fitting).unwrap_or(u64::MAX)
     }
 
     /// `tokens` at this density.
@@ -139,7 +174,13 @@ pub(in crate::runner) async fn count(
     execution: &Execution<'_>,
     frames: &[ServerFrame],
 ) -> Result<Count, Stop> {
+    let learned = execution.learned_density(frames);
     if let Some(density) = recorded(frames, &execution.route().name) {
+        return Ok(Count::Recorded(
+            learned.map_or(density, |learned| learned.max(density)),
+        ));
+    }
+    if let Some(density) = learned {
         return Ok(Count::Recorded(density));
     }
     Ok(match older(frames) {
@@ -196,34 +237,20 @@ fn recorded(frames: &[ServerFrame], route: &str) -> Option<Density> {
 /// The need after `plan`'s compaction, at the route's density now: the journal with the plan's own summary in place,
 /// measured as the next request would be.
 pub(in crate::runner) async fn measure_after(
-    execution: &Execution<'_>,
+    execution: &mut Execution<'_>,
     plan: &tqa_context::CompactionPlan,
 ) -> Result<u64, Stop> {
-    let mut frames = execution.frames.clone();
-    let last = frames.iter().rev().find_map(|frame| match frame {
-        ServerFrame::Event { seq, ts, .. } => Some((*seq, ts.clone())),
-        _ => None,
-    });
-    if let Some((seq, ts)) = last {
-        frames.push(ServerFrame::Event {
-            seq: seq
-                .next()
-                .ok_or(CoreError::Internal("sequence exhausted"))?,
-            run_id: execution.context.run_id.clone(),
-            step: execution.context.step,
-            ts,
-            event: Event::Compaction {
-                through_seq: plan.through_seq,
-                source: tqa_types::CompactionSource::Fallback,
-                version: tqa_types::COMPACTION_VERSION,
-                summary: plan.fallback.clone(),
-            },
-        });
-    }
     // Counted on the journal as it would be: an older count ends at the compaction (its size was the history's before
     // it), while a recorded density holds through it.
-    let count = count(execution, &frames).await?;
-    Ok(measure_frames(execution, &frames, count)?.0)
+    let summary = Event::Compaction {
+        through_seq: plan.through_seq,
+        source: tqa_types::CompactionSource::Fallback,
+        version: tqa_types::COMPACTION_VERSION,
+        summary: plan.fallback.clone(),
+        first_message_filed: plan.files_first_message(),
+    };
+    let context = execution.context.clone();
+    Ok(measure_with(execution, &context, vec![summary]).await?.0)
 }
 
 /// The need and the input capacity. At a recorded density, the estimate scaled by it, older states dropped at it. For
@@ -481,13 +508,8 @@ pub(super) fn build(
         messages: window
             .messages()
             .iter()
-            .map(|item| {
-                if fallback {
-                    super::fallback::render(item, &execution.runner.names)
-                } else {
-                    message(item, execution.route(), &execution.runner.names)
-                }
-            })
+            // Written as text last, once the pictures and sounds are with their results (CORE-U-107).
+            .map(|item| message(item, execution.route(), &execution.runner.names))
             .collect(),
         // On a route without native tool calls the definitions travel only in the tools slot, unless this is the one
         // retry that declares them.

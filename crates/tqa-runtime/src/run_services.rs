@@ -5,7 +5,7 @@ use crate::{
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
-use tqa_core::{PromptInputs, RunOutcome, Runner, RunnerDeps, UserTurn};
+use tqa_core::{PromptInputs, Runner, RunnerDeps, UserTurn};
 use tqa_llm::Jitter;
 use tqa_tools::{ToolLimits, ToolRegistry, WorkspaceRoot, builtin};
 use tqa_types::{
@@ -34,6 +34,8 @@ pub(crate) struct Services {
     pub gateway_link: Arc<dyn tqa_core::GatewayLink>,
     /// The conversation's screenshot store over the link, for a `computer` call's captures (ADR-0039 section 9).
     pub screen_store: Arc<crate::screen_store::LinkScreenStore>,
+    /// The task's watchers, for what a lead reads of a helper that waits for its files.
+    pub watchers: crate::watchers::Watchers,
 }
 pub(crate) struct Invocation {
     pub session: Session,
@@ -45,28 +47,38 @@ pub(crate) struct Invocation {
     pub shutdown: CancellationToken,
 }
 impl Services {
-    pub async fn invoke(&self, input: Invocation) -> Result<RunOutcome, RuntimeError> {
+    /// Runs the invocation to its end, and gives its history back as it was given (RT-I-117).
+    pub async fn invoke(&self, input: Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
         let result = self.execute(input).await;
         let cleanup = self.cleanup.reap().await;
         cleanup?;
         result
     }
-    async fn execute(&self, mut input: Invocation) -> Result<RunOutcome, RuntimeError> {
+    async fn execute(&self, mut input: Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
+        let given = input.history.len();
+        let mut history = self.run(&mut input).await?;
+        // What the run's preparation journaled stands behind it; the supervisor has those events from the journal.
+        history.truncate(given);
+        Ok(history)
+    }
+    /// The run itself; the history leaves `input` and comes back from it.
+    async fn run(&self, input: &mut Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
         #[cfg(feature = "testing")]
         self.testing.before_run.checkpoint(&input.shutdown).await;
-        if let Some(failure) = self.initialize_workspace(&mut input).await? {
-            return tqa_core::fail_before_run(
+        if let Some(failure) = self.initialize_workspace(input).await? {
+            tqa_core::fail_before_run(
                 self.journal.as_ref(),
                 tqa_core::PreRunFailure {
                     history: &input.history,
-                    message: input.message,
+                    message: input.message.take(),
                     code: failure.code,
                     reason: failure.reason,
                 },
                 &input.shutdown,
             )
             .await
-            .map_err(|error| core_error(&error, &self.journal));
+            .map_err(|error| core_error(&error, &self.journal))?;
+            return Ok(std::mem::take(&mut input.history));
         }
         // Nothing to run (no message, no unfinished run, no tool call left open): the start-up pass after
         // registration. It returns before the tools are prepared, so a message waiting behind it doesn't pay for their
@@ -77,16 +89,16 @@ impl Services {
                 Ok(tqa_context::ResumePoint::Idle { ref dangling }) if dangling.is_empty()
             )
         {
-            return Ok(RunOutcome::Idle);
+            return Ok(std::mem::take(&mut input.history));
         }
-        let (workspace, mut prompt, mut tools) = self.prepare(&input).await?;
+        let (workspace, mut prompt, mut tools) = self.prepare(input).await?;
         let mut history = std::mem::take(&mut input.history);
-        let out = self.prepare_mcp(&input, &mut tools, &mut history).await?;
+        let out = self.prepare_mcp(input, &mut tools, &mut history).await?;
         prompt.system.push_str(&out);
         input.history = history;
-        self.prepare_channels(&input, &mut tools).await?;
-        self.prepare_teams(&input, &mut tools).await?;
-        self.prepare_tasks(&input, &mut tools)?;
+        self.prepare_channels(input, &mut tools).await?;
+        self.prepare_teams(input, &mut tools).await?;
+        self.prepare_tasks(input, &mut tools)?;
         let fallback_routes = crate::provider::fallbacks(&self.config, &input.session, &self.time)?;
         let decision = self.decision_engine(&input.session, &tools)?;
         // `.tqa/` is the task's private state, never a project's commit.
@@ -107,7 +119,7 @@ impl Services {
                 .join(input.session.conversation.as_str())
                 .join("spill"),
             limits: input.session.limits,
-            route: input.session.route,
+            route: input.session.route.clone(),
             workspace,
             env_allow: vec![],
             tool_limits: ToolLimits::RECOMMENDED,
@@ -123,10 +135,16 @@ impl Services {
             screen_store: Some(self.screen_store.clone()),
         })
         .map_err(|_| RuntimeError::Configuration("core services"))?;
-        runner
-            .run(&input.history, input.message, input.cancel, input.shutdown)
-            .await
-            .map_err(|error| core_error(&error, &self.journal))
+        let (outcome, history) = runner
+            .run_owned(
+                std::mem::take(&mut input.history),
+                input.message.take(),
+                input.cancel.clone(),
+                input.shutdown.clone(),
+            )
+            .await;
+        outcome.map_err(|error| core_error(&error, &self.journal))?;
+        Ok(history)
     }
     /// The engine the session names, over the gateway relay with the runtime's own token; without one, the model
     /// decides and the loop is unchanged (ADR-0013 point 1).
@@ -217,10 +235,10 @@ impl Services {
         input: &Invocation,
         tools: &mut ToolRegistry,
     ) -> Result<(), RuntimeError> {
-        let client = Arc::new(crate::teams::GatewayTeams::new(
-            &self.config.origin,
-            &self.config.token,
-        )?);
+        let client = Arc::new(
+            crate::teams::GatewayTeams::new(&self.config.origin, &self.config.token)?
+                .with_watchers(self.watchers.clone()),
+        );
         // A role the gateway can't give in time leaves this run without team tools rather than hold up its start; a
         // member then can't report this run, so the timeout is logged (an older gateway's 404 is not).
         let Ok(answer) = tokio::time::timeout(ROLE_TIMEOUT, client.role(&input.shutdown)).await

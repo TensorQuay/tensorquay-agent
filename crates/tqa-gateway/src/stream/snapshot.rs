@@ -1,12 +1,20 @@
 //! The client-facing sandbox snapshot a stream opens with, and re-sends after replay.
+use crate::manager::start_failures::{self, Ended};
 use crate::{GatewayError, app, conversations};
 use tqa_sandbox::ReadinessSource;
 use tqa_types::{
     ConversationId, ErrorCode, QueuePosition, SandboxBackend, SandboxState, SandboxSummary,
-    ServerFrame,
+    ServerFrame, StartCause,
 };
 
-/// The current `session.ready`, and the wire code of the latest action when it failed.
+/// What a stream opened later is told of: the latest message failed, or the run that is still open lost its environment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Failed {
+    Message(Ended),
+    Run(Ended),
+}
+
+/// The current `session.ready`, and what failed, if something did.
 ///
 /// # Errors
 /// Fails on a bounded storage error.
@@ -15,7 +23,7 @@ pub(super) async fn ready(
     id: &ConversationId,
     backend: SandboxBackend,
     resumed: bool,
-) -> Result<(ServerFrame, Option<ErrorCode>), GatewayError> {
+) -> Result<(ServerFrame, Option<Failed>), GatewayError> {
     let (sandbox, queue, failed) = sandbox_state(state, id).await?;
     Ok((
         ServerFrame::SessionReady {
@@ -31,7 +39,7 @@ pub(super) async fn ready(
 async fn sandbox_state(
     state: &app::State,
     conversation: &ConversationId,
-) -> Result<(SandboxState, Option<QueuePosition>, Option<ErrorCode>), GatewayError> {
+) -> Result<(SandboxState, Option<QueuePosition>, Option<Failed>), GatewayError> {
     if state.links.is_ready(conversation).await {
         return Ok((
             state
@@ -58,11 +66,14 @@ async fn sandbox_state(
         return Ok((SandboxState::Creating, None, None));
     }
     if let Some(code) = latest_action_failure(state, id).await? {
-        return Ok((SandboxState::Failed, None, Some(code)));
+        return Ok((SandboxState::Failed, None, Some(Failed::Message(code))));
     }
     // Accepted work without a sandbox record waits in the fair queue.
     if let Some(position) = state.manager.queue_position(conversation).await? {
         return Ok((SandboxState::Queued, Some(position), None));
+    }
+    if let Some(code) = open_run_failure(state, conversation, id).await? {
+        return Ok((SandboxState::Failed, None, Some(Failed::Run(code))));
     }
     // Allocation is lazy: no record means the first message must still be allowed to start it.
     Ok((SandboxState::Destroyed, None, None))
@@ -73,7 +84,7 @@ async fn sandbox_state(
 async fn latest_action_failure(
     state: &app::State,
     id: uuid::Uuid,
-) -> Result<Option<ErrorCode>, GatewayError> {
+) -> Result<Option<Ended>, GatewayError> {
     let latest = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!(
             "SELECT execution_status,execution_error FROM idempotency WHERE conversation_id=$1 ORDER BY ordinal DESC LIMIT 1",
@@ -84,32 +95,76 @@ async fn latest_action_failure(
     })
     .await?;
     Ok(latest.and_then(|row| {
-        let code = match row.execution_error.as_deref() {
-            Some("runtime_start_failed") => ErrorCode::RuntimeStartFailed,
-            Some("decision_engine_unavailable") => ErrorCode::DecisionEngineUnavailable,
-            _ => ErrorCode::SandboxFailed,
-        };
-        (row.execution_status == "failed").then_some(code)
+        let code = stored(row.execution_error.as_deref());
+        (row.execution_status == "failed").then(|| Ended {
+            code,
+            cause: start_failures::cause(
+                code,
+                state.manager.start_failure(id).and_then(|kept| kept.cause),
+            ),
+        })
     }))
 }
 
-/// Tells a stream opened after the failure what happened and that sending again retries.
-pub(super) fn failed_action_notice(code: ErrorCode) -> ServerFrame {
-    let message = match code {
-        ErrorCode::RuntimeStartFailed => {
-            "The last message was not delivered: the runtime exited before it started."
-        }
-        ErrorCode::DecisionEngineUnavailable => {
-            "The last message was not delivered: this task's decision engine is no longer available; an administrator \
-             must restore or re-enable it."
-        }
-        _ => "The last message was not delivered: its sandbox failed.",
+/// Why the last start for the task ended, while its run is still open: no message waits for it, and without this a page opened
+/// later said nothing (GW-I-642).
+async fn open_run_failure(
+    state: &app::State,
+    conversation: &ConversationId,
+    id: uuid::Uuid,
+) -> Result<Option<Ended>, GatewayError> {
+    let Some(kept) = state.manager.start_failure(id) else {
+        return Ok(None);
+    };
+    let open = state.events.run_activity(conversation).await?.unfinished();
+    Ok(open.then_some(kept))
+}
+
+/// A stored failure's code.
+fn stored(code: Option<&str>) -> ErrorCode {
+    match code {
+        Some("runtime_start_failed") => ErrorCode::RuntimeStartFailed,
+        Some("decision_engine_unavailable") => ErrorCode::DecisionEngineUnavailable,
+        _ => ErrorCode::SandboxFailed,
+    }
+}
+
+/// Tells a stream opened after the failure what happened and what helps.
+pub(super) fn failed_action_notice(failed: Failed) -> ServerFrame {
+    let (Ended { code, cause }, what, again) = match failed {
+        Failed::Message(ended) => (
+            ended,
+            "The last message was not delivered",
+            "Send it again to retry.",
+        ),
+        Failed::Run(ended) => (
+            ended,
+            "The run stopped with its environment",
+            "Send a message to resume.",
+        ),
+    };
+    let (why, next) = match (cause, code) {
+        (Some(StartCause::Memory), _) => (
+            "it ran out of memory",
+            "Start a new task in the same workspace, or give this environment more memory.",
+        ),
+        (Some(StartCause::History), _) => (
+            "the task's history is too long for its environment",
+            "Start a new task in the same workspace.",
+        ),
+        (None, ErrorCode::RuntimeStartFailed) => ("the runtime exited before it started", again),
+        (None, ErrorCode::DecisionEngineUnavailable) => (
+            "this task's decision engine is no longer available; an administrator must restore or re-enable it",
+            again,
+        ),
+        (None, _) => ("its sandbox failed", again),
     };
     ServerFrame::Error {
         seq: None,
         code,
-        message: format!("{message} Send it again to retry."),
-        retryable: true,
+        message: format!("{what}: {why}. {next}"),
+        retryable: cause != Some(StartCause::History),
         target: None,
+        cause,
     }
 }

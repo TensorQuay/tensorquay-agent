@@ -195,6 +195,7 @@ pub(crate) enum Handler {
     AdminRouteDelete,
     AdminRouteProbe,
     AdminRouteModels,
+    AdminRouteUses,
     Invitations,
     InvitationCreate,
     InvitationRevoke,

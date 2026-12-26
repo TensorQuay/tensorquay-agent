@@ -150,6 +150,26 @@ function useLimitSave({ item, api, onSaved, onReload }: FormProps) {
 }
 
 /**
+ * The range in the unit edited. A duration whose bounds aren't whole there reads each in its own ("From 1 s to 24 h."):
+ * "From 0.02 to 1440." told nobody that one second is the least.
+ */
+function rangeOf(
+  t: ReturnType<typeof useT>,
+  { current, duration, unit, min, max }: ReturnType<typeof useLimitSave>,
+) {
+  const whole = (bound: number) => bound % DURATIONS[unit].seconds === 0;
+  if (
+    !duration ||
+    (whole(current.min) && (max === Infinity || whole(current.max)))
+  )
+    return { min: String(min), max: String(max) };
+  return {
+    min: display(t, current.unit, current.min),
+    max: max === Infinity ? "" : display(t, current.unit, current.max),
+  };
+}
+
+/**
  * Edits one limit in the unit the page shows it in (memory in GiB, CPU in CPUs, a duration in its unit), with the allowed range stated; a value
  * set here can be reset from here, so a table row holds only Edit (UI-GUIDELINES §7).
  */
@@ -158,7 +178,7 @@ export function LimitForm(props: FormProps) {
   const t = useT();
   const form = useLimitSave(props);
   const ceiling = form.max !== Infinity;
-  const range = { min: String(form.min), max: String(form.max) };
+  const range = rangeOf(t, form);
   const rangeSaid = form.problem !== null && RANGE_PROBLEMS.has(form.problem);
   const applies = APPLIES[item.key];
   return (

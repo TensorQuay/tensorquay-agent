@@ -155,6 +155,28 @@ Their browsers must trust that server's certificate. There are three ways, the b
    certificate that was accepted, Chrome for a week, so a warning returns then, and each time the proxy replaces its
    certificate, which `tls internal` does several times a day.
 
+Then tell the gateway where the proxy is. It counts sign-ins and failed API tokens by address, ten and thirty a minute,
+and through a proxy all of them come from the proxy's: one person's wrong passwords would keep everyone out for a minute.
+In `gateway.toml`:
+
+```toml
+[server]
+trusted_proxies = ["192.0.2.1"]
+```
+
+The address is the one the gateway sees, which isn't always the proxy's own: with the gateway in Docker and the proxy
+on the same computer it is that of Docker's network. After the first sign-in through the proxy the server's log names it,
+once ("requests from this address say that they come from someone else"). Name it only if you know it as your proxy's:
+anyone who reaches the server can write such a header and make the log name their address. A proxy in a container has its
+container's address. A range such as `192.0.2.0/28` works too. Restart the gateway after the change.
+
+Only what comes from a named address may say whose request it is, so name nothing but proxies, and keep the gateway's own
+port closed to everyone else, as it is by default: whoever reaches it from a named address can write any address they
+like. A range that takes in the sandboxes' own networks is refused, the microVMs' among them. If you made
+the microVMs' network yourself (`[firecracker] gateway_address`), the gateway doesn't know its range: check that no proxy
+you name is in it. The proxy must add the address it was reached
+from to `X-Forwarded-For`. Caddy does; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+
 When a certificate is replaced and nobody trusts its authority, a page that is already open can't reach the server
 any more, and it can't show the browser's warning either. Within seconds of the next request it says "The server is
 running, but this page can't reach it any more", names the certificate as the likely cause, and offers **Reload the

@@ -225,7 +225,8 @@ pub(crate) async fn members(
         .collect()
 }
 
-/// What a member's removal changed, for after the commit.
+/// What a member's removal, or being made an observer, changed, for after the commit.
+#[derive(Debug, Default)]
 pub(crate) struct Removed {
     /// The tasks a queued wake of this channel was withdrawn from.
     pub unqueued: Vec<Uuid>,
@@ -293,6 +294,27 @@ pub(crate) async fn remove_member(
         None
     };
     Ok(Some(Removed { unqueued, last }))
+}
+
+/// Makes observers of `person`'s agents in the channel that weren't, and answers which; none when the channel is theirs
+/// (GW-I-475). Its row is held.
+///
+/// # Errors
+/// Storage failure.
+pub(super) async fn lower_agents(
+    connection: &mut PgConnection,
+    channel: Uuid,
+    person: Uuid,
+) -> Result<Vec<Uuid>, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "UPDATE channel_members m SET role = 'observer' FROM conversations c, channels h WHERE m.channel_id = $1 \
+         AND h.id = m.channel_id AND h.owner_id <> $2 AND c.id = m.conversation_id AND c.owner_id = $2 \
+         AND m.role <> 'observer' RETURNING c.id",
+        channel,
+        person
+    )
+    .fetch_all(connection)
+    .await?)
 }
 
 /// Ends an open channel; ending an ended one changes nothing. Answers the tasks whose queued wake from it is withdrawn

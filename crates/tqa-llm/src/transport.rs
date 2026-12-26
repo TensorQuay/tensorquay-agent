@@ -7,6 +7,7 @@ use crate::{
     Auth, CompletionStream, HttpConfig, LlmError, RegistryError, Route, TimeoutKind, http,
     sse::{self, Wire},
 };
+use futures::StreamExt as _;
 use secrecy::{ExposeSecret as _, SecretString};
 use std::{
     sync::Arc,
@@ -178,17 +179,24 @@ impl Transport {
                 retry_after,
             });
         }
-        if status == 429 {
-            return Ok(LlmError::RateLimited { retry_after });
-        }
-        if status == 503 && retry_after.is_some() {
-            return Ok(LlmError::Unavailable { retry_after });
-        }
         let mut excerpt = crate::redact(&String::from_utf8_lossy(&bytes));
         if let Some(secret) = &self.secret
             && !secret.expose_secret().is_empty()
         {
             excerpt = excerpt.replace(secret.expose_secret(), "[redacted]");
+        }
+        // From here on the answer is the provider's: its words, without the key, go with every kind (LLM-U-062).
+        if status == 429 {
+            return Ok(LlmError::RateLimited {
+                retry_after,
+                message: crate::provider_message::sanitise(&excerpt),
+            });
+        }
+        if status == 503 && retry_after.is_some() {
+            return Ok(LlmError::Unavailable {
+                retry_after,
+                message: crate::provider_message::sanitise(&excerpt),
+            });
         }
         Ok(LlmError::Http {
             status,
@@ -223,12 +231,17 @@ impl Transport {
         if !response.status().is_success() {
             return Err(self.status_error(response, &cancel).await?);
         }
-        Ok(sse::response_stream(
-            response,
-            self.http,
-            wire,
-            self.sleeper.clone(),
-            cancel,
-        ))
+        let stream = sse::response_stream(response, self.http, wire, self.sleeper.clone(), cancel);
+        // The provider's words inside a stream leave without the route's key too, as an HTTP failure's do (LLM-U-062).
+        let Some(secret) = self
+            .secret
+            .clone()
+            .filter(|secret| !secret.expose_secret().is_empty())
+        else {
+            return Ok(stream);
+        };
+        Ok(Box::pin(stream.map(move |item| {
+            item.map_err(|error| error.without_key(secret.expose_secret()))
+        })))
     }
 }

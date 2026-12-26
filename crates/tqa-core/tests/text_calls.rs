@@ -65,7 +65,7 @@ async fn core_u_068_a_call_written_as_text_runs_on_a_native_route() -> TestResul
     assert_eq!(tool.calls(), vec![json!({"path": "notes.md"})]);
     let events = sink.events();
     assert!(events.iter().any(|event| matches!(event,
-        Event::ToolCall { call_id, name, .. } if name == "write_file" && call_id.as_str() == "fb-1-1-1")));
+        Event::ToolCall { call_id, name, .. } if name == "write_file" && call_id.as_str() == "fb-1-1-1-1")));
     assert_eq!(retries(&events), Vec::<String>::new());
     // The next request carries the call and its result, as for a native call.
     let requests = provider.requests();

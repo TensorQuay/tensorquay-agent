@@ -16,6 +16,8 @@
     "screen.noticeHandedBackBridgeLost": "The desktop's screen stopped answering, which ended the Take over after {time}.",
     "screen.noticeHandedBackNewer": "The Take over ended after {time}.",
     "screen.controlScreenAway": "Reconnecting to the desktop's screen… You keep control.",
+    "screen.signInEnded": "You were signed out, so the desktop was handed back. The text you were writing is kept.",
+    "screen.signInAgain": "Sign in",
     "screen.minutes": "{minutes, plural, one {# min} other {# min}}",
     "screen.expand": "Expand",
     "screen.closeExpanded": "Back to the panel",

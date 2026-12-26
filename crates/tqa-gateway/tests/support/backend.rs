@@ -38,6 +38,8 @@ pub struct Backend {
     pub background_pids: AtomicUsize,
     /// When set, the runtime "exits" with this code before registering.
     pub runtime_exit: std::sync::Mutex<Option<i32>>,
+    /// How an environment that is gone ended, as the engine kept it: the exit code, and whether the engine names memory.
+    pub last_end: Mutex<Option<(i32, bool)>>,
     /// The next this-many starts' VM hosts die before their runtime registers (SBX-F-038).
     pub host_deaths: AtomicUsize,
     /// While set, `destroy` waits until it is cleared: the sandbox stays in retirement.
@@ -76,6 +78,7 @@ impl Backend {
             address_timeout: AtomicBool::new(false),
             background_pids: AtomicUsize::new(0),
             runtime_exit: std::sync::Mutex::new(None),
+            last_end: Mutex::new(None),
             host_deaths: AtomicUsize::new(0),
             hold_destroy: AtomicBool::new(false),
             release_destroy: tokio::sync::Notify::new(),
@@ -297,7 +300,11 @@ impl SandboxBackend for Backend {
             .lock()
             .map_err(|_| SandboxError::NotFound)?;
         if let Some(code) = exit {
-            return Err(SandboxError::RuntimeExited { code });
+            let memory = self
+                .last_end
+                .lock()
+                .is_ok_and(|end| end.is_some_and(|(_, memory)| memory));
+            return Err(SandboxError::ended(code, memory));
         }
         if self
             .host_deaths
@@ -311,6 +318,10 @@ impl SandboxBackend for Backend {
         self.inner
             .wait_ready(handle, source, deadline, cancel)
             .await
+    }
+    async fn ended(&self, _handle: &SandboxHandle) -> Option<SandboxError> {
+        let (code, memory) = (*self.last_end.lock().ok()?)?;
+        Some(SandboxError::ended(code, memory))
     }
     async fn stats(&self, handle: &SandboxHandle) -> Result<SandboxStats, SandboxError> {
         let mut stats = self.inner.stats(handle).await?;

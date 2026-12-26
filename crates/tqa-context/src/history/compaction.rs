@@ -10,6 +10,7 @@ impl History {
         &mut self,
         through: Seq,
         summary: &CompactionSummary,
+        first_message_filed: bool,
         envelope: Envelope<'_>,
     ) -> Result<(), ProjectionError> {
         let reject = |reason| Err(invalid(envelope.seq, reason));
@@ -49,6 +50,7 @@ impl History {
             .iter()
             .rposition(|entry| matches!(entry, Entry::User(_)));
         self.summaries.push((through, current_user));
+        self.first_message_filed |= first_message_filed;
         self.compacted = Some(Compacted {
             through,
             summary: summary.clone(),

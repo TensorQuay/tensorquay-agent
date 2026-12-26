@@ -71,7 +71,7 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    lifetime limit, 8 hours by default, ended its sandbox, and a task that watched a messenger overnight stood still in
    the morning). While one runs, no rule of the gateway's own ends its sandbox: not idle time, not the lifetime limit,
    also for one a start of the gateway finds past it, and eviction for queued work passes it by. What ends it is a
-   person (Stop watchers, a delete, another environment, access taken away), its agent, an administrator, the
+   person (Stop watchers, a delete, another environment, access taken away, a tool taken from a helper's lead), its agent, an administrator, the
    workspace's quota, a crash or a restart of the computer. After the last one's end the lifetime counts from there, so
    a run that stops a watcher to start another isn't cut (GW-I-605). Nor does its task hand its workspace over to another
    task of the same workspace, whatever its lease says: between wakes no run sends heartbeats, so the lease has mostly
@@ -153,6 +153,10 @@ themselves.
      come. Such a notice, withdrawn in turn, is never said back (GW-I-424, GW-U-252; amended 13 Dec 2026, review of
      #270, F3). A gateway stopped between the withdrawal and the notice loses the notice.
    An agent team's helper may neither list nor send (`403 team_helper`): it works for its lead.
+   The gateway holds a profile's allow-list itself: a task whose list lacks the tool gets `403 tool_not_allowed`, since a
+   command in the sandbox can call these routes with the runtime's token, whatever the runtime offers the model. The task's
+   own copy of its profile counts, as it is at the call; without a list both answer (GW-I-481), and a copy that can't be
+   read allows neither (GW-I-625). The channel tools stay as they are: there membership decides (ADR-0014).
 10. **Attachments as a person's:** at most 32 workspace paths, each relative and inside the workspace. Every file is
     read from the sender's workspace into the gateway's store and checked against the per-file limit and the upload
     space before any is placed; then each is placed in the target's `uploads/` as a person's upload is (a taken name

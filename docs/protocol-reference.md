@@ -84,7 +84,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `sandbox.state` | The sandbox's lifecycle state changed |
 | `run.completed` | The run ended successfully |
 | `run.cancelled` | The run stopped after a cancel |
-| `run.failed` | The run stopped with a classified failure |
+| `run.failed` | The run stopped with a classified failure. When the conversation was too long for the model, it also says how many tokens the model takes, and how many the conversation had if the server named them (`TooLong`). |
 | `run.resumed` | A journaled run resumed at a complete step |
 | `watcher.started` | A watcher started, with its id and command; journaled between runs (revision 17, ADR-0042) |
 | `watcher.woke` | What a watcher printed (its lines, how many were left out) or its `WatcherExit`: a wake of its task, which the gateway makes the task's next turn; journaled between runs, never shown itself (revision 17, ADR-0042) |
@@ -131,7 +131,7 @@ The schema's remaining definitions, by area; their fields and bounds are in the 
 - **Session configuration:** `RouteSnapshot`, `WireProtocol`, `CacheHint`, `ReasoningSnapshot`, `ReasoningItem`,
   `ProfileSnapshot`, `Environment`, `RunLimits`, `ComputerLimits`, `NetworkSnapshot`, `NetworkEntry`,
   `WorkspaceSnapshot`, `WorkspaceClone`, `WorkspaceCloneStatus`, `SandboxBackend`, `SandboxState`, `SandboxSummary`,
-  `SandboxRecovery`, `PermissionContext`.
+  `SandboxRecovery`, `StartCause`, `PermissionContext`.
 - **Runs and tools:** `FinishReason`, `BudgetKind`, `CompactionSource`, `CompactionSummary`, `ToolStatus`,
   `ToolFailure`, `UploadedFile`, `LoadedInstruction`, `LoadedSkill`, `SkippedSkill`, `SkillSkipReason`, `SkillTier`,
   `FallbackProblem`, `ProblemName`, `ProblemPath`, `JsonType`.

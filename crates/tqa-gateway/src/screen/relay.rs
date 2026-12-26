@@ -7,14 +7,16 @@
 //! holds the screen. Take over cancels the active run as Stop does and holds every queued turn until the hand-back,
 //! which wakes them. A held screen whose bridge drops while the sandbox still runs keeps its holder's socket and hold
 //! for up to 60 s, until the runtime's next bridge resumes the picture (ADR-0039 section 6, amended 19 Dec 2026); the
-//! hand-back's notice names what ended the Take over, from the side that ended it.
+//! hand-back's notice names what ended the Take over, from the side that ended it. A screen
+//! closes with `4401 unauthorized` once its person may look no more (`auth::looking`, GW-I-460): their sign-in was taken
+//! away, or its time ran out, which never ends a held one (GW-I-607).
 use super::{
     SCREENS, cause,
     record::{Notice, record},
     rfb::ClientFilter,
     viewers::{Full, Holder, ViewerId, next_viewer},
 };
-use crate::{GatewayError, app::State, auth::Authz, auth::User, auth::check_origin};
+use crate::{GatewayError, app::State, auth::Line, auth::User, auth::Viewing, auth::check_origin};
 use axum::{
     body::Bytes,
     extract::{
@@ -74,19 +76,22 @@ type Ended = (ScreenEnded, Option<ScreenEndedWhy>);
 
 const PAGE_CLOSED: Ended = (ScreenEnded::PageClosed, None);
 
+/// The close of a screen whose person may look no more.
+const SIGNED_OUT: (u16, &str) = (4401, "unauthorized");
+
 /// `GET /api/v1/conversations/{id}/screen` (WebSocket).
 ///
 /// # Errors
 /// `401` without a session and `403` with a wrong `Origin`, before the upgrade; everything else is a close code.
 pub(crate) async fn view(
     axum::extract::State(state): axum::extract::State<Arc<State>>,
-    Authz(user): Authz,
+    viewing: Viewing,
     Path(id): Path<ConversationId>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, GatewayError> {
     check_origin(&headers, &state.config.public_origin, false)?;
-    Ok(upgrade.on_upgrade(move |socket| serve(state, user, id, socket)))
+    Ok(upgrade.on_upgrade(move |socket| serve(state, viewing, id, socket)))
 }
 
 /// Closes `socket` with an application code and the error code as its reason.
@@ -139,7 +144,29 @@ async fn running(state: &State, id: &ConversationId) -> Result<bool, GatewayErro
     .await
 }
 
-async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSocket) {
+/// What a viewer's relay is about: the gateway, the person, their task, and their place among the open lines.
+type Link<'a> = (&'a Arc<State>, &'a User, &'a ConversationId, &'a Line);
+
+/// The viewer's first bridge, once its person has been asked about again: they may have signed out while the screen
+/// waited, and a Desktop never opens after that, not for a moment. `None` when none came or the right to look has ended.
+async fn first_bridge(
+    place: &Line,
+    paired: tokio::sync::oneshot::Receiver<super::bridge::Lent<WebSocket>>,
+) -> Option<WebSocket> {
+    let bridge = tokio::select! {
+        biased;
+        () = place.over() => return None,
+        bridge = tokio::time::timeout(BRIDGE_WAIT, paired) => bridge.ok()?.ok()?,
+    };
+    // Not accepted before the answer: dropped, it frees its count.
+    if place.ended_by_now().await {
+        return None;
+    }
+    bridge.accept()
+}
+
+async fn serve(state: Arc<State>, viewing: Viewing, id: ConversationId, socket: WebSocket) {
+    let user = viewing.user;
     if let Some((code, reason)) = refusal(&state, &user, &id).await {
         return close(socket, code, reason).await;
     }
@@ -150,19 +177,21 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
     let Some(Ok(((paired, control), away))) = opened else {
         return close(socket, 4409, "screen_viewers").await;
     };
+    let place = viewing.line;
+    let link = (&state, &user, &id, &place);
+    let (state, user, id, _) = link;
     let mut socket = socket;
     // The holder's screen is reconnecting: this tab is told at once who holds it, not after the wait (GW-I-502).
     if away {
         // Copied out first: the watch's read guard must not live across an await.
         let holder = *control.borrow();
         if socket.send(control_away(holder, viewer)).await.is_err() {
-            return leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
+            return leave(state, user, id, viewer, PAGE_CLOSED).await;
         }
     }
-    let bridge = tokio::time::timeout(BRIDGE_WAIT, paired).await;
-    let Ok(Ok(Some(bridge))) = bridge.map(|paired| paired.map(super::bridge::Lent::accept)) else {
-        leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
-        return close(socket, 4409, unavailable(&state, &id).await).await;
+    let Some(bridge) = first_bridge(link.3, paired).await else {
+        leave(state, user, id, viewer, PAGE_CLOSED).await;
+        return lost(link, socket).await;
     };
     let mut control = control;
     let mut filter = ClientFilter::new();
@@ -172,12 +201,11 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
     // settled) isn't sent again.
     let mut sent = self::control(now, viewer);
     if socket.send(sent.clone()).await.is_err() {
-        SCREENS.with(&id, super::viewers::Screen::bridge_closed);
-        return leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
+        SCREENS.with(id, super::viewers::Screen::bridge_closed);
+        return leave(state, user, id, viewer, PAGE_CLOSED).await;
     }
     let mut bridge = bridge;
     let mut back = None;
-    let link = (&state, &user, &id);
     loop {
         let ended = relay(
             link,
@@ -186,11 +214,11 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
             (&mut filter, &mut sent),
         )
         .await;
-        SCREENS.with(&id, super::viewers::Screen::bridge_closed);
+        SCREENS.with(id, super::viewers::Screen::bridge_closed);
         match ended {
-            Relayed::PageGone => return leave(&state, &user, &id, viewer, PAGE_CLOSED).await,
+            Relayed::PageGone => return leave(state, user, id, viewer, PAGE_CLOSED).await,
             Relayed::Close(socket, code, reason) => {
-                leave(&state, &user, &id, viewer, PAGE_CLOSED).await;
+                leave(state, user, id, viewer, PAGE_CLOSED).await;
                 return close(socket, code, reason).await;
             }
             Relayed::BridgeGone(page) => {
@@ -213,18 +241,19 @@ async fn serve(state: Arc<State>, user: User, id: ConversationId, socket: WebSoc
 /// when the screen came back within it: a server that ends again before it settled doesn't begin the wait again, or one
 /// that ends each time would hold the task for good.
 async fn bridge_gone(
-    (state, user, id): (&Arc<State>, &User, &ConversationId),
+    link: Link<'_>,
     page: WebSocket,
     viewer: ViewerId,
     (filter, control): (&mut ClientFilter, &mut tokio::sync::watch::Receiver<Holder>),
     back: &mut Option<(tokio::time::Instant, tokio::time::Instant)>,
 ) -> Option<(WebSocket, WebSocket, Message)> {
+    let (state, user, id, _) = link;
     let holds = SCREENS
         .with(id, |screen| screen.holds(viewer))
         .unwrap_or(false);
     if !holds {
         leave(state, user, id, viewer, PAGE_CLOSED).await;
-        close(page, 4409, unavailable(state, id).await).await;
+        lost(link, page).await;
         return None;
     }
     SCREENS.with(id, |screen| screen.set_away(true));
@@ -233,7 +262,7 @@ async fn bridge_gone(
         Some((until, since)) if since + settling() > now => until,
         _ => now + bridge_back(),
     };
-    let waited = wait_for_bridge((state, user, id), page, viewer, (filter, control), until).await;
+    let waited = wait_for_bridge(link, page, viewer, (filter, control), until).await;
     SCREENS.with(id, |screen| screen.set_away(false));
     match waited {
         Waited::Resumed(resumed) => {
@@ -250,7 +279,7 @@ async fn bridge_gone(
         Waited::Ended(page, ended) => {
             leave(state, user, id, viewer, ended).await;
             if let Some(page) = page {
-                close(*page, 4409, unavailable(state, id).await).await;
+                lost(link, *page).await;
             }
             None
         }
@@ -401,6 +430,15 @@ async fn unavailable(state: &State, id: &ConversationId) -> &'static str {
     }
 }
 
+/// Closes a viewer that lost its picture, and says why. A person switched off loses the sandbox too, and it may go
+/// first: the page is told what it can act on, so whether they may still look is asked before the code is chosen.
+async fn lost((state, _, id, line): Link<'_>, page: WebSocket) {
+    if line.ended_by_now().await {
+        return close(page, SIGNED_OUT.0, SIGNED_OUT.1).await;
+    }
+    close(page, 4409, unavailable(state, id).await).await;
+}
+
 /// The gateway's text frame telling this viewer who holds the screen.
 /// With `you` only, and never both: `ready` false when control was granted before the run's end reset was confirmed (a
 /// sign-in made now may not last, GW-U-155); `reset_ok` false when the reset couldn't empty the browser's profile
@@ -429,9 +467,7 @@ enum Command {
 
 /// A viewer's text frame: Take over, or a hand-back.
 async fn command(
-    state: &Arc<State>,
-    user: &User,
-    id: &ConversationId,
+    (state, user, id, line): Link<'_>,
     viewer: ViewerId,
     (socket, text): (&mut WebSocket, &str),
 ) -> Command {
@@ -441,6 +477,9 @@ async fn command(
                 Some(Ok(true)) => {
                     // A new Take over, on a sandbox that runs: nothing noted before it is its own.
                     cause::forget(id);
+                    // From the press on, their sign-in doesn't run out.
+                    let hold = line.hold();
+                    SCREENS.with(id, |screen| screen.keep(viewer, hold));
                     taken_over(state, user, id, viewer);
                 }
                 Some(Err(Full::Stopping)) => return Command::Stopping,
@@ -485,12 +524,20 @@ enum Relayed {
 
 /// Relays until either side ends. The filter and the last control frame sent outlive one bridge.
 async fn relay(
-    (state, user, id): (&Arc<State>, &User, &ConversationId),
+    link: Link<'_>,
     (mut socket, mut bridge): (WebSocket, WebSocket),
     (viewer, holder): (ViewerId, &mut tokio::sync::watch::Receiver<Holder>),
     (filter, sent): (&mut ClientFilter, &mut Message),
 ) -> Relayed {
+    let (_, _, id, place) = link;
     let ended = loop {
+        let holds = SCREENS
+            .with(id, |screen| screen.claims(viewer))
+            .unwrap_or(false);
+        // Before anything more goes either way.
+        if place.is_over(holds) {
+            break Relayed::Close(socket, SIGNED_OUT.0, SIGNED_OUT.1);
+        }
         let due = filter.next_due();
         tokio::select! {
             from_page = socket.recv() => match from_page {
@@ -503,7 +550,7 @@ async fn relay(
                         break Relayed::BridgeGone(socket);
                     }
                 }
-                Some(Ok(Message::Text(text))) => match command(state, user, id, viewer, (&mut socket, &text)).await {
+                Some(Ok(Message::Text(text))) => match command(link, viewer, (&mut socket, &text)).await {
                     Command::Done => {}
                     Command::Invalid => break Relayed::Close(socket, 1008, "invalid_frame"),
                     Command::Stopping => break Relayed::Close(socket, 4409, "sandbox_stopping"),
@@ -521,13 +568,14 @@ async fn relay(
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break Relayed::BridgeGone(socket),
                 Some(Ok(_)) => {}
             },
+            () = place.over_holding(holds) => {}
             changed = holder.changed() => {
                 if changed.is_err() {
                     break Relayed::PageGone;
                 }
                 let now = *holder.borrow_and_update();
                 // The screen left this viewer: whatever it still had pressed is let go first.
-                if !matches!(now, Holder::Viewer(holding) | Holder::Late(holding) | Holder::Unclean(holding) if holding == viewer)
+                if !now.is(viewer)
                     && let Some(release) = filter.release()
                     && bridge.send(Message::Binary(release.into())).await.is_err()
                 {
@@ -576,12 +624,13 @@ enum Waited {
 /// to the old reader, the new server's first picture couldn't be read, the page dropped its socket, and the Take over
 /// ended with it.
 async fn wait_for_bridge(
-    (state, user, id): (&Arc<State>, &User, &ConversationId),
+    link: Link<'_>,
     mut page: WebSocket,
     viewer: ViewerId,
     (filter, holder): (&mut ClientFilter, &mut tokio::sync::watch::Receiver<Holder>),
     mut deadline: tokio::time::Instant,
 ) -> Waited {
+    let (state, _, id, place) = link;
     if let Some(noted) = cause::take(id) {
         return Waited::Ended(Some(Box::new(page)), noted.ended());
     }
@@ -601,6 +650,7 @@ async fn wait_for_bridge(
                 return Waited::Ended(Some(Box::new(page)), (ScreenEnded::BridgeLost, None));
             }
             () = state.cancel.cancelled() => return Waited::Ended(None, PAGE_CLOSED),
+            () = place.over_holding(true) => return Waited::Ended(Some(Box::new(page)), PAGE_CLOSED),
             from_page = page.recv() => match from_page {
                 Some(Ok(Message::Text(text))) if text.as_str() == SCREEN_READY => {
                     // Unasked, it changes nothing.
@@ -623,7 +673,7 @@ async fn wait_for_bridge(
                         return Waited::Ended(None, PAGE_CLOSED);
                     }
                 }
-                Some(Ok(Message::Text(text))) => match command(state, user, id, viewer, (&mut page, &text)).await {
+                Some(Ok(Message::Text(text))) => match command(link, viewer, (&mut page, &text)).await {
                     Command::Done => {
                         // Handed back: the Take over is over, recorded as such; the page retries as a viewer.
                         if !SCREENS.with(id, |screen| screen.holds(viewer)).unwrap_or(false) {

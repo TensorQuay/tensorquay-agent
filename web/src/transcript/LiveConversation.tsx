@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { api } from "../api/client";
+import { ApiError } from "../api/error";
 import { useSession } from "../auth/use-session";
 import { ConversationControls } from "../conversations/ConversationControls";
 import { TaskChoices } from "../conversations/TaskChoices";
@@ -48,6 +49,7 @@ import { useUnsent } from "../unsent/use-unsent";
 import {
   actionFailure,
   failureSentence,
+  notStopped,
   requestFailureMessage,
 } from "./action-failure";
 import { CannotRun } from "./CannotRun";
@@ -60,7 +62,8 @@ import {
   onDesktopWords,
 } from "./desktop-words-state";
 import { FollowControl } from "./FollowControl";
-import { keptUnstarted, onCards } from "./not-started";
+import { ModelRefusedAgain } from "./ModelRefusal";
+import { keptUnstarted, onCards, startFailure } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
@@ -209,6 +212,15 @@ export function LiveConversation({
     opening,
     held.unreadable,
   );
+  // The task's model was deleted: the models are read again, and the task, whose profile no longer holds it to that one.
+  const modelGone =
+    actions.refused instanceof ApiError &&
+    actions.refused.code === "model_gone";
+  useEffect(() => {
+    if (!modelGone) return;
+    readAgain();
+    void cache.invalidateQueries({ queryKey: ["models"] });
+  }, [modelGone, readAgain, cache]);
   const attachments = useAttachments(
     conversation.id,
     undefined,
@@ -484,10 +496,13 @@ export function LiveConversation({
     </>
   );
   const reasonOf = (message: QueuedMessage) =>
-    failureSentence(actionFailure(message.reason ?? ""), t);
+    failureSentence(
+      actionFailure(startFailure(message.reason ?? "", message.cause)),
+      t,
+    );
   const newest = cards.at(-1);
   const unsentReason = newest ? reasonOf(newest) : null;
-  const refusedAgain = keptUnstarted(actions.error) ? null : actions.error;
+  const refusedAgain = keptUnstarted(actions.refused) ? null : actions.refused;
   // What the header and the page say of the run, from the same facts (WEB-U-638). A message that wasn't sent says why
   // there, unless a message is being sent or the task waits for its place.
   const state = {
@@ -514,6 +529,9 @@ export function LiveConversation({
     !keptUnstarted(actions.refused)
       ? actions.refused
       : null;
+  const stopRefused = actions.stopRefused && notStopped(actions.stopRefused, t);
+  // A card says why its message wasn't sent; over the conversation stands why it couldn't be sent again.
+  const refusedNow = unsentReason ? refusedAgain : barRefused;
   return (
     <div className="conversation-layout" data-panel={panel.open} ref={layout}>
       {/* Its icon buttons' tooltips stay inside the page, never under the Files panel beside it (a first-hour check
@@ -577,19 +595,27 @@ export function LiveConversation({
             <WatchersBar conversationId={conversation.id} watchers={watchers} />
           </Suspense>
         )}
-        {!actions.prompt?.failure && (
-          <ErrorMessage
-            error={
-              // A card says why its message wasn't sent; here, why it couldn't be sent again.
-              unsentReason
-                ? refusedAgain && requestFailureMessage(refusedAgain, t)
-                : barRefused
-                  ? requestFailureMessage(barRefused, t)
-                  : transcript.banner
-                    ? noticeText(transcript.banner, t)
-                    : actions.error
-            }
-          />
+        {/* The run goes on though the person asked it to stop: said before any older news (WEB-U-796). */}
+        {stopRefused ? (
+          <ErrorMessage error={stopRefused} />
+        ) : (
+          !actions.prompt?.failure &&
+          (refusedNow instanceof ApiError &&
+          refusedNow.code === "model_settings_invalid" ? (
+            <ModelRefusedAgain error={refusedNow} />
+          ) : (
+            <ErrorMessage
+              error={
+                refusedNow
+                  ? requestFailureMessage(refusedNow, t)
+                  : unsentReason
+                    ? null
+                    : transcript.banner
+                      ? noticeText(transcript.banner, t)
+                      : actions.error
+              }
+            />
+          ))
         )}
         {connection === "connecting" && <Skeleton label={t("live.loading")} />}
         {connection === "reconnecting" && (
@@ -637,6 +663,7 @@ export function LiveConversation({
                   onOpenFile={panel.showFile}
                   onFollowUp={followUp}
                   templateNames={templateNames}
+                  admin={session?.role === "admin"}
                   lines={lines}
                   failedNext={carriesOnNext(
                     team.outputs.leadCarriesOn,
@@ -672,7 +699,12 @@ export function LiveConversation({
                   files={message.attachments}
                   failed
                   message={reasonOf(message)}
-                  onRetry={() => void sendAgain(message)}
+                  // Sent again, a task over its limit can only fail again (WEB-U-817).
+                  onRetry={
+                    message.cause === "history"
+                      ? undefined
+                      : () => void sendAgain(message)
+                  }
                   onDismiss={
                     canCancel(message)
                       ? () => void held.remove(message.id)
@@ -688,8 +720,9 @@ export function LiveConversation({
                     text={actions.prompt.text}
                     status={actions.prompt.status}
                     failed={Boolean(actions.prompt.failure)}
+                    inBox={actions.draft === actions.prompt.text}
                     message={actions.prompt.failure ?? undefined}
-                    error={actions.error}
+                    error={actions.refused}
                     onRetry={() => {
                       if (actions.prompt) void send(actions.prompt.text);
                     }}
@@ -755,7 +788,7 @@ export function LiveConversation({
               notice: held.notice ? t(held.notice) : null,
               untilHandBack: screen.takenOver,
               line: team.outputs.heldLine,
-              onCancel: (id) => void held.remove(id),
+              onCancel: held.remove,
               onSendNow: actions.sendNow,
               // How the page saw that run end: "Stopped" only for a run really stopped (WEB-U-648).
               runEnd: (run) => transcript.runs[run]?.status,

@@ -32,6 +32,7 @@ import { settingsApi } from "./requests";
 import { SecretDialog } from "./SecretDialog";
 import { SECTION_HEADING } from "./SettingsShell";
 import { allTasks } from "./team-queries";
+import { ThisComputerOnly } from "./ThisComputerOnly";
 
 const text = (value: FormDataEntryValue | null) =>
   typeof value === "string" ? value : "";
@@ -482,6 +483,7 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
           label={t("users.link")}
           value={`${window.location.origin}/join/${encodeURIComponent(created.token)}`}
           onClose={() => setCreated(null)}
+          note={<ThisComputerOnly link={window.location.origin} />}
         >
           {t("users.createdHelp", {
             email: created.email,
@@ -512,6 +514,7 @@ function Administration({ me, clock }: { me: User; clock: () => Date }) {
           label={t("users.resetLink")}
           value={madeReset.link}
           onClose={() => setMadeReset(null)}
+          note={<ThisComputerOnly link={madeReset.link} />}
         >
           {t("users.resetCreatedHelp", {
             email: madeReset.email,

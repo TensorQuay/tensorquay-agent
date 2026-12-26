@@ -20,6 +20,8 @@ const CONFIG: &str = "[limits]\nio_timeout=2\n";
 /// As `CONFIG`, with a one-minute lifetime and a one-day idle window, so only the lifetime retires the sandbox.
 const LIFETIME_CONFIG: &str =
     "[limits]\nio_timeout=2\n[sandbox]\nmax_lifetime_seconds=60\nidle_seconds=86400\n";
+/// Half of `reclaim`'s 6 s bound: how long after the link was ready a turn is sent, so that the two never fall together.
+const BETWEEN_LOOKS: Duration = Duration::from_secs(3);
 /// Past `reclaim`'s 6 s bound and a busy backoff, with room to spare.
 const SENT_AGAIN_WITHIN: Duration = Duration::from_secs(15);
 
@@ -141,6 +143,7 @@ fn busy() -> ServerFrame {
         message: "a run is already active".into(),
         retryable: true,
         target: None,
+        cause: None,
     }
 }
 
@@ -217,6 +220,10 @@ async fn next_turn(
 /// journaled the first one's run. The runtime refuses the second as busy, and the write that puts it back to wait fails
 /// once. Then the first one's run starts and ends: every lifecycle event is now
 /// later than the second message's last write. Returns the task's id and its runtime.
+///
+/// `reclaim` looks once in 6 s, first 6 s after the link was ready. A look at the very moment the first's bound passes
+/// puts the first back, and both go out as one turn: right, but not what is tried here. A first sent just after the link
+/// was ready met that look when a pass came late (a loaded machine, 26 Dec 2026), so it is sent between two looks.
 async fn second_refused_and_put_back_fails(
     f: &Fixture,
     cookie: &str,
@@ -229,6 +236,7 @@ async fn second_refused_and_put_back_fails(
     runtime.send(&started(1, "run-1")?).await?;
     runtime.send(&completed(2, "run-1")?).await?;
     f.until_sequence(&created.id, 2).await?;
+    tokio::time::sleep(BETWEEN_LOOKS).await;
     send(f, cookie, &id, "first", "first, the tests").await?;
     assert_eq!(user_turn(&mut runtime).await?, "first, the tests");
     send(f, cookie, &id, "second", "then the docs").await?;

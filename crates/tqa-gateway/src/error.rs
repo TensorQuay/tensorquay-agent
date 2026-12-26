@@ -208,6 +208,10 @@ pub enum GatewayError {
     /// A bounded queue, rate window or concurrency budget is full.
     #[error("gateway capacity is temporarily unavailable")]
     Busy,
+    /// As many messages wait in the task already as it takes (`[limits] action_capacity`): said
+    /// apart from [`Self::Busy`], since what helps is taking one back, not only waiting.
+    #[error("too many messages are waiting in this task")]
+    MessagesWaiting,
     /// A user's relay bucket requires a retry delay in seconds.
     #[error("relay request rate exceeded")]
     RateLimited(u64),
@@ -306,6 +310,9 @@ pub enum GatewayError {
         /// The process exit code reported by the backend.
         code: i32,
     },
+    /// The engine ended the task's environment for its memory before its runtime registered.
+    #[error("the environment ran out of memory")]
+    SandboxMemory,
     /// The MCP proxy refused or could not complete a connector call (ADR-0031 decision 9).
     #[error("{}", .0.message())]
     Connector(ConnectorFailure),
@@ -426,6 +433,7 @@ impl GatewayError {
             Self::NameTaken { taken_by: None } => "name_taken_by_user",
             Self::IdempotencyKeyReused => "idempotency_key_reused",
             Self::Busy => "busy",
+            Self::MessagesWaiting => "messages_waiting",
             Self::RateLimited(_) => "rate_limited",
             Self::ChannelRate(_) => "channel_rate",
             Self::TaskMessageRate(_) => "task_messages_limit",
@@ -445,7 +453,7 @@ impl GatewayError {
             Self::UnsupportedProtocol(_) => "unsupported_protocol",
             Self::RuntimeTooOld(_) => "runtime_too_old",
             Self::Sandbox { .. } => "sandbox_failed",
-            Self::RuntimeExited { .. } => "runtime_start_failed",
+            Self::SandboxMemory | Self::RuntimeExited { .. } => "runtime_start_failed",
             Self::UnknownTemplate => "unknown_template",
             Self::Connector(failure) => failure.code(),
             Self::TemplateUnavailable => "template_unavailable",
@@ -463,6 +471,7 @@ impl GatewayError {
             | Self::ChannelRate(_)
             | Self::UpstreamUnavailable
             | Self::Busy
+            | Self::MessagesWaiting
             | Self::StoreUnavailable
             | Self::EngineUnavailable
             | Self::SecretUnavailable
@@ -472,6 +481,7 @@ impl GatewayError {
             | Self::Cancelled
             | Self::FileChanged
             | Self::Sandbox { .. }
+            | Self::SandboxMemory
             | Self::RuntimeExited { .. } => true,
             Self::Connector(failure) => matches!(
                 failure,
@@ -525,9 +535,11 @@ impl GatewayError {
             | Self::SetByProfile { .. }
             | Self::PreviewDamaged
             | Self::PreviewProtected => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) | Self::TaskMessageRate(_) => {
-                StatusCode::TOO_MANY_REQUESTS
-            }
+            Self::Busy
+            | Self::MessagesWaiting
+            | Self::RateLimited(_)
+            | Self::ChannelRate(_)
+            | Self::TaskMessageRate(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::UpstreamUnavailable
             | Self::UpstreamCompressed
             | Self::UpstreamInvalid
@@ -539,6 +551,7 @@ impl GatewayError {
             | Self::KeyUseUnrecorded
             | Self::Cancelled
             | Self::Sandbox { .. }
+            | Self::SandboxMemory
             | Self::RuntimeExited { .. } => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout | Self::StartupTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::RuntimeTooOld(_) => StatusCode::UPGRADE_REQUIRED,
@@ -554,9 +567,11 @@ impl GatewayError {
             Self::Protocol(code) => *code,
             Self::UnsupportedProtocol(_) | Self::RuntimeTooOld(_) => ErrorCode::UnsupportedProtocol,
             Self::Cancelled => ErrorCode::Restarting,
-            Self::Busy | Self::RateLimited(_) | Self::ChannelRate(_) | Self::TaskMessageRate(_) => {
-                ErrorCode::Busy
-            }
+            Self::Busy
+            | Self::MessagesWaiting
+            | Self::RateLimited(_)
+            | Self::ChannelRate(_)
+            | Self::TaskMessageRate(_) => ErrorCode::Busy,
             Self::UpstreamUnavailable
             | Self::UpstreamCompressed
             | Self::UpstreamInvalid
@@ -614,7 +629,7 @@ impl GatewayError {
             | Self::ForFile { .. } => ErrorCode::InvalidFrame,
             Self::Configuration(_) | Self::ConfigurationField(_) => ErrorCode::Internal,
             Self::Sandbox { .. } => ErrorCode::SandboxFailed,
-            Self::RuntimeExited { .. } => ErrorCode::RuntimeStartFailed,
+            Self::SandboxMemory | Self::RuntimeExited { .. } => ErrorCode::RuntimeStartFailed,
         };
         ServerFrame::Error {
             seq: None,
@@ -622,6 +637,7 @@ impl GatewayError {
             message: self.to_string(),
             retryable: self.retryable(),
             target: None,
+            cause: None,
         }
     }
 }
@@ -742,7 +758,10 @@ impl IntoResponse for GatewayError {
                 axum::http::header::RETRY_AFTER,
                 axum::http::HeaderValue::from(seconds),
             );
-        } else if matches!(self, Self::Busy | Self::StoreUnavailable) {
+        } else if matches!(
+            self,
+            Self::Busy | Self::MessagesWaiting | Self::StoreUnavailable
+        ) {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
                 axum::http::HeaderValue::from(RETRY_AFTER_SECS),

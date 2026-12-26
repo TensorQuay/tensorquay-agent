@@ -41,6 +41,8 @@ pub struct RuntimeLimits {
     /// be answered within `io_timeout` (RT-I-095). Twice the gateway's ping interval: its pings alone keep a good link
     /// from ever being asked.
     pub link_silence: Duration,
+    /// How long a run waits for room in a log that is nearly full of events the gateway hasn't stored (RT-I-114).
+    pub room_wait: Duration,
 }
 
 /// The default [`RuntimeLimits::workspace_sync_timeout`]. Well above `io_timeout`, because a flush after a large tool
@@ -65,6 +67,7 @@ impl RuntimeLimits {
         max_children: 4096,
         link_wait: Duration::from_mins(2),
         link_silence: Duration::from_mins(1),
+        room_wait: Duration::from_mins(1),
         workspace_sync_timeout: WORKSPACE_SYNC_TIMEOUT,
     };
     /// Rejects zero or internally inconsistent process bounds.
@@ -92,6 +95,7 @@ impl RuntimeLimits {
                 self.workspace_sync_timeout,
                 self.link_wait,
                 self.link_silence,
+                self.room_wait,
             ]
             .iter()
             .any(Duration::is_zero)

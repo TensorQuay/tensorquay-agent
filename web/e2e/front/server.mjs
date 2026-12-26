@@ -23,7 +23,6 @@ import { profileRoute, taskProfile } from "./profiles.mjs";
 import {
   screenFixture,
   liveNotices,
-  restartScreen,
   screenNoticesRoute,
   hasScreenNotices,
   screenSignOutRoute,
@@ -32,6 +31,7 @@ import {
   withDesktop,
 } from "./screen.mjs";
 import { resetFront } from "./state.mjs";
+import { streamControls } from "./stream-controls.mjs";
 import {
   advanceAdmission,
   claimWaiting,
@@ -42,8 +42,6 @@ import {
   publishHeld,
   cancel,
   close,
-  restartStreams,
-  askAgain,
   resume,
   subscribe,
   notify,
@@ -306,23 +304,8 @@ async function handle(request, response) {
     response.end();
     return;
   }
-  // Test control: the gateway restarting under a task's open page (WEB-U-234). With `gateway_link_ms`, it restarted
-  // under a step: the runtime then gives the lost model call back (a first-hour check).
-  if (url.pathname === "/__fake/restart" && request.method === "POST") {
-    const id = url.searchParams.get("conversation");
-    const linkMs = Number(url.searchParams.get("gateway_link_ms") ?? 0);
-    for (const conversations of sessions.values()) {
-      const conversation = conversations.get(id);
-      if (!conversation) continue;
-      restartStreams(conversation);
-      if (linkMs > 0) askAgain(conversation, linkMs);
-    }
-    // A desktop task's screen restarts with the gateway: its Take over ends, as the new process records (ADR-0039).
-    if (id) restartScreen(id);
-    response.statusCode = 204;
-    response.end();
-    return;
-  }
+  // Test controls: a task's open streams, broken off by a restart or ended without a word.
+  if (streamControls(url, request, response, sessions)) return;
   // Test control: a desktop task's screen (ADR-0039; WEB-E2E's screen spec).
   if (await screenFixture(url, request, response, body)) return;
   if (

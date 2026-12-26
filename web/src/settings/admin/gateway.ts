@@ -69,6 +69,7 @@ export function gatewayRoutesFor(client: ApiClient): RoutesApi {
   return {
     routes: on.routes,
     putRoute: on.putRoute,
+    uses: on.routeUses,
     deleteRoute: on.deleteRoute,
     secretRefs: async (signal) =>
       (await on.secrets(signal)).items.map((item) => item.ref),

@@ -76,6 +76,7 @@ export function RouteCheck({
   contextWindow = null,
   address = "",
   protocol,
+  keyless = false,
   api,
   onClose,
   onChecked,
@@ -97,6 +98,8 @@ export function RouteCheck({
   address?: string;
   /** The stored route's protocol: a missing endpoint names it and the others to try. */
   protocol?: Protocol | undefined;
+  /** The stored route sends no key: a server that asks for one refused no key of its (WEB-U-792). */
+  keyless?: boolean;
   api: RoutesApi;
   onClose: () => void;
   /** A check ran and the gateway stored its result, so the route's listed state changed. */
@@ -172,7 +175,7 @@ export function RouteCheck({
                   verdict: [
                     state.shownLast &&
                       shownLastLine(state.result, state.shownLast.wait, t),
-                    verdict(state.result, t),
+                    verdict(state.result, keyless, t),
                     nextStep(state.result, { local, address, protocol }, t),
                   ]
                     .filter(Boolean)
@@ -198,6 +201,7 @@ export function RouteCheck({
             contextWindow={contextWindow}
             address={address}
             protocol={protocol}
+            keyless={keyless}
             onSuggest={onSuggest}
           />
         )}
@@ -248,9 +252,11 @@ function CheckResult({
   contextWindow,
   address,
   protocol,
+  keyless,
   onSuggest,
 }: {
   result: ProbeResult;
+  keyless: boolean;
   /** A local model's timeout has its own next step: it may be busy or slow on this machine (WEB-U-264). */
   local: boolean;
   maxOutput: number | null;
@@ -344,7 +350,17 @@ function CheckResult({
       <h2 id={id} className="sr-only">
         {t("models.checkResult")}
       </h2>
-      <p className="type-body-strong">{verdict(result, t)}</p>
+      <p className="type-body-strong">{verdict(result, keyless, t)}</p>
+      {keyless && failure?.code === "auth_rejected" && (
+        <div>
+          <Button
+            variant="secondary"
+            onClick={() => onSuggest({ field: "key", value: "" })}
+          >
+            {t("models.giveKey")}
+          </Button>
+        </div>
+      )}
       {/* A local model's context too small for tasks: how to give it more, on each platform (WEB-U-269). */}
       {failure?.code === "context_too_small" && <ContextFix />}
       {/* A loopback address, unreachable: from the gateway's container it is the container itself (WEB-U-281). */}
@@ -522,7 +538,11 @@ function CheckingLine({ local }: { local: boolean }) {
  * The check's verdict in one line: verified (slowly, with the model's speed, when a local model answers slowly: a
  * first-hour check before 17.0), or failed and why.
  */
-function verdict(result: ProbeResult, t: ReturnType<typeof useT>): string {
+function verdict(
+  result: ProbeResult,
+  keyless: boolean,
+  t: ReturnType<typeof useT>,
+): string {
   const {
     failure,
     warnings,
@@ -532,6 +552,8 @@ function verdict(result: ProbeResult, t: ReturnType<typeof useT>): string {
     return warnings.includes("slow_answers") && speed !== undefined
       ? t("models.checkVerifiedSlowly", { speed })
       : t("models.checkVerified");
+  if (keyless && failure?.code === "auth_rejected")
+    return `${t("models.checkFailed")} ${t("models.failKeyAsked")}`;
   return `${t("models.checkFailed")}${failure ? ` ${failureWords(failure.code, result.observed.server_context, t)}` : ""}`;
 }
 

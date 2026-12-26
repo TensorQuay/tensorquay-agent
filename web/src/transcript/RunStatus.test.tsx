@@ -379,7 +379,7 @@ describe("WEB-U-616 a failed start is told once", () => {
     };
     const { container } = render(<Page transcript={told} />);
     expect(container.querySelector(".environment-status")).toHaveTextContent(
-      /^Environment stopped 5 times;/,
+      /^Environment stopped 5 times\. Send a message to try again\.$/,
     );
   });
 });

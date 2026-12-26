@@ -131,8 +131,10 @@ async fn gw_i_089_a_run_past_its_quota_and_margin_is_cancelled_and_its_workspace
                 std::fs::metadata(workspace.join("big.bin"))?.len(),
                 300 * MIB
             );
-            // New runs are refused at once: the live size is recorded.
-            let refused = f
+            // The live size is recorded, and the person's next message goes, so the agent can make room (GW-I-473).
+            let size = recorded(f, &id).await?.ok_or("no size")?;
+            assert!(size > 257 * i64::try_from(MIB)?, "over the limit: {size}");
+            let accepted = f
                 .action(
                     &format!("/api/v1/conversations/{id}/messages"),
                     &cookie,
@@ -140,11 +142,7 @@ async fn gw_i_089_a_run_past_its_quota_and_margin_is_cancelled_and_its_workspace
                     &json!({"text":"keep going"}),
                 )
                 .await?;
-            assert_eq!(refused.status(), 409);
-            assert_eq!(
-                refused.json::<serde_json::Value>().await?["error"]["code"],
-                "workspace_quota"
-            );
+            assert_eq!(accepted.status(), 202);
             Ok(())
         },
     )

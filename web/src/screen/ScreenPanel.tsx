@@ -17,6 +17,7 @@ import type { ScreenNoticeView } from "../transcript/types";
 import { ActionMenu } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { leaveForSignIn } from "../unsent/boxes";
 
 import { screenNoticeWords } from "./notices";
 import { Replay } from "./Replay";
@@ -73,6 +74,7 @@ const STATUS: Readonly<Record<ScreenState["kind"], MessageKey>> = {
   tooMany: "screen.tooMany",
   unavailable: "screen.unavailable",
   reconnecting: "screen.reconnecting",
+  signedOut: "screen.signInEnded",
   cantOpen: "screen.cantOpen",
 };
 
@@ -468,7 +470,7 @@ export function ScreenPanel({
       {t(status)}
     </p>
   );
-  // Take over or Hand back, first in the row.
+  // Take over, Hand back or Sign in, first in the row.
   const holdButtons = (
     <>
       {(state.kind === "watching" || state.kind === "taking") && (
@@ -494,6 +496,17 @@ export function ScreenPanel({
           }}
         >
           {t("screen.handBack")}
+        </Button>
+      )}
+      {state.kind === "signedOut" && (
+        <Button
+          variant="primary"
+          onClick={() => {
+            const here = window.location.pathname + window.location.search;
+            leaveForSignIn(`/login?next=${encodeURIComponent(here)}`, "me");
+          }}
+        >
+          {t("screen.signInAgain")}
         </Button>
       )}
     </>

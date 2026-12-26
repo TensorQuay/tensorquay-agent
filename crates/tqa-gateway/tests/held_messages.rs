@@ -219,6 +219,7 @@ async fn gw_i_129_a_turn_the_runtime_refuses_as_busy_is_sent_again(pool: PgPool)
                 message: "a run is already active".into(),
                 retryable: true,
                 target: None,
+                cause: None,
             })
             .await?;
         // Put back, then sent again after a short backoff: never lost.
@@ -245,6 +246,7 @@ async fn gw_i_130_a_failed_or_stopped_run_drops_what_waited_behind_it(pool: PgPo
                     code: ErrorCode::Internal,
                     reason: "boom".into(),
                     provider_message: None,
+                    too_long: None,
                 },
                 "run_failed",
             ),
@@ -391,6 +393,47 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
             None | Some(ClientFrame::RunCancel { .. })
         ));
         assert!(runtime.try_action(QUIET).await?.is_none(), "no turn");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-627
+// Before, the refusal read as "The task was busy with another run", though the person's own waiting messages were the
+// cause and taking one back is what helps.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_627_a_task_full_of_waiting_messages_says_so(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, "[limits]\naction_capacity=2", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let (id, _runtime) = running(f, &owner).await?;
+        let first = send(f, &cookie, &id, "one", "one").await?;
+        send(f, &cookie, &id, "two", "two").await?;
+        let before = queued(f, &cookie, &id).await?;
+        assert_eq!(before.len(), 2);
+        let path = format!("/api/v1/conversations/{id}/messages");
+        let third = json!({"text": "three"});
+        let refused = f.action(&path, &cookie, Some("three"), &third).await?;
+        assert_eq!(refused.status(), 429);
+        assert!(refused.headers().contains_key("retry-after"));
+        let body: Value = refused.json().await?;
+        assert_eq!(body["error"]["code"], "messages_waiting", "{body}");
+        assert_eq!(body["error"]["retryable"], true, "{body}");
+        // Nothing of it was kept.
+        assert_eq!(queued(f, &cookie, &id).await?, before);
+        // One taken back makes room for it, under the same key.
+        let taken = f
+            .client
+            .delete(f.url(&format!(
+                "/api/v1/conversations/{id}/messages/queued/{}",
+                first["message_id"].as_str().ok_or("message_id")?
+            )))
+            .header("origin", f.origin())
+            .header("cookie", &cookie)
+            .send()
+            .await?;
+        assert_eq!(taken.status(), 204);
+        send(f, &cookie, &id, "three", "three").await?;
         Ok(())
     })
     .await
@@ -586,6 +629,108 @@ async fn gw_i_131_a_message_being_sent_is_no_longer_cancelled(pool: PgPool) -> T
             409,
             "the agent gets it: never told 'cancelled'"
         );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-631
+// F213, tried on a real installation on 25 Dec 2026: with 64 messages waiting, Stop and Stop and send now were refused
+// (429) and the run went on.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_631_a_run_stops_however_many_messages_wait(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, "[limits]\naction_capacity=2", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        for (press, state) in [("cancel", "dropped"), ("send-now", "sent")] {
+            let (id, mut runtime) = running(f, &owner).await?;
+            send(f, &cookie, &id, &format!("{press}-1"), "one").await?;
+            send(f, &cookie, &id, &format!("{press}-2"), "two").await?;
+            let messages = format!("/api/v1/conversations/{id}/messages");
+            let more = f
+                .action(
+                    &messages,
+                    &cookie,
+                    Some(&format!("{press}-3")),
+                    &json!({"text": "three"}),
+                )
+                .await?;
+            assert_eq!(more.status(), 429, "{press}: the task is full");
+            // The press is taken and reaches the run.
+            let path = format!("/api/v1/conversations/{id}/runs/run-1/{press}");
+            let pressed = f.action(&path, &cookie, Some(press), &json!({})).await?;
+            assert_eq!(pressed.status(), 202, "{press}");
+            let ClientFrame::RunCancel { run_id } = runtime.action().await? else {
+                return Err(format!("{press}: expected the run's cancel").into());
+            };
+            assert_eq!(run_id.as_str(), "run-1", "{press}");
+            // The run ends: a Stop drops what waited, a Send now sends it as one turn.
+            runtime
+                .send(&lifecycle(
+                    2,
+                    Event::RunCancelled {
+                        run_id: "run-1".parse()?,
+                    },
+                ))
+                .await?;
+            if press == "send-now" {
+                assert_eq!(user_turn(&mut runtime).await?, "one\n\ntwo");
+            } else {
+                assert!(runtime.try_action(QUIET).await?.is_none(), "dropped");
+            }
+            assert_eq!(
+                queued(f, &cookie, &id).await?,
+                pairs(&[("one", state), ("two", state)]),
+                "{press}"
+            );
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The stops of task `id` that haven't gone out.
+async fn stops_waiting(f: &Fixture, id: &str) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM idempotency WHERE conversation_id = $1::uuid AND execution_status = 'queued' \
+         AND route LIKE '%/runs/%'",
+    )
+    .bind(id)
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+// TEST: GW-I-631
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_631_a_stop_pressed_again_is_the_same_and_stops_have_their_own_bound(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, "[limits]\naction_capacity=2", async |f| {
+        let (owner, cookie) = f.admin().await?;
+        // On purpose: a stop waits only while the runtime is away, so the test keeps this task without one.
+        let id = f.conversation(owner.id).await?.id.to_string();
+        let press = async |run: &str, key: &str| -> Result<(u16, Value)> {
+            let path = format!("/api/v1/conversations/{id}/runs/{run}/cancel");
+            let answer = f.action(&path, &cookie, Some(key), &json!({})).await?;
+            Ok((answer.status().as_u16(), answer.json().await?))
+        };
+        let first = press("run-1", "first").await?;
+        assert_eq!(first.0, 202, "{}", first.1);
+        assert_eq!(press("run-1", "again").await?, first, "the same answer");
+        assert_eq!(stops_waiting(f, &id).await?, 1, "one stop");
+        // Seven more runs' stops fit; the ninth is refused, and it takes no message's place.
+        for run in 2..=8 {
+            assert_eq!(
+                press(&format!("run-{run}"), &format!("k-{run}")).await?.0,
+                202
+            );
+        }
+        let (status, body) = press("run-9", "k-9").await?;
+        assert_eq!((status, &body["error"]["code"]), (429, &json!("busy")));
+        assert_eq!(press("run-1", "once-more").await?, first);
+        assert_eq!(stops_waiting(f, &id).await?, 8);
+        send(f, &cookie, &id, "message", "hello").await?;
         Ok(())
     })
     .await

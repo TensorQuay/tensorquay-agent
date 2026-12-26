@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { levelName, levelWord } from "../conversations/ThinkingPicker";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
@@ -402,6 +403,10 @@ function FallbackRemove({
 
 export function Reasoning(section: Section) {
   const t = useT();
+  const levels = section.draft.reasoningAllowed
+    .split(",")
+    .map((level) => level.trim())
+    .filter(Boolean);
   return (
     <details className="route-group" open={section.draft.reasoning}>
       <summary className="disclosure-quiet">{t("models.reasoning")}</summary>
@@ -423,11 +428,30 @@ export function Reasoning(section: Section) {
               name="reasoningField"
               labelKey="models.reasoningField"
             />
+            {/* Only Chat Completions lets a route name the field; the others have one of their own (WEB-U-791). */}
+            {section.draft.protocol !== "openai_chat" && (
+              <p className="type-small muted">
+                {t("models.reasoningFieldUnused")}
+              </p>
+            )}
             <Text
               section={section}
               name="reasoningAllowed"
               labelKey="models.reasoningAllowed"
             />
+            {levels.some((level) => levelWord(level, t) !== null) && (
+              <p className="type-small muted">
+                {t("models.reasoningShown", {
+                  levels: levels
+                    .map((level) => {
+                      const word = levelWord(level, t);
+                      const name = levelName(level, t);
+                      return word === null ? name : `${name} (${word})`;
+                    })
+                    .join(" · "),
+                })}
+              </p>
+            )}
             <Text
               section={section}
               name="reasoningDefault"
@@ -465,7 +489,7 @@ const ROLE_COPY: Readonly<
   top_level: "models.roleTopLevel",
 };
 const PRESET_COPY: Readonly<
-  Record<Exclude<Preset["field"], "hearing">, MessageKey>
+  Record<Exclude<Preset["field"], "hearing" | "key">, MessageKey>
 > = {
   strict: "models.presetStrict",
   schema_keywords: "models.presetKeywords",
@@ -493,6 +517,8 @@ export function applyPreset(draft: Draft, preset: Preset | undefined): Draft {
   // A loopback address that is the gateway's own container: the computer's name as a container reaches it.
   if (preset?.field === "base_url" && /^https?:\/\/\S+$/i.test(preset.value))
     return { ...draft, base_url: preset.value };
+  if (preset?.field === "key" && draft.authKind === "none")
+    return { ...draft, authKind: "bearer" };
   // A server that refuses usage reporting: the one change a check can suggest for it is to stop asking.
   if (preset?.field === "stream_usage" && preset.value === "false")
     return { ...draft, stream_usage: false };
@@ -532,7 +558,10 @@ export function Advanced({
   const t = useT();
   const presetId = useId();
   // Opens for a suggestion inside it, a problem inside, or a role the protocol switch reset (so its note is seen).
-  const inside = section.preset && section.preset.field !== "base_url";
+  const inside =
+    section.preset &&
+    section.preset.field !== "base_url" &&
+    section.preset.field !== "key";
   const open = Boolean(
     (everything || section.roleReset || inside) ??
     section.problems.extra_body ??
@@ -576,7 +605,8 @@ export function Advanced({
           section.preset.field !== "context_window" &&
           section.preset.field !== "stream_usage" &&
           section.preset.field !== "base_url" &&
-          section.preset.field !== "hearing" && (
+          section.preset.field !== "hearing" &&
+          section.preset.field !== "key" && (
             <p className="type-small" role="status">
               {t(PRESET_COPY[section.preset.field])}
             </p>

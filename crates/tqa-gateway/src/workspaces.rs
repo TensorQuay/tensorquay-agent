@@ -70,6 +70,16 @@ pub(crate) async fn access(
     }
 }
 
+/// Why a workspace that isn't `ready` holds no files to work on: its copy is still being made, which passes, or it
+/// failed, which waiting never helps (GW-I-628).
+pub(crate) fn not_ready(state: &str) -> GatewayError {
+    GatewayError::Conflict(if state == "failed" {
+        "workspace_copy_failed"
+    } else {
+        "workspace_not_ready"
+    })
+}
+
 /// Binds a new conversation to a workspace inside its creation transaction, and answers the workspace and where its
 /// tasks run. Without a requested workspace, an implicit one is created with the conversation's own id, so its
 /// directory is `workspaces/<conversation id>`, on `new` (the caller's [`backend::for_new`]); a requested one keeps its
@@ -100,7 +110,7 @@ pub(crate) async fn bind(
         .fetch_one(&mut *connection)
         .await?;
         if state != "ready" {
-            return Err(GatewayError::Conflict("workspace_not_ready"));
+            return Err(not_ready(&state));
         }
         return Ok((
             workspace,

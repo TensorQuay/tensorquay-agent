@@ -1,4 +1,4 @@
-//! Path selection and explicit dot-component opt-in without overriding ignore rules.
+//! Path selection and explicit dot-component opt-in without overriding ignore rules, and where the walk begins.
 use super::Options;
 use crate::{MAX_PATH_BYTES, MAX_PATH_COMPONENTS, ToolError, WorkspaceRoot};
 use globset::{Glob, GlobMatcher};
@@ -7,7 +7,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Tasks' own files: their histories, spilled results and notes, and also people's digests and the shell's home. The runtime
+/// keeps an ignore file of `*` there for git, and a project may leave the folder out itself.
+const PRIVATE: &str = ".tqa";
+
 pub(super) struct Filters {
+    /// Where the walk begins: the workspace, or the one entry of [`PRIVATE`] that is named, whose own ignore files hold but
+    /// none above it (TOOL-U-182). `None` when that entry isn't there or is a link.
+    pub(super) start: Option<PathBuf>,
     root: PathBuf,
     target: PathBuf,
     glob: Option<GlobMatcher>,
@@ -20,20 +27,37 @@ impl Filters {
         let relative = target
             .strip_prefix(workspace.path())
             .map_err(|_| ToolError::PathOutsideWorkspace)?;
+        let glob = options.glob.map(|glob| from_root(workspace, glob));
+        let start = match inside_private(relative.to_str().unwrap_or_default(), "/path")? {
+            None if relative.as_os_str().is_empty() => {
+                match inside_private(glob.unwrap_or_default(), "/glob")? {
+                    Some(name) if name.contains(['*', '?', '[', '{', '\\']) => {
+                        return Err(unnamed("/glob"));
+                    }
+                    name => name,
+                }
+            }
+            name => name,
+        };
+        let start = match start {
+            None => Some(workspace.path().to_path_buf()),
+            Some(name) => entry(&workspace.path().join(PRIVATE), name),
+        };
         let mut dots = Vec::new();
         for part in relative
             .iter()
             .filter_map(|part| part.to_str())
-            .chain(options.glob.unwrap_or("").split('/'))
+            .chain(glob.unwrap_or("").split('/'))
         {
             if part.starts_with('.') && part != "." && part != ".." {
                 dots.push(compile(part)?);
             }
         }
         Ok(Self {
+            start,
             root: workspace.path().into(),
             target,
-            glob: options.glob.map(compile).transpose()?,
+            glob: glob.map(compile).transpose()?,
             dots,
         })
     }
@@ -75,6 +99,43 @@ impl Filters {
                 .as_ref()
                 .is_none_or(|glob| glob.is_match(relative)))
     }
+}
+/// A pattern that names [`PRIVATE`] as a path may: from `./` or from the workspace's full path. Any other is as it was.
+fn from_root<'a>(workspace: &WorkspaceRoot, glob: &'a str) -> &'a str {
+    let root = workspace.path().to_str().unwrap_or_default();
+    let mut bare = glob
+        .strip_prefix(root)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .unwrap_or(glob);
+    while let Some(rest) = bare.strip_prefix("./") {
+        bare = rest;
+    }
+    if bare.split('/').next() == Some(PRIVATE) {
+        bare
+    } else {
+        glob
+    }
+}
+/// The entry of [`PRIVATE`] that `path`, relative to the workspace, names. The folder alone is refused: an empty answer would
+/// read as "it was never said", and searching all of it is never meant.
+fn inside_private<'a>(path: &'a str, argument: &str) -> Result<Option<&'a str>, ToolError> {
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    if parts.next() != Some(PRIVATE) {
+        return Ok(None);
+    }
+    parts.next().map(Some).ok_or_else(|| unnamed(argument))
+}
+fn unnamed(argument: &str) -> ToolError {
+    ToolError::invalid(
+        argument,
+        "name the file or folder inside .tqa, for example your history file",
+    )
+}
+/// `name` in `folder`, when neither is a link.
+fn entry(folder: &Path, name: &str) -> Option<PathBuf> {
+    let path = folder.join(name);
+    let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| !found.is_symlink());
+    (name != "." && name != ".." && real(folder) && real(&path)).then_some(path)
 }
 fn compile(pattern: &str) -> Result<GlobMatcher, ToolError> {
     Glob::new(pattern)

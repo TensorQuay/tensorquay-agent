@@ -396,6 +396,18 @@ describe("WEB-U-023 users", () => {
     expect(dialog).toHaveTextContent(
       "Send this link to new@example.invalid yourself; nothing is emailed.",
     );
+    // WEB-U-788: this page's own address is http://localhost, which opens nowhere else.
+    expect(dialog).toHaveTextContent(
+      "This link opens on this computer only. For people on other computers, set up an HTTPS address first.",
+    );
+    expect(
+      within(dialog).getByRole("link", {
+        name: "How to set up HTTPS (opens in a new tab)",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/TensorQuay/tensorquay-agent/blob/main/docs/admin-guide/README.md#https-for-peoples-browsers",
+    );
     expect(
       calls.find((call) => call.key === "POST /api/v1/invitations")?.body,
     ).toEqual({
@@ -701,6 +713,8 @@ describe("WEB-U-574 People makes and revokes a reset link", () => {
     expect(made).toHaveTextContent(
       "Their current password keeps working until they use it.",
     );
+    // WEB-U-788: an address of the installation's own opens everywhere: nothing more to say.
+    expect(made).not.toHaveTextContent("on this computer only");
     expect(made).toHaveTextContent(/expires Jan(uary)? 3, 2026/);
     fireEvent.click(
       within(made).getByRole("button", { name: "I’ve copied it" }),

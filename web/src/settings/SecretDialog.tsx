@@ -16,12 +16,15 @@ export function SecretDialog({
   label,
   value,
   onClose,
+  note,
   children,
 }: {
   title: string;
   label: string;
   value: string;
   onClose: () => void;
+  /** What else to know before using it, under the words about it. */
+  note?: ReactNode;
   children: ReactNode;
 }) {
   const t = useT();
@@ -64,6 +67,7 @@ export function SecretDialog({
           </Button>
         </div>
         <p className="type-small">{children}</p>
+        {note}
         <ErrorMessage error={request.error} />
       </div>
     </Dialog>

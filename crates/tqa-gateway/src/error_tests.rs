@@ -98,6 +98,8 @@ fn cases() -> Vec<(GatewayError, &'static str, u16, bool)> {
             false,
         ),
         (GatewayError::Busy, "busy", 429, true),
+        // A task's own waiting messages are full (GW-I-627).
+        (GatewayError::MessagesWaiting, "messages_waiting", 429, true),
         (
             GatewayError::RuntimeTooOld(tqa_types::RuntimeTooOld { needs: 6, has: 5 }),
             "runtime_too_old",

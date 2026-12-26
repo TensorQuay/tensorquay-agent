@@ -27,6 +27,8 @@ const refusals = [
   "conversation_deleted",
   "not_found",
   "workspace_not_ready",
+  "workspace_copy_failed",
+  "messages_waiting",
   "workspace_busy",
   "body_too_large",
   "unauthorized",
@@ -38,6 +40,7 @@ const refusals = [
   "template_unavailable",
   "profile_unusable",
   "model_settings_invalid",
+  "model_gone",
   "network",
   "timeout",
 ];
@@ -74,6 +77,22 @@ describe("WEB-U-236 every error a person can meet in its own words", () => {
       expect(sentence).not.toContain(code);
     },
   );
+
+  // F172, tried on a real installation on 25 Dec 2026: both advised waiting, for another run and for a copy that had failed.
+  it("WEB-U-794 says what helps when waiting alone doesn't", () => {
+    const words = (code: string) =>
+      failureSentence(actionFailure(code), english);
+    expect(words("messages_waiting")).toBe(
+      "Too many messages are waiting in this task. Remove one, or wait until the agent has read some.",
+    );
+    expect(words("workspace_copy_failed")).toBe(
+      "The copy of these files failed. Start a new task and choose other files.",
+    );
+    // One still being made passes, as before.
+    expect(words("workspace_not_ready")).toBe(
+      "The task's files aren't ready yet. Wait a moment, then send the message again.",
+    );
+  });
 
   it("says what to do about a code this page doesn't know", () => {
     expect(

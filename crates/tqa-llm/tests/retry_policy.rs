@@ -69,6 +69,7 @@ fn llm_u_010_next_delay_honors_retry_after_and_saturates() -> Result<(), Box<dyn
     for (requested, expected) in [(0, 0), (5, 5), (60, 30)] {
         let error = LlmError::RateLimited {
             retry_after: Some(Duration::from_secs(requested)),
+            message: None,
         };
         assert_eq!(
             policy.next_delay(1, &error, &mut jitter)?,
@@ -78,7 +79,10 @@ fn llm_u_010_next_delay_honors_retry_after_and_saturates() -> Result<(), Box<dyn
     assert_eq!(
         policy.next_delay(
             99,
-            &LlmError::RateLimited { retry_after: None },
+            &LlmError::RateLimited {
+                retry_after: None,
+                message: None
+            },
             &mut jitter
         )?,
         Some(Duration::from_secs(30))

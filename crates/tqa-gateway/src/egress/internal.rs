@@ -45,6 +45,28 @@ impl Network {
         (prefix <= most).then_some(Self { address, prefix })
     }
 
+    /// The network as the container engine's own are written; `None` for an IPv6 one, which none of those is.
+    pub(crate) fn cidr(self) -> Option<tqa_sandbox::docker::Cidr> {
+        let IpAddr::V4(address) = self.address else {
+            return None;
+        };
+        let mask = u32::MAX
+            .checked_shl(32 - u32::from(self.prefix))
+            .unwrap_or(0);
+        tqa_sandbox::docker::Cidr::new((u32::from(address) & mask).into(), self.prefix)
+    }
+
+    /// Whether it takes in every address of its kind.
+    pub(crate) const fn is_everything(self) -> bool {
+        self.prefix == 0
+    }
+
+    /// Whether the two networks have an address in common: then one takes in the other's.
+    pub(crate) fn meets(self, other: Self) -> bool {
+        (self.prefix <= other.prefix && self.contains(other.address))
+            || (other.prefix <= self.prefix && other.contains(self.address))
+    }
+
     /// Whether `address` is in this network (an IPv4 address written as IPv6 counts as that IPv4 address).
     pub(crate) fn contains(self, address: IpAddr) -> bool {
         match (self.address, unmapped(address)) {

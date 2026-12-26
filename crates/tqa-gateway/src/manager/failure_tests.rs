@@ -99,7 +99,7 @@ fn gw_u_086_an_environment_that_failed_before_the_runtime_is_a_sandbox_failure()
     );
     assert_eq!(mapped.code(), "sandbox_failed");
     assert!(text.contains("126"), "{text}");
-    // The runtime's own exits (0 to 4) are still the agent stopping while it started.
+    // The runtime's own exits (0 to 4; 5 is GW-U-327's) are still the agent stopping while it started.
     for code in [0, 1, 2, 3, 4, -1] {
         let (mapped, _) = logged(SandboxError::RuntimeExited { code })?;
         assert!(
@@ -131,4 +131,38 @@ fn gw_i_208_only_a_failed_create_is_retried() {
         "conversation_deleted"
     )));
     assert!(!create_failed(&GatewayError::StoreUnavailable));
+}
+
+// TEST: GW-U-327
+/// Only an end that can be told apart has a reason; everything else keeps the general words.
+#[test]
+fn gw_u_327_why_a_sandbox_ended_is_named_only_where_it_is_known() {
+    use super::worker::{failure_code, known_end, start_cause};
+    use tqa_types::{ErrorCode, StartCause};
+    for (code, memory, known, at_start) in [
+        (
+            137,
+            true,
+            Some(StartCause::Memory),
+            ErrorCode::RuntimeStartFailed,
+        ),
+        (
+            5,
+            false,
+            Some(StartCause::History),
+            ErrorCode::RuntimeStartFailed,
+        ),
+        (137, false, None, ErrorCode::RuntimeStartFailed),
+        (1, true, None, ErrorCode::RuntimeStartFailed),
+        (0, false, None, ErrorCode::RuntimeStartFailed),
+        (126, false, None, ErrorCode::SandboxFailed),
+    ] {
+        let ended = SandboxError::ended(code, memory);
+        assert_eq!(known_end(&ended), known, "{code}, {memory}");
+        let failed = failure("start")(ended);
+        assert_eq!(start_cause(&failed), known, "{code}, {memory}");
+        // The code stays one that every page knows.
+        assert_eq!(failure_code(&failed), at_start, "{code}, {memory}");
+        assert_eq!(failed.code(), at_start.as_str(), "{code}, {memory}");
+    }
 }

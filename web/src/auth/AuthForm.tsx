@@ -24,6 +24,7 @@ import {
   type FieldProblem,
 } from "./field-problems";
 import { PasswordField } from "./PasswordField";
+import { forgetAddress, waitingAddress } from "./reset-address";
 import { returnPath } from "./return-path";
 import { setupState } from "./setup-state";
 
@@ -57,7 +58,12 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
   // plain way and signed no one in (the nightly real-stack run of 27 Nov 2026; WEB-U-548).
   // ...and carries the mark by which the layout's script says so when the page never goes live (WEB-U-643).
   const { ready, mark } = usePageLive();
-  const [email, setEmail] = useState("");
+  // The reset page hands over whose password it set (WEB-U-790). In the first state, so the browser never offers another
+  // account's password for it; the page was live before this form then, as the reset page leads here without a reload.
+  const [handed] = useState(() =>
+    ready && mode === "login" ? waitingAddress() : null,
+  );
+  const [email, setEmail] = useState(handed ?? "");
   const [password, setPassword] = useState("");
   // Each field's problem in the page's words, before anything is sent (WEB-U-355).
   const [problems, setProblems] = useState<{
@@ -78,6 +84,13 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
     ];
   });
   const setup = mode === "setup";
+  useEffect(() => {
+    if (!handed) return;
+    forgetAddress();
+    formRef.current
+      ?.querySelector<HTMLInputElement>('input[name="password"]')
+      ?.focus();
+  }, [handed]);
   const state = useQuery({
     queryKey: ["setup-state"],
     queryFn: ({ signal }) => setupState(signal),
@@ -207,7 +220,8 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
           label={t("auth.email")}
           type="email"
           name="email"
-          autoComplete="email"
+          // The name password managers look for beside a password.
+          autoComplete="username"
           required
           maxLength={254}
           disabled={request.pending}
@@ -235,6 +249,7 @@ export function AuthForm({ mode }: { mode: "login" | "setup" }) {
           error={problems.password ? t(problems.password) : undefined}
           email={email}
           setup={setup}
+          replaceFilled={!setup}
           disabled={request.pending}
         />
         {setup && (

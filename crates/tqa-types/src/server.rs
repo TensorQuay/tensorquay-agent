@@ -114,6 +114,10 @@ pub enum ServerFrame {
         /// The bounded network destination when this failure concerns egress.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<crate::ErrorTarget>,
+        /// Why a task's environment didn't start or keeps ending, beside its code; written by the gateway only, absent when
+        /// nothing more is known. A page that doesn't know the word says what the code says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<crate::StartCause>,
     },
     /// Runtime-to-gateway workspace reply part: unsequenced, strict, never stored or forwarded to clients.
     #[serde(rename = "workspace.reply")]

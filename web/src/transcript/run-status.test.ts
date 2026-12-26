@@ -157,8 +157,41 @@ describe("WEB-U-068 sandbox recovery in the run status", () => {
   it("says when the gateway won't replace it, and what brings it back", () => {
     const state = applyAt(emptyTranscript(), lost("failed", 5, null), T0);
     expect(runPresentation(state, T0).environment).toBe(
-      "Environment stopped 5 times; it won't restart by itself. Send a message to try again.",
+      "Environment stopped 5 times. Send a message to try again.",
     );
+  });
+
+  // WEB-U-818 (seen on 26 Dec 2026): the gateway names no time while it starts the next one, and the page took that for
+  // "given up".
+  it("says that it restarts while the next one is being started", () => {
+    const state = applyAt(emptyTranscript(), lost("creating", 3, null), T0);
+    expect(runPresentation(state, T0).environment).toBe(
+      "Environment stopped 3 times; restarting now",
+    );
+  });
+
+  it("leaves the advice to the reason, where the gateway knows it", () => {
+    for (const [cause, code] of [
+      ["memory", "start_memory"],
+      ["history", "start_history"],
+    ] as const) {
+      const told = applyAt(
+        emptyTranscript(),
+        {
+          type: "error",
+          code: "sandbox_failed",
+          cause,
+          message: "",
+          retryable: false,
+        } as never,
+        T0,
+      );
+      expect(told.banner).toEqual({ failureOf: code });
+      const state = applyAt(told, lost("failed", 5, null), T0);
+      expect(runPresentation(state, T0).environment ?? "").not.toMatch(
+        /Send a message/,
+      );
+    }
   });
 
   it("forgets the recovery once the environment is back, or a notice carries none", () => {

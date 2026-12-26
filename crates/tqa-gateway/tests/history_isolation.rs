@@ -213,6 +213,7 @@ async fn sec_017_a_shared_workspace_member_cannot_reach_another_conversations_hi
                     reason: "forged".into(),
                     code: tqa_types::ErrorCode::Internal,
                     provider_message: None,
+                    too_long: None,
                 },
             )?)
             .await?;

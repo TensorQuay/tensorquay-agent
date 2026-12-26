@@ -79,7 +79,7 @@ function Models({ api }: { api: RoutesApi }) {
   const [notice, setNotice] = useState<string | null>(
     () => cache.getQueryData<string>(ROUTE_NOTICE_KEY) ?? null,
   );
-  // A route just added, which the notice offers to check.
+  // A route just added, or edited to ask its server another way, which the notice offers to check.
   const [checkNext, setCheckNext] = useState<string | null>(
     () => cache.getQueryData<string>(ROUTE_CHECK_NEXT_KEY) ?? null,
   );
@@ -222,6 +222,7 @@ function RouteDialogs({
           contextWindow={dialog.check.context_window}
           address={dialog.check.base_url}
           protocol={dialog.check.protocol}
+          keyless={dialog.check.auth.kind === "none"}
           api={api}
           onClose={onClose}
           onChecked={onChecked}
@@ -433,6 +434,39 @@ function RouteRow({
   );
 }
 
+/** What a delete leaves without a model: only the lines that apply. It warns; every one of them can take another model. */
+function WhoUses({ name, api }: { name: string; api: RoutesApi }) {
+  const t = useT();
+  const { data, isError } = useQuery({
+    queryKey: ["route-uses", name],
+    queryFn: ({ signal }) => api.uses(name, signal),
+    // Read each time the question is asked, and never held against the delete.
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  if (isError) return <p>{t("models.usesUnread")}</p>;
+  if (!data) return <Skeleton label={t("skeleton.loading")} />;
+  const names = new Intl.ListFormat(t.locale, { type: "conjunction" }).format(
+    data.profiles,
+  );
+  const lines = [
+    data.conversations > 0 &&
+      t("models.usesTasks", {
+        count: data.conversations,
+        recent: data.recent_conversations,
+      }),
+    data.watching > 0 && t("models.usesWatching", { count: data.watching }),
+    names && t("models.usesProfiles", { names }),
+    data.personal_profiles > 0 &&
+      t("models.usesPersonal", { count: data.personal_profiles }),
+    data.helpers && t("models.usesHelpers"),
+  ].filter((line) => typeof line === "string" && line !== "");
+  return (lines.length ? lines : [t("models.usesNone")]).map((line) => (
+    <p key={String(line)}>{line}</p>
+  ));
+}
+
 function DeleteRoute({
   item,
   api,
@@ -474,7 +508,7 @@ function DeleteRoute({
       onConfirm={() => void remove()}
       onClose={onClose}
     >
-      <p>{t("models.deleteBody")}</p>
+      <WhoUses name={item.name} api={api} />
       {/* A route from the configuration file stays deleted (admin guide, Files and the settings pages). */}
       {item.seed === "current" && <p>{t("models.deleteSeeded")}</p>}
     </ConfirmDialog>

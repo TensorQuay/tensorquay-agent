@@ -286,6 +286,85 @@ async fn core_u_081_a_route_without_images_or_a_lost_file_gets_the_fixed_line() 
     Ok(())
 }
 
+/// A second run of one screenshot after a Desktop run of four, in `window`: the text its last request was estimated at,
+/// and whether it was summarised.
+async fn second_run(window: u32) -> Result<(u64, bool), Box<dyn Error>> {
+    let (h, state) = harness(true)?;
+    let first = h.sink.clone();
+    assert_eq!(run(h).await?, RunOutcome::Completed);
+    let history = first.frames();
+
+    let (mut h, _) = harness(true)?;
+    // A summary takes a reply of the script; enough are left to end the run.
+    let shot = calls(&[("n1", "computer", r#"{"action":"screenshot"}"#)]);
+    h.provider = Arc::new(tqa_testkit::FakeProvider::new(
+        h.provider.route().clone(),
+        vec![shot, answer(), answer(), answer()],
+        Arc::new(h.sleeper.clone()),
+    ));
+    h.deps.provider = h.provider.clone();
+    h.deps.screenshots = Some(Screenshots::new(&state.path().join("screenshots")));
+    h.deps.route.context_window = Some(window);
+    h.sink_with(MemorySink::new(&history));
+    let sink = h.sink.clone();
+    let outcome = Runner::new(h.deps)?
+        .run(
+            &history,
+            Some(turn()),
+            CancellationToken::new(),
+            CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    let events = sink.events().split_off(first.events().len());
+    let text = events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            tqa_types::Event::Usage {
+                estimated_input, ..
+            } => *estimated_input,
+            _ => None,
+        })
+        .ok_or("no usage")?;
+    let summarised = events
+        .iter()
+        .any(|event| matches!(event, tqa_types::Event::Compaction { .. }));
+    Ok((text, summarised))
+}
+
+// TEST: CORE-U-108
+/// A new run keeps no room for an earlier run's screenshots: their files went as it started, so they are never sent.
+/// Before, a run after a Desktop run was summarised up to 4,800 tokens too early. Its own still count.
+#[tokio::test]
+async fn core_u_108_a_new_run_keeps_no_room_for_an_earlier_runs_screenshots() -> TestResult {
+    let image = u64::from(tqa_types::IMAGE_TOKENS);
+    let (text, _) = second_run(1_000_000).await?;
+    // The window in which a summary is due just past `need` tokens.
+    let window = |need: u64| -> Result<u32, std::num::TryFromIntError> {
+        u32::try_from((need * 100).div_ceil(tqa_types::COMPACT_AT_PERCENT) + 4096)
+    };
+    let (_, summarised) = second_run(window(text + image + image / 2)?).await?;
+    assert!(!summarised, "the text and its one screenshot have room");
+    let (_, summarised) = second_run(window(text + image / 2)?).await?;
+    assert!(summarised, "its own screenshot has no room");
+    Ok(())
+}
+
+// TEST: CORE-U-107
+/// Two calls of one run with the same name (some servers count anew in each step): the name means the later one.
+#[tokio::test]
+async fn core_u_107_a_name_used_again_reads_the_later_screenshot() -> TestResult {
+    let state = tempfile::tempdir()?;
+    let store = Screenshots::new(&state.path().join("screenshots"));
+    let (run, call) = ("run_1".parse()?, "call_0".parse()?);
+    store.keep(&run, &call, &png(1), Some(&clean(1))).await?;
+    store.keep(&run, &call, &png(2), Some(&clean(2))).await?;
+    assert_eq!(store.read(&run, &call, false).await, Some(png(2)));
+    assert_eq!(store.read(&run, &call, true).await, Some(clean(2)));
+    Ok(())
+}
+
 /// A write that fails leaves no `.partial` file behind to count against the state quota: here the clean copy's place
 /// is taken by a directory, so its partial file is written and the rename onto it fails.
 #[tokio::test]

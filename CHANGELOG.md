@@ -3,6 +3,272 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## 18.6.3 (27 December 2026)
+
+A fix release. A long task lasts longer, needs less memory and no longer gets stuck on a text that is too long for its
+model. When a model or an environment fails, the page says why and what helps. Signing out, or taking someone's access
+away, now ends what is open everywhere, and an agent in a channel can do no more than its person. No database migration;
+revision 18 as in 18.6.2, with a few new optional fields; and one new setting, which you need only behind an HTTPS proxy
+(`[server] trusted_proxies`). In the API, some refusals answer with another code. A task gets what is new in its
+environment with its next one; the [upgrade notes](deploy/README.md) say how a task that watches gets one, which codes
+changed, and what to look at once.
+
+### Changed
+
+- **In a channel, Enter now sends your message, as in a task (WEB-U-787).** Shift+Enter makes a new line, and the
+  channel's empty box says both, except on a phone and in a window as narrow as one. In **Propose** and **To-do**,
+  whose first line is the title, Enter still makes a new line, and Ctrl+Enter sends.
+
+- **A waiting wake says what is in it (WEB-U-805, WEB-U-806, WEB-U-807, WEB-E2E-275).** While the agent works, a
+  watcher's report that waits under the message box shows its first words, so you can see what **Cancel** would drop.
+  Several reports of one watcher that go to the agent together are one line that says how many it holds. Another task's
+  message shows its first words too. What came from outside is shown as plain text, never as a link. While you have
+  taken over the desktop, the line says that it goes when you hand it back.
+
+### Fixed
+
+- **The agent finds again what was said earlier in a long task (TOOL-U-182).** After a summary, the earlier messages
+  stand in the task's history file, and the agent is told to search it. That search always came back empty, so the
+  agent could say that something was never mentioned although it was. Now it finds the text, and long results that
+  were put aside as well.
+
+- **The agent's keys reach a new Desktop's browser (SBX-U-031, RT-I-121).** Now and then, the browser's window was there
+  before the desktop was ready to give it the focus. What the agent typed then went to no window until something clicked
+  on the browser. Now the browser starts only once the desktop is ready, and its window gets the focus when
+  no window has it.
+
+- **A message that is too long for the model no longer leaves its task stuck (CORE-E-049, CORE-U-109, LLM-U-066).** A
+  pasted list of numbers can have three times the tokens that ordinary text of its size has. When the model's server
+  refused one, every later message brought the list along and was refused as well. Now the next message is answered;
+  the list stands whole in a file in the task's workspace, where the agent looks it up. The page says what helps:
+  attach a long text as a file, send it in parts, or choose a model with a larger context window. When a command's
+  result is too long, the agent makes room and goes on by itself.
+
+- **A long first message no longer takes the room of the whole task (CORE-E-047, CORE-E-048).** A task's first message went to
+  the model whole with every step. From the first summary after its own run on, one of more than 8 KiB goes with its
+  beginning, its end and the place where the rest is. The page shows it as you sent it.
+
+- **Summaries of a long task fit a small model (CORE-E-050).** On a model with a small output limit, a summary was
+  often cut off and lost, and a plain list of what had happened took its place and grew. The model is now told how
+  long its summary may be, and asked once more for a shorter one.
+
+- **A long task needs far less of its environment's memory (RT-I-116 to RT-I-118, CORE-U-110, CORE-U-112).** The
+  agent's runtime held a task's whole history three times, and for moments a fourth. With the default 0.5 GB of
+  memory, a task that watched something day and night ran out of it within about a week and couldn't go on. The
+  history is now there once, without the text a command printed, which its result has again, and without the model's
+  reasoning data from before the last summary, which nobody reads any more. In our measurement such a task took a
+  third of the memory it took before. The task's page still shows everything.
+
+- **A task that stays connected for days goes on working (RT-I-108 to RT-I-111, CTX-E-012).** The environment keeps each
+  event until the server has it, but it forgot them only when it connected again. On a connection that stood for about a
+  week, a busy task's store was full: its environment was replaced in the middle of a run, or a watcher's lines were
+  dropped and the task stayed silent. Now it forgets what the server has while the connection stands. A watcher's line
+  that finds no room waits and is sent later. A run that writes faster than the server stores waits for it too, instead
+  of ending with its environment (RT-I-114, RT-I-115).
+
+- **A watcher wakes a very long task sooner (CORE-U-114).** Each message and each wake lists the steps of the whole
+  task, and the time for that grew with the square of the task's length. In our measurement, a wake with three tool
+  calls after 70,000 events took the agent's runtime over 7 seconds, not counting the model; now it takes about 1
+  second. In a short task you will notice no difference.
+
+- **A repeated or long output of an earlier message is the right one (CORE-U-111, CTX-U-034).** On a route without
+  native tool calls, and where a decision engine makes the calls, every message's work numbered its calls anew. So a
+  later long output took the place of an earlier one's file, and the line that stands for a repeated output could point
+  the model at another call. Each call now has a name of its own, and each file too, also where the model's server uses
+  a call's name again. Tasks you have stay readable; a file that was already replaced doesn't come back.
+
+- **Notes an agent takes in a long task no longer make its next request expensive (CTX-U-033).** Once a task had been
+  summarised, each note the agent wrote for itself went to the model twice and changed an early part of the request, so
+  a provider's cache served almost nothing of it. The notes now stand once, and what comes before them stays the same.
+
+- **A new run after a Desktop run is no longer summarised early (CORE-U-108).** The runtime kept room for the earlier
+  run's last three screenshots, which are gone by then and never sent. In a small context window that could bring a
+  summary up to 4,800 tokens too soon.
+
+- **An agent sees its own pictures on a route without native tool calls (CORE-U-107).** With "Native tool calls" off, a
+  model that reads pictures never got the screenshots the agent took, the pictures it read or the pages of a PDF: only
+  the words of each result reached it. They now go with their results, as on any other route, and so do the sounds a
+  hearing model's agent reads.
+
+- **A task whose environment keeps stopping says why (GW-I-642, GW-I-643, GW-I-648, WEB-U-817).** The page only said
+  that the environment couldn't be started and to send the message again, which could only fail again. When the
+  environment ran out of memory, it now says so, and suggests a new task in the same workspace or more memory. When a
+  task has grown too long to go on, it says that and suggests a new task in the same workspace. The page no longer
+  says that an environment won't restart while it is restarting (WEB-U-818). If the environment of a run that is still
+  open ends again at its start, the next start uses the environment's current image, so an update can cure the task
+  (GW-I-644).
+
+- **A task learns that its watchers ended with their sandbox, however the sandbox ended (GW-I-641).** When a task's
+  sandbox stopped because of an error of its own, the agent went on in a new one and was not told that its watchers were
+  gone. Now it is told, as after any other loss, and can start them again.
+
+- **Signing out ends what is open elsewhere (GW-I-460, GW-I-624, GW-U-322).** A task or a channel that was open in
+  another tab, a desktop's screen and a web preview's link went on showing what came next after you had signed out,
+  changed your password or lost your access, until that page asked the server for something else. They now end within
+  seconds. The same goes for a revoked API token and for an account that an administrator switches off. Your other
+  browser stays signed in where it keeps its session, and a download under way finishes.
+
+- **In a channel, an agent can do no more than its person (GW-I-475, WEB-U-778).** Somebody who only reads a channel
+  could add an agent that posts, votes and takes to-dos, and a person made read-only kept agents that did. Such an
+  agent now joins as **Reads only**, and making a person read-only takes their agents along; the page names them and
+  asks first. The channel's owner can still let such an agent speak. Agents added before keep their role: after the
+  upgrade, look through **Members** of your channels once.
+
+- **Behind an HTTPS proxy, one person's wrong passwords no longer keep everyone out (GW-I-472, GW-U-263).** Ten
+  sign-ins and thirty failed API tokens a minute are allowed for each address, and through a proxy everyone had the
+  proxy's. Name your proxy in `[server] trusted_proxies`, and each person has their own limit; the [administrator's
+  guide](docs/admin-guide/README.md#https-for-peoples-browsers) shows how. Until you do, only one thing is new: the
+  server's log names an address that forwards requests for others.
+
+- **A tool server or connector that you add to a task, or take from it, counts from your next message (GW-I-483,
+  RT-I-086).** While the task's environment ran, the agent went on with the old ones. It now has the new ones before
+  your message reaches it. Its files, its desktop and its watchers stay, and an upload under way is finished first.
+
+- **A helper that is brought back can do no more than its lead (GW-I-482).** When a lead had lost a tool or a tool
+  server since the helper last worked, a helper brought back with its files could still use it, as long as its
+  environment ran. A helper that loses a tool now goes on in a new environment, with its files; if it had a watcher,
+  it is told that it ended.
+
+- **An agent profile's list of tools also holds for messages between your tasks (GW-I-481, GW-I-625).** A profile that
+  leaves out the tools for listing your tasks and writing to them took them from the agent, but a command in its
+  environment could still ask the server for the same. The server now refuses it. Only your own tasks were ever within
+  reach.
+
+- **A task that the model ended says why (WEB-U-780).** When the model's server was overloaded, limited your requests,
+  or broke off its answer, the page said that the provider had refused the request. It now names what happened and what
+  helps: wait a few minutes, send the message again, or choose another model. A refused key and a wrong setting are
+  named too, and an administrator reads where to check them. The server's own words still come first. They were
+  lost when the server limited your requests; now they come then too (LLM-U-062, CORE-U-104). A task with too
+  many tools is no longer told to start a new task because the conversation is too long.
+
+- **A message that wasn't sent stands on the page once (WEB-U-781).** Its text was in the message box and above it. On
+  New task, the reason now comes in your language; it was always in English.
+
+- **Stop works however many messages wait (GW-I-631, WEB-U-796).** With 64 messages waiting in a task, **Stop** and
+  **Stop and send now** were refused and the agent went on. The limit now counts messages only. If a Stop doesn't go
+  through, the page says so, also when a message was refused before it. While the agent works, the task's header keeps
+  saying "Working…" when a message isn't sent; the message itself says why (WEB-U-638).
+
+- **Waiting says for what (GW-I-627 to GW-I-629, WEB-U-794, WEB-U-795).** At your own limit of running tasks, the page
+  said that you were waiting for a free slot, even with places free. It now says that one of your own tasks must finish.
+  When too many of your messages wait in a task, it says so, and that you can remove one; it blamed another run. When the
+  copy of a task's files failed, it no longer asks you to wait. In the API: `429 messages_waiting` (it was `busy`), `409
+  workspace_copy_failed` (it was `workspace_not_ready`), and the queue reason `own_limit`.
+
+- **A deleted model no longer takes a task with it (GW-I-612 to GW-I-617, WEB-U-783, WEB-U-784).** When an administrator
+  deleted a model, a task on it lost its sandbox and its watchers at the next restart of the server, and nobody was
+  told. Both now stay. A message to such a task is refused at once with the reason, and goes once you choose another
+  model. A task whose agent profile set the deleted model was stuck for good; you can now choose another model for it.
+  Before a model is deleted, the page says which tasks, agent profiles and helpers use it. In the API, a model that
+  doesn't exist answers `409 model_gone`; it was `403 forbidden`.
+
+- **A message that another task can't take leaves no files there (GW-I-632).** When an agent sent another task a message
+  with files, the files were copied first. If the message was then refused, they stayed in that task's uploads, once more
+  with each try.
+
+- **An answer that a router broke off is no longer taken as complete (LLM-U-063).** When a model's provider fails in the
+  middle of an answer, some routers send the error together with the last piece of the answer. Only the piece was read.
+  Now the call is tried again, or the task says why it stopped, in the server's own words.
+
+- **A new task whose first message is refused doesn't stay in the list, empty (WEB-U-802).** Each try with another model
+  left one more. Files that you had attached now go to the next task too; its message named them, but they weren't there.
+
+- **An administrator always gets the way to a model whose settings aren't valid (WEB-U-803).** The link was missing when a
+  message was refused as it was sent again, and it said the model's internal name.
+
+- **A message that is too long says so, before it is sent (WEB-U-815, WEB-U-816, GW-I-640).** One message holds 64 KiB:
+  about 65,000 plain letters, or about 21,800 Chinese characters. A longer one was refused with "The agent and this page
+  couldn't understand each other", and Retry could only fail again. The box now says that the message is too long, and
+  what helps: shorten it, or attach the text as a file. In the API such a message answers `413 body_too_large`; it was
+  `400 invalid_frame`.
+
+- **Editing a waiting message no longer loses it (WEB-U-815).** When the edited text was too long, the waiting message
+  was removed first and the edit was then refused, so the agent got neither. The message now waits until its edit can
+  be sent.
+
+- **A long text you paste is no longer cut off without a word (WEB-U-815).** The message box kept the first 60,000
+  characters and dropped the rest. It now keeps the whole text and says when it is too long to send.
+
+- **An agent whose model fails no longer tries again without end (GW-U-321, GW-I-618 to GW-I-623, WEB-U-785).** In an
+  agent team the lead or a helper started again every 15 seconds while a message waited for it, and in a channel an
+  agent every 5 seconds, with a line in the channel each time. It happened with a refused key, for example. Now it tries
+  at once, then after 1, 5 and every 15 minutes. A new message, another model or a repaired one starts it at once. A
+  channel gets one line for a row of failures, which says what helps, and a lead is told once.
+
+- **A lead that watches knows why its helper waits (RT-I-105, TOOL-U-176).** While a task watches something it
+  keeps its files, so a helper that works on the lead's own files couldn't start, and the lead was only told to end its
+  turn. It now reads so as it starts the helper, with what helps: give the helper a copy, or stop the watcher once its
+  work is done. This needs the new environments.
+
+- **A spreadsheet's preview says why a total is empty (GW-U-323, GW-U-324, WEB-U-786).** The agent's tools write a new
+  spreadsheet's formulas without their results, which a spreadsheet program works out when it opens the file. The Files
+  panel shows saved results only, so the totals of a new file looked forgotten. A line above the table now says it, and
+  another one says when the file has charts, which the preview doesn't show. **Download** the file to see both.
+
+- **A link that opens on this computer only says so (WEB-U-788).** On a new installation at `http://localhost:8080`, an
+  invitation or a reset link can't be opened on another computer. The box with the link now says it, with a link to the
+  part of the admin guide on setting up an HTTPS address.
+
+- **Getting back into your account (WEB-U-789, WEB-U-790, GW-I-626).** On the sign-in page, what you type now replaces the
+  password the browser filled in, where the two used to mix. After a reset link, the page shows whose password it set, and
+  an empty **Password** box is ready to type in. The sign-in page says where the only administrator finds help, and
+  `deploy/install.sh --reset-password` with an unknown or disabled address names the administrators who can sign in, and
+  the line to run.
+
+- **A thinking level's own word stands beside its name (WEB-U-791).** An administrator who allows `max` found "Maximum" in
+  the Thinking menu and wondered. The menu and the model's page now show both where they are different words. The model's page also says that
+  **Request field** has no effect on Responses and Messages.
+
+- **A saved model takes a key where you look for it (WEB-U-792, WEB-U-793).** The way to give a key to a route that was
+  saved without one was hidden under Advanced, and Check said that the server had refused the route's key. The form now
+  asks whether the route needs a key and takes it there, and Check says that the route has none, with a button that leads
+  to the box. Save with a key typed and not stored offers to store it, where it asked for a secret before.
+
+- **Small things in Settings (WEB-U-797 to WEB-U-799).** After you change a route's address, model, protocol or key, the
+  list offers its check. A limit's range reads "From 1 s to 24 h." instead of "From 0.02 to 1440." minutes. A route
+  without a display name shows in that box the name people see.
+
+- **On a phone, a task's watchers take one line (WEB-U-800).** The header says "Watching: 1" with **Stop watchers** beside
+  it, where a piece of the command pushed the button to a second line. A tap on the words shows the command.
+
+- **Limits stays a table when you change one (WEB-U-801).** Two words under one value ("Set here") could turn the whole
+  table into cards, in French on a usual laptop. In most languages those words also read as an order; they now say that
+  the value was set there. "Added here" is put right the same way in Japanese, Thai and Chinese.
+
+- **Your sign-in no longer runs out while you have control of a desktop (GW-I-607, GW-I-608, WEB-U-779, WEB-E2E-267).** A
+  sign-in lasts 24 hours unless your administrator set something else. When it ended during a Take over, the page went to
+  sign-in, the desktop was handed back in the same moment, and a message that waited for the hand-back went to the agent.
+  Now the sign-in lasts for as long as you have control, and at least about an hour after you hand back, unless the
+  administrator's own `session_ttl` is shorter. Signing out in another tab, a new password or an administrator switching you off
+  still ends a Take over, now within ten seconds, and the panel says why, with the way to sign in; the text you were
+  writing is kept.
+
+- **A full workspace is no dead end (GW-I-473).** Once a task's files passed the workspace's limit, every new message
+  was refused, and the page told you to delete files, which it has no way to do. Now your message goes through, so you
+  can ask the agent to make room. Its run may add a little, 64 MiB, and is stopped past that. Watchers, channels and
+  other tasks don't start a run there while the workspace is full.
+
+- **Settings › Sandboxes counts every task that waits (GW-I-479).** A task whose run was cut off by a restart, or by its
+  sandbox's time limit, and that waits for a free place to go on, wasn't among the tasks "waiting for a sandbox". Only
+  tasks with a message waiting were counted.
+
+- **Waiting for a free network costs nothing (GW-I-480).** When no network was left for a new Docker sandbox, the
+  server tried again at once, over and over, for as long as it lasted, and filled its log. Now one waiting task tries
+  about once a second, and all go on as soon as a network is free. Tasks in microVMs don't wait for it.
+
+- **Some translated messages said something else than the English.** In Thai, "no longer exists" had lost its verb in
+  13 messages. In seven languages, the first page of a new installation sent you to the wrong place for the setup
+  token. In Chinese, the start page asked what the proxy should do, not the agent. Single messages in Spanish, French,
+  Japanese, Korean, Malay, Tamil and Vietnamese are corrected too, most of them about something that failed or waits.
+
+### Known issues
+
+- **A task that goes on for weeks can still run out of memory.** Its environment holds the task's whole history,
+  though less of it than before. From our measurements we expect a task that watches something day and night to fill
+  the default 0.5 GB after about 16 to 25 days. More memory for its environment helps at once: with 1 GB it lasts
+  about twice as long ([Settings › Environments](docs/admin-guide/settings-environments.md)). A new task in the same
+  workspace starts afresh.
+
 ## 18.6.2 (26 December 2026)
 
 A fix release for long tasks. The agent no longer forgets a message of yours when a long task is summarised more than once, and

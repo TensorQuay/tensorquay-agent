@@ -66,6 +66,7 @@ describe("WEB-U-681 the waiting block is not part of the task page's first load"
       "the walk reaches the composer",
     ).toBe(true);
     expect(reached.has("src/transcript/WaitingBlock.tsx")).toBe(false);
+    expect(reached.has("src/transcript/WaitingOthers.tsx")).toBe(false);
     expect(reached.has("src/transcript/waiting-catalogue.ts")).toBe(false);
   });
 
@@ -82,6 +83,10 @@ describe("WEB-U-681 the waiting block is not part of the task page's first load"
       "composer.editWaiting",
       "composer.editingWaiting",
       "composer.removeWaiting",
+      "composer.queuedOrigin",
+      "composer.queuedOriginHandBack",
+      "composer.watcherReports",
+      "composer.cancelReports",
     ])
       expect(core.messages, key).not.toHaveProperty([key]);
   });

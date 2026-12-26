@@ -367,6 +367,8 @@ impl Gateway {
         .await?;
         let state = Arc::new(State {
             login_rate: LoginRate::new(config.limits.login_addresses),
+            forwarders: crate::auth::Forwarders::default(),
+            looking: Arc::default(),
             token_failures: TokenFailures::new(config.limits.login_addresses),
             read_audit: ReadAudit::new(config.secret_store.read_audit_queue),
             config,
@@ -954,6 +956,7 @@ fn start_sweeps(state: &Arc<State>) {
     crate::channels::sweep::start(state);
     crate::channels::files::start(state);
     crate::purge::start(state);
+    crate::auth::looking::start(state);
     crate::teams::changed::start(state);
 }
 

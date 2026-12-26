@@ -571,7 +571,24 @@ async fn gw_i_434_the_host_makes_a_reset_link(pool: PgPool) -> TestResult {
         let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM password_resets").fetch_one(&f.pool).await?;
         assert_eq!(rows, 0);
 
-        // The only administrator, who forgot their password, gets a link on the public origin with no maker.
+        // TEST: GW-I-626. For such an address the command names the administrators who can sign in, and nobody else.
+        let (second, _) = f.member("a-second@example.invalid").await?;
+        let (gone, _) = f.member("gone@example.invalid").await?;
+        f.member("member@example.invalid").await?;
+        sqlx::query("UPDATE users SET role = 'admin' WHERE id = ANY($1)")
+            .bind(vec![second.id, gone.id])
+            .execute(&f.pool)
+            .await?;
+        sqlx::query("UPDATE users SET disabled_at = CURRENT_TIMESTAMP WHERE id = $1")
+            .bind(gone.id)
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(
+            tqa_gateway::active_admins_in(&f.pool, f.config(), &cancel).await?,
+            ["a-second@example.invalid", "admin@example.invalid"]
+        );
+
+        // An administrator who forgot their password gets a link on the public origin with no maker.
         let made = tqa_gateway::reset_link_in(&f.pool, f.config(), "ADMIN@example.invalid", &cancel).await?;
         assert_eq!(made.email, "admin@example.invalid");
         let link = secrecy::ExposeSecret::expose_secret(&made.link).to_owned();
@@ -656,16 +673,19 @@ async fn gw_i_434_the_binary_prints_only_the_link_and_logs_to_stderr(pool: PgPoo
         let mut database = url::Url::parse(&std::env::var("TQA_DATABASE_URL")?)?;
         let name = f.pool.connect_options().get_database().ok_or("no database name")?.to_owned();
         database.set_path(&format!("/{name}"));
-        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_tqa-gateway"))
-            .arg("reset-link")
-            .arg("ADMIN@example.invalid")
-            .arg(&config)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("TQA_DATABASE_URL", database.as_str())
-            .env("TQA_INSTALL_KEY_FILE", dir.path().join("install.key"))
-            .output()
-            .await?;
+        let reset_link = async |email: &str| {
+            tokio::process::Command::new(env!("CARGO_BIN_EXE_tqa-gateway"))
+                .arg("reset-link")
+                .arg(email)
+                .arg(&config)
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("TQA_DATABASE_URL", database.as_str())
+                .env("TQA_INSTALL_KEY_FILE", dir.path().join("install.key"))
+                .output()
+                .await
+        };
+        let output = reset_link("ADMIN@example.invalid").await?;
         let stdout = String::from_utf8(output.stdout)?;
         let stderr = String::from_utf8(output.stderr)?;
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -680,6 +700,18 @@ async fn gw_i_434_the_binary_prints_only_the_link_and_logs_to_stderr(pool: PgPoo
         assert!(stderr.contains("password reset link made from the host"), "the log line goes to standard error: {stderr}");
         assert!(!stderr.contains(token), "no log line holds the token");
         assert_eq!(live_links(f, admin.id).await?, 1);
+
+        // TEST: GW-I-626. An address it can't make a link for: it fails, names who can sign in as an administrator on
+        // standard error, where the installer reads it, and leaves standard output empty.
+        let output = reset_link("nobody@example.invalid").await?;
+        let stderr = String::from_utf8(output.stderr)?;
+        assert!(!output.status.success(), "{stderr}");
+        assert_eq!(String::from_utf8(output.stdout)?, "");
+        let named: Vec<&str> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("administrator: "))
+            .collect();
+        assert_eq!(named, ["admin@example.invalid"], "{stderr}");
         Ok(())
     })
     .await

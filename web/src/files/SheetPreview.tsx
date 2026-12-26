@@ -217,9 +217,26 @@ function SheetTable({ name, sheet }: { name: string; sheet: Sheet }) {
   const box = useRef<HTMLDivElement>(null);
   const more = useMoreToTheRight(box);
   const shown = sheet.rows.length;
+  // What the table can't show, above it (WEB-U-786): a program that writes a spreadsheet without calculating it, as the
+  // agent's own tools do, saves a formula without its result, and a total then looks forgotten.
+  const missing = (
+    <>
+      {sheet.unsaved_formulas > 0 && (
+        <p className="type-small">{t("files.sheetUnsaved")}</p>
+      )}
+      {sheet.charts && <p className="type-small">{t("files.sheetCharts")}</p>}
+    </>
+  );
   if (shown === 0 && !sheet.more_rows)
     return (
-      <p className="type-small muted files-state">{t("files.sheetEmpty")}</p>
+      <>
+        {missing}
+        {sheet.unsaved_formulas === 0 && (
+          <p className="type-small muted files-state">
+            {t("files.sheetEmpty")}
+          </p>
+        )}
+      </>
     );
   const width = sheet.rows[0]?.length ?? 0;
   const number = (value: number) => formatNumber(value, t.locale);
@@ -246,6 +263,7 @@ function SheetTable({ name, sheet }: { name: string; sheet: Sheet }) {
         {sheet.truncated_cells > 0 &&
           ` · ${t("files.cellsCut", { count: sheet.truncated_cells })}`}
       </p>
+      {missing}
       <div
         ref={box}
         className="file-table file-sheet"

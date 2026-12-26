@@ -78,6 +78,7 @@ fn compaction(through_seq: Seq, summary: CompactionSummary) -> Event {
         source: CompactionSource::Fallback,
         version: tqa_types::COMPACTION_VERSION,
         summary,
+        first_message_filed: false,
     }
 }
 /// 20 completed runs of one user message and one tool step, then the current run's message.

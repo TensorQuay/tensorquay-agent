@@ -259,7 +259,7 @@ async fn sec_014_a_fork_needs_access_and_a_ready_source(pool: PgPool) -> TestRes
         let (status, body) = task(f, &admin, "failed-task", &source).await?;
         assert_eq!(
             (status, &body["error"]["code"]),
-            (409, &json!("workspace_not_ready"))
+            (409, &json!("workspace_copy_failed"))
         );
         Ok(())
     })
@@ -292,5 +292,47 @@ async fn gw_i_030_a_fork_over_the_quota_fails_and_leaves_nothing_behind(
             Ok(())
         },
     )
+    .await
+}
+
+// TEST: GW-I-628
+// Before, a failed copy answered as one still being made, so the page asked the person to wait for something that never
+// comes.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_628_a_copy_that_failed_isnt_one_still_being_made(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (_, admin) = f.admin().await?;
+        let files = workspace(f, &admin, "Private").await?;
+        let (status, body) = task(f, &admin, "task", &files).await?;
+        assert_eq!(status, 201, "{body}");
+        let messages = format!(
+            "/api/v1/conversations/{}/messages",
+            body["id"].as_str().ok_or("id")?
+        );
+        for (state, code) in [
+            ("forking", "workspace_not_ready"),
+            ("failed", "workspace_copy_failed"),
+        ] {
+            sqlx::query("UPDATE workspaces SET state=$2 WHERE id=$1::uuid")
+                .bind(&files)
+                .bind(state)
+                .execute(&f.pool)
+                .await?;
+            // A message to a task on it, a new task on it, and a copy of it.
+            let refused = f
+                .action(&messages, &admin, Some(state), &json!({"text": "work"}))
+                .await?;
+            assert_eq!(refused.status(), 409, "{state}");
+            let message: Value = refused.json().await?;
+            assert_eq!(message["error"]["code"], code, "{message}");
+            assert_eq!(message["error"]["retryable"], false, "{message}");
+            let (status, body) = task(f, &admin, &format!("new-{state}"), &files).await?;
+            assert_eq!((status, &body["error"]["code"]), (409, &json!(code)));
+            let (status, body) = fork(f, &admin, &files, "Again").await?;
+            assert_eq!((status, &body["error"]["code"]), (409, &json!(code)));
+        }
+        Ok(())
+    })
     .await
 }

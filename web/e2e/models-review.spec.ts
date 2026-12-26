@@ -85,10 +85,10 @@ test("WEB-E2E-039 a route at localhost: the one click where the gateway reaches 
   ).toBeVisible();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved route Route desktop-e2e.")).toBeVisible();
-  // An edit's notice offers no check; the route's own check now passes.
+  // The address changed, so the list offers the check (WEB-U-797); the route's own check now passes.
   await expect(
     page.getByRole("button", { name: "Check Route desktop-e2e now" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   const again = await runCheck(page, "Route desktop-e2e");
   await expect(again.result).toContainText(
     "Verified: this route works for tasks.",

@@ -6,7 +6,7 @@ mod seed;
 mod store;
 mod usage;
 pub(crate) use document::{Profile, ProfileInput, validate};
-pub(crate) use effective::effective;
+pub(crate) use effective::{allows, effective};
 pub(crate) use endpoints::{create, get, list, put, remove};
 pub(crate) use seed::seed;
 pub(crate) use store::MAX_SHARED_PROFILES;

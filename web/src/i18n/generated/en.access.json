@@ -5,7 +5,7 @@
     "auth.signInTitle": "Sign in",
     "auth.setupIntro": "Set up your account to start working.",
     "auth.signInIntro": "Enter your email and password to continue.",
-    "auth.forgot": "Forgot your password? Ask your administrator for a reset link.",
+    "auth.forgot": "Forgot your password? Ask your administrator for a reset link. If you are the only administrator, the admin guide says how to make one on the server (Get back in as the administrator).",
     "auth.passwordChanged": "Your password is changed. Sign in with the new one.",
     "auth.email": "Email",
     "auth.setupToken": "Setup token",

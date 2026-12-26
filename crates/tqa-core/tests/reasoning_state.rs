@@ -212,6 +212,7 @@ fn rate_limited() -> ProviderReply {
         delay: Duration::ZERO,
         result: Err(LlmError::RateLimited {
             retry_after: Some(Duration::from_secs(90)),
+            message: None,
         }),
     }
 }

@@ -74,6 +74,7 @@ export function TranscriptTurns({
   viewer = null,
   lines = NO_LINES,
   failedNext = null,
+  admin = false,
 }: TranscriptViewProps) {
   const t = useT();
   const turns = present(transcript, t, changedFiles);
@@ -232,7 +233,7 @@ export function TranscriptTurns({
                 {(index === turns.length - 1 &&
                   turn.status === "failed" &&
                   failedNext) ||
-                  turn.outcome.next}
+                  (admin ? turn.outcome.admin : turn.outcome.next)}
                 {turn.outcome.code && (
                   <>
                     {" "}

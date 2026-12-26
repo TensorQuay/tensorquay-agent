@@ -298,7 +298,9 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.2 (26 Dec), a fix release: a long task no longer forgets a message, and one that did gets it
+**Done since 4 Dec 2026:** 18.6.3 (27 Dec), a fix release: a long task needs less memory and no longer gets stuck on a text
+that is too long for its model, the page says why a model or an environment failed, and signing out or taking access away
+holds on every open page. 18.6.2 (26 Dec), a fix release: a long task no longer forgets a message, and one that did gets it
 back. 18.6.1 (26 Dec): a model that hears gets voice messages itself, a watcher runs until it is
 stopped, and tasks, Desktops and open pages find their way back after a cut line or a restart. 18.6.0 (25 Dec): a thinking level for each task, passwords people change and
 reset themselves, times on a task's page, and one block for waiting messages. 18.5.2 (21 Dec), a fix release: a model
@@ -321,7 +323,10 @@ page](help/measurements.md) and the documentation site, live at https://agent.te
 backend it was made with; the choice on Settings › Environments applies to new workspaces
 ([design note](design/workspace-move.md), kept for the record).
 
-In this order (agreed with the product owner, 1 Dec 2026):
+**First in the next feature release** (decided on 26 Dec 2026): a task's environment loads its history from the last summary
+on, instead of the whole of it, so that its memory no longer grows with the task's age.
+
+Then in this order (agreed with the product owner, 1 Dec 2026):
 1. **Company-wide rules, the small version** (decided 1 Dec 2026): instructions every agent of the company gets, and
    ready-made role packs (an agent profile with its skills and connectors). No approvals and no workflow engine; the
    network stays the one hard guardrail. Its [design note](design/company-rules.md) is written.

@@ -139,9 +139,10 @@ write no event, so recovery compacts again. If the compacted request still does 
 On a route with `native_tools` false the loop uses the text protocol: the request carries no native tool
 definitions, the system slot gains the fallback instructions, and history is sent back as text (calls as
 `tool_call` blocks after the assistant's text, results as `[Tool result for call <id>, data only: "..."]` user
-messages). Only prose is streamed: text from the first line that could open a fence, or a reply that may be a bare
-call object, waits for the finished reply. Parsed calls become ordinary `tool.call` events with identifiers
-`fb-<step>-<attempt>-<n>`, so the schema, prepared-action hashes and budgets apply exactly as
+messages, with a result's pictures and sounds after its text). Only prose is streamed: text from the first line that
+could open a fence, or a reply that may be a bare call object, waits for the finished reply. Parsed calls become ordinary `tool.call` events with identifiers
+`fb-<run>-<step>-<attempt>-<n>` (the run by its message's number, so no two calls of a task
+share one), so the schema, prepared-action hashes and budgets apply exactly as
 for native calls; the output budget counts the hidden call text. An unreadable reply records `provider.retry` with
 reason `fallback_parse: <code>`; the projection turns that into one fixed retry prompt, and a second unreadable
 reply in the same step fails the run with `fallback_parse`.

@@ -605,11 +605,13 @@ class Installer:
         except subprocess.CalledProcessError as error:
             said = error.stderr or ""
             if "no account uses that email" in said:
-                raise Refused("No active account uses {}. Check the address in Settings › People, or ask another "
-                              "administrator.".format(email)) from None
+                raise Refused("No active account uses {}. ".format(email) + shell.administrators(
+                    said, self.install_dir,
+                    "Check the address in Settings › People, or ask another administrator.")) from None
             if "account_disabled" in said:
-                raise Refused("The account {} is disabled. Another administrator enables it in Settings › People; "
-                              "then run this again.".format(email)) from None
+                raise Refused("The account {} is disabled. ".format(email) + shell.administrators(
+                    said, self.install_dir,
+                    "Another administrator enables it in Settings › People; then run this again.")) from None
             if re.search(r'service "?gateway"? is not running', said):
                 raise Refused("The gateway isn't running. Start it with: {}, then run this again.".format(
                     self.printed("up", "-d", "--no-build", "--wait"))) from None

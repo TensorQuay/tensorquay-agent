@@ -29,6 +29,7 @@ import { queuedMessages } from "./queued-messages";
 import { runChanges } from "./run-changes";
 import { screenNotices } from "./screen-notices";
 import { serverClock } from "./server-clock";
+import { stays } from "./stay";
 import { timeZone } from "./time-zone";
 import {
   delay,
@@ -63,6 +64,7 @@ export class ApiClient {
       currentPath: () => window.location.pathname + window.location.search,
       sleep: delay,
       heard: (headers) => serverClock.hear(headers, Date.now()),
+      stays,
       ...environment,
     });
   }

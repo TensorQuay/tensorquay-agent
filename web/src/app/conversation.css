@@ -1102,6 +1102,15 @@ button.waiting-edit:hover {
   padding: var(--space-1) var(--space-3) var(--space-1) 0;
   white-space: normal;
 }
+/* Whose turn waits (WEB-U-805): a task's long title takes two lines at most, so the first words beside or below it stay. */
+.composer-queued-lead {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 /* The card's width, so the words use all the room and the buttons line up; round as the composer: nearly a pill on
    one line, and still room for the words at the corners on two. */
 .composer-others > .composer-queued {
@@ -1143,6 +1152,10 @@ button.waiting-edit:hover {
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+  /* What came from outside keeps to one line, here too. */
+  .composer-queued > .composer-queued-line > bdi.composer-queued-text {
+    -webkit-line-clamp: 1;
   }
   .composer-queued-actions > .button {
     padding-inline: var(--space-2);
@@ -1927,7 +1940,8 @@ button.waiting-edit:hover {
   }
 }
 /* A task's running watchers (ADR-0042): one line under the controls, its commands cut to the width, with Stop
-   watchers beside it; on a narrow screen the button wraps under the line. */
+   watchers beside it. On a phone the line is the count alone, so the button stays beside it (WEB-U-800); what doesn't
+   fit there, as a stop that failed, wraps. */
 .watchers-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1955,6 +1969,23 @@ button.waiting-edit:hover {
 .watchers-bar > [role="status"] {
   min-width: 0;
   flex: 1 1 16rem;
+}
+@media (max-width: 767px) {
+  .watchers-bar > [role="status"] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    column-gap: var(--space-2);
+  }
+  /* The transcript's own edge, with room for a focus ring: the page cuts what lies outside its column. */
+  .conversation-page > .watchers-bar {
+    padding-inline: var(--space-1);
+  }
+  /* The button's own padding pushed French onto a second line. Without it its words end where the column ends and, on a
+     line of their own, start under the count. */
+  .watchers-bar > .button {
+    padding-inline: 0;
+  }
 }
 .watchers-line {
   overflow: hidden;

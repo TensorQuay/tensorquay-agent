@@ -189,6 +189,7 @@ fn failed(run: &str) -> Result<Event> {
         reason: "the model provider kept failing".into(),
         code: ErrorCode::ProviderError,
         provider_message: None,
+        too_long: None,
     })
 }
 

@@ -2,6 +2,7 @@
 //! bridge per viewer: a viewer that opens asks for one, and a held bridge dial from the runtime takes the oldest ask.
 //! At most four viewers and four bridges per task; the fifth of either is refused. Take over belongs to one viewer's
 //! socket, and every viewer learns who holds the screen from one watch channel, which the control frames follow.
+use crate::auth::Hold;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{LazyLock, Mutex},
@@ -29,6 +30,13 @@ pub(super) enum Holder {
     Late(ViewerId),
     /// Granted after a reset that couldn't empty the browser's profile: earlier sign-ins may still be there.
     Unclean(ViewerId),
+}
+
+impl Holder {
+    /// Whether `viewer` has control, however it was granted.
+    pub(super) fn is(self, viewer: ViewerId) -> bool {
+        matches!(self, Self::Viewer(holding) | Self::Late(holding) | Self::Unclean(holding) if holding == viewer)
+    }
 }
 
 /// The runtime's run-end resets as one task's screen has seen them (`screen.reset`, ADR-0039 section 6).
@@ -59,6 +67,8 @@ pub(super) struct Screen<T> {
     holder: Option<(ViewerId, Instant)>,
     /// Whether the holder has control yet: a Take over waits for the run's end reset (GW-U-155).
     granted: bool,
+    /// Keeps the holder's sign-in from running out, for exactly as long as they hold the screen (GW-I-607).
+    keeps: Option<Hold>,
     /// Ends when the holder's Take over notice is stored or given up: its hand-back's notice waits for it (GW-I-544).
     noticed: Option<oneshot::Receiver<()>>,
     resets: watch::Sender<Resets>,
@@ -79,6 +89,7 @@ impl<T> Default for Screen<T> {
             viewers: Vec::new(),
             holder: None,
             granted: false,
+            keeps: None,
             noticed: None,
             resets: watch::channel(Resets::default()).0,
             bridges: 0,
@@ -165,6 +176,18 @@ impl<T> Screen<T> {
                 Ok(true)
             }
         }
+    }
+
+    /// The holder's sign-in is kept from the press on, not only once control comes.
+    pub(super) fn keep(&mut self, viewer: ViewerId, hold: Hold) {
+        if self.claims(viewer) {
+            self.keeps = Some(hold);
+        }
+    }
+
+    /// Whether `viewer` has taken the screen over, granted yet or not.
+    pub(super) fn claims(&self, viewer: ViewerId) -> bool {
+        self.holder.is_some_and(|(holder, _)| holder == viewer)
     }
 
     /// The holder's Take over notice is on its way: `noticed` ends when it is stored or given up.
@@ -257,6 +280,7 @@ impl<T> Screen<T> {
             return None;
         }
         self.holder = None;
+        self.keeps = None;
         self.granted = false;
         self.control.send_replace(Holder::Nobody);
         Some(now.duration_since(since))

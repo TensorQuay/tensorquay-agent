@@ -117,6 +117,7 @@ async fn gw_i_004_terminal_events_use_database_time_and_preserve_metadata_time(
                 reason: "test failure".into(),
                 code: tqa_types::ErrorCode::SandboxFailed,
                 provider_message: None,
+                too_long: None,
             },
             Event::RunCancelled {
                 run_id: "run-example".parse()?,

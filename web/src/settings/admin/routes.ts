@@ -6,6 +6,7 @@
 import type {
   AdminRoute,
   AdminRoutes,
+  AdminRouteUses,
   RouteModels,
   RouteProbeResult,
   RouteReasoning as GatewayReasoning,
@@ -17,6 +18,7 @@ export type RouteProtocol = AdminRoute["protocol"];
 export type CacheHint = AdminRoute["cache_hint"];
 export type RouteItem = AdminRoute;
 export type RouteList = AdminRoutes;
+export type RouteUses = AdminRouteUses;
 export type RouteProbe = AdminRoute["probe"];
 /** One route check's observation: passing or not, it is a result, never an error. */
 export type ProbeResult = RouteProbeResult["probe"];
@@ -44,6 +46,8 @@ export type RoutesApi = {
     version: number | undefined,
     key: string,
   ): Promise<RouteItem>;
+  /** Who uses the route: counts, and the shared agent profiles by name. */
+  uses(name: string, signal?: AbortSignal): Promise<RouteUses>;
   deleteRoute(name: string, version: number, key: string): Promise<void>;
   /** The shared secrets' refs, to pick a key from. */
   secretRefs(signal?: AbortSignal): Promise<string[]>;

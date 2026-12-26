@@ -1,3 +1,4 @@
+import { SLOW_RUN } from "./front/slow-run.mjs";
 import { createConversation, signIn } from "./session";
 import { expect, test, type Page } from "./test";
 
@@ -221,4 +222,40 @@ test.describe("WEB-E2E-173 unsent text survives signing in again", () => {
     await expect(message(page)).toBeEnabled();
     await expect(message(page)).toHaveValue("");
   });
+});
+
+// WEB-E2E-191: the gateway ends the open stream with the session, in the middle of a run, and the person touches nothing.
+test("WEB-E2E-191 a session that ends in the middle of a run", async ({
+  page,
+}) => {
+  await signIn(page);
+  const task = await createConversation(page);
+  await page.goto(task);
+  await message(page).fill(SLOW_RUN);
+  await message(page).press("Enter");
+  const transcript = page.getByRole("region", {
+    name: "Transcript",
+    exact: true,
+  });
+  await expect(transcript.getByText("I'll create a module")).toBeVisible();
+  await message(page).fill(TEXT);
+  const answer = transcript.getByRole("heading", {
+    name: "A working arithmetic example",
+  });
+  await expect(answer).toHaveCount(0);
+
+  const cookie = await sessionEnds(page);
+  const id = task.split("/").at(-1) ?? "";
+  const ended = await page.request.post(
+    `/__fake/end-streams?conversation=${id}`,
+  );
+  expect(ended.status()).toBe(204);
+  // The browser opens the ended stream again after about 3 s, and that is refused.
+  await expect(page).toHaveURL(/\/login\?next=/, { timeout: 15_000 });
+  await signInAgain(page, cookie);
+  await expect(page).toHaveURL(new RegExp(`${task}$`));
+  await expect(message(page)).toHaveValue(TEXT);
+  // The run went on meanwhile.
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(transcript).not.toContainText("Order 12 oak chairs");
 });

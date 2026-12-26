@@ -72,6 +72,11 @@ impl SandboxManager {
         self.admission.line.holds(id)
     }
 
+    /// The tasks in the line, for the administrator's count of what waits; the store says which of them still do.
+    pub(crate) fn runs_in_line(&self) -> Vec<Uuid> {
+        self.line().0
+    }
+
     pub(super) fn line(&self) -> (Vec<Uuid>, Vec<OffsetDateTime>) {
         self.admission.line.columns()
     }

@@ -280,6 +280,7 @@ impl LinkRegistry {
         cancel: &CancellationToken,
     ) -> Result<Vec<WorkspaceReply>, GatewayError> {
         let (generation, link) = self.link(conversation)?;
+        let _in_use = self.in_use(conversation);
         let (id, mut parts) = self.workspace.open(conversation, generation)?;
         let bound = bound(&op);
         let mut open = Open {

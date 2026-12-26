@@ -15,16 +15,20 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - In the transcript, each watcher's start says **Watcher … started: …** with its number (w1, w2…) and its command; a
   wake shows as a message from **Watcher …**, never as yours. When a watcher ends, the transcript says why: it exited (and the agent was told),
   the agent stopped it, you stopped it, or the task's sandbox ended.
-- While watchers run, the task's header says **Watching: …** with how many there are and their commands. **Stop watchers** stops them all.
+- While watchers run, the task's header says **Watching: …** with how many there are and their commands. On a phone it says only how many;
+  tap the words to see the commands. **Stop watchers** stops them all. Stopped while the agent works, they stay in that list until it finishes.
 - A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
-  **Goes to the agent when it finishes: …** with the watcher's name, and **Cancel** drops it. A watcher's wakes that
-  wait together go to the agent as one turn, and those of a watcher that was stopped are dropped.
+  **Goes to the agent when it finishes: …** with the watcher's name and the first words of what it printed, and
+  **Cancel** drops it. A watcher's wakes that wait together go to the agent as one turn, so they are one line that says how
+  many reports it holds, and its button drops them all. Those of a watcher that was stopped are dropped. While you have
+  taken over the desktop, they wait until you hand it back, and the line says so.
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
   need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
   environment stops them, and an administrator can stop the sandbox.
 - While a watcher runs, its task also keeps its workspace. Another task on the same workspace waits until the watchers have
   ended, so start such a task on a workspace of its own, or stop the watchers first. The same holds in a team: helpers that work on the
   lead's own files wait while the lead watches. Helpers with their own copy don't.
+  The lead is told as it starts such a helper, and can give the helper a copy, or stop its watchers if their work is done.
 - When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
   after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
   The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop

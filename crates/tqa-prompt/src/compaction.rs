@@ -20,3 +20,13 @@ Reply with a single JSON object and nothing else. Use exactly these keys:
 - open_errors: errors that are not resolved yet, as a list of strings.
 Use at most 32 items in each list and at most 512 characters in each string. Prefer concrete \
 facts, such as file names, commands and error messages, over general statements.";
+
+/// How long the summary may be, said behind the conversation, where it is the last the model reads: a summary that the output
+/// limit cuts can't be used at all (CORE-E-050).
+#[must_use]
+pub fn summary_room(characters: usize) -> String {
+    format!(
+        "Your whole reply must stay under {characters} characters in all, or it is cut off and lost. Shorten the oldest items first, \
+         and join small ones; the whole conversation is kept in a file."
+    )
+}

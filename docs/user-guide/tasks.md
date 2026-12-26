@@ -33,7 +33,8 @@ show what the task will use, and you change it right there:
   you pick shows above your message; its × takes it off again. A choice the agent profile makes reads **Set by the
   agent profile …** and can't be changed for this task.
 
-Type your message and press Enter to send (Shift+Enter starts a new line). Or choose one of the suggestions under the
+Type your message and press Enter to send (Shift+Enter starts a new line). One message holds about 65,000 plain letters
+or about 21,800 Chinese characters; for more, attach the text as a file. Or choose one of the suggestions under the
 message box, such as **Make a sample sales spreadsheet and chart the totals by region**, to start from it; with a
 workspace that holds files, they suggest work on its files, such as **Explain the files in this workspace**. The task takes its title from
 your first message; after the first answer it gets a short name of a few words, such as "Sales CSV cleanup". Click the
@@ -76,6 +77,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room. It takes a second or two on a quiet computer, and up to a minute or more on a busy one |
 | **Working…** | The agent is working; the elapsed time is shown |
 | **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead |
+| **Waiting for one of your own tasks to finish. You have as many running as allowed.** | An administrator sets how many tasks one person may run at once; this one starts when another of yours ends |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |
 | **Done**, **Stopped**, **Failed: …** | The run ended; a failed run says why |
 
@@ -166,7 +168,7 @@ Some events appear as a short notice in the transcript:
 | Earlier steps summarised | A long task was summarised so the model can keep working on it |
 | Resumed after the environment restarted | The environment was replaced; the agent continued from where it was |
 | Blocked network access to … | The agent tried to reach a host that is not on the installation's allow-list. An administrator sees it under Settings › Internet access, **Recently refused**, and can allow it there |
-| The workspace is full. … | Delete files you no longer need, then continue |
+| The run stopped: this workspace went too far over its storage quota. … | The workspace is full. Your next message still goes through: ask the agent what can go, and say what it may delete. Watchers, channels and other tasks start no run here until there is room |
 
 When the model server has a brief problem, the agent tries again by itself. While it works, its steps say what
 happened in plain words, for example that the model took too long to answer and the agent is trying again. Once the

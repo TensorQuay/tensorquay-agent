@@ -2,12 +2,12 @@
 //! conversation's runtime state directory are measured with a bounded walk on the blocking pool, scheduled by
 //! `live_usage`. Past the quota the owner is told once and the run continues; past the quota plus its margin (or the
 //! state directory past `sandbox.state_bytes`) the run is cancelled with a typed notice, and a runtime that does not
-//! stop is retired without a replacement. The workspace is never deleted or truncated. Firecracker's block image is its
+//! stop is retired without a replacement. A run that began past that line may make room and add a little (GW-I-473). The workspace is never deleted or truncated. Firecracker's block image is its
 //! own hard bound, so it is not measured here.
 use super::{
     SandboxManager, Slot,
     idle::Idle,
-    live_usage::{Sample, hard_limit, next_due},
+    live_usage::{Sample, hard_limit, next_due, stop_line},
 };
 use crate::GatewayError;
 use std::{
@@ -25,12 +25,24 @@ pub(super) const CONCURRENT_MEASUREMENTS: usize = 2;
 enum Found {
     /// Both within their hard limits; the workspace's charge.
     Within(u64),
-    /// The workspace past the quota plus its margin.
-    WorkspaceOver,
+    /// The workspace past the run's line: its whole charge, unless it holds more entries than are ever counted.
+    WorkspaceOver(Option<u64>),
     /// The state directory past `sandbox.state_bytes`.
     StateOver,
     /// The walk failed; measured again at the interval.
     Failed,
+}
+
+impl Found {
+    /// What was found with the line at `measured`, judged by the line of now: a measurement begun for the run before, or
+    /// between two runs, may come back when the next has begun, and mustn't stop it for the other's line (GW-I-473).
+    fn at_line(self, measured: u64, line: u64) -> Self {
+        match self {
+            Self::WorkspaceOver(Some(bytes)) if bytes <= line => Self::Within(bytes),
+            Self::WorkspaceOver(None) if measured != line => Self::Failed,
+            found => found,
+        }
+    }
 }
 
 /// The live quota's state for one sandbox.
@@ -40,13 +52,15 @@ pub(super) struct LiveState {
     paths: Option<(uuid::Uuid, PathBuf, PathBuf)>,
     /// The workspace's own quota, looked up with its paths (the environment sizes design).
     quota: Option<u64>,
+    /// The run in progress, and the workspace's recorded size as it was first seen: before it wrote anything.
+    began: Option<(RunId, u64)>,
     due: Option<Instant>,
     measuring: bool,
     last: Option<Sample>,
     previous: Option<Sample>,
     cost: Duration,
     /// A finished measurement the next pass acts on.
-    found: Option<(Found, Instant)>,
+    found: Option<(Found, u64, Instant)>,
     /// The run the over-quota notice was sent for (once per run).
     noticed: Option<RunId>,
     /// The run that was cancelled, and when.
@@ -63,7 +77,8 @@ impl LiveState {
 
     /// A finished measurement, once: it becomes the latest sample (when it has a size) and sets when the next is due.
     fn take_found(&mut self, interval: Duration, hard: u64) -> Option<Found> {
-        let (found, at) = self.found.take()?;
+        let (found, measured, at) = self.found.take()?;
+        let found = found.at_line(measured, hard);
         if let Found::Within(bytes) = found {
             self.previous = self.last;
             self.last = Some(Sample { at, bytes });
@@ -100,16 +115,23 @@ impl LiveState {
     }
 }
 
-/// Measures the workspace within `hard`, then the state directory within `state_bytes` (blocking).
+/// Measures the workspace within `line`, then the state directory within `state_bytes` (blocking).
 fn measure(
     workspace: &std::path::Path,
     state: &std::path::Path,
-    hard: u64,
+    line: u64,
     state_bytes: u64,
 ) -> Found {
-    let bytes = match crate::workspaces::charged_within(workspace, hard) {
+    let bytes = match crate::workspaces::charged_within(workspace, line) {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => return Found::WorkspaceOver,
+        // Once more to its end: the next run's line is reckoned from what is really there.
+        Ok(None) => {
+            return Found::WorkspaceOver(
+                crate::workspaces::charged_within(workspace, u64::MAX)
+                    .ok()
+                    .flatten(),
+            );
+        }
         Err(_) => return Found::Failed,
     };
     match crate::workspaces::charged_within(state, state_bytes) {
@@ -127,8 +149,45 @@ impl SandboxManager {
             .unwrap_or(self.config.workspaces.quota_bytes)
     }
 
-    fn hard_limit(&self, slot: &Slot) -> u64 {
-        hard_limit(self.quota(slot), self.config.workspaces.margin_percent)
+    /// Where the slot's run is stopped; between two runs, where the last one was.
+    fn stops_at(&self, slot: &Slot) -> u64 {
+        let hard = hard_limit(self.quota(slot), self.config.workspaces.margin_percent);
+        let began = LiveState::lock(slot)
+            .began
+            .as_ref()
+            .map_or(0, |(_, bytes)| *bytes);
+        stop_line(hard, began)
+    }
+
+    /// Notes what the workspace held as `run` began, once for each run.
+    async fn began(
+        &self,
+        id: &ConversationId,
+        slot: &Slot,
+        run: &RunId,
+    ) -> Result<(), GatewayError> {
+        let known = LiveState::lock(slot)
+            .began
+            .as_ref()
+            .is_some_and(|(began, _)| began == run);
+        if known {
+            return Ok(());
+        }
+        let conversation = crate::conversations::uuid(id)?;
+        let size = self
+            .bounded(async {
+                Ok(sqlx::query_scalar!(
+                    "SELECT w.size_bytes FROM conversations c JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=$1",
+                    conversation
+                )
+                .fetch_optional(&self.services.pool)
+                .await?)
+            })
+            .await?
+            .flatten();
+        let bytes = size.and_then(|size| u64::try_from(size).ok()).unwrap_or(0);
+        LiveState::lock(slot).began = Some((run.clone(), bytes));
+        Ok(())
     }
 
     /// One pass of the live quota for a sandbox. `Ok(true)` when it retired the sandbox (the worker ends).
@@ -153,12 +212,13 @@ impl SandboxManager {
             return Ok(false);
         };
         LiveState::lock(slot).ran = true;
+        self.began(id, slot, &run).await?;
         let now = Instant::now();
-        // Read before the lock below: `hard_limit` takes the same lock.
-        let hard = self.hard_limit(slot);
+        // Read before the lock below: `stops_at` takes the same lock.
+        let line = self.stops_at(slot);
         let (found, stopped) = {
             let mut state = LiveState::lock(slot);
-            (state.take_found(interval, hard), state.stopped.clone())
+            (state.take_found(interval, line), state.stopped.clone())
         };
         if let Some(found) = found {
             self.act(id, slot, &run, found).await?;
@@ -184,12 +244,12 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         interval: Duration,
     ) -> Result<(), GatewayError> {
-        // Read before the lock below: `hard_limit` takes the same lock.
-        let hard = self.hard_limit(slot);
+        // Read before the lock below: `stops_at` takes the same lock.
+        let line = self.stops_at(slot);
         let (found, workspace, measure) = {
             let mut state = LiveState::lock(slot);
             state.stopped = None;
-            let found = state.take_found(interval, hard);
+            let found = state.take_found(interval, line);
             // One in flight may have started before the run's last writes: measure after it, not instead of it.
             let measure = state.ran && !state.measuring;
             if measure {
@@ -198,7 +258,9 @@ impl SandboxManager {
             }
             (found, state.workspace(), measure)
         };
-        if let (Some(Found::Within(bytes)), Some(workspace)) = (found, workspace) {
+        if let (Some(Found::Within(bytes) | Found::WorkspaceOver(Some(bytes))), Some(workspace)) =
+            (found, workspace)
+        {
             self.record_size(workspace, bytes).await?;
         }
         if measure {
@@ -227,15 +289,15 @@ impl SandboxManager {
                 }
                 Ok(())
             }
-            Found::WorkspaceOver | Found::StateOver => {
+            Found::WorkspaceOver(_) | Found::StateOver => {
                 if !LiveState::lock(slot).first_stop(run) {
                     return Ok(());
                 }
-                let workspace_over = matches!(found, Found::WorkspaceOver);
-                // New runs are refused from now on (the admission check reads the recorded size).
-                if workspace_over && let Some(workspace) = workspace {
-                    self.record_size(workspace, self.hard_limit(slot).saturating_add(1))
-                        .await?;
+                let workspace_over = matches!(found, Found::WorkspaceOver(_));
+                // Turns that no person sends are refused from now on (the admission check reads the recorded size).
+                if let (Found::WorkspaceOver(bytes), Some(workspace)) = (found, workspace) {
+                    let past = self.stops_at(slot).saturating_add(1);
+                    self.record_size(workspace, bytes.unwrap_or(past)).await?;
                 }
                 self.stop_run(id, run, workspace_over).await
             }
@@ -255,10 +317,11 @@ impl SandboxManager {
                 seq: None,
                 code: ErrorCode::WorkspaceQuota,
                 message: "this workspace is over its quota; the run continues for now, but it is stopped if the \
-                          workspace grows much further, and new runs start only once files are removed"
+                          workspace grows much further; until files are removed, only a person's own message starts \
+                          a new run"
                     .into(),
                 retryable: true,
-                target: None,
+                target: None, cause: None,
             },
         )
     }
@@ -273,7 +336,7 @@ impl SandboxManager {
         let (code, message) = if workspace_over {
             (
                 ErrorCode::WorkspaceQuota,
-                "the run was stopped: its workspace grew past its quota and margin; remove files to run again",
+                "the run was stopped: its workspace grew past its quota and margin; ask the agent to remove files",
             )
         } else {
             (
@@ -298,6 +361,7 @@ impl SandboxManager {
                 message: message.into(),
                 retryable: false,
                 target: None,
+                cause: None,
             },
         )
     }
@@ -399,7 +463,7 @@ impl SandboxManager {
         // the screenshots leave.
         let screenshots = self.screenshots_held(id).await?;
         LiveState::lock(slot).measuring = true;
-        let hard = self.hard_limit(slot);
+        let line = self.stops_at(slot);
         let state_bytes = self.config.sandbox.state_bytes.saturating_sub(screenshots);
         let permits = Arc::clone(&self.measurements);
         let slot = Arc::clone(slot);
@@ -407,7 +471,7 @@ impl SandboxManager {
             let started = Instant::now();
             let found = match permits.acquire_owned().await {
                 Ok(_permit) => tokio::task::spawn_blocking(move || {
-                    measure(&workspace_path, &state_path, hard, state_bytes)
+                    measure(&workspace_path, &state_path, line, state_bytes)
                 })
                 .await
                 .unwrap_or(Found::Failed),
@@ -418,10 +482,42 @@ impl SandboxManager {
                 let mut state = LiveState::lock(&slot);
                 state.measuring = false;
                 state.cost = finished.saturating_duration_since(started);
-                state.found = Some((found, finished));
+                state.found = Some((found, line, finished));
             }
             slot.notify.notify_one();
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Found;
+
+    // TEST: GW-I-473
+    /// A size measured with the line of the run before is judged by the line of the run it comes back to.
+    #[test]
+    fn gw_i_473_a_finding_is_judged_by_the_line_of_now() {
+        const MIB: u64 = 1 << 20;
+        let (before, now) = (257 * MIB, 364 * MIB);
+        let judged = |found: Found, measured| found.at_line(measured, now);
+        let within = judged(Found::WorkspaceOver(Some(300 * MIB)), before);
+        assert!(
+            matches!(within, Found::Within(bytes) if bytes == 300 * MIB),
+            "{within:?}"
+        );
+        let over = judged(Found::WorkspaceOver(Some(400 * MIB)), before);
+        assert!(
+            matches!(over, Found::WorkspaceOver(Some(bytes)) if bytes == 400 * MIB),
+            "{over:?}"
+        );
+        // A size nobody counted to its end: measured again, unless it was past this very line.
+        let unknown = judged(Found::WorkspaceOver(None), before);
+        assert!(matches!(unknown, Found::Failed), "{unknown:?}");
+        let past = judged(Found::WorkspaceOver(None), now);
+        assert!(matches!(past, Found::WorkspaceOver(None)), "{past:?}");
+        // The state's bound has nothing to do with the line.
+        let state = judged(Found::StateOver, before);
+        assert!(matches!(state, Found::StateOver), "{state:?}");
     }
 }

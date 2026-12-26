@@ -103,7 +103,11 @@ for (const [width, height] of [
       "The watchers weren’t stopped.",
     );
     const reload = bar.getByRole("button", { name: "Reload the page" });
-    await expect(bar.getByRole("button")).toHaveCount(0);
+    // Neither Stop watchers nor a reload of its own can be seen or pressed. On a phone the count is a button too, which
+    // shows the commands (WEB-U-800).
+    await expect(
+      bar.getByRole("button", { name: /^(Stop watchers|Reload the page)$/ }),
+    ).toHaveCount(0);
     await expect(
       // Its Dismiss is named by the whole sentence, which ends in the same words.
       notice.getByRole("button", { name: "Reload the page", exact: true }),

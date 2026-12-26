@@ -44,7 +44,15 @@ pub(crate) fn collect(
     started: Instant,
 ) -> Result<Walked, ToolError> {
     let filters = Filters::new(&cx.workspace, options)?;
-    ignores::validate(cx.workspace.path(), cx.limits.ignore_file_bytes, cancel)?;
+    let Some(start) = filters.start.clone() else {
+        return Ok(Walked {
+            paths: Vec::new(),
+            reason: None,
+        });
+    };
+    if start.is_dir() {
+        ignores::validate(&start, cx.limits.ignore_file_bytes, cancel)?;
+    }
     let guard = Arc::new(Guard {
         cx: cx.clone(),
         cancel: cancel.clone(),
@@ -52,7 +60,7 @@ pub(crate) fn collect(
         filters,
         state: Mutex::new(State::default()),
     });
-    let mut builder = WalkBuilder::new(cx.workspace.path());
+    let mut builder = WalkBuilder::new(start);
     builder
         .current_dir(cx.workspace.path())
         .parents(false)
@@ -150,7 +158,9 @@ impl Guard {
         if state.reason.is_some() || state.error.is_some() {
             return WalkState::Quit;
         }
-        if entry.file_type().is_some_and(|kind| kind.is_file()) {
+        // The library asks the filters about all but the entry the walk begins at.
+        let selected = entry.depth() > 0 || self.filters.matches(&entry).is_ok_and(|found| found);
+        if selected && entry.file_type().is_some_and(|kind| kind.is_file()) {
             state.paths.push(entry.into_path());
         }
         WalkState::Continue

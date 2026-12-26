@@ -32,6 +32,7 @@ mod unbegun;
 pub(crate) mod verdict;
 pub(crate) use admission::Stop;
 pub(crate) use store::Admission;
+pub(crate) mod start_failures;
 mod worker;
 use crate::{
     GatewayConfig, GatewayError, RuntimeTokens, events::EventStore, link::LinkRegistry,
@@ -115,7 +116,7 @@ pub(crate) enum Teardown {
     /// An old container no record accounts for (the stray sweep).
     Stray,
     /// Its runtime is below the revision a channel's wake needs: it is replaced so the wake reaches a current one
-    /// (decided on 21 Nov 2026, C-15).
+    /// (decided on 21 Nov 2026, C-15). Or its task's tools changed, which a live runtime never takes (GW-I-482).
     RuntimeUpdate,
     /// Its person can no longer edit its workspace (GW-I-461).
     WorkspaceAccess,
@@ -442,6 +443,8 @@ pub struct SandboxManager {
     overdue: Mutex<overdue::Overdue>,
     /// The messages put back once already, so none costs a third sandbox (GW-I-559).
     put_back: settle::PutBack,
+    // Why each task's last start ended, until its next one.
+    start_failures: start_failures::StartFailures,
     admission: admission::Queue,
     networks: networks::Sweeper,
     // At most this many live workspace measurements at once, gateway-wide.
@@ -486,6 +489,7 @@ impl SandboxManager {
             slots: Mutex::new(HashMap::new()),
             overdue: Mutex::new(overdue::Overdue::default()),
             put_back: settle::PutBack::default(),
+            start_failures: start_failures::StartFailures::default(),
             admission: admission::Queue::default(),
             networks: networks::Sweeper::default(),
             measurements: Arc::new(Semaphore::new(live_quota::CONCURRENT_MEASUREMENTS)),
@@ -815,6 +819,7 @@ fn failure(stage: &'static str) -> impl Fn(tqa_sandbox::SandboxError) -> Gateway
                 cause: "environment failed before the runtime started",
             }
         }
+        tqa_sandbox::SandboxError::OutOfMemory => GatewayError::SandboxMemory,
         tqa_sandbox::SandboxError::RuntimeExited { code } => GatewayError::RuntimeExited { code },
         // A second death in a row (the first is started once more): a start failure, as an exit without a record was.
         tqa_sandbox::SandboxError::HostDied => GatewayError::RuntimeExited { code: -1 },
@@ -846,6 +851,7 @@ const fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
         SandboxError::NotFound => "instance not found",
         SandboxError::OffNetwork => "instance has no address on its network",
         SandboxError::RuntimeExited { .. } => "runtime exited",
+        SandboxError::OutOfMemory => "out of memory",
         SandboxError::HostDied => "VM host ended before registration",
         SandboxError::RuntimeTooOld { .. } => "runtime image too old",
         SandboxError::Timeout => "deadline exceeded",

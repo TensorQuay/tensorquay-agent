@@ -24,6 +24,8 @@ export type ScreenState =
   | { kind: "tooMany" }
   | { kind: "unavailable" }
   | { kind: "reconnecting" }
+  /** The person's sign-in was taken away while this tab held the desktop, which was handed back (ADR-0039 §6). */
+  | { kind: "signedOut" }
   /** Why it can't: no desktop in the environment, another person's task, or no such task (each says so in words). */
   | { kind: "cantOpen"; why: "noDesktop" | "notOwner" | "notFound" };
 
@@ -84,7 +86,9 @@ export function screenState(
         ? { kind: "watching", takeOverFailed: true }
         : state;
     case "close":
-      return closedState(event.reason);
+      return state.kind === "control" && event.reason === "unauthorized"
+        ? { kind: "signedOut" }
+        : closedState(event.reason);
   }
 }
 

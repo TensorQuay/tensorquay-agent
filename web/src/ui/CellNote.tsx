@@ -24,7 +24,7 @@ export function CellNote({
   before?: string | null;
   after?: string | null;
   exact?: string | null;
-  /** For a few words a row always shows: its column keeps their width, not a note's whole share (WEB-U-775). */
+  /** Its column keeps the width of the note's own words, not a note's whole share (Limits; WEB-U-775, WEB-U-801). */
   ownWidth?: boolean;
 }) {
   const line = (main: string, tail?: string | null) =>
@@ -43,6 +43,7 @@ export function CellNote({
       <span
         className={`type-small muted cell-note${ownWidth ? " cell-note-own" : ""}`}
         title={whole}
+        data-words={ownWidth ? words : undefined}
       >
         {href ? (
           <>
@@ -62,6 +63,8 @@ export function CellNote({
           </>
         ) : exact ? (
           <ShortAndExact short={words} exact={whole} titled={false} />
+        ) : ownWidth ? (
+          <span>{words}</span>
         ) : (
           words
         )}

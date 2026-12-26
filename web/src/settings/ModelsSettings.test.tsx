@@ -677,9 +677,7 @@ describe("WEB-U-039 model routes", () => {
       name: "Delete route DeepSeek Flash?",
     });
     expect(
-      within(confirm).getByText(
-        "Tasks on this route will fail until they switch to another model.",
-      ),
+      await within(confirm).findByText("No task or agent profile uses it."),
     ).toBeVisible();
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Delete route" }),

@@ -18,7 +18,7 @@ use support::{TestResult, bounded, run};
 async fn sbx_d_010_the_microvm_network_is_made_once_kept_and_counted_as_its_own() -> TestResult {
     Box::pin(run(async |fixture| {
         let name = format!("{}-vm", fixture.prefix);
-        let address = fixture.backend.ensure_vm_network(&name, None).await?;
+        let address = fixture.backend.ensure_vm_network(&name, None, &[]).await?;
         let network = bounded(fixture.docker.inspect_network(&name, None)).await?;
         assert_eq!(network.internal, Some(true));
         assert_eq!(network.driver.as_deref(), Some("bridge"));
@@ -53,7 +53,7 @@ async fn sbx_d_010_the_microvm_network_is_made_once_kept_and_counted_as_its_own(
 
         // Asked again (every start asks), the same network and address.
         assert_eq!(
-            fixture.backend.ensure_vm_network(&name, None).await?,
+            fixture.backend.ensure_vm_network(&name, None, &[]).await?,
             address
         );
         // The per-sandbox network sweep leaves it.
@@ -66,7 +66,7 @@ async fn sbx_d_010_the_microvm_network_is_made_once_kept_and_counted_as_its_own(
         );
         // A restarted gateway's backend counts the subnet as its own: its pool check doesn't refuse an overlap.
         let again = tqa_sandbox::docker::DockerBackend::connect(fixture.backend_config()?).await?;
-        assert_eq!(again.ensure_vm_network(&name, None).await?, address);
+        assert_eq!(again.ensure_vm_network(&name, None, &[]).await?, address);
 
         // A Docker sandbox beside it has its own network, never the microVMs'.
         let spec = fixture.spec("beside", false)?;
@@ -100,7 +100,7 @@ async fn sbx_d_010_a_microvm_subnet_inside_the_pool_is_this_instances_own() -> T
         let name = format!("{}-vm", fixture.prefix);
         let address = fixture
             .backend
-            .ensure_vm_network(&name, Some(subnet))
+            .ensure_vm_network(&name, Some(subnet), &[])
             .await?;
         assert_eq!(u32::from(address), u32::from(last) + 2);
         let again = tqa_sandbox::docker::DockerBackend::connect(fixture.backend_config()?).await;
@@ -108,6 +108,36 @@ async fn sbx_d_010_a_microvm_subnet_inside_the_pool_is_this_instances_own() -> T
             again.is_ok(),
             "the restart refused its own microVM subnet: {again:?}",
             again = again.err()
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// The microVMs' network never takes in a proxy that may say whose request it is (GW-I-472): a new one goes past it, one
+/// that exists is refused, and so is a chosen subnet.
+#[tokio::test]
+#[ignore = "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
+async fn sbx_d_010_the_microvm_network_keeps_off_a_named_proxy() -> TestResult {
+    run(async |fixture| {
+        let one = |address: Ipv4Addr| tqa_sandbox::docker::Cidr::new(address, 32).ok_or("address");
+        let all =
+            tqa_sandbox::docker::Cidr::new(Ipv4Addr::new(10, 215, 0, 0), 16).ok_or("range")?;
+        let name = format!("{}-vm", fixture.prefix);
+        let none_left = fixture.backend.ensure_vm_network(&name, None, &[all]).await;
+        assert!(
+            matches!(none_left, Err(tqa_sandbox::SandboxError::Capacity)),
+            "every candidate holds a proxy: {none_left:?}"
+        );
+        let address = fixture.backend.ensure_vm_network(&name, None, &[]).await?;
+        let inside = one(Ipv4Addr::from(u32::from(address) + 3))?;
+        let exists = fixture
+            .backend
+            .ensure_vm_network(&name, None, &[inside])
+            .await;
+        assert!(
+            matches!(exists, Err(tqa_sandbox::SandboxError::Preflight(_))),
+            "one that exists: {exists:?}"
         );
         Ok(())
     })
@@ -135,7 +165,7 @@ async fn sbx_d_010_a_network_another_owner_made_is_refused() -> TestResult {
         )
         .await?;
         assert!(matches!(
-            fixture.backend.ensure_vm_network(&foreign, None).await,
+            fixture.backend.ensure_vm_network(&foreign, None, &[]).await,
             Err(tqa_sandbox::SandboxError::Preflight(
                 "the microVM network belongs to another owner"
             ))

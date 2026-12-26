@@ -451,8 +451,12 @@ impl SandboxManager {
             return Ok(true);
         }
         // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
-        // again, as after any end that isn't its person's (GW-I-606).
-        let watched = if matches!(why, super::Teardown::HandOver | super::Teardown::Eviction) {
+        // again, as after any end that isn't its person's (GW-I-606). So is the task whose tools changed under one
+        // (GW-I-482).
+        let watched = if matches!(
+            why,
+            super::Teardown::HandOver | super::Teardown::Eviction | super::Teardown::RuntimeUpdate
+        ) {
             self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
                 .await
         } else {
@@ -509,6 +513,7 @@ impl SandboxManager {
                 message: message.into(),
                 retryable,
                 target: None,
+                cause: None,
             },
         )?;
         self.state_notice(id, tqa_types::SandboxState::Failed)?;
@@ -631,10 +636,37 @@ impl SandboxManager {
         cause: &GatewayError,
     ) -> Result<(), GatewayError> {
         self.mark_closing(id).await?;
+        if matches!(
+            cause,
+            GatewayError::Sandbox { .. }
+                | GatewayError::SandboxMemory
+                | GatewayError::RuntimeExited { .. }
+        ) {
+            self.keep_start_failure(
+                id,
+                super::start_failures::Ended {
+                    code: failure_code(cause),
+                    cause: start_cause(cause),
+                },
+            );
+        } else {
+            self.start_failures.unknown(crate::conversations::uuid(id)?);
+        }
         let routes = self.fail_actions(id, cause).await?;
         // Report before cleanup, so a failing cleanup can never hide the failure from the user.
         self.report_failure(id, &routes, cause).await?;
         self.retire(id, slot, super::Teardown::StartFailed).await
+    }
+
+    /// Keeps why the last start for a task ended, until its next one ([`super::start_failures`]).
+    pub(super) fn keep_start_failure(
+        &self,
+        id: &ConversationId,
+        ended: super::start_failures::Ended,
+    ) {
+        if let Ok(task) = crate::conversations::uuid(id) {
+            self.start_failures.keep(task, ended);
+        }
     }
 
     /// Marks every queued action of the conversation failed with the cause's wire code and returns their routes.
@@ -669,12 +701,14 @@ impl SandboxManager {
             code,
             retryable,
             message,
+            cause: why,
             ..
         } = &mut notice
         {
-            // A failed action is always retryable by sending it again as a new action.
+            // A failed action is retryable by sending it again as a new action, unless every start ends the same way.
             *code = failure_code(cause);
-            *retryable = true;
+            *why = start_cause(cause);
+            *retryable = *why != Some(tqa_types::StartCause::History);
             // A gone engine is said in words the owner can act on, as the link's refusal says it (GW-I-123).
             if *code == tqa_types::ErrorCode::DecisionEngineUnavailable {
                 *message = super::Refused::EngineGone.notice().1.into();
@@ -699,11 +733,35 @@ impl SandboxManager {
     }
 }
 
-/// The wire code of a failed action: `runtime_start_failed` for a runtime exit, `decision_engine_unavailable` for a
-/// task whose engine is gone, otherwise `sandbox_failed`.
+/// Why a sandbox that is gone ended, where that can be told apart: its memory, or a history no start can go on with.
+pub(super) const fn known_end(ended: &tqa_sandbox::SandboxError) -> Option<tqa_types::StartCause> {
+    match ended {
+        tqa_sandbox::SandboxError::OutOfMemory => Some(tqa_types::StartCause::Memory),
+        tqa_sandbox::SandboxError::RuntimeExited {
+            code: tqa_sandbox::HISTORY_FULL_EXIT,
+        } => Some(tqa_types::StartCause::History),
+        _ => None,
+    }
+}
+
+/// Why an action's start failed, where more is known than its code says.
+pub(super) const fn start_cause(cause: &GatewayError) -> Option<tqa_types::StartCause> {
+    match cause {
+        GatewayError::SandboxMemory => Some(tqa_types::StartCause::Memory),
+        GatewayError::RuntimeExited {
+            code: tqa_sandbox::HISTORY_FULL_EXIT,
+        } => Some(tqa_types::StartCause::History),
+        _ => None,
+    }
+}
+
+/// The wire code of a failed action: `runtime_start_failed` for a runtime that exited or was ended,
+/// `decision_engine_unavailable` for a task whose engine is gone, otherwise `sandbox_failed`.
 pub(super) fn failure_code(cause: &GatewayError) -> tqa_types::ErrorCode {
     match cause {
-        GatewayError::RuntimeExited { .. } => tqa_types::ErrorCode::RuntimeStartFailed,
+        GatewayError::SandboxMemory | GatewayError::RuntimeExited { .. } => {
+            tqa_types::ErrorCode::RuntimeStartFailed
+        }
         GatewayError::Conflict("decision_engine_unavailable") => {
             tqa_types::ErrorCode::DecisionEngineUnavailable
         }

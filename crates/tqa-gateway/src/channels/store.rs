@@ -155,7 +155,9 @@ pub(crate) async fn create(pool: &PgPool, new: &NewChannel<'_>) -> Result<Channe
 /// Adds `member` with `role`, or changes its role when it is a member already. A channel has at most
 /// [`tqa_types::MAX_CHANNEL_MEMBERS`], counted under the channel's row lock so two adds can't both take the last place;
 /// the caller's transaction holds it. One made an observer can't report any more, and an agent can't give a place back, so
-/// their places on to-dos they haven't reported on are free again (GW-I-474): the last notice of it, to publish.
+/// their places on to-dos they haven't reported on are free again (GW-I-474), and an agent's queued wakes from here are
+/// withdrawn. A person made one takes their agents here along, but not the channel's owner, who decides about each: an
+/// agent never may more than its person, unless the owner says so (GW-I-475). Answers what is to be told after the commit.
 ///
 /// # Errors
 /// `404` for an unknown channel, `409 channel_full`, storage failure.
@@ -164,7 +166,7 @@ pub(crate) async fn add_member(
     channel: Uuid,
     member: MemberId,
     (role, added_by): (ChannelRole, Option<Uuid>),
-) -> Result<Option<u64>, GatewayError> {
+) -> Result<Removed, GatewayError> {
     let state = sqlx::query_scalar!(
         "SELECT state FROM channels WHERE id = $1 FOR UPDATE",
         channel
@@ -176,6 +178,7 @@ pub(crate) async fn add_member(
         MemberId::User(id) => (Some(id), None),
         MemberId::Conversation(id) => (None, Some(id)),
     };
+    let before = self::role(&mut *connection, channel, member).await?;
     let changed = sqlx::query!(
         "UPDATE channel_members SET role = $4 WHERE channel_id = $1 \
          AND user_id IS NOT DISTINCT FROM $2 AND conversation_id IS NOT DISTINCT FROM $3",
@@ -208,14 +211,26 @@ pub(crate) async fn add_member(
         )
         .execute(connection)
         .await?;
-        return Ok(None);
+        return Ok(Removed::default());
     }
+    // Only a change counts: the owner may have let a reader's agent speak since.
+    if role.may_post() || before.is_none_or(|before| !before.may_post()) {
+        return Ok(Removed::default());
+    }
+    let agents = match (user, conversation) {
+        (Some(person), _) => members::lower_agents(&mut *connection, channel, person).await?,
+        (None, Some(agent)) => vec![agent],
+        (None, None) => Vec::new(),
+    };
+    let unqueued =
+        crate::channels::wake::withdraw(&mut *connection, channel, Some(&agents)).await?;
     // An ended channel takes no notice, and its places are nobody's to take.
-    if role.may_post() || state != "open" {
-        return Ok(None);
-    }
-    let agent = conversation.as_slice();
-    claims::free_places(connection, channel, (user, agent)).await
+    let last = if state == "open" {
+        claims::free_places(connection, channel, (user, &agents)).await?
+    } else {
+        None
+    };
+    Ok(Removed { unqueued, last })
 }
 
 /// The member's role, or `None` when it isn't a member.
@@ -476,9 +491,9 @@ pub(crate) use decisions::{
     ballots, close_open, decide, due_proposals, gateway_author, post, proposal, voters,
 };
 pub(crate) use members::{
-    Listed, MemberView, RunStatus, conversation_author, conversation_owner, delete, end, exists,
-    free_name, is_member, listed, lock, member_name, members, memberships, name_in, remove_member,
-    set_member_name, visible,
+    Listed, MemberView, Removed, RunStatus, conversation_author, conversation_owner, delete, end,
+    exists, free_name, is_member, listed, lock, member_name, members, memberships, name_in,
+    remove_member, set_member_name, visible,
 };
 
 #[cfg(test)]

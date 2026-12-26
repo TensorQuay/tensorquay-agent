@@ -555,6 +555,7 @@ async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError
 }
 
 /// Whether `due`'s wake is held back now; `None` when it may go, with its hop. Busy (a run or a turn on its way, A3),
+/// waiting out its pause after failures in a row,
 /// below revision 16 (said once, A10), the budget spent (A5), or a bound (said once per chain, A6).
 async fn held_back(state: &State, due: &Due) -> Result<Option<i16>, GatewayError> {
     let mut connection = state.pool.acquire().await?;
@@ -575,6 +576,14 @@ async fn held_back(state: &State, due: &Due) -> Result<Option<i16>, GatewayError
             .await?
             .is_some()
     {
+        return Ok(None);
+    }
+    // Its last runs failed and nothing is new: it is woken again after a pause (GW-I-622).
+    let unread = crate::woken_again::Unread::Channel {
+        channel: due.channel,
+        after: due.read_seq,
+    };
+    if crate::woken_again::waits(&mut connection, due.member, unread).await? {
         return Ok(None);
     }
     // A runtime below 16 doesn't hold a wake back (C-15): the hand-over replaces its sandbox, and a task with none

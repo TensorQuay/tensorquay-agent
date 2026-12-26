@@ -8,6 +8,16 @@ use crate::{
     MAX_COMPACTION_SUMMARY_BYTES,
 };
 
+/// How long a request was that the model's server refused for its length, and what the model takes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TooLong {
+    /// What the server counted, where it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    /// The model's context window, as the route has it.
+    pub window: u32,
+}
+
 /// Who produced a compaction summary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

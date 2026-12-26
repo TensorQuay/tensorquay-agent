@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 
 use serde_json::Value;
-use tqa_llm::{CompletionRequest, ContentPart, Role};
-use tqa_types::{IMAGE_TOKENS, ImageMediaType, ToolCallId};
+use tqa_llm::{CompletionRequest, ContentPart};
+use tqa_types::{Event, IMAGE_TOKENS, ImageMediaType, ServerFrame, ToolCallId};
 
-use super::held_media::Carried;
+use super::held_media::{Carried, calls_answered};
 use crate::SENT_SCREENSHOTS;
 use crate::runner::session::{Execution, Stop};
 
@@ -56,7 +56,7 @@ impl Execution<'_> {
         let (request, sounds) = self.attach_sounds(request, current, used, capacity).await?;
         let carried = self.carried(&request, at);
         Ok((
-            request,
+            self.as_sent(request),
             used.saturating_sub(needed).saturating_add(sounds),
             carried,
         ))
@@ -90,22 +90,23 @@ impl Execution<'_> {
         }
         // Newest first, so the latest are the ones sent.
         let mut sent: Vec<(usize, Vec<u8>)> = Vec::new();
+        // The store names a screenshot by its call. A call's name used again (on a route without native tool calls every
+        // run has the same ones) is the latest's.
+        let mut named = BTreeSet::new();
         for (index, call) in shots.iter().rev() {
             if sent.len() == allowed {
                 break;
+            }
+            if !named.insert(call) {
+                continue;
             }
             if let Some(png) = self.screenshot(call, marked != Some(*index)).await {
                 sent.push((*index, png));
             }
         }
-        let budget = usize::try_from(self.route().request_budget()).unwrap_or(usize::MAX);
-        // Vision was already decided from the session's route; the length doesn't depend on it (as for attachments).
-        let mut route = self.provider().route().clone();
-        route.vision = true;
         loop {
             let rendered = render(&request, &shots, &sent);
-            let fits =
-                tqa_llm::request_body_len(&route, &rendered).is_ok_and(|length| length <= budget);
+            let fits = self.fits(&rendered);
             if fits || sent.pop().is_none() {
                 request = rendered;
                 break;
@@ -126,18 +127,31 @@ impl Execution<'_> {
         store.read(run, &call, plain).await
     }
 
-    /// The window tokens the next request's screenshots take, for the compaction trigger: its latest few, on a route
-    /// with images.
+    /// The window tokens the next request's screenshots take, for the compaction trigger: this run's latest few, on a
+    /// route with images. An earlier run's are gone since this one started (CORE-U-108).
     pub(in crate::runner) fn screenshot_tokens(&self) -> Result<u64, Stop> {
         if !self.route().vision || self.runner.screenshots.is_none() {
             return Ok(0);
         }
-        // The journal names tools by their registry names; the request by their model-facing ones.
+        let taken = self
+            .frames
+            .iter()
+            .filter(|frame| {
+                matches!(frame, ServerFrame::Event {
+                    run_id, event: Event::ToolCall { name, arguments, .. }, ..
+                } if *run_id == self.context.run_id
+                    && name == COMPUTER
+                    && arguments["action"] == "screenshot")
+            })
+            .count();
+        // A summary takes the oldest first, so of those still in the conversation the latest are this run's. The journal
+        // names tools by their registry names; the request by their model-facing ones.
         let shots = tqa_context::project(&self.frames)?
             .iter()
             .flat_map(|message| &message.tool_calls)
             .filter(|call| call.name == COMPUTER && is_screenshot(&call.arguments))
             .count()
+            .min(taken)
             .min(SENT_SCREENSHOTS);
         Ok(u64::try_from(shots)
             .unwrap_or(u64::MAX)
@@ -147,22 +161,10 @@ impl Execution<'_> {
 
 /// The tool-result messages that answer a `computer` screenshot, in order: (message index, call id).
 fn screenshot_results(request: &CompletionRequest, name: &str) -> Vec<(usize, String)> {
-    let calls: BTreeSet<&str> = request
-        .messages
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == name && is_screenshot(&call.arguments))
-        .map(|call| call.id.as_str())
-        .collect();
-    request
-        .messages
-        .iter()
-        .enumerate()
-        .filter(|(_, message)| message.role == Role::Tool)
-        .filter_map(|(index, message)| {
-            let id = message.tool_call_id.as_deref()?;
-            calls.contains(id).then(|| (index, id.to_owned()))
-        })
+    calls_answered(request, name)
+        .into_iter()
+        .filter(|(_, call)| is_screenshot(&call.arguments))
+        .map(|(index, call)| (index, call.id.clone()))
         .collect()
 }
 

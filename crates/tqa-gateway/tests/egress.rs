@@ -338,6 +338,7 @@ fn gw_i_012_waiting_for_the_egress_notice_skips_only_a_state_notice()
             message: "denied".into(),
             retryable: false,
             target,
+            cause: None,
         }
     };
     let target = || tqa_types::ErrorTarget::new("127.0.0.1", 8080);

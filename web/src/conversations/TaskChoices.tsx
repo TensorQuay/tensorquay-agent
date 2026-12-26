@@ -149,6 +149,11 @@ function Choices({
                 : "controls.profileSetsModel",
             ),
           );
+        // Deleted since the list was read: the list is read again.
+        if (error instanceof ApiError && error.code === "model_gone") {
+          void cache.invalidateQueries({ queryKey: ["models"] });
+          throw new Error(t("controls.modelGone"));
+        }
         // A level the route no longer offers (ADR-0047): its list is read again.
         if (
           error instanceof ApiError &&

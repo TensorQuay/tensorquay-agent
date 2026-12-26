@@ -88,6 +88,7 @@ pub(crate) use templates::{TemplateInput, validate};
 pub(crate) use tqa_types::RunLimits;
 pub(crate) use web::WebConfig;
 mod secrets;
+mod server;
 pub use secrets::GatewaySecrets;
 
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
@@ -98,6 +99,8 @@ pub struct GatewayConfig {
     pub(crate) listen: SocketAddr,
     pub(crate) metrics_listen: Option<SocketAddr>,
     pub(crate) public_origin: Url,
+    /// The HTTPS proxies in front of the gateway that may say whose request it is (`[server] trusted_proxies`, GW-I-472).
+    pub(crate) trusted_proxies: Vec<crate::egress::internal::Network>,
     pub(crate) storage_root: PathBuf,
     /// Where the install CA for keys to web addresses lives (`[host_keys] ca_directory`, ADR-0037 §6).
     pub(crate) host_ca_directory: PathBuf,
@@ -156,6 +159,8 @@ struct Input {
     #[serde(default)]
     metrics_listen: metrics::Input,
     public_origin: String,
+    #[serde(default)]
+    server: server::ServerInput,
     storage: Storage,
     models_path: PathBuf,
     #[serde(default = "session_ttl")]
@@ -290,6 +295,9 @@ impl Default for Limits {
     }
 }
 
+/// The longest `session_ttl`, 31 days: also how long a browser keeps the sign-in's cookie.
+pub(crate) const LONGEST_SESSION_SECONDS: u32 = 31 * 86_400;
+
 const fn session_ttl() -> u64 {
     86_400
 }
@@ -303,7 +311,7 @@ const fn keepalive() -> u64 {
 impl Input {
     /// The self-contained bounds: each value checked on its own, before sections that depend on others.
     fn validate_bounds(&self) -> Result<(), GatewayError> {
-        if !(60..=31 * 86_400).contains(&self.session_ttl) {
+        if !(60..=u64::from(LONGEST_SESSION_SECONDS)).contains(&self.session_ttl) {
             return Err(invalid("session_ttl must be 60 through 2678400 seconds"));
         }
         if !(1..=tqa_types::MAX_FRAME_BYTES).contains(&self.event_payload_cap_bytes) {
@@ -414,10 +422,12 @@ impl GatewayConfig {
         let host_ca_directory =
             host_keys::ca_directory(input.host_keys, &input.storage.root, skills.root.as_deref())?;
         let metrics_listen = input.metrics_listen.address(input.listen)?;
+        let trusted_proxies = server::named(&input.server, &input.sandbox, firecracker.as_deref())?;
         Ok(Self {
             listen: input.listen,
             metrics_listen,
             public_origin: origin,
+            trusted_proxies,
             storage_root: input.storage.root,
             host_ca_directory,
             models_path: input.models_path,

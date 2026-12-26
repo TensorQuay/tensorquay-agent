@@ -141,6 +141,7 @@ async fn core_u_084_a_stale_count_is_ignored() -> TestResult {
             source: CompactionSource::Fallback,
             version: 1,
             summary: model_summary(),
+            first_message_filed: false,
         },
         Event::StepStarted {
             step: 1,
@@ -477,6 +478,7 @@ fn reported_run(run: Vec<Event>, index: usize, through: u64) -> Vec<Event> {
                 source: CompactionSource::Fallback,
                 version: 1,
                 summary: model_summary(),
+                first_message_filed: false,
             });
         }
     }

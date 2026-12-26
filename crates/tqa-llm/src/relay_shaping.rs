@@ -410,7 +410,8 @@ fn streamed_parts(protocol: Protocol, event: &Value) -> Vec<(usize, bool)> {
 
 /// Extracts the usage one event reports through the existing protocol decoder, without modifying
 /// response bytes. Invalid events and events without usage return `None`. Messages reports usage
-/// across several events, so it always returns `None` here; use [`UsageReader`].
+/// across several events, so it always returns `None` here; use [`UsageReader`]. A Chat chunk that ends its stream
+/// with an error still reports its usage.
 #[must_use]
 pub fn read_usage(protocol: Protocol, sse_event_json: &str) -> Option<Usage> {
     match protocol {
@@ -420,14 +421,14 @@ pub fn read_usage(protocol: Protocol, sse_event_json: &str) -> Option<Usage> {
         }
         Protocol::AnthropicMessages => return None,
     }
-    crate::openai_chat::wire::decode(sse_event_json)
-        .ok()?
-        .into_iter()
-        .find_map(|chunk| {
-            if let StreamChunk::Usage(usage) = chunk {
-                Some(usage)
-            } else {
-                None
-            }
-        })
+    let Ok(chunks) = crate::openai_chat::wire::decode(sse_event_json) else {
+        return crate::openai_chat::wire::failed_usage(sse_event_json);
+    };
+    chunks.into_iter().find_map(|chunk| {
+        if let StreamChunk::Usage(usage) = chunk {
+            Some(usage)
+        } else {
+            None
+        }
+    })
 }

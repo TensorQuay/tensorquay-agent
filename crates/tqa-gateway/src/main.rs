@@ -183,14 +183,24 @@ async fn reset_password(path: &std::path::Path, email: &str) -> Result<(), Gatew
 }
 
 /// `tqa-gateway reset-link <email> [gateway.toml]` (ADR-0043): prints a one-time reset link for the account, on the
-/// public origin, and nothing else on standard output; the person opens it and chooses a new password.
+/// public origin, and nothing else on standard output; the person opens it and chooses a new password. For an address it
+/// can't make one for, an `administrator: <email>` line on standard error for each administrator who can sign in.
 async fn reset_link(path: &std::path::Path, email: &str) -> Result<(), GatewayError> {
     use secrecy::ExposeSecret as _;
     use std::io::Write as _;
     let cancel = CancellationToken::new();
     let config = GatewayConfig::read(path, &cancel).await?;
-    let made =
-        tqa_gateway::reset_link(&config, &GatewaySecrets::from_env()?, email, &cancel).await?;
+    let secrets = GatewaySecrets::from_env()?;
+    let made = match tqa_gateway::reset_link(&config, &secrets, email, &cancel).await {
+        Ok(made) => made,
+        Err(error @ (GatewayError::UserNotFound | GatewayError::Conflict("account_disabled"))) => {
+            for admin in tqa_gateway::active_admins(&config, &secrets, &cancel).await? {
+                let _ = writeln!(std::io::stderr(), "administrator: {admin}");
+            }
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    };
     let _ = writeln!(std::io::stdout(), "{}", made.link.expose_secret());
     Ok(())
 }

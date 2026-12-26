@@ -9,7 +9,11 @@ import type { ChannelMessage } from "./contract";
 
 vi.mock("../shell/NavigationButton", () => ({ NavigationButton: () => null }));
 
-const failed = (seq: number, refusal?: string): ChannelMessage => ({
+const failed = (
+  seq: number,
+  refusal?: string,
+  code = "budget",
+): ChannelMessage => ({
   seq,
   ts: "2026-11-21T03:00:00Z",
   author: { kind: "gateway", id: "gateway", name: "gateway" },
@@ -17,7 +21,7 @@ const failed = (seq: number, refusal?: string): ChannelMessage => ({
     type: "notice",
     kind: "woken_run_failed",
     member: "Helper",
-    code: "budget",
+    code,
     ...(refusal ? { refusal } : {}),
     text: "Helper's run failed (budget).",
   },
@@ -58,6 +62,19 @@ describe("WEB-U-534 a budget-stopped run and a used-up header", () => {
       "Helper's run stopped: The task reached one of its limits",
     );
     expect(log).not.toHaveTextContent("409");
+  });
+
+  // TEST: WEB-U-785
+  it("WEB-U-785 says what helps when the agent's model fails, and only then", () => {
+    render(
+      <ChannelTimeline
+        messages={[failed(1, undefined, "provider_error"), failed(2)]}
+        members={[]}
+      />,
+    );
+    const next =
+      "If this goes on, give its task another model, or ask an administrator to check this one. A new message starts it again.";
+    expect(screen.getAllByText(next)).toHaveLength(1);
   });
 
   it.each([

@@ -1463,7 +1463,9 @@
         "total_rows",
         "more_rows",
         "more_columns",
-        "truncated_cells"
+        "truncated_cells",
+        "unsaved_formulas",
+        "charts"
       ],
       "properties": {
         "sheets": {
@@ -1502,6 +1504,13 @@
         "truncated_cells": {
           "type": "integer",
           "minimum": 0
+        },
+        "unsaved_formulas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "charts": {
+          "type": "boolean"
         }
       }
     },
@@ -3238,6 +3247,10 @@
             "runtime_start_failed",
             "decision_engine_unavailable"
           ]
+        },
+        "cause": {
+          "type": "string",
+          "maxLength": 64
         },
         "sent_at": {
           "type": "string",

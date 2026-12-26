@@ -14,8 +14,8 @@ const french = translator("fr", catalogue(file));
 const NB = " ";
 const THIN = " ";
 
-/** Code, addresses and names keep their own marks: "https://", "sha256:…", "name:tag", "host:80", "[fd00::5]". */
-const OWN = /https?:\/\/|[\w\]]:+(?=[\w…])|Authorization:/g;
+/** Code, addresses and names keep their own marks: "https://", "sha256:…", "name:tag", "host:80", "[fd00::5]", and a key in JSON. */
+const OWN = /https?:\/\/|"\w+":|[\w\]]:+(?=[\w…])|Authorization:/g;
 
 /** Where a French message has an ordinary space, a wrong one or none at a mark that asks for a no-break space. */
 function loose(message: string): string[] {
@@ -48,6 +48,8 @@ describe("WEB-U-612 French keeps its marks beside their words", () => {
     expect(loose("« Oui »")).toEqual([" »", "« "]);
     expect(loose("{: son site")).toEqual(["{:"]);
     expect(loose("à 80 % du modèle")).toEqual([" %"]);
+    expect(loose('par exemple {"temperature": 0.2}')).toEqual([]);
+    expect(loose('Le nom "x" : oui')).toEqual([" :"]);
     expect(
       loose(
         `L’adresse https:// (sha256:…, nom:latest, [fd00::5]:80)${NB}: «${NB}Authorization: Bearer${NB}»${THIN};`,
@@ -58,6 +60,9 @@ describe("WEB-U-612 French keeps its marks beside their words", () => {
   it("gives the page the no-break spaces, in a sentence and in a choice within one", () => {
     expect(french("composer.removeWaiting", { text: "Bonjour" })).toBe(
       `Retirer${NB}: Bonjour`,
+    );
+    expect(french("models.jsonObject")).toBe(
+      'Saisissez un objet JSON, par exemple {"temperature": 0.2}.',
     );
     expect(french("clone.fetchFailed", { reason: "io" })).toBe(
       `Impossible de récupérer les fichiers de l’espace de travail${NB}: ils n’ont pas pu être téléchargés`,

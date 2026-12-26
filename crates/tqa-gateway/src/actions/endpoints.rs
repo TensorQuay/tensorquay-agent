@@ -30,6 +30,10 @@ pub(crate) async fn message(
     headers: HeaderMap,
     ApiJson(body): ApiJson<Message>,
 ) -> Result<Response, GatewayError> {
+    // Its own word, which the page has a sentence for: read with the frame it would be a broken one (GW-I-640).
+    if body.text.len() > tqa_types::MAX_USER_MESSAGE_BYTES {
+        return Err(GatewayError::BodyTooLarge);
+    }
     if let Some(zone) = &body.time_zone
         && !tqa_types::valid_time_zone(zone)
     {

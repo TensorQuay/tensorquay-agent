@@ -92,6 +92,7 @@ fn events() -> impl Strategy<Value = Event> {
                     reason: text,
                     code: ErrorCode::Budget,
                     provider_message: None,
+                    too_long: None,
                 },
                 12 => Event::RunResumed {
                     run_id,
@@ -196,6 +197,7 @@ fn servers() -> impl Strategy<Value = ServerFrame> {
                 code: ErrorCode::InvalidFrame,
                 message: "fixture".to_owned(),
                 retryable: false,
+                cause: None,
             },
         })
 }

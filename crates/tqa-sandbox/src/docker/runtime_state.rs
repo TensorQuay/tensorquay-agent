@@ -13,7 +13,7 @@ pub(super) fn running(state: Option<ContainerState>) -> Result<(), SandboxError>
                 .ok_or_else(|| {
                     SandboxError::Backend("missing or invalid process exit code".into())
                 })?;
-            Err(SandboxError::RuntimeExited { code })
+            Err(SandboxError::ended(code, state.oom_killed == Some(true)))
         }
         None => Err(SandboxError::Backend(
             "missing container running status".into(),
@@ -24,6 +24,38 @@ pub(super) fn running(state: Option<ContainerState>) -> Result<(), SandboxError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST: SBX-C-028
+    #[test]
+    fn sbx_c_028_out_of_memory_needs_the_engines_word_and_the_kill() {
+        let ended = |code, oom_killed| {
+            running(Some(ContainerState {
+                running: Some(false),
+                exit_code: Some(code),
+                oom_killed,
+                ..Default::default()
+            }))
+        };
+        assert_eq!(ended(137, Some(true)), Err(SandboxError::OutOfMemory));
+        for (code, oom_killed) in [(137, Some(false)), (137, None), (1, Some(true))] {
+            assert!(
+                matches!(
+                    ended(code, oom_killed),
+                    Err(SandboxError::RuntimeExited { .. })
+                ),
+                "{code}, {oom_killed:?}"
+            );
+        }
+        // A command that was killed while its environment goes on.
+        assert_eq!(
+            running(Some(ContainerState {
+                running: Some(true),
+                oom_killed: Some(true),
+                ..Default::default()
+            })),
+            Ok(())
+        );
+    }
 
     #[test]
     fn sbx_c_001_exit_codes_are_checked_before_narrowing() {

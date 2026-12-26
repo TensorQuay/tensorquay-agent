@@ -68,9 +68,12 @@ What stays as it is:
 - **Someone else's waiting message** (a shared task) is in the same block, marked "From <email>". The task's owner can
   remove it (✕) as today, but never edit it: their edit would send another person's words as their own.
 - **A turn no person typed** (a watcher's, another task's: ADR-0042; a team's or a channel's wake) goes alone, never
-  joined (`held::join` `alone`), so it keeps its own line under the block ("Goes to the agent when it finishes: …").
+  joined (`held::join` `alone`), so it keeps its own line under the block ("Goes to the agent when it finishes: …"),
+  with its first words as plain text on one line; a watcher's wakes that go as one turn (GW-U-250) are one line, with how
+  many reports it holds and one button for all (decided on 25 Dec 2026, WEB-U-805, WEB-U-806).
 - **While the desktop is taken over** the block says "goes as one message when you hand back the desktop", and has no
-  Stop and send now (as today, no Send now).
+  Stop and send now (as today, no Send now). The lines of turns no person typed say "Goes to the agent when you hand
+  back the desktop: …" (WEB-U-807).
 - **A team lead's page** keeps its own wording for a held message (WEB-U-402) inside the block.
 - **Dropped messages** (the run failed or was stopped) keep today's lines with Send again and Dismiss.
 - **A message waiting for a place** (`waiting_for_slot`) stays the person's waiting bubble in the transcript.
