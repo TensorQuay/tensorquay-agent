@@ -251,3 +251,107 @@ async fn core_u_060_a_compact_with_nothing_to_fold_falls_back() -> TestResult {
     assert!(matches!(events.last(), Some(Event::RunCompleted { .. })));
     Ok(())
 }
+
+/// A long first message whose own run made a summary: five turns stand behind it, with the next message six, as many as a
+/// summary keeps. `through` is where that summary ends.
+fn summarised_in_its_first_run() -> Result<(Vec<Event>, tqa_types::Seq), Box<dyn Error>> {
+    let run_id: tqa_types::RunId = "r-1".parse()?;
+    let mut events = completed_run(1, 1)?;
+    events.truncate(2);
+    if let Some(Event::MessageUser { text, .. }) = events.first_mut() {
+        *text = "m".repeat(9 * 1024);
+    }
+    let mut ends = None;
+    for step in 1..=7_u32 {
+        if step == 7 {
+            let plan = tqa_context::plan_compaction_keeping(&history(events.clone())?, 4)?
+                .ok_or("nothing to fold")?;
+            ends = Some(plan.through_seq);
+            events.push(Event::Compaction {
+                through_seq: plan.through_seq,
+                source: tqa_types::CompactionSource::Fallback,
+                version: tqa_types::COMPACTION_VERSION,
+                first_message_filed: plan.files_first_message(),
+                summary: plan.fallback,
+            });
+        }
+        let call_id: tqa_types::ToolCallId = format!("r-1-{step}").parse()?;
+        events.extend([
+            Event::StepStarted { step, attempt: 1 },
+            Event::ToolCall {
+                call_id: call_id.clone(),
+                name: "read_file".into(),
+                arguments: json!({"path": format!("{step}.md")}),
+            },
+            Event::ModelCompleted {
+                step,
+                attempt: 1,
+                finish_reason: WireFinish::ToolCalls,
+            },
+            Event::ToolResult {
+                call_id,
+                status: ToolStatus::Ok,
+                content: format!("result {step}"),
+                target: None,
+                evidence: None,
+            },
+            Event::StepCompleted {
+                step,
+                duration_ms: 0,
+            },
+        ]);
+    }
+    events.push(Event::RunCompleted { run_id });
+    Ok((events, ends.ok_or("no summary")?))
+}
+
+// TEST: CORE-E-052
+/// An engine asks to compact when only the long first message is due: there is nothing to fold, and the task goes on.
+#[tokio::test]
+async fn core_e_052_a_compact_never_ends_where_the_last_one_ended() -> TestResult {
+    let (events, _) = summarised_in_its_first_run()?;
+    let earlier = history(events)?;
+    let engine = Sequence::new(vec![Decision::Compact]);
+    let script = vec![summary_reply()?, answer(), answer()];
+    let first = run(script, &earlier, engine).await;
+    let said = first
+        .as_ref()
+        .map_or_else(ToString::to_string, |(events, _)| {
+            engine_events(&events[earlier.len()..]).join(", ")
+        });
+    assert_eq!(said, "fallback CompactNothing");
+    Ok(())
+}
+
+// TEST: CORE-E-053
+/// A task that already holds such a summary, as 18.6.3 could journal it, is answered.
+#[tokio::test]
+async fn core_e_053_a_task_with_two_summaries_that_end_alike_goes_on() -> TestResult {
+    let (mut events, through_seq) = summarised_in_its_first_run()?;
+    let next = events.len() + 1;
+    let mut second = completed_run(2, next)?;
+    second.insert(
+        2,
+        Event::Compaction {
+            through_seq,
+            source: tqa_types::CompactionSource::Model,
+            version: tqa_types::COMPACTION_VERSION,
+            first_message_filed: true,
+            summary: CompactionSummary::default(),
+        },
+    );
+    // As that run ended: with an error, right behind the summary.
+    second.truncate(3);
+    second.push(Event::RunFailed {
+        run_id: format!("r-{next}").parse()?,
+        code: tqa_types::ErrorCode::Internal,
+        reason: "stopped".into(),
+        provider_message: None,
+        too_long: None,
+    });
+    events.extend(second);
+    let earlier = history(events)?;
+    let (events, _) = run(vec![answer()], &earlier, Sequence::new(vec![])).await?;
+    assert!(matches!(events.last(), Some(Event::RunCompleted { .. })));
+    Ok(())
+}

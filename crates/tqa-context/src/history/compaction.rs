@@ -29,6 +29,11 @@ impl History {
             .compacted
             .as_ref()
             .map_or(Seq::ZERO, |done| done.through);
+        // 18.6.3 could journal one that ends where the last one ended. It replaced no turn, so it is passed over, and what it
+        // says is filed is filed by the next one (CTX-U-038).
+        if through == previous && self.compacted.is_some() {
+            return Ok(());
+        }
         if through >= envelope.seq || through <= previous {
             return reject("compaction boundary out of order");
         }

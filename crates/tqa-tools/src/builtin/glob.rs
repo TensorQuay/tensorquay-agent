@@ -24,7 +24,7 @@ impl Glob {
         Self {
             spec: specification(
                 "glob",
-                "Find workspace files by path pattern, respecting .gitignore, .ignore and .tqaignore. Hidden paths require a named dot component; symlinks are not followed. Results are sorted and paged within 8 KiB. Repeat the same pattern and options with the returned cursor. If a scan budget stops the search, narrow the pattern. Use grep to find text, then read_file for a relevant line range.",
+                "Find workspace files by path pattern (a pattern without a slash is also a file name at any depth), respecting .gitignore, .ignore and .tqaignore. Hidden paths require a named dot component; symlinks are not followed. Results are sorted and paged within 8 KiB. Repeat the same pattern and options with the returned cursor. If a scan budget stops the search, narrow the pattern. Use grep to find text, then read_file for a relevant line range.",
                 json!({"type":"object","required":["pattern","max_results","cursor"],"additionalProperties":false,"properties":{"pattern":{"type":"string"},"max_results":{"type":["integer","null"],"minimum":1,"maximum":4_294_967_295_u64},"cursor":{"type":["string","null"],"description":super::CURSOR}}}),
                 true,
             ),
@@ -55,7 +55,7 @@ impl Tool for Glob {
     async fn call(&self, args: Value, cx: &ToolContext) -> Result<ToolOutput, ToolError> {
         cx.check()?;
         let mut args: Args = arguments(args)?;
-        args.cursor = super::absent(args.cursor);
+        args.cursor = super::cursor_given(args.cursor);
         if args.max_results == Some(0) {
             return Err(ToolError::invalid("/max_results", "limit must be positive"));
         }

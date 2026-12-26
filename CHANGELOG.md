@@ -3,6 +3,29 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## 18.6.4 (27 December 2026)
+
+A small fix release, for everyone on 18.6.3. A long task whose first message is long could stop answering for
+good; it goes on now, with nothing lost. The agent also finds a file by its name alone. No database migration, no new
+setting and no protocol change (revision 18, as in 18.6.3). A task gets what is new with its next environment; the
+[upgrade notes](deploy/README.md) say what to do with a stuck one.
+
+### Fixed
+
+- **A long task with a long first message no longer gets stuck (CTX-U-037, CTX-U-038, CORE-E-052, CORE-E-053).** In 18.6.3,
+  a new summary of such a task could end exactly where the last one had ended. The task's environment then ended, and
+  again at each new start, so the task never answered. It could happen when the first message was longer than 8 KiB
+  (about 8,000 letters) and the last few steps were large, also in a task that an earlier version had summarised. A
+  summary now always takes in something new, and a task that is stuck like this goes on once it has a new environment.
+  Found on 27 December 2026.
+
+- **The agent finds a file by its name alone (TOOL-U-183).** When it searched a folder for a name such as `alpha.rs`, only a
+  file at the top of the workspace counted, and the search came back empty as if the file weren't there. Now a name without
+  a folder is found at any depth. Hidden and ignored files stay out as before.
+
+- **A search that begins "at 0" begins at the start (TOOL-U-184).** Some smaller models ask for the first page of results
+  that way. The search was refused, and the agent had to try again.
+
 ## 18.6.3 (27 December 2026)
 
 A fix release. A long task lasts longer, needs less memory and no longer gets stuck on a text that is too long for its

@@ -18,6 +18,8 @@ pub(super) struct Filters {
     root: PathBuf,
     target: PathBuf,
     glob: Option<GlobMatcher>,
+    /// Whether the glob has no slash: then it is a file's name too, at any depth (TOOL-U-183).
+    by_name: bool,
     dots: Vec<GlobMatcher>,
 }
 impl Filters {
@@ -58,6 +60,7 @@ impl Filters {
             root: workspace.path().into(),
             target,
             glob: glob.map(compile).transpose()?,
+            by_name: glob.is_some_and(|glob| !glob.contains('/')),
             dots,
         })
     }
@@ -93,11 +96,15 @@ impl Filters {
         {
             return Ok(false);
         }
-        Ok(kind.is_dir()
-            || self
-                .glob
-                .as_ref()
-                .is_none_or(|glob| glob.is_match(relative)))
+        Ok(kind.is_dir() || self.named(relative))
+    }
+    /// Whether the glob holds for a file: for its path from the workspace, or for its name alone. The path counts without a
+    /// slash too, as `src*` has always found what is in `src/`.
+    fn named(&self, file: &Path) -> bool {
+        self.glob.as_ref().is_none_or(|glob| {
+            glob.is_match(file)
+                || self.by_name && file.file_name().is_some_and(|name| glob.is_match(name))
+        })
     }
 }
 /// A pattern that names [`PRIVATE`] as a path may: from `./` or from the workspace's full path. Any other is as it was.

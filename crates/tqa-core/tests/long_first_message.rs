@@ -370,3 +370,122 @@ async fn core_e_048_a_file_of_an_earlier_version_gets_it_before_it_is_cut() -> T
     assert_eq!(rules(&ran.given), CUT);
     Ok(())
 }
+
+/// How the task's next message went, or without one the run it left open: the journal after it, and the outcome or the
+/// error's words.
+async fn next_message(events: Vec<Event>, text: Option<&str>) -> Fallible<(Vec<Event>, String)> {
+    let frames: Vec<ServerFrame> = history(events)?;
+    // Where a summary is asked for, an answer is no summary: the runtime makes its own.
+    let mut h = Harness::new((0..4).map(|_| answer()).collect(), ToolRegistry::new())?;
+    h.deps.route.context_window = Some(32_768);
+    h.deps.route.max_output = Some(1024);
+    h.deps.limits.max_output_tokens = 1_000_000;
+    h.sink_with(MemorySink::new(&frames));
+    let sink = h.sink.clone();
+    let turn = text.map(|text| UserTurn {
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: None,
+        text: text.into(),
+        attachments: vec![],
+    });
+    let Harness {
+        directory, deps, ..
+    } = h;
+    let outcome = Runner::new(deps)?
+        .run(
+            &frames,
+            turn,
+            CancellationToken::new(),
+            CancellationToken::new(),
+        )
+        .await;
+    drop(directory);
+    let said = match outcome {
+        Ok(outcome) => format!("{outcome:?}"),
+        Err(error) => error.to_string(),
+    };
+    Ok((sink.events(), said))
+}
+
+/// Six messages, each large enough to need a summary, and what became of each; they are all answered, each summary ends
+/// behind the one before it, and a later one files the long first message.
+async fn six_messages_are_answered(mut events: Vec<Event>) -> TestResult {
+    let mut all = Vec::new();
+    for number in 1..=6 {
+        let text = format!("message {number}: {}", "n".repeat(28_000));
+        let (mut after, mut said) = next_message(events, Some(&text)).await?;
+        // An error leaves the run open and ends the environment: the next one goes on with it, five times.
+        for _ in 0..5 {
+            if said == "Completed" {
+                break;
+            }
+            all.push(said);
+            (after, said) = next_message(after, None).await?;
+        }
+        all.push(said);
+        events = after;
+    }
+    assert_eq!(all, vec!["Completed"; 6]);
+    let ends: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Compaction { through_seq, .. } => Some(*through_seq),
+            _ => None,
+        })
+        .collect();
+    assert!(ends.windows(2).all(|two| two[0] < two[1]), "{ends:?}");
+    let filed = |event: &Event| matches!(event, Event::Compaction { first_message_filed, .. } if *first_message_filed);
+    assert!(events.iter().any(filed), "a later one files it");
+    Ok(())
+}
+
+/// Makes every result `more` bytes longer.
+fn larger(events: &mut [Event], more: usize) {
+    for event in events {
+        if let Event::ToolResult { content, .. } = event {
+            content.push_str(&"r".repeat(more));
+        }
+    }
+}
+
+// TEST: CORE-E-052
+/// Its own run made a summary that kept few turns, as they were large, and the next messages need one again. The first message
+/// is due to be filed then, which alone is no reason for a summary: one that ends where the last one ended is no summary.
+#[tokio::test]
+async fn core_e_052_the_messages_soon_after_its_own_runs_summary_are_answered() -> TestResult {
+    let mut events = Vec::new();
+    turn_of(&mut events, &long_message(24 * 1024, "entry; "), 5, false)?;
+    larger(&mut events, 16_000);
+    let own = run(events, None, None, true).await?;
+    assert_eq!(rules(&own.given), WHOLE, "control: not filed yet");
+    six_messages_are_answered(own.events).await
+}
+
+// TEST: CORE-E-052
+/// The same right after an upgrade: the summary of a later run is an earlier version's, which filed no first message.
+#[tokio::test]
+async fn core_e_052_the_messages_soon_after_an_earlier_versions_summary_are_answered() -> TestResult
+{
+    let mut events = Vec::new();
+    turn_of(&mut events, &long_message(24 * 1024, "entry; "), 1, true)?;
+    let first = events.len();
+    turn_of(&mut events, "now the first part", 5, false)?;
+    larger(&mut events[first..], 16_000);
+    let mut events = run(events, None, None, true).await?.events;
+    let mut summaries = 0;
+    for event in &mut events {
+        if let Event::Compaction {
+            first_message_filed,
+            ..
+        } = event
+        {
+            assert!(*first_message_filed, "control: this version files it");
+            *first_message_filed = false;
+            summaries += 1;
+        }
+    }
+    assert_eq!(summaries, 1, "control");
+    six_messages_are_answered(events).await
+}

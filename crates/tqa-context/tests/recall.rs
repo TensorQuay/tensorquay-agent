@@ -424,3 +424,156 @@ proptest! {
         prop_assert_eq!(body, sections);
     }
 }
+
+/// A long first message whose own run read `steps` times, with a summary before the last step that keeps `keep` turns, and
+/// then a second message; where that summary ends.
+fn summarised_in_its_first_run(
+    steps: u32,
+    keep: usize,
+) -> Result<(Vec<Event>, tqa_types::Seq), Box<dyn Error>> {
+    let mut events = vec![
+        user(&"m".repeat(tqa_context::FIRST_MESSAGE_BYTES + 1)),
+        Event::RunStarted {
+            run_id: "r-1".parse()?,
+        },
+    ];
+    let mut through = None;
+    for number in 1..=steps {
+        if number == steps {
+            let plan = plan_compaction_keeping(&frames(events.clone()), keep)?
+                .ok_or("control: nothing to fold")?;
+            through = Some(plan.through_seq);
+            events.push(as_event(&plan));
+        }
+        events.extend(step(number, "read_file", json!({"path": "a.md"}), "read")?);
+    }
+    events.push(Event::RunCompleted {
+        run_id: "r-1".parse()?,
+    });
+    let next = events.len() + 1;
+    events.push(user("the next message"));
+    events.push(Event::RunStarted {
+        run_id: format!("r-{next}").parse()?,
+    });
+    Ok((events, through.ok_or("no summary")?))
+}
+fn as_event(plan: &tqa_context::CompactionPlan) -> Event {
+    Event::Compaction {
+        through_seq: plan.through_seq,
+        source: CompactionSource::Fallback,
+        version: tqa_types::COMPACTION_VERSION,
+        summary: plan.fallback.clone(),
+        first_message_filed: plan.files_first_message(),
+    }
+}
+
+// TEST: CTX-U-037
+/// Whatever is planned can be journaled: a summary ends behind the last one, also when the long first message is due.
+#[test]
+fn ctx_u_037_a_summary_always_ends_behind_the_last_one() -> TestResult {
+    let (mut none, mut planned) = (0, 0);
+    for before in COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS {
+        let (events, last) = summarised_in_its_first_run(9, before)?;
+        for keep in COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS {
+            let Some(plan) = plan_compaction_keeping(&frames(events.clone()), keep)? else {
+                none += 1;
+                continue;
+            };
+            planned += 1;
+            assert!(plan.through_seq > last, "kept {before}, then {keep}");
+            assert!(
+                plan.files_first_message(),
+                "the next real one files it: kept {before}, then {keep}"
+            );
+            let mut events = events.clone();
+            events.push(as_event(&plan));
+            project(&frames(events))?;
+        }
+    }
+    assert!(none > 0 && planned > 0, "control: {none} {planned}");
+    Ok(())
+}
+
+// TEST: CTX-U-037
+/// The same right after an upgrade: the last summary was made in the second run by an earlier version, which filed no first
+/// message, so it is due although its own run is long over.
+#[test]
+fn ctx_u_037_also_behind_an_earlier_versions_summary() -> TestResult {
+    let mut events = vec![
+        user(&"m".repeat(tqa_context::FIRST_MESSAGE_BYTES + 1)),
+        Event::RunStarted {
+            run_id: "r-1".parse()?,
+        },
+    ];
+    events.extend(step(1, "read_file", json!({"path": "a.md"}), "read")?);
+    events.push(Event::RunCompleted {
+        run_id: "r-1".parse()?,
+    });
+    let second = events.len() + 1;
+    events.push(user("the second message"));
+    events.push(Event::RunStarted {
+        run_id: format!("r-{second}").parse()?,
+    });
+    for number in 1..=8 {
+        events.extend(step(number, "read_file", json!({"path": "b.md"}), "read")?);
+    }
+    for before in COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS {
+        let mut events = events.clone();
+        let made = plan_compaction_keeping(&frames(events.clone()), before)?
+            .ok_or("control: nothing to fold")?;
+        assert!(made.files_first_message(), "control: this version files it");
+        events.push(Event::Compaction {
+            through_seq: made.through_seq,
+            source: CompactionSource::Fallback,
+            version: tqa_types::COMPACTION_VERSION,
+            summary: made.fallback.clone(),
+            first_message_filed: false,
+        });
+        let journal = frames(events);
+        for keep in COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS {
+            let next = plan_compaction_keeping(&journal, keep)?;
+            assert_eq!(next.is_some(), keep < before, "kept {before}, then {keep}");
+            if let Some(next) = next {
+                assert!(next.through_seq > made.through_seq);
+                assert!(next.files_first_message(), "the next real one files it");
+            }
+        }
+    }
+    Ok(())
+}
+
+// TEST: CTX-U-038
+/// A journal that holds a summary with the end of the one before it, as 18.6.3 could write it, reads as if that one weren't
+/// there: it replaced nothing. One that ends earlier is still no history.
+#[test]
+fn ctx_u_038_a_summary_that_ends_where_the_last_one_ended_is_passed_over() -> TestResult {
+    let (events, last) = summarised_in_its_first_run(9, 4)?;
+    let without = frames(events.clone());
+    let ending_at = |through_seq| {
+        let mut events = events.clone();
+        events.push(Event::Compaction {
+            through_seq,
+            source: CompactionSource::Model,
+            version: tqa_types::COMPACTION_VERSION,
+            summary: tqa_types::CompactionSummary {
+                goal: "another goal".into(),
+                ..Default::default()
+            },
+            first_message_filed: true,
+        });
+        frames(events)
+    };
+    let with = ending_at(last);
+    assert_eq!(project(&with)?, project(&without)?);
+    assert!(!tqa_context::first_message_filed(&with)?);
+    assert_eq!(recorded_history(&with)?, recorded_history(&without)?);
+    for keep in COMPACT_MIN_KEEP_TURNS..=COMPACT_KEEP_TURNS {
+        assert_eq!(
+            plan_compaction_keeping(&with, keep)?,
+            plan_compaction_keeping(&without, keep)?
+        );
+    }
+    let earlier = last.previous().ok_or("no earlier event")?;
+    assert!(project(&ending_at(earlier)).is_err());
+    Ok(())
+}
