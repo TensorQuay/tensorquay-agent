@@ -311,6 +311,8 @@
     "fail.gwUpstream": "No se pudo alcanzar el servidor del modelo",
     "fail.gwUpstreamNext": "Inténtalo de nuevo en un momento; si sigue ocurriendo, pide a un administrador que revise el servidor del modelo.",
     "fail.gwUpstreamCheckNext": "Inténtalo de nuevo en un momento. Si sigue ocurriendo, el servidor del agente no llega al servidor del modelo: un administrador puede ejecutar Comprobar en este modelo en Ajustes › Administración › Modelos, que indica el motivo.",
+    "fail.gwCompressed": "No se pudo leer la respuesta del servidor del modelo",
+    "fail.gwCompressedNext": "Inténtalo de nuevo en un momento o elige otro modelo. Si sigue ocurriendo, pide ayuda a un administrador: el servidor del modelo, o un proxy delante de él, comprime sus respuestas y debe enviarlas sin comprimir.",
     "fail.gwTimeout": "El modelo tardó demasiado en responder",
     "fail.gwConfiguration": "La configuración del modelo está incompleta",
     "fail.gwConfigurationNext": "Pide a un administrador que revise la dirección del modelo en Configuración.",

@@ -20,7 +20,7 @@ use tqa_llm::{
 use tqa_types::{
     COMPACT_AT_PERCENT, COMPACT_KEEP_TURNS, COMPACT_LOW_WATER_PERCENT,
     COMPACTION_DEFAULT_OUTPUT_TOKENS, COMPACTION_OUTPUT_TOKENS, COMPACTION_VERSION,
-    CompactionSource, CompactionSummary, Event,
+    CompactionSource, CompactionSummary, Event, ServerFrame,
 };
 
 /// Opens the data block that carries the conversation to the summary call.
@@ -110,10 +110,10 @@ impl Execution<'_> {
             None => (CompactionSource::Fallback, plan.fallback.clone()),
         };
         // The replaced turns go to the task's history file first, so the summary can name it and the model can search
-        // it later (CORE-E-043). A write that fails names nothing: the compaction is then as before.
-        if self.write_history(plan).await? {
+        // it later (CORE-E-043). A write that fails names nothing; the next one brings what is missing (CORE-E-046).
+        if self.keep_history(Some(plan)).await? {
             name_history(
-                &mut summary.key_paths,
+                &mut summary,
                 tqa_context::history_path(&self.runner.conversation_id),
             );
         }
@@ -127,21 +127,71 @@ impl Execution<'_> {
         Ok(())
     }
 
-    /// Appends `plan`'s replaced turns to the task's history file beside the spill folder; whether it was written.
-    async fn write_history(&mut self, plan: &CompactionPlan) -> Result<bool, Stop> {
-        let Some(directory) = self
-            .runner
-            .spill_dir
-            .parent()
-            .map(std::path::Path::to_path_buf)
+    /// Before a run's first step: completes the history file, and names it in the newest summary, which was perhaps made
+    /// without one, or nothing would send the model there before the next summary. Only in what this run works with; the
+    /// journal stays as it is, and the next run does the same (CORE-E-046).
+    pub(super) async fn catch_up_history(&mut self) -> Result<(), Stop> {
+        if self.keep_history(None).await? {
+            let path = tqa_context::history_path(&self.runner.conversation_id);
+            let newest = self.frames.iter_mut().rev().find_map(|frame| match frame {
+                ServerFrame::Event {
+                    event: Event::Compaction { summary, .. },
+                    ..
+                } => Some(summary),
+                _ => None,
+            });
+            if let Some(summary) = newest {
+                name_history(summary, path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps the task's history file, beside the spill folder, complete: through `plan`'s replaced turns, or, before a
+    /// run's first step, through the last summary's. Whether it is. A file that is complete already isn't touched, one
+    /// that is complete through the summary before gets this one's section, and any other is written anew from the
+    /// journal: it was never made, could not be written, or is an earlier version's, which left messages out (CORE-E-045,
+    /// CORE-E-046). One that still can't be written leaves the task as it was; the next summary or run tries again.
+    pub(super) async fn keep_history(
+        &mut self,
+        plan: Option<&CompactionPlan>,
+    ) -> Result<bool, Stop> {
+        let summarised = tqa_context::summarised_through(&self.frames);
+        let wanted = plan.map(|plan| plan.through_seq).or(summarised);
+        let parent = self.runner.spill_dir.parent();
+        let Some((through, directory)) = wanted.zip(parent.map(std::path::Path::to_path_buf))
         else {
             return Ok(false);
         };
-        let (through, text) = (plan.through_seq, plan.replaced_text());
+        let place = directory.clone();
+        let filed = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || {
+                tqa_context::filed_through(&place)
+            }))
+            .await?;
+        // One that can't be read is written anew, or not at all.
+        let filed = filed.ok().and_then(Result::ok).flatten();
+        // Ahead of the journal: a summary wrote its section and stopped before it was journaled.
+        if filed == Some(through) || (plan.is_none() && filed > summarised) {
+            return Ok(true);
+        }
+        let append = plan.is_some() && filed.is_some() && filed == summarised;
+        let mut text = if append {
+            String::new()
+        } else {
+            tqa_context::recorded_history(&self.frames)?
+        };
+        if let Some(plan) = plan {
+            text.push_str(&tqa_context::history_section(
+                through,
+                &plan.replaced_text(),
+            ));
+        }
         let written = self
             .watch()
             .wait(tokio::task::spawn_blocking(move || {
-                tqa_context::append_history(&directory, through, &text)
+                tqa_context::write_history(&directory, &text, append, through)
             }))
             .await?;
         match written {
@@ -334,13 +384,29 @@ fn parse_summary(text: &str) -> Result<CompactionSummary, &'static str> {
 }
 
 /// Names the task's history file among a summary's key paths, once; a full list gives up its last path for it, since
-/// the history holds the text every other path came from (CORE-E-043).
-fn name_history(key_paths: &mut Vec<String>, path: String) {
-    if key_paths.contains(&path) {
+/// the history holds the text every other path came from (CORE-E-043). So does a summary that the path makes too large
+/// with its oldest items: the journal takes none larger.
+fn name_history(summary: &mut CompactionSummary, path: String) {
+    if summary.key_paths.contains(&path) {
         return;
     }
-    if key_paths.len() >= tqa_types::MAX_COMPACTION_ITEMS {
-        key_paths.pop();
+    if summary.key_paths.len() >= tqa_types::MAX_COMPACTION_ITEMS {
+        summary.key_paths.pop();
     }
-    key_paths.push(path);
+    summary.key_paths.push(path);
+    while summary.validate().is_err() {
+        let lists = [
+            &mut summary.done,
+            &mut summary.open_errors,
+            &mut summary.decisions,
+            &mut summary.pending,
+            &mut summary.key_paths,
+        ];
+        // Never a list's newest: one item in each is far below the bound.
+        let longest = lists.into_iter().max_by_key(|list| list.len());
+        let Some(list) = longest.filter(|list| list.len() > 1) else {
+            return;
+        };
+        list.remove(0);
+    }
 }

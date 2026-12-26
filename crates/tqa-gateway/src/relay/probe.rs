@@ -10,6 +10,7 @@ use super::{
     RelayConfig,
     request::{self, Operation},
 };
+use crate::answer_scrub::Credential;
 use bytes::Bytes;
 use futures::StreamExt as _;
 use secrecy::{ExposeSecret, SecretString};
@@ -196,7 +197,8 @@ pub(super) fn fail(code: &'static str) -> Failure {
 
 /// `text` redacted, the route's credential removed, and cut to [`EXCERPT_BYTES`] on a character boundary.
 pub(super) fn bounded(text: &str, secret: Option<&SecretString>) -> String {
-    let mut text = tqa_llm::redact(text);
+    let without = Credential::of(secret).map(|credential| credential.text(text));
+    let mut text = tqa_llm::redact(without.as_deref().unwrap_or(text));
     if let Some(secret) = secret
         .map(ExposeSecret::expose_secret)
         .filter(|value| !value.is_empty())

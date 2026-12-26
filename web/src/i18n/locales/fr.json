@@ -311,6 +311,8 @@
     "fail.gwUpstream": "Le serveur du modèle n’a pas pu être atteint",
     "fail.gwUpstreamNext": "Réessayez dans un instant\u202f; si cela persiste, demandez à un administrateur de vérifier le serveur du modèle.",
     "fail.gwUpstreamCheckNext": "Réessayez dans un instant. Si cela persiste, le serveur de l’agent n’atteint pas le serveur du modèle\u00a0: un administrateur peut lancer Vérifier sur ce modèle dans Paramètres › Administration › Modèles, qui en donne la raison.",
+    "fail.gwCompressed": "La réponse du serveur du modèle n’a pas pu être lue",
+    "fail.gwCompressedNext": "Réessayez dans un instant ou choisissez un autre modèle. Si cela persiste, demandez à un administrateur\u00a0: le serveur du modèle, ou un proxy placé devant lui, compresse ses réponses et doit les envoyer sans compression.",
     "fail.gwTimeout": "Le modèle a mis trop de temps à répondre",
     "fail.gwConfiguration": "Les paramètres du modèle sont incomplets",
     "fail.gwConfigurationNext": "Demandez à un administrateur de vérifier l’adresse du modèle dans les Paramètres.",

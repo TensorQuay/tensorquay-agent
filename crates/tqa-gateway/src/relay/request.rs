@@ -81,6 +81,13 @@ pub(super) fn build(
         reqwest::header::ACCEPT,
         HeaderValue::from_static("text/event-stream, application/json"),
     );
+    // An answer to a request with a credential is read on its way (`answer_scrub`), so it is asked for as it is.
+    if secret.is_some() {
+        headers.insert(
+            reqwest::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+    }
     // The protocol-required version is pinned here, for every call to a Messages endpoint (its model list too); the
     // runtime's own headers are never forwarded.
     if operation == Operation::Messages

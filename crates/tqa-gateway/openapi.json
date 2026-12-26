@@ -2981,7 +2981,7 @@
             "description": "Request exceeds the configured 16 MiB maximum"
           },
           "502": {
-            "description": "Upstream transport unavailable"
+            "description": "upstream_unavailable: the model server couldn't be reached; upstream_compressed: it compressed its answer unasked on a route with a key, which can't be read"
           },
           "503": {
             "description": "Credential or database unavailable"
@@ -3001,7 +3001,7 @@
             }
           },
           "default": {
-            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams."
+            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams; on a route with a key, the key is replaced with [redacted] wherever the answer repeats it."
           }
         },
         "requestBody": {
@@ -3070,7 +3070,7 @@
             "description": "Request exceeds the configured 16 MiB maximum"
           },
           "502": {
-            "description": "Upstream transport unavailable"
+            "description": "upstream_unavailable: the model server couldn't be reached; upstream_compressed: it compressed its answer unasked on a route with a key, which can't be read"
           },
           "503": {
             "description": "Credential or database unavailable"
@@ -3090,7 +3090,7 @@
             }
           },
           "default": {
-            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams."
+            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams; on a route with a key, the key is replaced with [redacted] wherever the answer repeats it."
           }
         },
         "requestBody": {
@@ -3159,7 +3159,7 @@
             "description": "Request exceeds the configured 16 MiB maximum"
           },
           "502": {
-            "description": "Upstream transport unavailable"
+            "description": "upstream_unavailable: the model server couldn't be reached; upstream_compressed: it compressed its answer unasked on a route with a key, which can't be read"
           },
           "503": {
             "description": "Credential or database unavailable"
@@ -3179,7 +3179,7 @@
             }
           },
           "default": {
-            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams."
+            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams; on a route with a key, the key is replaced with [redacted] wherever the answer repeats it."
           },
           "400": {
             "description": "Thinking that the route does not map, or another route policy violation; nothing is forwarded"
@@ -3242,7 +3242,7 @@
             "description": "Request exceeds the configured 16 MiB maximum"
           },
           "502": {
-            "description": "Upstream transport unavailable"
+            "description": "upstream_unavailable: the model server couldn't be reached; upstream_compressed: it compressed its answer unasked on a route with a key, which can't be read"
           },
           "503": {
             "description": "Credential or database unavailable"
@@ -3262,7 +3262,7 @@
             }
           },
           "default": {
-            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams."
+            "description": "Upstream status, content type and body bytes are preserved, including error responses and incomplete streams; on a route with a key, the key is replaced with [redacted] wherever the answer repeats it."
           }
         },
         "description": "Model discovery shares the per-user request bucket and peer-address authentication. It does not create a usage row."
@@ -3342,7 +3342,7 @@
             }
           },
           "502": {
-            "description": "upstream_unavailable: the engine failed, refused its key, or its answer was too large; decision_engine_invalid: a typed-question engine's answer wasn't a usable choice, its service refused the question as invalid, or the question's state was over 16 KiB (never sent)"
+            "description": "upstream_unavailable: the engine failed, refused its key, or its answer was too large; decision_engine_invalid: the engine's answer was compressed, or a typed-question engine's answer wasn't a usable choice, its service refused the question as invalid, or the question's state was over 16 KiB (never sent)"
           },
           "503": {
             "description": "The engine's credential or the database is unavailable"

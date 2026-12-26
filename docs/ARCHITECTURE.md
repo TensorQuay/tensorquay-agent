@@ -634,7 +634,9 @@ pub trait ModelProvider: Send + Sync {
   the size of the rest). The journaled summary then names that file in `key_paths`, and its projection adds one fixed
   sentence: search it (grep, then read_file) before answering about anything earlier, never guess. No new tool, no
   protocol change. A task that never compacts writes nothing and sends what it did before; a history that can't be
-  written leaves the compaction as it was (CTX-U-023, CORE-E-043, E2E-RECALL-001).
+  written leaves the compaction as it was (CTX-U-023, CORE-E-043, E2E-RECALL-001). The file is made from the journal,
+  which holds everything: its last line says how far it is complete, and before each summary and before a run's first
+  step a file that is behind, has a gap or is gone is written anew (18.6.2; CTX-U-032, CORE-E-046).
 - **Dedupe**: a tool result whose content hash equals an earlier result (the same file read twice) replaces the
   earlier copy with a one-line stub pointing at the latest. Small-window local models gain the most from this.
 - Tool result cap: `max_bytes` per result (default 64 KiB, overridable per route), and never more than half of the input
@@ -769,6 +771,12 @@ Rules:
   step stopped mid-reply, is metered by the relay's estimate of what streamed and the request it sent, marked
   `estimated`); applies per-user rate limits (ADR-0019). The runtime's
   `X-TQA-Run-ID` attributes the call to its run, for the usage meter and the secret-read audit.
+- **Answers without the credential** (`answer_scrub.rs`): what a model server, a connector or a decision engine
+  answers, body and headers, goes on without the credential its request carried, in any usual spelling (plain, JSON
+  or percent escapes, base64), replaced with `[redacted]`. A stream waits only where its end is the beginning of a
+  match. A credential of 16 characters or more is looked for in every answer, one of 8 to 15 only in errors, a shorter
+  one never, since it may be an ordinary word. A compressed answer to a request with a credential is refused
+  (502 `upstream_compressed`, so the run tries again and then goes to its fallback route, as for any 502). A second wall, not a guarantee: a credential the server changed first isn't found.
 - **Secret store:** one built-in store (ADR-0033): values encrypted with AEAD (XChaCha20-Poly1305) in PostgreSQL
   under an install key held in a private file outside the database. The `SecretStore` trait is the internal boundary
   that keeps consumers unaware of storage, not an extension point. The gateway is the only reader, values are

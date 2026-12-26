@@ -2,6 +2,7 @@
 
 mod actions;
 mod admin;
+mod answer_scrub;
 mod app;
 mod auth;
 mod channels;

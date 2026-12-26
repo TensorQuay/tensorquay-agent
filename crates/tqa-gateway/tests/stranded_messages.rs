@@ -2,6 +2,7 @@
 //! when that sandbox ends. It goes out again when the sandbox never took it, and never twice when it did: a taken message
 //! is in the task's journal, and the next runtime starts its run from there. A sandbox that ended without a replacement
 //! (lost too often, refused) takes the message with it, and its person is told: it would only end the next one too.
+//! GW-I-633 (25 Dec 2026): so for a message of any size.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -144,6 +145,15 @@ async fn replacement(f: &Fixture, id: &ConversationId, sandboxes: usize) -> Resu
 
 /// The message in the task's journal, as its runtime writes it when it takes it, before the run starts.
 async fn journaled(f: &Fixture, runtime: &mut Runtime, id: &ConversationId) -> TestResult {
+    journaled_as(f, runtime, id, TEXT).await
+}
+
+async fn journaled_as(
+    f: &Fixture,
+    runtime: &mut Runtime,
+    id: &ConversationId,
+    text: &str,
+) -> TestResult {
     runtime
         .send(&ServerFrame::Event {
             seq: 1.into(),
@@ -151,7 +161,7 @@ async fn journaled(f: &Fixture, runtime: &mut Runtime, id: &ConversationId) -> T
             step: None,
             ts: "2026-12-22T12:00:00Z".into(),
             event: Event::MessageUser {
-                text: TEXT.into(),
+                text: text.into(),
                 attachments: Vec::new(),
                 lead_brief: None,
                 team_wake: None,
@@ -269,17 +279,21 @@ async fn gw_i_559_nor_one_past_its_lifetime(pool: PgPool) -> TestResult {
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_559_a_message_its_runtime_had_taken_is_not_sent_twice(pool: PgPool) -> TestResult {
+    taken_once(pool, TEXT).await
+}
+
+async fn taken_once(pool: PgPool, text: &str) -> TestResult {
     support::run_configured(pool, None, &config(30), async |f| {
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         f.clock.freeze();
         let mut runtime = f.runtime(&task).await?;
-        posted(f, &cookie, &task.id).await?;
+        says(f, &cookie, &task.id, text).await?;
         assert!(matches!(
             runtime.action().await?,
             ClientFrame::UserMessage { .. }
         ));
-        journaled(f, &mut runtime, &task.id).await?;
+        journaled_as(f, &mut runtime, &task.id, text).await?;
         sqlx::query(
             "UPDATE idempotency SET execution_status = 'sending' WHERE conversation_id = $1",
         )
@@ -291,20 +305,81 @@ async fn gw_i_559_a_message_its_runtime_had_taken_is_not_sent_twice(pool: PgPool
         f.clock.observed().await?;
         f.clock.advance(IDLE);
         let mut next = replacement(f, &task.id, 2).await?;
-        // Its runtime starts the run from the journal, as the real one does.
-        next.send(&ServerFrame::Event {
-            seq: 2.into(),
-            run_id: Some("r-1".parse()?),
-            step: None,
-            ts: "2026-12-22T12:00:01Z".into(),
-            event: Event::RunStarted {
-                run_id: "r-1".parse()?,
-            },
-        })
-        .await?;
-        f.until_sequence(&task.id, 2).await?;
+        // Its runtime starts the run from the journal, as the real one does, and ends it: while a run goes, a message sent
+        // again would only wait behind it.
+        let run_id: tqa_types::RunId = "r-1".parse()?;
+        let started = Event::RunStarted {
+            run_id: run_id.clone(),
+        };
+        run(f, &mut next, &task.id, 2, started).await?;
+        let completed = Event::RunCompleted { run_id };
+        run(f, &mut next, &task.id, 3, completed).await?;
         let again = next.try_action(SHORT_IO * 4).await?;
         assert!(again.is_none(), "sent twice: {again:?}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-633
+/// The same with a long paste. Its event is over the size kept in the events' table, which then holds only where it lies:
+/// it is no less a message, and sent twice it would be done twice.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_633_a_long_message_its_runtime_had_taken_is_not_sent_twice(
+    pool: PgPool,
+) -> TestResult {
+    let line = "Move this one too.\n";
+    let text = line.repeat(tqa_types::MAX_USER_MESSAGE_BYTES / line.len());
+    taken_once(pool, &text).await
+}
+
+// TEST: GW-I-633
+/// Another event that the table holds only the place of, outside any run as a message is, says nothing of the message: that
+/// one was never taken, so it goes to the next sandbox.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_633_another_event_kept_outside_the_table_is_no_message(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        posted(f, &cookie, &task.id).await?;
+        assert!(matches!(
+            runtime.action().await?,
+            ClientFrame::UserMessage { .. }
+        ));
+        // A zero byte can't be kept in the table, whatever the event's size.
+        runtime
+            .send(&ServerFrame::Event {
+                seq: 1.into(),
+                run_id: None,
+                step: None,
+                ts: "2026-12-22T12:00:00Z".into(),
+                event: Event::WatcherEnded {
+                    watcher: "w1".into(),
+                    reason: tqa_types::WatcherEndReason::Exited,
+                    status: Some("exit status: 1\0".into()),
+                },
+            })
+            .await?;
+        f.until_sequence(&task.id, 1).await?;
+        let kept_outside: bool =
+            sqlx::query_scalar("SELECT frame IS NULL FROM events WHERE conversation_id = $1")
+                .bind(Uuid::parse_str(task.id.as_str())?)
+                .fetch_one(&f.pool)
+                .await?;
+        assert!(kept_outside, "the case needs an event kept as a file");
+        drop(runtime);
+        f.clock.observed().await?;
+        f.clock.observed().await?;
+        f.clock.advance(IDLE);
+        let mut next = replacement(f, &task.id, 2).await?;
+        assert_eq!(
+            support::runtime::expected_turn(&mut next).await.as_deref(),
+            Some(TEXT)
+        );
         Ok(())
     })
     .await

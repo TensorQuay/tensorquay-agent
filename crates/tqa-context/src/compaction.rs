@@ -7,8 +7,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 use tqa_types::{
-    COMPACT_KEEP_TURNS, CompactionSummary, InvalidCompactionSummary, MAX_COMPACTION_ITEM_CHARS,
-    MAX_COMPACTION_ITEMS, Seq, ServerFrame,
+    COMPACT_KEEP_TURNS, CompactionSummary, Event, InvalidCompactionSummary,
+    MAX_COMPACTION_ITEM_CHARS, MAX_COMPACTION_ITEMS, Seq, ServerFrame,
 };
 
 /// The label that opens a summary message; the rest is the summary as JSON data and `]`.
@@ -24,7 +24,9 @@ pub struct CompactionPlan {
     /// The deterministic summary, used when the model summary is unusable.
     pub fallback: CompactionSummary,
     previous: Option<CompactionSummary>,
-    replaced: Vec<Message>,
+    replaced: Box<[Message]>,
+    /// The first of `replaced` is the message that the earlier summary had kept whole beside it.
+    kept_beside: bool,
 }
 
 impl CompactionPlan {
@@ -33,30 +35,35 @@ impl CompactionPlan {
     /// size of the rest. Reasoning stays out: it was never shown to the person and the model doesn't reread it.
     #[must_use]
     pub fn replaced_text(&self) -> String {
-        let mut names = std::collections::HashMap::new();
-        let mut text = String::new();
-        for message in &self.replaced {
-            history_entry(&mut text, &mut names, message);
-        }
-        text
+        readable(&self.replaced)
     }
     /// Renders the earlier summary and the replaced messages as one JSON array of data,
-    /// keeping the earlier summary and then the newest messages that fit in `max_bytes`.
+    /// keeping the earlier summary, the person's message it had kept beside it, and then the newest messages that fit in
+    /// `max_bytes`.
     #[must_use]
     pub fn input_text(&self, max_bytes: usize) -> String {
         let Some(mut budget) = max_bytes.checked_sub(2) else {
             return String::new();
         };
-        let mut head = None;
+        let mut head = Vec::new();
         if let Some(summary) = &self.previous {
             let text = json!({"earlier_summary": summary}).to_string();
             if text.len() <= budget {
                 budget -= text.len();
-                head = Some(text);
+                head.push(text);
+            }
+        }
+        // No summary knows it yet, and as the oldest it would be the first to go (CORE-E-044).
+        let (beside, replaced) = self.replaced.split_at(usize::from(self.kept_beside));
+        for message in beside {
+            let text = message_data(message).to_string();
+            if text.len() < budget {
+                budget -= text.len() + 1;
+                head.push(text);
             }
         }
         let mut newest = Vec::new();
-        for message in self.replaced.iter().rev() {
+        for message in replaced.iter().rev() {
             let text = message_data(message).to_string();
             // One separator per message over-counts by at most one byte.
             let cost = text.len() + 1;
@@ -106,11 +113,19 @@ pub fn plan_compaction_keeping(
         return Ok(None);
     };
     let pinned = pinned_users(&history);
+    // The message the last summary kept whole beside it lies before that summary's end. It leaves the model's view with
+    // this one, unless it is still pinned, so it is replaced with the rest: nothing else would hold it (CTX-U-031).
+    let kept_beside = history
+        .compacted
+        .as_ref()
+        .and_then(|done| done.current_user);
     let candidates: Vec<usize> = (0..first_kept)
-        .filter(|&index| after_previous(index) && !pinned.contains(&index))
+        .filter(|&index| after_previous(index) || Some(index) == kept_beside)
+        .filter(|index| !pinned.contains(index))
         .collect();
     if !candidates
         .iter()
+        .filter(|&&index| after_previous(index))
         .any(|&index| matches!(history.entries[index], Entry::User(_) | Entry::Step(_)))
     {
         return Ok(None);
@@ -125,7 +140,8 @@ pub fn plan_compaction_keeping(
         through_seq: history.starts[first_kept].1,
         fallback,
         previous: previous_summary,
-        replaced,
+        replaced: replaced.into(),
+        kept_beside: kept_beside.is_some_and(|index| candidates.contains(&index)),
     }))
 }
 
@@ -266,6 +282,16 @@ fn trim_bytes(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
+/// Replaced messages as readable text, in order.
+fn readable(messages: &[Message]) -> String {
+    let mut names = std::collections::HashMap::new();
+    let mut text = String::new();
+    for message in messages {
+        history_entry(&mut text, &mut names, message);
+    }
+    text
+}
+
 /// One replaced message as readable text; `names` joins each result to its call's tool name.
 fn history_entry(
     text: &mut String,
@@ -325,44 +351,116 @@ pub fn history_path(conversation: &tqa_types::ConversationId) -> String {
     format!(".tqa/{}/history.md", conversation.as_str())
 }
 
-/// Appends one compaction's replaced turns to the history file in `directory` (the task's `.tqa/<id>`), once per
-/// `through_seq`: a section already there (a retried compaction) is left as it is. The file is replaced atomically, so
-/// a reader never sees half a section (CORE-E-043).
+const HISTORY_HEADER: &str = "# The task's summarised turns\n\nEach section below is the text of turns a summary \
+                              replaced, oldest first.\n";
+/// The file's last line begins so, then comes the last event the file is complete through.
+const COMPLETE: &str = "<!-- complete through_seq ";
+const COMMENT_END: &str = " -->\n";
+/// More than that last line ever has.
+const COMPLETE_BYTES: u64 = 64;
+
+/// One summary's replaced turns, `text`, as a section of the history file.
+#[must_use]
+pub fn history_section(through: Seq, text: &str) -> String {
+    format!(
+        "\n<!-- through_seq {through} -->\n## Turns summarised through event {through}\n\n{text}"
+    )
+}
+
+/// The last sequence that the newest summary in `frames` replaced: how far the history file should be complete.
+#[must_use]
+pub fn summarised_through(frames: &[ServerFrame]) -> Option<Seq> {
+    frames.iter().rev().find_map(|frame| match frame {
+        ServerFrame::Event {
+            event: Event::Compaction { through_seq, .. },
+            ..
+        } => Some(*through_seq),
+        _ => None,
+    })
+}
+
+/// The history file as the summaries in `frames` make it, a section for each, from the journal alone (CTX-U-032): what
+/// could not be written at the time (a full disk), what an earlier version left out (CTX-U-031) and a file that is gone
+/// are all in it, each turn once and in order.
 ///
 /// # Errors
-/// Any I/O error reading or writing the file; the caller then names no history file.
-pub fn append_history(
-    directory: &std::path::Path,
-    through_seq: Seq,
-    text: &str,
-) -> std::io::Result<()> {
-    let path = directory.join("history.md");
-    let mut existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
+/// Rejects an invalid history, as [`crate::project`] does.
+pub fn recorded_history(frames: &[ServerFrame]) -> Result<String, ProjectionError> {
+    let history = History::parse(frames)?;
+    let first = pinned_users(&history).first().copied();
+    let mut text = HISTORY_HEADER.to_owned();
+    let mut previous: Option<(Seq, Option<usize>)> = None;
+    for &(through, beside) in &history.summaries {
+        let mut replaced = Vec::new();
+        for (index, (start, _)) in history.starts.iter().enumerate() {
+            // As the summary's plan chose them: what came since the one before it, and the message that one had kept.
+            let due = previous.is_none_or(|(end, kept)| *start > end || kept == Some(index));
+            if due && *start <= through && Some(index) != first && Some(index) != beside {
+                replaced.extend(entry_messages(&history, index)?);
+            }
+        }
+        text.push_str(&history_section(through, &readable(&replaced)));
+        previous = Some((through, beside));
+    }
+    Ok(text)
+}
+
+/// How far the history file in `directory` says it is complete, read from its last line alone: a task that is woken all
+/// day looks here with every run. `None` without a file or without that line, as before 18.6.2.
+///
+/// # Errors
+/// Any other I/O error.
+pub fn filed_through(directory: &std::path::Path) -> std::io::Result<Option<Seq>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = match std::fs::File::open(directory.join("history.md")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        opened => opened?,
     };
-    let marker = format!("<!-- through_seq {through_seq} -->");
-    if existing.lines().any(|line| line == marker) {
-        return Ok(());
-    }
-    if existing.is_empty() {
-        existing.push_str(
-            "# The task's summarised turns\n\nEach section below is the text of turns a summary replaced, oldest \
-             first.\n",
-        );
-    }
-    {
-        use std::fmt::Write as _;
-        let _ = write!(
-            existing,
-            "\n{marker}\n## Turns summarised through event {through_seq}\n\n{text}"
-        );
-    }
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(COMPLETE_BYTES)))?;
+    let mut end = Vec::new();
+    file.take(COMPLETE_BYTES).read_to_end(&mut end)?;
+    // The cut may fall inside a character; the line itself is ASCII.
+    let end = String::from_utf8_lossy(&end);
+    Ok(end
+        .rsplit_once(COMPLETE)
+        .and_then(|(_, line)| line.strip_suffix(COMMENT_END))
+        .and_then(|number| number.parse::<u64>().ok())
+        .map(Seq::from))
+}
+
+/// Writes the history file in `directory` (the task's `.tqa/<id>`), complete through `through`: `text` whole, or, to
+/// `append`, behind what the file holds. It is replaced atomically, so a reader never sees half of it (CORE-E-043).
+///
+/// # Errors
+/// Any I/O error; the file is then as it was.
+pub fn write_history(
+    directory: &std::path::Path,
+    text: &str,
+    append: bool,
+    through: Seq,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(directory)?;
+    let path = directory.join("history.md");
+    let before = if append {
+        std::fs::read_to_string(&path)?
+    } else {
+        String::new()
+    };
+    let before = before
+        .rfind(COMPLETE)
+        .map_or(before.as_str(), |line| &before[..line]);
     let staged = directory.join(".history.md.tmp");
-    std::fs::write(&staged, existing)?;
-    std::fs::rename(&staged, &path)
+    let written = std::fs::write(
+        &staged,
+        format!("{before}{text}{COMPLETE}{through}{COMMENT_END}"),
+    )
+    .and_then(|()| std::fs::rename(&staged, path));
+    if written.is_err() {
+        // On a full disk the half that fitted would only take the room.
+        let _ = std::fs::remove_file(&staged);
+    }
+    written
 }
 
 /// Whether `path` is a task's history file as [`history_path`] makes it.

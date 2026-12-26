@@ -3,7 +3,41 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.6.2 (26 December 2026)
+
+A fix release for long tasks. The agent no longer forgets a message of yours when a long task is summarised more than once, and
+a task that lost one gets it back. A very long message is never answered twice. A model server's answer goes on without the
+key it was asked with. No database migration, no protocol change (revision 18, as in 18.6.1). A task gets what is new for its
+memory with its next environment; the [upgrade notes](deploy/README.md) say how a task that watches gets one.
+
+### Changed
+
+- **Answers go on without the key they were asked with (GW-U-317, GW-U-318, GW-I-609, GW-I-610).** The gateway takes
+  the key it sent with a request out of the answer of a model server, a connector or a decision engine. Use keys of at
+  least 16 characters where you choose them yourself; the administrator's guide says why. A model server that
+  compresses its answers unasked, which no task can read, is refused with words that say so. Answers stored before the
+  upgrade stay as they are: if one of them shows a key, change that key.
+
+### Fixed
+
+- **A long task no longer forgets one of your messages (CTX-U-031, CORE-E-044).** When a task grows long, its earlier part
+  is summarised, and the message the agent is working on is kept whole beside the summary. If a later message led to a
+  second summary, that earlier message was lost: the agent had it neither in its conversation nor in the summary, nor in
+  the file where it looks up what was summarised. It is now taken into the next summary and into that file. A task's
+  first message was never lost. A task that lost a message this way finds it again in that file from its next run on
+  (CORE-E-045). Found on 25 December 2026.
+- **A full disk no longer costs a long task its past (CORE-E-046, CTX-U-032).** What a summary replaces goes into a file in
+  the task's workspace, where the agent looks up earlier messages. When that file could not be written, on a full disk or
+  in a closed folder, those messages were in neither the conversation nor the file, and they stayed lost when there was
+  room again. The file is now made from the task's own record, which holds everything: as soon as it can be written, before
+  the next summary or the next run, it is complete again. Found on 26 December 2026.
+- **A very long summary no longer stops a task (CORE-E-043).** When a model wrote a summary that just fitted the size allowed,
+  the name of that file made it too large. The task then stopped without a word, and writing to it helped only if the model's
+  next summary was shorter. The summary's oldest items now make room. If a task still stands like this after the upgrade, press
+  Stop and write to it again; nothing in it is lost. Found on 26 December 2026.
+- **A very long message is never answered twice (GW-I-633).** When a task's sandbox was lost just after it had taken a
+  message of about 64 KiB, and before its run had started, the message was sent again although the next sandbox answered
+  it anyway, so its work could be done twice. Such a message is now recognised whatever its size.
 
 ## 18.6.1 (26 December 2026)
 

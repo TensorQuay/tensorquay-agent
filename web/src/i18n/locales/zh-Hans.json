@@ -310,6 +310,8 @@
     "fail.gwUpstream": "无法连接模型服务器",
     "fail.gwUpstreamNext": "请稍后重试；如果反复发生，请管理员检查模型服务器。",
     "fail.gwUpstreamCheckNext": "请稍后重试。如果反复发生，说明代理的服务器无法连接模型服务器：管理员可以在“设置 › 管理 › 模型”中对此模型运行“检查”，它会说明原因。",
+    "fail.gwCompressed": "无法读取模型服务器的回答",
+    "fail.gwCompressedNext": "请稍后重试，或选择其他模型。如果反复发生，请联系管理员：模型服务器或其前面的代理服务器压缩了回答，需要改为不压缩发送。",
     "fail.gwTimeout": "模型回答超时",
     "fail.gwConfiguration": "模型的设置不完整",
     "fail.gwConfigurationNext": "请管理员在设置中检查模型的地址。",
