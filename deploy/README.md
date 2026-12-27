@@ -978,8 +978,8 @@ No migration, no new setting. If you come from a release before 18.6.4, read the
 
 - **Most of it works at once,** also for tasks that are open: the lists of changed files, a waiting message that stays on the
   page, and pages that load after a pause. Pages that were open during the upgrade show it once they are loaded again.
-- **Two things are in the environment:** that two lost connections to the model no longer end a run, and that a search goes
-  through one person's notes at a time. A task gets them with its next environment; the note on 18.6.4 below says when that
+- **Two things are in the environment:** that a run no longer ends when, after two lost connections to the model, the reply
+  has to be asked for again, and that a search goes through one person's notes at a time. A task gets them with its next environment; the note on 18.6.4 below says when that
   is.
 - **Changes that an earlier release couldn't record stay unknown.** The page then says nothing of files for that run, where
   it said "No files changed". The next run's list may name that run's files too. The files themselves are all there.

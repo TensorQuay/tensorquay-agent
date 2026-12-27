@@ -3,19 +3,20 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## 18.6.5 (28 December 2026)
+## 18.6.5 (27 December 2026)
 
-A small fix release, for everyone on 18.6.4. What a run changed is shown however many files it wrote, also in a microVM, and
-the page no longer says "No files changed" when it doesn't know. A message you sent stays on the page while its
+A small fix release, for everyone on 18.6.4. What a run changed is shown also when it wrote thousands of files, in a microVM
+too, and the page no longer says "No files changed" when it doesn't know. A message you sent stays on the page while its
 environment starts. No database migration, no new setting and no protocol change (revision 18, as in 18.6.4). Most of
 it works at once; the [upgrade notes](deploy/README.md) say what a task gets with its next environment.
 
 Known limit: on a server under very heavy load, the changes of a run with thousands of files can still take longer than the
-10 seconds a request may. The page then says that they couldn't be read, with **Try again**.
+10 seconds a request may. The page then says that they couldn't be read, with **Try again**. And the server compares at most
+5,000 files of a workspace: with more, the number of changed files can be too low; the **Changes** tab says so.
 
 ### Fixed
 
-- **What a run changed is shown however many small files it wrote (GW-U-329, WEB-E2E-281).** In a task on a microVM, the
+- **What a run changed is shown also when it wrote thousands of small files (GW-U-329, WEB-E2E-281).** In a task on a microVM, the
   changes of a run that wrote many small files, from a few dozen on, could often not be read. The answer then said "No files
   changed", which was wrong, and the page asked again every 10 seconds, once for each answer, for as long as it was
   open. The files themselves were never affected. The server now takes such an answer however fast it arrives, within the
@@ -32,7 +33,7 @@ Known limit: on a server under very heavy load, the changes of a run with thousa
   begun. The page could say "Done" for up to a minute without the message. It now stays on the page, under "Starting…",
   until its run begins, in every tab and for everyone who sees the task.
 
-- **Two lost connections to the model no longer end a run (CORE-E-054).** A step has three attempts. When two connections were
+- **A reply that has to be asked for again no longer ends a run after two lost connections (CORE-E-054).** A step has three attempts. When two connections were
   lost and the third reply had to be asked for again, because its tool call couldn't be read, the run ended with an
   internal error. Asking again no longer uses up an attempt, so the task goes on.
 
@@ -42,7 +43,8 @@ Known limit: on a server under very heavy load, the changes of a run with thousa
 
 - **An agent's search goes through one person's notes of past tasks at a time (TOOL-U-185).** In a workspace that several
   people share, one search could go through everybody's notes in `.tqa/memory/tasks/` at once. Such a search is now
-  refused, and the answer names the folder to search instead. A search of the whole workspace leaves `.tqa/` out.
+  refused, and the answer names the folder to search instead. A search of the whole workspace leaves `.tqa/` out. It is no
+  lock: people who share a workspace share its files.
 
 - **An environment no longer starts for nothing when an agent leaves a channel (GW-I-649).** When an agent was removed from
   a channel, made a reader, or its channel ended, just as a post was about to wake it, its environment could still start
