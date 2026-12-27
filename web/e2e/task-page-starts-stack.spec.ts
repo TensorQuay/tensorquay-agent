@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { afterStart, budget, scaled } from "./stack-start";
-import { bootstrap, signIn } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 // WEB-E2E-278: WEB-U-820 on the real stack. A task's environment starts and runs out of memory while it loads the task's
 // long history, three times, and the fourth goes on. The driver (deploy/tests/demo_task_page_starts.py) fills the history,
@@ -26,7 +26,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   const page = await browser.newPage({ baseURL });
   try {
-    await bootstrap(page);
+    await signedIn(page);
   } finally {
     await page.close();
   }
@@ -116,8 +116,8 @@ test("WEB-E2E-278 a message stays on the page through three failed starts and a 
 }) => {
   test.setTimeout(budget(2, 240_000));
   await context.addInitScript(look, { message: MESSAGE, every: EVERY_MS });
-  await signIn(page);
-  await page.goto("/");
+  // The session beforeAll kept: with the suite's other files this would be one sign-in more than a minute allows.
+  await signedIn(page);
   const input = page.getByRole("textbox", { name: "Message" });
   await input.fill(FIRST);
   await input.press("Enter");
