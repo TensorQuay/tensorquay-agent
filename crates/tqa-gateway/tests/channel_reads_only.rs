@@ -220,6 +220,24 @@ async fn queued_wakes(f: &Fixture, agent: &Agent) -> Result<i64> {
     .await?)
 }
 
+/// Waits until a wake of the agent's is queued and recorded as one. The record comes a step behind the turn, and what
+/// takes a wake back looks for it: a change made in between isn't what these cases are about.
+async fn a_wake_waits(f: &Fixture, agent: &Agent) -> TestResult {
+    let started = Instant::now();
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM idempotency i JOIN channel_wakes w ON w.conversation_id = i.conversation_id \
+         AND w.key = i.key WHERE i.conversation_id = $1 AND i.execution_status = 'queued')",
+    )
+    .bind(agent.uuid)
+    .fetch_one(&f.pool)
+    .await?
+    {
+        assert!(started.elapsed() < WAKE, "no wake was queued");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
 /// What is still wrong for an agent whose vote and whose place on a to-do Lee's new role should have ended.
 async fn still_counts(f: &Fixture, w: &World, (todo, proposal): (u64, u64)) -> Result<Vec<String>> {
     let mut wrong = Vec::new();
@@ -273,11 +291,7 @@ async fn gw_i_475_made_a_reader_their_agents_read_only_too(pool: PgPool) -> Test
         ] {
             assert_eq!(status, 201, "{answer}");
         }
-        let started = Instant::now();
-        while queued_wakes(f, &second).await? == 0 {
-            assert!(started.elapsed() < WAKE, "no wake was queued");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        a_wake_waits(f, &second).await?;
 
         w.lees(f, "observer").await?;
         let mut wrong = still_counts(f, &w, (todo, proposal)).await?;
@@ -528,11 +542,7 @@ async fn gw_i_475_by_email_and_an_agent_alone(pool: PgPool) -> TestResult {
         }
         post(f, &w.kim.cookie, &w.channel, text("Anyone there?"), None).await?;
         for agent in [&analyst, &second] {
-            let started = Instant::now();
-            while queued_wakes(f, agent).await? == 0 {
-                assert!(started.elapsed() < WAKE, "no wake was queued");
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
+            a_wake_waits(f, agent).await?;
         }
         w.set(f, &w.kim, &as_member(&second), "observer").await?;
         assert_eq!(
