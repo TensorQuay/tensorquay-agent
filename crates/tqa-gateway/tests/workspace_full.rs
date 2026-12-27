@@ -88,8 +88,9 @@ async fn goes_on_at(f: &Fixture, agent: &mut Agent, bytes: u64) -> TestResult {
         if cancelled(f, agent, Duration::from_millis(100)).await? {
             return Err(format!("stopped at {bytes} bytes").into());
         }
+        // Until the first measurement both are NULL.
         let measured: bool = sqlx::query_scalar(
-            "SELECT w.size_bytes >= $2 AND w.size_measured_at > $3 FROM workspaces w \
+            "SELECT COALESCE(w.size_bytes >= $2 AND w.size_measured_at > $3, FALSE) FROM workspaces w \
              JOIN conversations c ON c.workspace_id = w.id WHERE c.id = $1",
         )
         .bind(agent.uuid)
