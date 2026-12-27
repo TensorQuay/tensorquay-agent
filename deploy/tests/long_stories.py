@@ -310,6 +310,47 @@ def l14():
                            opened, "What is the code word, who is the printer, and which folder is never touched?"])
 
 
+def shell(script):
+    return reply([{"type": "tool_call", "name": "shell", "split_into": 1, "arguments": {"command": script}}])
+
+
+def l16():
+    """E2E-LONG-020, in a microVM only: its disk has a size, so it can really be full. The agent fills it itself, the task
+    is summed up twice without a free block for its history file, the agent makes room again, and from the next message on
+    the file holds everything and the model is told of it."""
+    facts = ["The code word is HERON.", "The printer is Ivo Brandt.", "Never touch the folder archive."]
+    # Whole megabytes, then single blocks, and the proof: not one byte more.
+    fill = ("dd if=/dev/zero of=big bs=1M 2>/dev/null; dd if=/dev/zero of=rest bs=4k 2>/dev/null; sync; "
+            "echo x > probe 2>/dev/null && [ -s probe ] && echo ROOM LEFT || echo NOT A BYTE MORE; df -k . | tail -1")
+
+    def freed(stack, conversation, name):
+        stack.say(conversation, "Delete the files big and rest, please.")
+        stack.judge_from_now(name)
+        # A short run first: no summary comes that could name the file.
+        stack.say(conversation, "Is there room again?")
+        return stack.say(conversation, "Now the third long piece of work.")
+
+    def after(stack, conversation, frames):
+        name = stack.request(f"/api/v1/conversations/{conversation}")["title"]
+        said = [event.get("content", "") for event in (frame.get("event") or {} for frame in frames)
+                if event.get("type") == "tool.result"]
+        if not any("NOT A BYTE MORE" in result for result in said):
+            yield "test: the disk was never full"
+        requests = context_check.load_requests((stack.records / f"{name}.jsonl").read_text())
+        first = json.dumps(requests[stack.since[name] - 1]["body"])
+        if "Is there room again?" not in first:
+            yield "test: the first request after the room isn't the short run's"
+        if f".tqa/{conversation}/history.md" not in first:
+            yield "there is room again, and nothing sends the model to the file"
+    return Story(window=32_000, max_output=4096, summaries=3, after=after,
+                 replies=[answer(f"Noted {number}.") for number in range(4)] + [shell(fill), answer("It is full.")]
+                 + long_runs(2, 24) + [shell("rm -f big rest probe; sync; df -k . | tail -1"), answer("Deleted."), answer("There is.")]
+                 + long_runs(1, 24, first=3) + [answer("I'll look.")],
+                 messages=["Hello. A long piece of work follows.", *facts, "Fill the disk with a file, please.",
+                           "Now the first long piece of work.", "Now the second long piece of work.", freed,
+                           "What is the code word, who is the printer, and which folder is never touched?"])
+
+
 def l7():
     """E2E-LONG-007. A task that lost messages before an upgrade: from its first run on, its file holds them, once."""
     before = l1()
@@ -631,5 +672,5 @@ def hello():
     return Story(window=64_000, max_output=4096, summaries=0, replies=[answer("Hello.")], messages=["Hello."])
 
 
-STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l15": l15(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
+STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l16": l16(), "l15": l15(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
            "l4-lines": l4(paste(60 * 1024))}
