@@ -66,6 +66,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The commit and its first parent, for what the change touches (TK-U-068).
+          fetch-depth: 2
       - name: Free the runner's disk for the build
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
@@ -116,12 +118,41 @@ jobs:
           cargo fmt -p tqa-gateway --check
           cargo clippy -p tqa-gateway --all-targets -- -D warnings
       - name: Run the gateway contracts against PostgreSQL (all but the two the stack job runs)
+        id: contracts
         env:
           SQLX_OFFLINE: "true"
         # Every failure in one run, the database-independent contracts included (`--run-ignored all` runs both, so they
         # have no step of their own since 14 Nov 2026). PERF-002 and PERF-003 measure a release
         # build and refuse this debug one; a shared 2-core runner's timings would measure the runner anyway.
-        run: cargo nextest run -p tqa-gateway --run-ignored all --no-fail-fast -E 'not test(/^perf_/) and not (binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack))'
+        # One second try each since 27 Dec 2026: rare races of single contracts among 2,322 made five runs of six red that day.
+        # The next step names each that needed it, and fails for what may not pass so (TK-U-068). The cache brings the last
+        # run's report along, so that one goes first.
+        run: |
+          rm -f target/nextest/default/junit.xml
+          cargo nextest run -p tqa-gateway --run-ignored all --no-fail-fast --retries 1 -E 'not test(/^perf_/) and not (binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack))'
+      - name: Name every contract that passed only on its second try
+        id: second-try
+        if: ${{ !cancelled() && (steps.contracts.outcome == 'success' || steps.contracts.outcome == 'failure') }}
+        shell: bash
+        env:
+          CONTRACTS: ${{ steps.contracts.outcome }}
+        run: |
+          set -euo pipefail
+          report=target/nextest/default/junit.xml
+          # A build that failed wrote none, and the job is red for that. After a green run a missing one is red.
+          if [ "$CONTRACTS" = failure ] && [ ! -f "$report" ]; then exit 0; fi
+          # What this brings to main: a pull request is checked out merged with main, whose tip is the first parent; on main
+          # it is the squashed commit before.
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          python3 tools/flaky_tests.py "$report" --changed "$RUNNER_TEMP/changed.txt" --known tools/known-races.txt
+      - name: Keep the contracts' report
+        if: ${{ failure() || steps.second-try.outputs.named == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-contracts-junit
+          path: target/nextest/default/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Prove explicitly selected database tests fail without opt-in
         shell: bash
         env:
@@ -167,12 +198,17 @@ jobs:
         # The same contracts as above, instrumented (the release-only PERF tests left out as there). The coverage
         # build goes once the report is printed.
         run: |
-          cargo llvm-cov nextest -p tqa-gateway --run-ignored all --no-fail-fast -E 'not test(/^perf_/) and not (binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack))'
+          report=target/nextest/default/junit.xml
+          rm -f "$report"
+          red=0
+          cargo llvm-cov nextest -p tqa-gateway --run-ignored all --no-fail-fast --retries 1 -E 'not test(/^perf_/) and not (binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack))' || red=$?
+          if [ "$red" = 0 ] || [ -f "$report" ]; then python3 tools/flaky_tests.py "$report" --known tools/known-races.txt || red=1; fi
           rm -rf target/llvm-cov-target
+          exit "$red"
       # A contract answered 503 once (GW-I-444, 20 Dec 2026), and nothing said which statement PostgreSQL had refused.
       # Its log names the statement and, for a deadlock, both sides.
-      - name: Show what PostgreSQL refused after a failure
-        if: ${{ failure() }}
+      - name: Show what PostgreSQL refused after a failure or a second try
+        if: ${{ failure() || steps.second-try.outputs.named == 'true' }}
         run: |
           docker compose -f deploy/compose/dev.yml logs --no-log-prefix --timestamps postgres 2>&1 \
             | grep -E -A 8 '(ERROR|FATAL|PANIC):  ' | grep -vE 'LOG:  checkpoint' | tail -n 600 || true

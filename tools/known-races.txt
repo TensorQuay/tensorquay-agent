@@ -1,0 +1,3 @@
+# Contracts of the gateway that passed only on their second try on GitHub (tools/flaky_tests.py): test, day, what is known.
+# From the eighth day on such a second try fails the job. A line goes with its cure.
+gw_i_500_access_that_changed_says_so 2026-12-27 a race of the program: an account switched off ends a held Desktop's page and its access at once, and the notice may name the page

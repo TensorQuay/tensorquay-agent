@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="0" failures="0" errors="0" uuid="00000000-0000-4000-8000-000000000000" timestamp="2026-12-27T12:18:00.000+08:00" time="2.007">
+    <testsuite name="flakes" tests="4" skipped="0" errors="0" failures="0">
+        <testcase name="tests::green" classname="flakes" timestamp="2026-12-27T12:18:00.000+08:00" time="0.002"/>
+        <testcase name="tests::once_red" classname="flakes" timestamp="2026-12-27T12:18:00.000+08:00" time="0.002">
+            <flakyFailure timestamp="2026-12-27T12:18:00.000+08:00" time="0.002" message="thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:7:42" type="test failure with exit code 101">thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:7:42:
+left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::once_red ... FAILED
+
+failures:
+
+failures:
+    tests::once_red
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:7:42:
+left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </flakyFailure>
+        </testcase>
+        <testcase name="tests::crashes_once" classname="flakes" timestamp="2026-12-27T12:18:00.000+08:00" time="0.003">
+            <flakyFailure timestamp="2026-12-27T12:18:00.000+08:00" time="0.069" message="process aborted with signal 6 (SIGABRT)" type="test abort">process aborted with signal 6 (SIGABRT)
+                <system-out>
+running 1 test
+</system-out>
+                <system-err></system-err>
+            </flakyFailure>
+        </testcase>
+        <testcase name="tests::hangs_once" classname="flakes" timestamp="2026-12-27T12:18:00.000+08:00" time="0.003">
+            <flakyFailure timestamp="2026-12-27T12:18:00.000+08:00" time="2.003" type="test timeout">
+                <system-out>
+running 1 test
+</system-out>
+                <system-err></system-err>
+            </flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>
