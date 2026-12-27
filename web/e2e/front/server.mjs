@@ -805,7 +805,11 @@ async function handle(request, response) {
   }
   // GW-I-129: the task's held, dropped and recently sent messages; cancelling a held one or dismissing a dropped one.
   if (suffix === "/messages/queued" && method === "GET") {
-    json(response, 200, { items: conversation.held ?? [] });
+    // `seq`: how far the journal went at this look (GW-I-652).
+    json(response, 200, {
+      items: conversation.held ?? [],
+      seq: conversation.history?.at(-1)?.seq ?? 0,
+    });
     return;
   }
   const queued = /^\/messages\/queued\/([^/]+)$/.exec(suffix);

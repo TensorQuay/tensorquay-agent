@@ -9,7 +9,8 @@ import unittest
 from datetime import datetime, timezone
 
 import context_check
-from context_check import FILES, NOTES, SUMMARY, SUMMARY_CALL, blocks_between, check, repeated_inside
+from context_check import (BYTES_PER_TOKEN, FILES, FULL, NOTES, SUMMARY, SUMMARY_CALL, blocks_between, check, read_request,
+                           repeated_inside)
 
 WINDOW, OUTPUT = 26000, 2000
 START = 1_800_000_000
@@ -609,6 +610,129 @@ class Planted(unittest.TestCase):
         report = story("chat", grows).check()
         self.assertRegex(" ".join(f.what for f in report.of("size") if f.level == "P0"), r"left \d+ of \d+ tokens")
         self.assertIn("the story needs 3", story().check(needs_summaries=3).of("size")[0].what)
+
+    def test_a_summary_soon_after_another_is_a_fault_only_if_it_could_wait(self):
+        """The next request without the second summary, on either side of the room; what came since is a message, or a
+        call with its result."""
+        def soon(form, over, by):
+            task = Task(form)
+            task.says("Message 1: " + words("wish", 40))
+            for part in range(4):
+                task.works(words(f"early{part}", 1200))
+            task.folds()
+            if by == "message":
+                task.answers("Done with 1.")
+                task.says("")
+            else:
+                task.works("")
+            newest = next(frame["event"] for frame in reversed(task.journal)
+                          if frame["event"]["type"] in ("message.user", "tool.result"))
+
+            def grows(text):
+                """The tokens of the request that would come next with no second summary."""
+                newest["text" if by == "message" else "content"] = text
+                kind, seq, *rest = task.turns[-1]
+                task.turns[-1] = (kind, seq, text) if by == "message" else (kind, seq, [(*rest[0][0][:3], text)], rest[1])
+                return read_request(0, {"at": 0, "body": task.body()}).tokens
+            room = WINDOW - OUTPUT + over
+            letters = int((room - grows("f")) * BYTES_PER_TOKEN)
+            while grows("f" * letters) < room:
+                letters += 1
+            self.assertEqual(grows("f" * letters), room)
+            task.folds(keep=1)
+            task.answers("Done.")
+            return [finding.what for finding in task.check().of("size") if "after the one before it" in finding.what]
+        room = WINDOW - OUTPUT
+        for form in ("chat", "responses", "messages"):
+            for by in ("message", "result"):
+                with self.subTest(form=form, by=by):
+                    self.assertEqual(soon(form, 1, by), [], "one token too many: the summary had to come")
+                    [what] = soon(form, 0, by)
+                    self.assertRegex(what, rf"comes 1 requests after .*: without it {room} tokens, {room} fit$")
+                    self.assertEqual(len(soon(form, -9000, by)), 1)
+
+    def test_a_summary_saves_if_the_next_request_is_smaller_than_without_it(self):
+        """What came between the last request and the summary counts too: else a summary that saved a third looks as if
+        it saved nothing."""
+        def left(over, real=None, size=1500, now=None):
+            task = Task()
+            task.says("Message 1: " + words("wish", 40))
+            for part in range(3):
+                task.works(words(f"early{part}", 900))
+            task.answers("Done with 1.")
+            last = task.requests[-1]
+            if real:
+                last["prompt_tokens"] = round(read_request(0, last).tokens * real)
+            task.says(words("later", size))
+            without = read_request(0, {"at": 0, "body": task.body()}).tokens
+            task.folds(keep=1)
+            task.answers("Done with 2.")
+            task.requests[-1]["prompt_tokens"] = now or round(without * (real or 1)) + over
+            return [f.what for f in task.check().of("size") if f.level == "P0"], read_request(0, last).tokens, without
+        found, was, without = left(-1)
+        self.assertGreater(without - 1, was, "the request is larger than the one before the summary")
+        self.assertEqual(found, [], "one token is saved")
+        [what] = left(0)[0]
+        self.assertRegex(what, rf"left {without} of {without} tokens$")
+        # A model that counts more densely than the bytes say counts the new message so as well.
+        self.assertEqual(left(-9, real=1.2)[0], [])
+        self.assertEqual(len(left(9, real=1.2)[0]), 1)
+        # However much it saved, a summary that leaves the window over 85 % full is one too little.
+        full = int(FULL * (WINDOW - OUTPUT))
+        found, _, without = left(0, size=3900, now=full)
+        self.assertGreater(without, full + 1)
+        self.assertEqual(found, [])
+        self.assertRegex(" ".join(left(0, size=3900, now=full + 1)[0]), rf"left {full + 1} of {without} tokens$")
+
+    def test_a_summary_is_early_if_the_next_request_would_be_small_without_it(self):
+        """A long message after a small request makes a summary due at once: that one isn't early."""
+        half = (WINDOW - OUTPUT) // 2
+
+        def early(tokens):
+            task = Task()
+            for part in range(3):
+                task.says(f"Message {part}")
+                task.works(words(f"early{part}", 300))
+                task.answers(f"Done with {part}.")
+            last = read_request(0, task.requests[-1]).tokens
+            task.says("")
+            kind, seq, _ = task.turns[-1]
+            message = next(frame["event"] for frame in reversed(task.journal) if frame["event"]["type"] == "message.user")
+            for letters in range(int((tokens - last) * BYTES_PER_TOKEN) - 200, 200_000):
+                task.turns[-1], message["text"] = (kind, seq, "f" * letters), "f" * letters
+                if (without := read_request(0, {"at": 0, "body": task.body()}).tokens) >= tokens:
+                    break
+            self.assertEqual(without, tokens)
+            self.assertLess(last, half)
+            task.folds(keep=1)
+            task.answers("Done.")
+            return [f"{f.level} {f.what}" for f in task.check().of("size") if "came early" in f.what]
+        self.assertEqual(early(half), [])
+        [what] = early(half - 1)
+        self.assertRegex(what, rf"^P1 summary at \d+ came early: {half - 1} of {2 * half} tokens without it$")
+
+    def test_a_summary_at_every_request(self):
+        """The thrash this rule is for: each request has room, and yet a summary comes before each."""
+        task = story()
+        for part in range(4):
+            task.says(f"And {part}?")
+            task.folds()
+            task.answers(f"More {part}.")
+        found = [f.what for f in task.check().of("size") if "after the one before it" in f.what]
+        self.assertEqual(len(found), 3)
+        for what in found:
+            without, fit = map(int, re.search(r"without it (\d+) tokens, (\d+) fit", what).groups())
+            self.assertLess(without, fit)
+
+    def test_two_summaries_with_no_request_between_them(self):
+        """What the next request would have held isn't known then, and no size makes it right."""
+        task = story()
+        task.folds()
+        task.says(words("huge", 9000))
+        task.folds(keep=1)
+        task.answers("Done.")
+        found = [f.what for f in task.check().of("size") if "after the one before it" in f.what]
+        self.assertRegex(" ".join(found), r"comes 0 requests after the one before it$")
 
     def test_a_real_count_goes_before_the_estimate(self):
         task = story()

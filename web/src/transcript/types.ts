@@ -144,6 +144,14 @@ export type ContextReport = Pick<
   Extract<Event, { type: "context.loaded" }>,
   "instructions" | "skills" | "skipped"
 >;
+/**
+ * The files each run changed, by run, from its recorded changes. "waiting": they are being read for the first time;
+ * "unread": they couldn't be read; "unrecorded": they aren't there to be read. Nobody knows then how many there are
+ * (WEB-U-824).
+ */
+export type ChangedFiles = Readonly<
+  Record<string, readonly string[] | "waiting" | "unread" | "unrecorded">
+>;
 export type Transcript = {
   lastSeq: number;
   /** Counts the task's message.queue frames: its held messages changed, so the composer reads them again (GW-I-129). */

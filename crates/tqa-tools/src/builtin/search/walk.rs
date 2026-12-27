@@ -17,6 +17,8 @@ pub(crate) struct Options<'a> {
     pub(crate) path: &'a str,
     pub(crate) glob: Option<&'a str>,
     pub(crate) file_type: Option<&'a str>,
+    /// The run's own person's folder of task digests, which a search of everyone's is told to name (TOOL-U-185).
+    pub(crate) own_digests: Option<&'a str>,
 }
 pub(crate) struct Walked {
     pub(crate) paths: Vec<PathBuf>,

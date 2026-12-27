@@ -60,7 +60,11 @@ export default defineConfig({
                       ? "accounts-stack.spec.ts"
                       : process.env.TQA_STACK_SUITE === "files"
                         ? // The suite's own, then the c15 feature matrix's gap in the Files panel.
-                          ["files-stack.spec.ts", "files-c15-stack.spec.ts"]
+                          [
+                            "files-stack.spec.ts",
+                            "files-c15-stack.spec.ts",
+                            "many-files-stack.spec.ts",
+                          ]
                         : process.env.TQA_STACK_SUITE === "workspaces"
                           ? "workspaces-stack.spec.ts"
                           : process.env.TQA_STACK_SUITE === "admin"
@@ -101,6 +105,7 @@ export default defineConfig({
                                                 "task-page-recovery-stack.spec.ts",
                                                 "task-page-repeat-stack.spec.ts",
                                                 "task-page-retries-stack.spec.ts",
+                                                "task-page-starts-stack.spec.ts",
                                               ]
                                             : process.env.TQA_STACK_SUITE ===
                                                 "reply-cut"

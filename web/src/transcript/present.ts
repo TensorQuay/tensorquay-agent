@@ -10,6 +10,7 @@ import { toolSummary } from "./tool-summary";
 import { turnSummary } from "./turn-summary";
 import type { FollowUp } from "./turn-summary";
 import type {
+  ChangedFiles,
   Item,
   KeyUseView,
   RetryView,
@@ -139,6 +140,8 @@ export type TurnView = {
   summaryDetails: string | null;
   /** How many files the turn changed. */
   changed: number;
+  /** The run whose changes couldn't be read: the footer says so, with Try again (WEB-U-824). */
+  unreadRun: string | null;
   /** Whether the footer offers Open changes: files changed, and no named Open covers them. */
   openChanges: boolean;
   /** Follow-ups that clearly follow from what happened (at most two), as copy keys. */
@@ -170,7 +173,7 @@ type Turn = {
 export function present(
   transcript: Transcript,
   t: Translate = english,
-  changedFiles: Readonly<Record<string, readonly string[]>> = {},
+  changedFiles: ChangedFiles = {},
 ): TurnView[] {
   const turns: Turn[] = [];
   let hasEnvironment = false;
@@ -212,7 +215,7 @@ function presentTurn(
   turn: Turn,
   transcript: Transcript,
   t: Translate,
-  changedFiles: Readonly<Record<string, readonly string[]>>,
+  changedFiles: ChangedFiles,
 ): TurnView {
   const run = turn.runId ? transcript.runs[turn.runId] : undefined;
   const status =
@@ -318,8 +321,10 @@ function presentTurn(
     summary: terminal ? summary.summary : null,
     summaryDetails: terminal ? summary.details : null,
     changed: terminal ? summary.files : 0,
+    unreadRun: terminal && summary.unread ? turn.runId : null,
     openChanges:
       terminal &&
+      !summary.unread &&
       summary.files > 0 &&
       !summary.wrote &&
       !(status === "completed" && summary.covered),

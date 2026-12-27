@@ -5,6 +5,8 @@
 //! agents, nor the same person's in another channel, change.
 #[path = "support/channel_agent.rs"]
 mod channel_agent;
+#[path = "support/log_capture.rs"]
+mod log_capture;
 #[path = "support/same_instant.rs"]
 mod same_instant;
 #[path = "support/fixture.rs"]
@@ -15,9 +17,13 @@ use reqwest::Method;
 use same_instant::until_waiting;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 use support::{Fixture, TestResult, call, liveness};
-use tqa_types::ClientFrame;
+use tqa_types::{ClientFrame, SandboxState, ServerFrame};
+use tracing::instrument::WithSubscriber;
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -221,7 +227,7 @@ async fn queued_wakes(f: &Fixture, agent: &Agent) -> Result<i64> {
 }
 
 /// Waits until a wake of the agent's is queued and recorded as one. The record comes a step behind the turn, and what
-/// takes a wake back looks for it: a change made in between isn't what these cases are about.
+/// takes a wake back looks for it: a change made in between is GW-I-649's.
 async fn a_wake_waits(f: &Fixture, agent: &Agent) -> TestResult {
     let started = Instant::now();
     while !sqlx::query_scalar::<_, bool>(
@@ -557,6 +563,248 @@ async fn gw_i_475_by_email_and_an_agent_alone(pool: PgPool) -> TestResult {
         assert_eq!(status, 200, "{answer}");
         assert_eq!(w.role(f, &as_member(&analyst)).await?, Some(observer()));
         assert_eq!(queued_wakes(f, &analyst).await?, 0);
+        Ok(())
+    }))
+    .await
+}
+
+/// Where the wake is held when the change comes: before it is queued, on its task's row, or queued and not yet committed.
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    Before,
+    AtCommit,
+}
+
+/// What takes the wake's ground away: its agent's person is made a reader, it alone is, it leaves, or the channel ends.
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    Person,
+    Agent,
+    Removed,
+    Ended,
+}
+
+impl Change {
+    async fn made(self, f: &Fixture, w: &World, agent: &Agent) -> Result<(u16, Value)> {
+        let channel = format!("/api/v1/channels/{}", w.channel);
+        match self {
+            Self::Person => {
+                w.put(f, &w.kim, &format!("user/{}", w.lee.id), "observer")
+                    .await
+            }
+            Self::Agent => w.put(f, &w.kim, &as_member(agent), "observer").await,
+            Self::Removed => {
+                let path = format!("{channel}/members/{}", as_member(agent));
+                call(f, Method::DELETE, &path, &w.kim.cookie, (None, None)).await
+            }
+            Self::Ended => {
+                let path = format!("{channel}/end");
+                let key = Uuid::now_v7().to_string();
+                call(f, Method::POST, &path, &w.kim.cookie, (None, Some(&key))).await
+            }
+        }
+    }
+}
+
+/// A wake that was on its way when `change` was made goes nowhere: the next pass that gives out places takes it back, so
+/// it gets no sandbox and no turn. Nothing here depends on how fast anything is. Only a wake that has to wait is meant: with a
+/// slot free it is admitted as it is stored, and a change in that very moment still leaves a sandbox started for nothing;
+/// the turn is dropped as it is claimed (GW-I-463).
+async fn comes_to_nothing(pool: PgPool, held: Held, change: Change) -> TestResult {
+    Box::pin(support::run_configured(pool, None, ONE_SLOT, async |f| {
+        let w = world(f, "member").await?;
+        // The only slot is taken, so a queued wake stays queued.
+        let mut busy = Agent::new(f, w.kim.id, "Kim's work").await?;
+        at_work(f, &w.kim, &mut busy).await?;
+        let mut analyst = Agent::new(f, w.lee.id, "Analyst").await?;
+        w.set(f, &w.lee, &as_member(&analyst), "member").await?;
+        let side = same_instant::side_pool(f).await?;
+        let gate = match held {
+            Held::Before => same_instant::hold_task(&side, &analyst.id).await?,
+            Held::AtCommit => same_instant::hold_stored_turns(&side).await?,
+        };
+        post(f, &w.kim.cookie, &w.channel, text("Anyone there?"), None).await?;
+        until_waiting(&side, 1).await?;
+        assert_eq!(queued_wakes(f, &analyst).await?, 0, "control: on its way");
+
+        // The change is through, or it waits for the wake that is on its way: either is right.
+        let done = AtomicBool::new(false);
+        let changing = async {
+            let answer = change.made(f, &w, &analyst).await;
+            done.store(true, Ordering::SeqCst);
+            answer
+        };
+        let releasing = async {
+            same_instant::until_done_or_waiting(&side, &done, 2).await?;
+            gate.rollback().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (changed, released) = tokio::join!(changing, releasing);
+        released?;
+        let (status, answer) = changed?;
+        assert!((200..300).contains(&status), "{status} {answer}");
+
+        // The next pass begins only once the held one is over.
+        f.gateway.channel_wakes_now().await?;
+        f.gateway.sandboxes().admission_pass_now().await?;
+        let mut wrong = Vec::new();
+        if queued_wakes(f, &analyst).await? > 0 {
+            wrong.push("the wake still waits for a place");
+        }
+        // The slot is free now.
+        busy.end(f).await?;
+        f.gateway.sandboxes().admission_pass_now().await?;
+        let turn = analyst.next(f, channel_agent::QUIET).await?;
+        if f.backend.created(&analyst.id).is_some() {
+            wrong.push("it got a sandbox");
+        }
+        if turn.is_some() {
+            wrong.push("it was handed over");
+        }
+        assert!(
+            wrong.is_empty(),
+            "held {held:?}, then {change:?}: {wrong:?}"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+macro_rules! no_wake_behind {
+    ($($name:ident: $held:ident, $change:ident;)*) => {$(
+        // TEST: GW-I-649
+        #[sqlx::test]
+        #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+        async fn $name(pool: PgPool) -> TestResult {
+            comes_to_nothing(pool, Held::$held, Change::$change).await
+        }
+    )*};
+}
+no_wake_behind! {
+    gw_i_649_no_wake_is_queued_behind_its_person_s_new_role: Before, Person;
+    gw_i_649_no_wake_is_queued_behind_its_own_new_role: Before, Agent;
+    gw_i_649_no_wake_is_queued_behind_its_removal: Before, Removed;
+    gw_i_649_no_wake_is_queued_behind_the_channel_s_end: Before, Ended;
+    gw_i_649_a_wake_at_its_commit_goes_with_its_person_s_role: AtCommit, Person;
+    gw_i_649_a_wake_at_its_commit_goes_with_its_own_role: AtCommit, Agent;
+    gw_i_649_a_wake_at_its_commit_goes_with_its_member: AtCommit, Removed;
+    gw_i_649_a_wake_at_its_commit_goes_with_the_channel: AtCommit, Ended;
+}
+
+/// Reads the open page's stream until it is told so: the task waits for a place, or it no longer does.
+async fn told(stream: &mut support::stream::Stream, waits: bool) -> TestResult {
+    for _ in 0..16 {
+        if let (None, ServerFrame::SessionReady { sandbox, queue, .. }) = stream.next().await?
+            && (sandbox.state == SandboxState::Queued, queue.is_some()) == (waits, waits)
+        {
+            return Ok(());
+        }
+    }
+    Err(format!("the page wasn't told: waits {waits}").into())
+}
+
+// TEST: GW-I-649
+/// The wake is stored and its agent's open page says that it waits; the wake's own record is a step behind, so the change
+/// doesn't find it. The pass takes it back, and the page is told.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_649_the_open_page_no_longer_says_that_it_waits(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(pool, None, ONE_SLOT, async |f| {
+        let w = world(f, "member").await?;
+        let mut busy = Agent::new(f, w.kim.id, "Kim's work").await?;
+        at_work(f, &w.kim, &mut busy).await?;
+        let analyst = Agent::new(f, w.lee.id, "Analyst").await?;
+        w.set(f, &w.lee, &as_member(&analyst), "member").await?;
+        let mut page = f.stream(&analyst.id, &w.lee.cookie, 0).await?;
+        post(f, &w.kim.cookie, &w.channel, text("Anyone there?"), None).await?;
+        a_wake_waits(f, &analyst).await?;
+        f.gateway.sandboxes().admission_pass_now().await?;
+        told(&mut page, true).await?;
+        sqlx::query("DELETE FROM channel_wakes WHERE conversation_id = $1")
+            .bind(analyst.uuid)
+            .execute(&f.pool)
+            .await?;
+        w.set(f, &w.kim, &as_member(&analyst), "observer").await?;
+        f.gateway.sandboxes().admission_pass_now().await?;
+        assert_eq!(queued_wakes(f, &analyst).await?, 0);
+        told(&mut page, false).await
+    }))
+    .await
+}
+
+/// The statements that one pass of the admission sends.
+async fn one_pass(f: &Fixture) -> Result<Vec<String>> {
+    let capture = log_capture::Capture::default();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(capture.clone())
+        .finish();
+    f.gateway
+        .sandboxes()
+        .admission_pass_now()
+        .with_subscriber(subscriber)
+        .await?;
+    Ok(capture
+        .text()?
+        .lines()
+        .filter(|line| line.contains("sqlx::query"))
+        .map(str::to_owned)
+        .collect())
+}
+
+// TEST: GW-I-649
+/// The pass runs every second: it asks once who may still be woken, however many wait.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_649_one_question_for_all_that_wait(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(pool, None, ONE_SLOT, async |f| {
+        let w = world(f, "member").await?;
+        let mut busy = Agent::new(f, w.kim.id, "Kim's work").await?;
+        at_work(f, &w.kim, &mut busy).await?;
+        let mut agents = Vec::new();
+        for number in 0..4 {
+            let agent = Agent::new(f, w.kim.id, &format!("Agent {number}")).await?;
+            w.set(f, &w.kim, &as_member(&agent), "member").await?;
+            agents.push(agent);
+        }
+        post(f, &w.kim.cookie, &w.channel, text("Anyone there?"), None).await?;
+        for agent in &agents {
+            a_wake_waits(f, agent).await?;
+        }
+        // A statement's place in the code is logged from its second time on.
+        one_pass(f).await?;
+        let sent = one_pass(f).await?;
+        assert!(sent.len() > 4, "control: the log has the pass's statements");
+        let asked = sent
+            .iter()
+            .filter(|line| line.contains("channel_members"))
+            .count();
+        assert_eq!(asked, 1, "of {} statements", sent.len());
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-649
+/// A person's message may have a key of any words, also a wake's of a channel that its agent isn't in: it is no wake.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_649_a_message_with_a_key_like_a_wake_s_stays(pool: PgPool) -> TestResult {
+    Box::pin(support::run_configured(pool, None, ONE_SLOT, async |f| {
+        let w = world(f, "member").await?;
+        let mut busy = Agent::new(f, w.kim.id, "Kim's work").await?;
+        at_work(f, &w.kim, &mut busy).await?;
+        let analyst = Agent::new(f, w.lee.id, "Analyst").await?;
+        let channel = w.channel.replace('-', "");
+        let key = format!("{}{channel}:{}:0", "channel-wake:", analyst.uuid.simple());
+        let path = format!("/api/v1/conversations/{}/messages", analyst.id);
+        let body = Some(json!({"text": "Not a wake."}));
+        let (status, answer) =
+            call(f, Method::POST, &path, &w.lee.cookie, (body, Some(&key))).await?;
+        assert_eq!(status, 202, "{answer}");
+        f.gateway.sandboxes().admission_pass_now().await?;
+        assert_eq!(queued_wakes(f, &analyst).await?, 1, "the message was taken");
         Ok(())
     }))
     .await

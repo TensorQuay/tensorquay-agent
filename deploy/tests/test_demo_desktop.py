@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import compose
 import demo_desktop
+from test_task_page_recovery import ask
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -127,7 +128,7 @@ class WatchTests(unittest.TestCase):
         """As the spec: the old answers removed, the request written, then waits for an answer."""
         for name in ("pictures-checked", "pictures-failed"):
             (self.markers / name).unlink(missing_ok=True)
-        (self.markers / "pictures-wanted").write_text(wanted)
+        ask(self.markers / "pictures-wanted", wanted)
         deadline = time.monotonic() + 10
         while not any((self.markers / name).exists() for name in ("pictures-checked", "pictures-failed")):
             self.assertLess(time.monotonic(), deadline, "no answer")

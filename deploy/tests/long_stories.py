@@ -590,10 +590,42 @@ def l11():
         "你好。我们一起检查一份很长的报告。", *texts, *[f"请检查第{number}部分。" for number in range(1, 7)], "我最开始说了什么？"])
 
 
+def l15(first=30 * 1024, reads=7, later=6):
+    """E2E-LONG-019. The first message is a long one, and the work on it is summed up while it still goes on. Then come
+    messages with few, large turns between them: the next summary is due while hardly a turn can be left out."""
+    rule = "The code word is HERON."
+
+    def soon(text):
+        # A stuck task never ends its run: five minutes show it.
+        return lambda stack, conversation, name: stack.say(conversation, text, 300)
+
+    def after(stack, conversation, frames):
+        events = [frame.get("event") or {} for frame in frames]
+        kinds = [event.get("type") for event in events]
+        parts = [event for event in events if event.get("type") == "compaction"]
+        ends = [event["through_seq"] for event in parts]
+        if ends != sorted(set(ends)):
+            yield f"a summary doesn't end behind the one before it: {ends}"
+        if "compaction" not in kinds[:kinds.index("run.completed")]:
+            yield "test: the first message's own run made no summary"
+        elif parts[0].get("first_message_filed"):
+            yield "the first message was cut while the agent worked on it"
+        if not any(event.get("first_message_filed") for event in parts):
+            yield "no summary filed the long first message"
+        if rule not in (stack.history(conversation) or ""):
+            yield "the history file doesn't hold the first message whole"
+    return Story(window=32_000, max_output=4096, summaries=3, after=after,
+                 replies=[command(f"1.{step}", 110) for step in range(1, reads + 1)]
+                 + [answer(f"Done with {number}.") for number in range(later + 1)],
+                 messages=[f"Work through this list. {rule}\n" + paste(first)]
+                 + [soon(f"List {number}.\n" + paste(40 * 1024, f"list {number}, " + "entry {}: shelf {}, box {}, checked"))
+                    for number in range(1, later + 1)])
+
+
 def hello():
     """No story: a task to look at the page with."""
     return Story(window=64_000, max_output=4096, summaries=0, replies=[answer("Hello.")], messages=["Hello."])
 
 
-STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
+STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l15": l15(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
            "l4-lines": l4(paste(60 * 1024))}

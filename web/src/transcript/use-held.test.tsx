@@ -6,9 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import type { QueuedMessage } from "../protocol/generated/api";
 
+import { emptyTranscript } from "./reducer";
+import type { Transcript } from "./types";
 import { useHeldMessages } from "./use-held";
 
 const id = "0195d8c0-0000-7000-8000-000000000001";
+const at = (now: Partial<Transcript> = {}): Transcript => ({
+  ...emptyTranscript(),
+  ...now,
+});
 const message = (
   key: string,
   state: QueuedMessage["state"],
@@ -46,7 +52,7 @@ describe("WEB-U-079 the task's held messages", () => {
       ],
     });
     const { result, rerender } = renderHook(
-      ({ version }) => useHeldMessages(id, version, true),
+      ({ version }) => useHeldMessages(id, at({ heldVersion: version }), true),
       { wrapper: provider(), initialProps: { version: 0 } },
     );
     await waitFor(() => expect(result.current.held).toHaveLength(1));
@@ -55,13 +61,35 @@ describe("WEB-U-079 the task's held messages", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
+  // WEB-U-820: a message keeps its place while the list is ahead of the page, in its own task only.
+  it("never shows a task the message that stood in the one before", async () => {
+    const other = "0195d8c0-0000-7000-8000-000000000002";
+    const handed = { ...message("1", "sent"), taken: false as const };
+    vi.spyOn(api, "queuedMessages").mockImplementation((task) =>
+      Promise.resolve(
+        task === id ? { items: [handed], seq: 3 } : { items: [], seq: 9 },
+      ),
+    );
+    const { result, rerender } = renderHook(
+      ({ task }) => useHeldMessages(task, at({ lastSeq: 3 }), true),
+      { wrapper: provider(), initialProps: { task: other } },
+    );
+    await waitFor(() => expect(result.current.listed).toEqual([]));
+    rerender({ task: id });
+    await waitFor(() => expect(result.current.waiting).toHaveLength(1));
+    // Back to the one before, whose list the page still has.
+    rerender({ task: other });
+    expect(result.current.listed).toEqual([]);
+    expect(result.current.waiting).toEqual([]);
+  });
+
   // GW-I-129: message.queue frames are never replayed, so a tab whose stream dropped reads again once it is back.
   it("reads the held messages again when the stream reconnects", async () => {
     const list = vi
       .spyOn(api, "queuedMessages")
       .mockResolvedValue({ items: [] });
     const { rerender } = renderHook(
-      ({ live }) => useHeldMessages(id, 0, live),
+      ({ live }) => useHeldMessages(id, at(), live),
       { wrapper: provider(), initialProps: { live: true } },
     );
     await waitFor(() => expect(list).toHaveBeenCalledOnce());
@@ -78,7 +106,7 @@ describe("WEB-U-079 the task's held messages", () => {
   ])("says what a Cancel that failed with %s means", async (error, notice) => {
     vi.spyOn(api, "queuedMessages").mockResolvedValue({ items: [] });
     vi.spyOn(api, "cancelQueuedMessage").mockRejectedValue(error);
-    const { result } = renderHook(() => useHeldMessages(id, 0, true), {
+    const { result } = renderHook(() => useHeldMessages(id, at(), true), {
       wrapper: provider(),
     });
     await act(() => result.current.remove("1"));
@@ -100,7 +128,7 @@ describe("WEB-U-079 the task's held messages", () => {
       const cancel = vi.spyOn(api, "cancelQueuedMessage");
       if (error) cancel.mockRejectedValue(error);
       else cancel.mockResolvedValue(undefined);
-      const { result } = renderHook(() => useHeldMessages(id, 0, true), {
+      const { result } = renderHook(() => useHeldMessages(id, at(), true), {
         wrapper: provider(),
       });
       let answered: unknown;
@@ -119,9 +147,12 @@ describe("WEB-U-167 a message waiting for a slot", () => {
     vi.spyOn(api, "queuedMessages").mockResolvedValue({
       items: [message("1", "waiting_for_slot"), message("2", "held")],
     });
-    const { result } = renderHook(() => useHeldMessages(id, 0, true, true), {
-      wrapper: provider(),
-    });
+    const { result } = renderHook(
+      () => useHeldMessages(id, at({ sandbox: "queued" }), true),
+      {
+        wrapper: provider(),
+      },
+    );
     await waitFor(() =>
       expect(result.current.waiting.map((value) => value.id)).toEqual(["1"]),
     );
@@ -138,9 +169,12 @@ describe("WEB-U-167 a message waiting for a slot", () => {
         { ...message("3", "held"), origin: watcher },
       ],
     });
-    const { result } = renderHook(() => useHeldMessages(id, 0, true, true), {
-      wrapper: provider(),
-    });
+    const { result } = renderHook(
+      () => useHeldMessages(id, at({ sandbox: "queued" }), true),
+      {
+        wrapper: provider(),
+      },
+    );
     await waitFor(() =>
       expect(result.current.waiting.map((value) => value.id)).toEqual(["2"]),
     );
@@ -153,7 +187,12 @@ describe("WEB-U-167 a message waiting for a slot", () => {
       .spyOn(api, "queuedMessages")
       .mockResolvedValue({ items: [] });
     const { rerender } = renderHook(
-      ({ waiting }) => useHeldMessages(id, 0, true, waiting),
+      ({ waiting }) =>
+        useHeldMessages(
+          id,
+          at({ sandbox: waiting ? "queued" : "ready" }),
+          true,
+        ),
       { wrapper: provider(), initialProps: { waiting: false } },
     );
     await waitFor(() => expect(list).toHaveBeenCalledOnce());
@@ -170,9 +209,12 @@ describe("WEB-U-167 a message waiting for a slot", () => {
     vi.spyOn(api, "cancelQueuedMessage").mockRejectedValue(
       new ApiError(409, "message_sent", "Sent"),
     );
-    const { result } = renderHook(() => useHeldMessages(id, 0, true, true), {
-      wrapper: provider(),
-    });
+    const { result } = renderHook(
+      () => useHeldMessages(id, at({ sandbox: "queued" }), true),
+      {
+        wrapper: provider(),
+      },
+    );
     await waitFor(() => expect(result.current.waiting).toHaveLength(1));
     await act(() => result.current.remove("1"));
     expect(result.current.notice).toBe("composer.alreadyStarted");

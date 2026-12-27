@@ -4,7 +4,7 @@ use super::SandboxManager;
 use crate::GatewayError;
 use sqlx::PgConnection;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -66,6 +66,7 @@ enum Grant {
 struct Waiting {
     conversation: Uuid,
     owner: Uuid,
+    workspace: Uuid,
     live: i64,
     /// Its environment declares `desktop`: it also waits for a free Desktop (`desktop.max_sessions`, ADR-0039).
     desktop: bool,
@@ -80,6 +81,8 @@ struct Waiting {
 struct View {
     /// What waits, in service order.
     waiting: Vec<Waiting>,
+    /// The workspaces of those that another task's sandbox holds.
+    held: HashSet<Uuid>,
     /// The host's sandbox records, starting and live: what the slots are counted against.
     live: i64,
     /// Those whose environment declares `desktop`.
@@ -117,8 +120,15 @@ impl SandboxManager {
     /// # Errors
     /// Fails on a bounded storage error.
     pub(crate) async fn withdrawn(&self, id: &ConversationId) -> Result<(), GatewayError> {
-        let conversation = crate::conversations::uuid(id)?;
         let _pass = self.admission.pass.lock().await;
+        self.left_the_queue(id).await?;
+        self.nudge_admission();
+        Ok(())
+    }
+
+    /// [`Self::withdrawn`] for a caller that holds the pass's lock.
+    pub(super) async fn left_the_queue(&self, id: &ConversationId) -> Result<(), GatewayError> {
+        let conversation = crate::conversations::uuid(id)?;
         let left = self
             .bounded(async {
                 Ok(sqlx::query_scalar!(
@@ -134,7 +144,6 @@ impl SandboxManager {
             self.forget_position(id)?;
             self.state_notice(id, SandboxState::Destroyed)?;
         }
-        self.nudge_admission();
         Ok(())
     }
 
@@ -188,12 +197,14 @@ impl SandboxManager {
 
     /// What the pass decides from, once what must come first is done: stored work whose request is gone gets its
     /// worker (GW-I-467), the work of an engine that is gone fails (ADR-0013), and a turn that never goes is withdrawn
-    /// before the order is read, so it keeps no later one behind it (GW-I-461). Called under the pass's lock.
+    /// before the order is read, so it keeps no later one behind it (GW-I-461); so is a channel's wake that has lost its
+    /// ground (GW-I-649). Called under the pass's lock.
     async fn tidied_view(self: &Arc<Self>, per_user: u32) -> Result<View, GatewayError> {
         self.begin_unbegun().await?;
         let engines = self.enabled_engines();
         self.fail_missing_engines(&engines).await?;
         self.withdraw_refused().await?;
+        self.withdraw_left_wakes().await?;
         self.view(&engines, per_user).await
     }
 
@@ -209,11 +220,20 @@ impl SandboxManager {
             let waiting = self.waiting(&mut transaction, engines, per_user).await?;
             #[cfg(feature = "testing")]
             self.admission.hold.pass().await;
+            // Once for the whole line: only a task whose workspace is held is asked about by itself (GW-I-650).
+            let workspaces: Vec<Uuid> = waiting.iter().map(|entry| entry.workspace).collect();
+            let held = if workspaces.is_empty() {
+                HashSet::new()
+            } else {
+                let held = super::lease::held(&mut transaction, &workspaces).await?;
+                held.into_iter().map(|held| held.workspace).collect()
+            };
             let live = count_live(&mut transaction, None, false).await?;
             let desktops = count_live(&mut transaction, None, true).await?;
             transaction.commit().await?;
             Ok(View {
                 waiting,
+                held,
                 live,
                 desktops,
             })
@@ -228,6 +248,7 @@ impl SandboxManager {
         let admission = self.services.settings.current().limits;
         let View {
             waiting,
+            mut held,
             live,
             mut desktops,
         } = self.tidied_view(admission.per_user).await?;
@@ -253,7 +274,9 @@ impl SandboxManager {
                 continue;
             }
             // Waiting for the workspace, not for a slot: hand over from an idle or dead holder.
-            if let Some(block) = self.lease_block(entry.conversation).await? {
+            if held.contains(&entry.workspace)
+                && let Some(block) = self.lease_block(entry.conversation).await?
+            {
                 self.hand_over(block).await?;
                 leased.push(entry.conversation);
                 continue;
@@ -277,6 +300,8 @@ impl SandboxManager {
             match grant {
                 Grant::Admitted => {
                     free -= 1;
+                    // Another task on it waits for it from now on.
+                    held.insert(entry.workspace);
                     owned.insert(entry.owner, count + 1);
                     desktops += i64::from(entry.desktop);
                 }
@@ -342,7 +367,7 @@ impl SandboxManager {
         } else {
             crate::events::unanswered_files(&mut *connection, &self.services.storage, &runs).await?
         };
-        let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT w.conversation_id, MIN(w.since) AS first FROM (SELECT i.conversation_id, i.created_at AS since FROM idempotency i WHERE i.execution_status='queued' UNION ALL SELECT r.id, r.since FROM UNNEST($4::uuid[], $5::timestamptz[]) AS r(id, since) WHERE (SELECT e.lifecycle FROM events e WHERE e.conversation_id=r.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed') OR EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=r.id AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s WHERE s.conversation_id=r.id AND s.lifecycle='run.started'),0)) OR r.id=ANY($6::uuid[])) w GROUP BY w.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(per_user), &runs[..], &since[..], &files[..])
+        let rows = sqlx::query!("WITH live AS (SELECT c.owner_id, count(*) AS n FROM sandbox_instances s JOIN conversations c ON c.id=s.conversation_id GROUP BY c.owner_id), queued AS (SELECT w.conversation_id, MIN(w.since) AS first FROM (SELECT i.conversation_id, i.created_at AS since FROM idempotency i WHERE i.execution_status='queued' UNION ALL SELECT r.id, r.since FROM UNNEST($4::uuid[], $5::timestamptz[]) AS r(id, since) WHERE (SELECT e.lifecycle FROM events e WHERE e.conversation_id=r.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed') OR EXISTS (SELECT 1 FROM events e WHERE e.conversation_id=r.id AND e.frame->'event'->>'type'='message.user' AND e.seq>COALESCE((SELECT MAX(s.seq) FROM events s WHERE s.conversation_id=r.id AND s.lifecycle='run.started'),0)) OR r.id=ANY($6::uuid[])) w GROUP BY w.conversation_id), waiting AS (SELECT w.conversation_id, c.owner_id, c.workspace_id, MIN(w.first) AS first FROM queued w JOIN conversations c ON c.id=w.conversation_id WHERE c.state='active' AND (c.profile->>'decision_engine' IS NULL OR c.profile->>'decision_engine' = ANY($2)) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=w.conversation_id) GROUP BY w.conversation_id, c.owner_id, c.workspace_id) SELECT w.conversation_id AS \"conversation_id!\", w.owner_id AS \"owner_id!\", w.workspace_id AS \"workspace_id!\", COALESCE(l.n,0) AS \"live!\", EXISTS(SELECT 1 FROM waiting o LEFT JOIN live ol ON ol.owner_id=o.owner_id WHERE o.workspace_id=w.workspace_id AND o.conversation_id<>w.conversation_id AND o.first<w.first AND COALESCE(ol.n,0)<$3) AS \"behind!\", EXISTS (SELECT 1 FROM conversations d JOIN templates t ON t.name=d.template WHERE d.id=w.conversation_id AND 'desktop'=ANY(t.capabilities)) AS \"desktop!\", (SELECT b.backend FROM conversations b WHERE b.id=w.conversation_id) AS \"backend!\" FROM waiting w LEFT JOIN live l ON l.owner_id=w.owner_id ORDER BY COALESCE(l.n,0), w.first, w.conversation_id LIMIT $1", MAX_WAITING, engines, i64::from(per_user), &runs[..], &since[..], &files[..])
                 .fetch_all(connection)
                 .await?;
         Ok(rows
@@ -350,6 +375,7 @@ impl SandboxManager {
             .map(|row| Waiting {
                 conversation: row.conversation_id,
                 owner: row.owner_id,
+                workspace: row.workspace_id,
                 live: row.live,
                 behind: row.behind,
                 desktop: row.desktop,

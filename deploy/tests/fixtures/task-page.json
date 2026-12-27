@@ -10,6 +10,8 @@
     {"when": "Restart while this step waits", "once": true, "wait_ms": 600000, "events": [{"type": "text", "text": "This reply is lost with the restart."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "Restart while this step waits", "events": [{"type": "text", "text": "The step started over and finished."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "Recover from a lost environment", "wait_ms": 10000, "events": [{"type": "text", "text": "The run finished after its environment was replaced twice."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Start four times", "once": true, "events": [{"type": "text", "text": "The first environment is ready."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Start four times", "events": [{"type": "text", "text": "The fourth environment started, and here is the answer."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "Fail the same step again and again", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "exit 3"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "Read a reply on the second try", "once": true, "events": [{"type": "text", "text": "```tqa_call\n{\"name\": \"shell\" \"arguments\": }\n```"}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
     {"when": "Read a reply on the second try", "events": [{"type": "text", "text": "Read on the second try."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},

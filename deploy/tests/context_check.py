@@ -63,7 +63,8 @@ BYTES_PER_TOKEN = 3.5
 PART_TOKENS = 4
 PICTURE_TOKENS = 1600
 # Shares of the input capacity: a summary should bring a request under ROOMY, must bring it under FULL, and may begin
-# from HALF on. Between two summaries at least STEPS_BETWEEN requests are the agent's own work.
+# from HALF on. Between two summaries at least STEPS_BETWEEN requests are the agent's own work, unless the next request
+# wouldn't have fitted without the second one.
 ROOMY, FULL, HALF, STEPS_BETWEEN = 0.70, 0.85, 0.50, 2
 
 
@@ -107,6 +108,8 @@ class Request:
     pieces: list
     tokens: int
     status: int | None
+    # The model's own count over this file's estimate, for what the next request adds; 1 if it gave none.
+    density: float = 1.0
 
 
 @dataclass
@@ -296,7 +299,7 @@ def read_request(number, record):
                                  for part in parts)
     return Request(number, float(record["at"]), kind, form, parts, sent,
                    record.get("prompt_tokens") or size,
-                   record.get("status"))
+                   record.get("status"), (record.get("prompt_tokens") or size) / size)
 
 
 def load_requests(text):
@@ -597,18 +600,27 @@ class Checker:
             later = [request for request in self.steps if request.at >= at]
             if index:
                 between = [request for request in earlier if request.at >= judged[index - 1][1]]
-                if len(between) < STEPS_BETWEEN:
+                without = self.without_summary(between[-1], at) if between else None
+                if len(between) < STEPS_BETWEEN and (without is None or without <= self.capacity):
+                    fitted = f": without it {without} tokens, {self.capacity} fit" if between else ""
                     self.find("size", "P0", later[0] if later else None,
-                              f"summary at {seq} comes {len(between)} requests after the one before it")
+                              f"summary at {seq} comes {len(between)} requests after the one before it{fitted}")
             if not later or not earlier:
                 continue
-            was, now = earlier[-1].tokens, later[0].tokens
-            if now >= was or now > FULL * self.capacity:
-                self.find("size", "P0", later[0], f"summary at {seq} left {now} of {was} tokens")
+            now, without = later[0].tokens, self.without_summary(earlier[-1], at)
+            if now >= without or now > FULL * self.capacity:
+                self.find("size", "P0", later[0], f"summary at {seq} left {now} of {without} tokens")
             elif now > ROOMY * self.capacity:
                 self.find("size", "P1", later[0], f"summary at {seq} left little room: {now} of {self.capacity} tokens")
-            if was < HALF * self.capacity:
-                self.find("size", "P1", earlier[-1], f"summary at {seq} came early: {was} of {self.capacity} tokens")
+            if without < HALF * self.capacity:
+                self.find("size", "P1", earlier[-1], f"summary at {seq} came early: {without} of {self.capacity} tokens without it")
+
+    def without_summary(self, last, at):
+        """The next request's tokens had no summary been made at `at`: the `last` one's, its answer and what came since, as
+        densely as the model counted the last one. A picture that came since isn't counted, so that a finding is rather
+        made than missed."""
+        since = sum(estimate(source.text + (source.key or "")) for source in self.sources if last.at < source.at < at)
+        return last.tokens + round(since * last.density)
 
     def pairs(self):
         for request in self.steps:

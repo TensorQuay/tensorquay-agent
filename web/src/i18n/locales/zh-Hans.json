@@ -709,6 +709,7 @@
     "step.wrapUpTeam": "正在完成团队的工作…",
     "step.tool": "正在使用 {name}…",
     "summary.filesChanged": "{count, plural, =0 {没有文件更改} other {更改了 # 个文件}}",
+    "summary.filesUnread": "无法读取更改内容",
     "done.openChanges": "查看更改",
     "summary.wrote": "{kind, select, created {创建了} other {更新了}} {name}",
     "done.open": "打开",

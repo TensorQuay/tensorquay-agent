@@ -101,12 +101,12 @@ impl Execution<'_> {
         let mut malformed = 0;
         let mut throttles = Throttles::default();
         let mut local_attempt = 0;
+        // Looked at once: nothing in the task grows between a step's attempts but the words that ask again (CORE-E-054).
+        self.remaining_output()?;
+        Box::pin(self.compact_if_needed(*attempt)).await?;
         while local_attempt < MODEL_ATTEMPTS {
             local_attempt += 1;
             self.remaining_output()?;
-            if local_attempt == 1 {
-                Box::pin(self.compact_if_needed(*attempt)).await?;
-            }
             self.context.step = Some(step);
             self.emit(Event::StepStarted {
                 step,
@@ -125,11 +125,13 @@ impl Execution<'_> {
                 Err(AttemptError::Provider(error)) => (error, false),
                 Err(AttemptError::Stop(interruption)) => return Err(interruption),
                 Err(AttemptError::Fallback(failure, problem)) => {
+                    // Asked again, not failed: it takes none of the step's attempts, and comes once in a step (CORE-E-054).
                     self.fallback_retry(step, attempt, failure, problem).await?;
+                    local_attempt -= 1;
                     continue;
                 }
                 Err(AttemptError::Again(next)) => {
-                    *attempt = next;
+                    (*attempt, local_attempt) = (next, local_attempt - 1);
                     continue;
                 }
             };

@@ -100,3 +100,19 @@ fn gw_i_048_blobs_are_content_addressed_and_pruned_by_reference() -> Result {
     assert!(blobs.get("../escape").is_err());
     Ok(())
 }
+
+// TEST: GW-U-330
+#[test]
+fn gw_u_330_a_copy_that_cant_be_stored_fails_the_snapshot() -> Result {
+    let (temporary, root, blobs) = tree()?;
+    // A folder where one copy's name goes: the disk refuses that name, as it may refuse any flush.
+    let hash = scan_at(&root, None, &limits(), &blobs)?.files["src/app.py"]
+        .hash
+        .clone()
+        .ok_or("hash")?;
+    let elsewhere = temporary.path().join("elsewhere");
+    fs::create_dir_all(elsewhere.join(hash).join("in the way"))?;
+    let refused = scan_at(&root, None, &limits(), &Blobs::new(elsewhere));
+    assert!(refused.is_err(), "never a snapshot with a silent gap");
+    Ok(())
+}

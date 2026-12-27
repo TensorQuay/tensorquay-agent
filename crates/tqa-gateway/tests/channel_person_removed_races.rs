@@ -10,7 +10,7 @@ mod support;
 
 use channel_agent::{Agent, QUIET, WAKE, channel, post, runtime_call, text};
 use reqwest::Method;
-use same_instant::until_waiting;
+use same_instant::{until_another_waits, until_this_waits, until_waiting};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use support::{Fixture, TestResult, call};
@@ -97,6 +97,10 @@ async fn hold_channel(pool: &PgPool, channel: &str) -> Result<Transaction<'stati
     Ok(held)
 }
 
+/// How the removal takes the channel's row. It is waited for by its words: a pass of the gateway's own may wait for that row
+/// too, and counted as the removal it would let `write` go first, as in a failure of 27 December 2026.
+const REMOVAL: &str = "SELECT owner_id, state FROM channels WHERE id = $1 FOR UPDATE%";
+
 /// Lee's removal waits for the channel's row, `write` comes behind it, and both go on: what `write` was answered.
 async fn behind_the_removal(
     f: &Fixture,
@@ -105,11 +109,12 @@ async fn behind_the_removal(
 ) -> Result<(u16, Value)> {
     let held = hold_channel(&f.pool, &w.channel).await?;
     let write = async {
-        until_waiting(&f.pool, 1).await?;
+        until_this_waits(&f.pool, REMOVAL).await?;
         write.await
     };
     let release = async {
-        until_waiting(&f.pool, 2).await?;
+        until_this_waits(&f.pool, REMOVAL).await?;
+        until_another_waits(&f.pool, REMOVAL).await?;
         held.rollback().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };

@@ -29678,6 +29678,10 @@
             "format": "date-time",
             "description": "When a sent message went out."
           },
+          "taken": {
+            "const": false,
+            "description": "Present on a sent message that no run has taken yet: it was handed to the task's sandbox, which may still be starting, or was lost and is being replaced. It is on its way, can't be cancelled, and goes to the next sandbox if this one ends without it. Absent once it is in the task's events."
+          },
           "team_wake": {
             "type": "object",
             "additionalProperties": false,
@@ -29790,6 +29794,11 @@
             "items": {
               "$ref": "#/components/schemas/QueuedMessage"
             }
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The sequence of the task's last event when the list was read, 0 before the first. A message listed as waiting, or as sent and not taken, is in no event up to it; a client whose events don't reach it yet catches up before it goes by the list. Absent from an older gateway."
           }
         },
         "required": [

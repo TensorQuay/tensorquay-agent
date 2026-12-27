@@ -109,7 +109,8 @@ you typed it. Each answer ends with when and how: "Answered 10:47", "Stopped 10:
 your own time zone; one from another day names the day. Point at a time, or move to it with the keyboard, for the whole
 moment.
 
-Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing); point at it for
+Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing). "What changed
+couldn't be read" means that the files are there but the list of them didn't come: **Try again** asks for it. Point at the line for
 how long the task took, its steps, the commands it ran and the tokens it used. When it wrote one file, the line names
 it, and **Open** shows it in the files panel. When it made two files the panel can show, such as a chart and a
 brief, a button opens each (**Open the chart**, or the file by name); otherwise **Open changes** opens the

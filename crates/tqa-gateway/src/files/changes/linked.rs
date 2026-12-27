@@ -2,7 +2,7 @@
 //! the bytes of the text files the gateway wants to copy. The gateway keeps copies it already has, asks for the rest
 //! within the copy budget in bounded batches, and stores only bytes whose SHA-256 is their name (SEC-027); the
 //! manifest then goes where a Docker snapshot's goes.
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use tqa_types::{ConversationId, WorkspaceOp};
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     GatewayError,
-    files::remote,
+    files::{endpoints::blocking, remote},
     link::{BLOB_BATCH_BYTES, BLOB_BATCH_HASHES, LinkRegistry},
 };
 
@@ -40,6 +40,59 @@ impl Via<'_> {
     }
 }
 
+/// A scan longer than this is logged with the time of each step: a request has ten seconds for it all.
+const SLOW: Duration = Duration::from_secs(2);
+
+/// Where a scan's time went. Logged as it is dropped, so one that a timeout ended says how far it came: the time that is in none
+/// of its steps went into the one it ended in.
+struct Steps {
+    began: Instant,
+    /// The runtime's walk, its answers with copies, and their way to the disk.
+    listed: Duration,
+    fetched: Duration,
+    stored: Duration,
+    files: usize,
+    batches: usize,
+}
+
+impl Steps {
+    fn start() -> Self {
+        Self {
+            began: Instant::now(),
+            listed: Duration::ZERO,
+            fetched: Duration::ZERO,
+            stored: Duration::ZERO,
+            files: 0,
+            batches: 0,
+        }
+    }
+}
+
+impl Drop for Steps {
+    fn drop(&mut self) {
+        let took = self.began.elapsed();
+        if took >= SLOW {
+            tracing::info!(
+                files = self.files,
+                batches = self.batches,
+                took_ms = took.as_millis(),
+                listed_ms = self.listed.as_millis(),
+                fetched_ms = self.fetched.as_millis(),
+                stored_ms = self.stored.as_millis(),
+                "slow read of a workspace through its runtime"
+            );
+        }
+    }
+}
+
+/// Awaits `step` and adds its time to `spent`.
+async fn timed<T>(spent: &mut Duration, step: impl Future<Output = T>) -> T {
+    let began = Instant::now();
+    let done = step.await;
+    *spent += began.elapsed();
+    done
+}
+
 /// The workspace's manifest through its runtime, with copies of its small text files as far as `limits` allow. An
 /// unchanged file keeps the previous snapshot's copy.
 ///
@@ -57,35 +110,62 @@ pub(crate) async fn scan(
         max_entries: u32::try_from(limits.entries).map_err(|_| GatewayError::Io)?,
         max_text_bytes: u32::try_from(limits.text_bytes).map_err(|_| GatewayError::Io)?,
     };
-    let mut manifest = remote::manifest(via.ask(op).await?, limits.files, limits.text_bytes)?;
+    let mut steps = Steps::start();
+    let listed = timed(&mut steps.listed, via.ask(op)).await?;
+    let mut manifest = remote::manifest(listed, limits.files, limits.text_bytes)?;
+    steps.files = manifest.files.len();
     let wanted = copies(&mut manifest, previous, limits.copy_bytes, blobs);
+    let mut store = blobs.copies();
     for batch in batches(&wanted) {
-        let op = WorkspaceOp::Blobs {
-            hashes: batch.iter().map(|(hash, _)| hash.clone()).collect(),
-        };
-        let budget = batch.iter().map(|(_, size)| size).sum();
-        let requested: Vec<String> = batch.iter().map(|(hash, _)| hash.clone()).collect();
-        let verified = remote::blobs(via.ask(op).await?, &requested, budget)?;
-        keep(&mut manifest, blobs, verified)?;
+        let verified = timed(&mut steps.fetched, again(|| copied(via, batch))).await?;
+        steps.batches += 1;
+        for (hash, _) in &verified {
+            mark(&mut manifest, hash);
+        }
+        // Off the async threads, which serve every other request.
+        let storing = blocking(move || {
+            for (_, bytes) in verified {
+                store.add(bytes)?;
+            }
+            Ok(store)
+        });
+        store = timed(&mut steps.stored, storing).await?;
     }
+    timed(&mut steps.stored, blocking(move || store.finish())).await?;
     Ok(manifest)
 }
 
-/// Stores verified copies and marks every record with their hashes as copied.
-fn keep(
-    manifest: &mut Manifest,
-    blobs: &Blobs,
-    verified: Vec<(String, Vec<u8>)>,
-) -> Result<(), GatewayError> {
-    for (hash, bytes) in verified {
-        blobs.put(&bytes)?;
-        manifest
-            .files
-            .values_mut()
-            .filter(|record| record.hash.as_deref() == Some(hash.as_str()))
-            .for_each(|record| record.copied = true);
+/// An answer of the runtime, asked for once more when the first was no valid reply: without one batch the whole scan
+/// would be lost. A second time it is, as a file left without its copy would be shown as too large (GW-U-329).
+async fn again<T, F: Future<Output = Result<T, GatewayError>>>(
+    ask: impl Fn() -> F,
+) -> Result<T, GatewayError> {
+    match ask().await {
+        Err(GatewayError::UpstreamInvalid) => ask().await,
+        answer => answer,
     }
-    Ok(())
+}
+
+/// One batch of copies from the runtime, verified.
+async fn copied(
+    via: &Via<'_>,
+    batch: &[(String, u64)],
+) -> Result<Vec<(String, Vec<u8>)>, GatewayError> {
+    let requested: Vec<String> = batch.iter().map(|(hash, _)| hash.clone()).collect();
+    let budget = batch.iter().map(|(_, size)| size).sum();
+    let op = WorkspaceOp::Blobs {
+        hashes: requested.clone(),
+    };
+    remote::blobs(via.ask(op).await?, &requested, budget)
+}
+
+/// Marks every record with this hash as copied.
+fn mark(manifest: &mut Manifest, hash: &str) {
+    manifest
+        .files
+        .values_mut()
+        .filter(|record| record.hash.as_deref() == Some(hash))
+        .for_each(|record| record.copied = true);
 }
 
 /// Marks what the snapshot already has a copy of, and returns the text files still to copy (hash and size, in path

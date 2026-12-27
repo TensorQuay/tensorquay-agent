@@ -710,6 +710,7 @@
     "step.wrapUpTeam": "Đang hoàn tất công việc của nhóm…",
     "step.tool": "Đang dùng {name}…",
     "summary.filesChanged": "{count, plural, =0 {Không có tệp nào thay đổi} one {# tệp đã thay đổi} other {# tệp đã thay đổi}}",
+    "summary.filesUnread": "Không thể đọc những gì đã thay đổi",
     "done.openChanges": "Mở các thay đổi",
     "summary.wrote": "{kind, select, created {Đã tạo} other {Đã cập nhật}} {name}",
     "done.open": "Mở",

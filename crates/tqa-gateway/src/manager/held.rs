@@ -115,7 +115,7 @@ impl Turns {
 }
 
 /// A queued message's text and attachments, from its stored frame.
-fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
+pub(super) fn part(bytes: Option<&[u8]>) -> Result<held::Part, GatewayError> {
     let bytes = bytes.ok_or(GatewayError::StoreUnavailable)?;
     match ClientFrame::parse(bytes).map_err(|_| GatewayError::StoreUnavailable)? {
         ClientFrame::UserMessage {
@@ -757,8 +757,11 @@ impl SandboxManager {
             }
             let parts = rows.iter().map(|row| part(row.queued_frame.as_deref())).collect::<Result<Vec<_>, _>>()?;
             // A channel's wake whose agent isn't in that channel any more goes, deleted as `withdraw_wake` does (GW-I-463).
-            let wakes: Vec<_> = parts.iter().map(|part| part.channel_wake.as_deref()).collect();
-            let elsewhere = crate::channels::wake::gone(&mut transaction, conversation, &wakes).await?;
+            let wakes: Vec<_> = parts
+                .iter()
+                .map(|part| (conversation, part.channel_wake.as_deref().map(crate::channels::wake::channel_of)))
+                .collect();
+            let elsewhere = crate::channels::wake::gone(&mut transaction, &wakes).await?;
             let (old_wakes, waiting): (Vec<_>, Vec<_>) =
                 rows.into_iter().zip(parts).zip(elsewhere).partition(|(_, elsewhere)| *elsewhere);
             let (keys, users): (Vec<String>, Vec<uuid::Uuid>) =

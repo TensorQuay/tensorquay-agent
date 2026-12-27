@@ -711,6 +711,7 @@
     "step.wrapUpTeam": "Wrapping up the team's work…",
     "step.tool": "Using {name}…",
     "summary.filesChanged": "{count, plural, =0 {No files changed} one {# file changed} other {# files changed}}",
+    "summary.filesUnread": "What changed couldn't be read",
     "done.openChanges": "Open changes",
     "summary.wrote": "{kind, select, created {Created} other {Updated}} {name}",
     "done.open": "Open",

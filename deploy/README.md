@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.4 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.5 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -505,7 +505,7 @@ release made it":
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
 its gateway doesn't start:
 
-- **From 18.6.4 to 18.6.3** there is none.
+- **From 18.6.5 to 18.6.4, or from either to 18.6.3** there is none.
 - **From 18.6.3 or later to a release before 18.6.3** it is the section `[server]` in `gateway.toml`, if you named
   a proxy there. Take the whole section out before the earlier gateway starts; with it, that gateway's log says "server:
   unknown field". Without it, everyone who comes through the proxy shares one limit for sign-ins again.
@@ -972,6 +972,19 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.5: what a run changed, also with thousands of files
+No migration, no new setting. If you come from a release before 18.6.4, read the notes below too.
+
+- **Most of it works at once,** also for tasks that are open: the lists of changed files, a waiting message that stays on the
+  page, and pages that load after a pause. Pages that were open during the upgrade show it once they are loaded again.
+- **Two things are in the environment:** that two lost connections to the model no longer end a run, and that a search goes
+  through one person's notes at a time. A task gets them with its next environment; the note on 18.6.4 below says when that
+  is.
+- **Changes that an earlier release couldn't record stay unknown.** The page then says nothing of files for that run, where
+  it said "No files changed". The next run's list may name that run's files too. The files themselves are all there.
+- **To go back to 18.6.4** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release).
 
 ### 18.6.4: a stuck long task goes on
 No migration, no new setting. If you come from a release before 18.6.3, read the notes below too.

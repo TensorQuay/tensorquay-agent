@@ -165,9 +165,11 @@ const DOCKER_RESOLVER: &str = "0B00007F";
 /// The same address as resolv.conf writes it.
 const DOCKER_RESOLVER_ADDRESS: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 0, 0, 11);
 
-/// Every listening socket is on loopback (`127.0.0.1` or `::1`, never a wildcard or another address), the VNC server's
-/// 5900 among them. The one exception is Docker's resolver, and only when resolv.conf names it.
-async fn assert_loopback(fixture: &support::Fixture, id: &str) -> TestResult {
+/// The sandbox's sockets, as `/proc/net/tcp` and `tcp6` list them, and the local addresses that listen.
+async fn sockets(
+    fixture: &support::Fixture,
+    id: &str,
+) -> Result<(String, Vec<String>), Box<dyn std::error::Error>> {
     let (exit, sockets) = fixture
         .exec(
             id,
@@ -175,16 +177,32 @@ async fn assert_loopback(fixture: &support::Fixture, id: &str) -> TestResult {
         )
         .await?;
     assert_eq!(exit, 0, "{sockets}");
-    let listening: Vec<&str> = sockets
+    let listening = sockets
         .lines()
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.get(3) == Some(&"0A")).then(|| fields[1])
+            (fields.get(3) == Some(&"0A")).then(|| fields[1].to_owned())
         })
         .collect();
+    Ok((sockets, listening))
+}
+
+/// Every listening socket is on loopback (`127.0.0.1` or `::1`, never a wildcard or another address), the VNC server's
+/// 5900 among them. The one exception is Docker's resolver, and only when resolv.conf names it. The server's process is
+/// there a moment before its port, so the port has up to 30 s, as the processes have in [`started`].
+async fn assert_loopback(fixture: &support::Fixture, id: &str) -> TestResult {
+    let listens = |listening: &[String]| listening.iter().any(|local| local.ends_with(":170C"));
+    let (mut seen, mut listening) = sockets(fixture, id).await?;
+    for _ in 0..60 {
+        if listens(&listening) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        (seen, listening) = sockets(fixture, id).await?;
+    }
     assert!(
-        listening.iter().any(|local| local.ends_with(":170C")),
-        "the VNC server isn't listening on 5900: {sockets}"
+        listens(&listening),
+        "the VNC server isn't listening on 5900: {seen}"
     );
     let (exit, resolv) = fixture.exec(id, &["cat", "/etc/resolv.conf"]).await?;
     assert_eq!(exit, 0, "{resolv}");

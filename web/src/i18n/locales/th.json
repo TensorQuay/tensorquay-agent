@@ -710,6 +710,7 @@
     "step.wrapUpTeam": "กำลังสรุปงานของทีม…",
     "step.tool": "กำลังใช้ {name}…",
     "summary.filesChanged": "{count, plural, =0 {ไม่มีไฟล์ที่เปลี่ยนแปลง} other {ไฟล์ที่เปลี่ยนแปลง # ไฟล์}}",
+    "summary.filesUnread": "ไม่สามารถอ่านสิ่งที่เปลี่ยนแปลงได้",
     "done.openChanges": "เปิดการเปลี่ยนแปลง",
     "summary.wrote": "{kind, select, created {สร้าง} other {อัปเดต}} {name}",
     "done.open": "เปิด",

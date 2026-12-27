@@ -516,6 +516,7 @@ fn prepare(
         Some(bundle) => shell.with_ca_bundle(bundle),
         None => shell,
     };
+    let person = || config.memory_person.clone();
     let mut tools = Builtins {
         registry: ToolRegistry::new(),
         allowed: profile.and_then(|profile| profile.tools.as_deref()),
@@ -527,8 +528,8 @@ fn prepare(
         ),
         (Arc::new(builtin::WriteFile::new()), None),
         (Arc::new(builtin::EditFile::new()), None),
-        (Arc::new(builtin::Glob::new()), None),
-        (Arc::new(builtin::Grep::new()), None),
+        (Arc::new(builtin::Glob::new().for_person(person())), None),
+        (Arc::new(builtin::Grep::new().for_person(person())), None),
         (Arc::new(builtin::ReadNotes::new(conversation)), None),
         (Arc::new(builtin::WriteNotes::new(conversation)), None),
         (

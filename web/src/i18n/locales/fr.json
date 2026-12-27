@@ -709,6 +709,7 @@
     "step.wrapUpTeam": "Finalisation du travail de l’équipe…",
     "step.tool": "Utilisation de {name}…",
     "summary.filesChanged": "{count, plural, =0 {Aucun fichier modifié} one {# fichier modifié} other {# fichiers modifiés}}",
+    "summary.filesUnread": "Impossible de lire ce qui a changé",
     "done.openChanges": "Ouvrir les modifications",
     "summary.wrote": "{kind, select, created {Créé} other {Mis à jour}} {name}",
     "done.open": "Ouvrir",

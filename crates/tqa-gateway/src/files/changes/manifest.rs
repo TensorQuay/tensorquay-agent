@@ -19,7 +19,13 @@ pub(crate) fn scan(
     limits: &Limits,
     blobs: &Blobs,
 ) -> Result<Manifest, GatewayError> {
-    tqa_tools::workspace_tree::manifest::scan(root, previous, limits, &mut |bytes: &[u8]| {
-        blobs.put(bytes).map(|_| ())
-    })
+    let mut copies = blobs.copies();
+    let manifest = tqa_tools::workspace_tree::manifest::scan(
+        root,
+        previous,
+        limits,
+        &mut |bytes: &[u8]| copies.add(bytes.to_vec()),
+    )?;
+    copies.finish()?;
+    Ok(manifest)
 }

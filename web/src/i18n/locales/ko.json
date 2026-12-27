@@ -710,6 +710,7 @@
     "step.wrapUpTeam": "팀 작업 마무리 중…",
     "step.tool": "{name} 사용 중…",
     "summary.filesChanged": "{count, plural, other {파일 #개 변경}}",
+    "summary.filesUnread": "변경된 내용을 읽을 수 없습니다",
     "done.openChanges": "변경 사항 열기",
     "summary.wrote": "{kind, select, created {생성됨} other {업데이트됨}} {name}",
     "done.open": "열기",

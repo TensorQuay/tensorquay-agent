@@ -839,7 +839,7 @@ mod ended;
 pub(crate) use ended::{Ending, run_ended};
 #[path = "wake_leaving.rs"]
 mod leaving;
-pub(crate) use leaving::{gone, withdraw, withdrawn};
+pub(crate) use leaving::{channel_in, channel_of, gone, withdraw, withdrawn};
 
 /// The member's reads were answered up to `seq`: its place moves there, never back (A2).
 ///

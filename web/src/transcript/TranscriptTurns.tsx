@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment, lazy, Suspense } from "react";
+import { Fragment, lazy, Suspense, useState } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
 import { useT } from "../i18n/I18nProvider";
@@ -55,6 +55,30 @@ const onlyStopped = (turn: TurnView, stopped: string) =>
   !turn.outcome.engine &&
   !turn.outcome.code;
 
+/** Try again for a run whose changes couldn't be read, busy while they are read (WEB-U-824). */
+function ReadAgain({
+  run,
+  onRead,
+}: {
+  run: string;
+  onRead: (run: string) => Promise<void>;
+}) {
+  const t = useT();
+  const [reading, setReading] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      loading={reading}
+      onClick={() => {
+        setReading(true);
+        void onRead(run).finally(() => setReading(false));
+      }}
+    >
+      {t("common.tryAgain")}
+    </Button>
+  );
+}
+
 /** One empty list for every transcript without lines, so the memo holds. */
 const NO_LINES: readonly Line[] = [];
 
@@ -68,6 +92,7 @@ export function TranscriptTurns({
   templateNames = {},
   changedFiles,
   onOpenChanges,
+  onReadChanges,
   onFollowUp,
   onOpenFile,
   conversationId,
@@ -266,6 +291,9 @@ export function TranscriptTurns({
                 {turn.summaryDetails && (
                   // The tooltip's details, for screen readers: a title alone reaches few of them (WEB-U-461).
                   <p className="sr-only">{turn.summaryDetails}</p>
+                )}
+                {turn.unreadRun && onReadChanges && (
+                  <ReadAgain run={turn.unreadRun} onRead={onReadChanges} />
                 )}
                 {turn.wrote && onOpenFile ? (
                   <Button

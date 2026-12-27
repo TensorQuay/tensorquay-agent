@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency WHERE execution_status='queued' AND (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) RETURNING conversation_id AS \"conversation!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2f4f364656cc6bf0cb6a12be9c32e593737415035934d7efb5ed14df2edc46b5"
+}

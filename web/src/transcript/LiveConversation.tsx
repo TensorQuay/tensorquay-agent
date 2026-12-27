@@ -22,7 +22,7 @@ import { useTemplates } from "../conversations/use-templates";
 import { FilesToggle } from "../files/FilesToggle";
 import { LazyFilesPanel } from "../files/LazyFilesPanel";
 import { useAttachments } from "../files/use-attachments";
-import { useChangedFiles } from "../files/use-changed-files";
+import { useChangedFiles, useReadChanges } from "../files/use-changed-files";
 import { useFilesPanel } from "../files/use-files-panel";
 import { useTaskLayout } from "../files/use-task-layout";
 import { useWorkspaceEmpty } from "../files/use-workspace-empty";
@@ -194,9 +194,8 @@ export function LiveConversation({
   const slotWait = ["queued", "creating"].includes(now.sandbox);
   const held = useHeldMessages(
     conversation.id,
-    transcript.heldVersion,
+    transcript,
     connection === "live",
-    slotWait,
   );
   const actions = useActions(
     conversation.id,
@@ -242,6 +241,7 @@ export function LiveConversation({
     files: attachments.items.length > 0,
   });
   const changedFiles = useChangedFiles(conversation.id, transcript);
+  const readChanges = useReadChanges(conversation.id);
   const layout = useRef<HTMLDivElement>(null);
   const docks = useTaskLayout(layout);
   const panel = useFilesPanel(docks);
@@ -336,7 +336,7 @@ export function LiveConversation({
   // GW-I-173 (WEB-U-167): a message waiting for a slot or its sandbox shows from the gateway's list, with Cancel, so a
   // reload or another tab can take it back; once it went out, the transcript has it. A team's wake, or a member's
   // first turn, shows as the gateway's notice instead, with no Cancel (WEB-U-387, WEB-U-388).
-  const waiting = slotWait ? held.waiting : [];
+  const { waiting } = held;
   const ownWaiting =
     actions.prompt !== null &&
     !actions.prompt.failure &&
@@ -450,6 +450,7 @@ export function LiveConversation({
     team.outputs.lines.length === 0 &&
     unsentCards.length === 0 &&
     !["queued", "creating"].includes(transcript.sandbox) &&
+    waiting.length === 0 &&
     !actions.prompt;
   // "Your workspace starts empty" only when it is: a task can open on a workspace with files (a screen review
   // before 17.0).
@@ -509,9 +510,11 @@ export function LiveConversation({
     transcript: now,
     sending: actions.sending,
     failure:
-      actions.prompt || slotWait
+      actions.prompt || slotWait || waiting.length > 0
         ? (actions.prompt?.failure ?? null)
         : unsentReason,
+    // Its message waits for an environment that is up but hasn't taken it, or for the next one (WEB-U-820).
+    awaited: waiting.length > 0,
     waitingForYou: team.outputs.asked !== null,
     leadWaiting: team.outputs.leadWaiting,
     leadGaveUp: team.outputs.leadGaveUp,
@@ -660,6 +663,7 @@ export function LiveConversation({
                   viewer={me}
                   changedFiles={changedFiles}
                   onOpenChanges={openChanges}
+                  onReadChanges={readChanges}
                   onOpenFile={panel.showFile}
                   onFollowUp={followUp}
                   templateNames={templateNames}
@@ -683,8 +687,11 @@ export function LiveConversation({
                   {index === held.gatewayAt && notices}
                   <OptimisticMessage
                     text={message.text}
-                    status={now.sandbox === "creating" ? "starting" : "queued"}
-                    {...(canCancel(message)
+                    status={now.sandbox === "queued" ? "queued" : "starting"}
+                    // One handed over, or put back for an environment being made, is on its way: too late (GW-I-173).
+                    {...(slotWait &&
+                    message.state !== "sent" &&
+                    canCancel(message)
                       ? { onCancel: () => void held.remove(message.id) }
                       : {})}
                     onGone={arrival.request}

@@ -24,6 +24,7 @@ import {
 } from "../test/waiting";
 
 import { Composer } from "./Composer";
+import { emptyTranscript } from "./reducer";
 import { useHeldMessages } from "./use-held";
 
 // The waiting block (design note waiting-messages, the Product Owner's approved mock-up of 18 Dec 2026): the messages a
@@ -341,7 +342,7 @@ describe("WEB-U-646 ✕ removes one waiting message", () => {
   /** The page as the task page wires it: the gateway's list through use-held, its remove behind ✕. */
   function Page() {
     const t = useT();
-    const held = useHeldMessages("c-1", 0, true);
+    const held = useHeldMessages("c-1", emptyTranscript(), true);
     return (
       <Composer
         {...defaults}

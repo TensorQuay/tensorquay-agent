@@ -12,6 +12,9 @@ import { passingDelay, retryPassing } from "../api/retry";
 import type { MessageKey } from "../i18n/translate";
 import type { QueuedMessage, QueuedMessages } from "../protocol/generated/api";
 
+import type { Transcript } from "./types";
+import { standing, type Standing } from "./untaken";
+
 /**
  * Whether a listed message is the gateway's own turn for an agent team's reader, not a person's message: a team's wake
  * (GW-I-298) or a member's first turn with its lead's brief (GW-I-300). It shows as the gateway's notice and is never
@@ -41,6 +44,7 @@ export function listHeld(
     list?.items.some((item) => item.id === message.id)
       ? list
       : {
+          ...list,
           items: [
             ...(list?.items ?? []),
             { ...message, created_at: new Date().toISOString(), state: "held" },
@@ -50,6 +54,10 @@ export function listHeld(
   void client.invalidateQueries({ queryKey });
 }
 
+const same = (some: QueuedMessage[], others: QueuedMessage[]) =>
+  some.length === others.length &&
+  some.every((message, index) => message.id === others[index]?.id);
+
 /**
  * The task's messages waiting for its run (GW-I-129), or for a slot (GW-I-173), as the gateway keeps them: read again
  * whenever the stream says they changed (`version`, from message.queue frames) or a send was held. Held ones go out,
@@ -58,12 +66,13 @@ export function listHeld(
  */
 export function useHeldMessages(
   conversationId: string,
-  version: number,
+  transcript: Transcript,
   /** Whether the task's stream is open: message.queue frames are never replayed, so a reconnected tab reads again. */
   live: boolean,
-  /** Whether the task waits for a slot or for its sandbox to start: its waiting message is then read (GW-I-173). */
-  waitingForSlot = false,
 ) {
+  const { heldVersion: version, sandbox, recovery } = transcript;
+  /** Whether the task waits for a slot or for its sandbox to start: its waiting message is then read (GW-I-173). */
+  const waitingForSlot = sandbox === "queued" || sandbox === "creating";
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ["held", conversationId],
@@ -93,8 +102,25 @@ export function useHeldMessages(
     if (waitingForSlot && !wasWaiting.current) void refresh();
     wasWaiting.current = waitingForSlot;
   }, [refresh, waitingForSlot]);
+  // One that was handed to a sandbox now lost waits again, and only the list says so (WEB-U-820).
+  const lost = recovery !== null;
+  const wasLost = useRef(lost);
+  useEffect(() => {
+    if (lost && !wasLost.current) void refresh();
+    wasLost.current = lost;
+  }, [refresh, lost]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
-  const items = query.data?.items ?? [];
+  // What stands at the transcript's end as of the last render, of this task alone (WEB-U-820).
+  const [stood, setStood] = useState<(Standing & { task: string }) | null>(
+    null,
+  );
+  const list = query.data ?? null;
+  const before = stood?.task === conversationId ? stood : null;
+  const now = standing(list, transcript, before);
+  if (now.seq !== before?.seq || !same(now.messages, before?.messages ?? []))
+    setStood({ task: conversationId, ...now });
+  const waiting = now.messages;
+  const items = list?.items ?? [];
   const people = items.filter((message) => !gatewayTurn(message));
   const gatewayWaiting = (marked: (message: QueuedMessage) => boolean) =>
     items.some(
@@ -128,6 +154,7 @@ export function useHeldMessages(
       ["held", conversationId],
       (list) =>
         list && {
+          ...list,
           items: sent
             ? list.items.map((item) =>
                 item.id === id ? { ...item, state: "sent" } : item,
@@ -140,11 +167,9 @@ export function useHeldMessages(
   }
   return {
     /** The gateway's list once read (null before): one gone from it was cancelled, here or in another tab. */
-    listed: query.data?.items ?? null,
+    listed: list?.items ?? null,
     // A turn no person typed (a watcher's, another task's: ADR-0042) is never shown as the person's waiting bubble.
-    waiting: people.filter(
-      (message) => message.state === "waiting_for_slot" && !message.origin,
-    ),
+    waiting,
     /** Whether the gateway's wake of this team reader waits for a slot or its sandbox (WEB-U-387). */
     wakeWaiting: gatewayWaiting((message) => Boolean(message.team_wake)),
     /** Whether a channel's wake of this member waits for a slot or its sandbox (WEB-U-514). */
@@ -168,7 +193,9 @@ export function useHeldMessages(
           ).length
         : 0;
     })(),
-    held: people.filter((message) => message.state === "held"),
+    held: people.filter(
+      (message) => message.state === "held" && !waiting.includes(message),
+    ),
     dropped: people.filter((message) => message.state === "dropped"),
     /** The last read of it failed, also while it is tried again: until one succeeds, it can't show a message. */
     unreadable: query.failureCount > 0,

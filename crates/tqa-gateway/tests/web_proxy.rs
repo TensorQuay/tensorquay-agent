@@ -2,13 +2,16 @@
 
 #[path = "support/fixture.rs"]
 mod fixture;
+#[path = "support/kept.rs"]
+mod kept;
 #[path = "support/web.rs"]
 mod web;
 use fixture::{TestResult, liveness};
 use futures::{SinkExt, StreamExt};
+use kept::{Kept, Upstream};
 use serde_json::Value;
 use sqlx::PgPool;
-use std::sync::atomic::Ordering;
+use std::{sync::atomic::Ordering, time::Duration};
 
 #[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
 #[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
@@ -337,6 +340,157 @@ async fn gw_i_041_unmatched_mcp_paths_answer_json_not_the_page_fallback(
             0,
             "nothing reached the web application"
         );
+        Ok(())
+    })
+    .await
+}
+
+/// Two pages, one after the other, from a web part that treats its connections as `kept`: how the second one is answered,
+/// and on which connection each request arrived.
+async fn second_page(
+    pool: PgPool,
+    kept: Kept,
+    method: reqwest::Method,
+    pause: Duration,
+) -> Result<(u16, String, Vec<usize>), Box<dyn std::error::Error>> {
+    let upstream = Upstream::start(kept).await?;
+    let mut seen = (0, String::new());
+    fixture::run_configured(pool, None, &upstream.config(), async |f| {
+        let first = f.get("/first", "").await?;
+        assert_eq!(first.status(), 200);
+        assert_eq!(first.text().await?, "page");
+        tokio::time::sleep(pause).await;
+        let second = f.client.request(method, f.url("/second")).send().await?;
+        seen = (second.status().as_u16(), second.text().await?);
+        Ok(())
+    })
+    .await?;
+    let asked = upstream.asked();
+    for (number, (_, line)) in asked.iter().enumerate() {
+        let page = if number == 0 { "/first" } else { "/second" };
+        assert!(line.contains(page), "{asked:?}");
+    }
+    let on = asked.into_iter().map(|(connection, _)| connection);
+    Ok((seen.0, seen.1, on.collect()))
+}
+/// Long enough for the first page's connection to be back among the idle ones.
+const SOON: Duration = Duration::from_millis(100);
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_a_page_lost_on_a_kept_connection_is_asked_for_once_more(
+    pool: PgPool,
+) -> TestResult {
+    let second = second_page(pool, Kept::EndsAtTheSecond, reqwest::Method::GET, SOON).await?;
+    assert_eq!(second, (200, "page".into(), vec![1, 1, 2]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_so_is_one_whose_connection_is_reset(pool: PgPool) -> TestResult {
+    let second = second_page(pool, Kept::ResetsAtTheSecond, reqwest::Method::GET, SOON).await?;
+    assert_eq!(second, (200, "page".into(), vec![1, 1, 2]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_each_time_on_a_new_connection(pool: PgPool) -> TestResult {
+    let upstream = Upstream::start(Kept::EndsAtTheSecond).await?;
+    fixture::run_configured(pool, None, &upstream.config(), async |f| {
+        for _ in 0..4 {
+            let page = f.get("/login", "").await?;
+            assert_eq!(page.status(), 200);
+            page.bytes().await?;
+            tokio::time::sleep(SOON).await;
+        }
+        Ok(())
+    })
+    .await?;
+    // The second page and the fourth were lost; the connection that brought the second is not kept.
+    let asked = upstream.asked().into_iter();
+    let on: Vec<usize> = asked.map(|(connection, _)| connection).collect();
+    assert_eq!(on, [1, 1, 2, 3, 3, 4]);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_so_is_a_head(pool: PgPool) -> TestResult {
+    let second = second_page(pool, Kept::EndsAtTheSecond, reqwest::Method::HEAD, SOON).await?;
+    assert_eq!(second, (200, String::new(), vec![1, 1, 2]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_only_once_more(pool: PgPool) -> TestResult {
+    let second = second_page(pool, Kept::NothingAfterTheFirst, reqwest::Method::GET, SOON).await?;
+    assert_eq!((second.0, second.2), (502, vec![1, 1, 2]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_a_new_connection_that_ends_is_no_reason(pool: PgPool) -> TestResult {
+    let upstream = Upstream::start(Kept::EndsAtTheFirst).await?;
+    fixture::run_configured(pool, None, &upstream.config(), async |f| {
+        assert_eq!(f.get("/login", "").await?.status(), 502);
+        Ok(())
+    })
+    .await?;
+    assert_eq!(upstream.asked().len(), 1);
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_an_answer_without_sense_is_no_reason(pool: PgPool) -> TestResult {
+    let second = second_page(pool, Kept::NonsenseAtTheSecond, reqwest::Method::GET, SOON).await?;
+    assert_eq!((second.0, second.2), (502, vec![1, 1]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_a_connection_idle_for_three_seconds_is_used_again(pool: PgPool) -> TestResult {
+    let pause = Duration::from_secs(3);
+    let second = second_page(pool, Kept::Open, reqwest::Method::GET, pause).await?;
+    assert_eq!(second, (200, "page".into(), vec![1, 1]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_one_idle_for_longer_than_four_is_not(pool: PgPool) -> TestResult {
+    // Node says it keeps an idle connection for five seconds, and closes it after six.
+    let pause = Duration::from_millis(4500);
+    let second = second_page(pool, Kept::Open, reqwest::Method::GET, pause).await?;
+    assert_eq!(second, (200, "page".into(), vec![1, 2]));
+    Ok(())
+}
+
+#[sqlx::test(migrator = "tqa_gateway::MIGRATOR")]
+#[ignore = "requires TQA_DATABASE_URL and DATABASE_URL"]
+async fn gw_i_651_a_page_asked_for_just_as_the_web_part_closes(pool: PgPool) -> TestResult {
+    let upstream = Upstream::start(Kept::Idle(Duration::from_millis(40))).await?;
+    fixture::run_configured(pool, None, &upstream.config(), async |f| {
+        let mut lost = Vec::new();
+        for round in 0..400_u64 {
+            // From a millisecond before the end to one after it, in steps of 20 microseconds.
+            let pause = Duration::from_micros(39_000 + round % 100 * 20);
+            let answers = futures::future::join_all((0..4).map(|_| f.get("/login", ""))).await;
+            for answer in answers {
+                let answer = answer?;
+                if answer.status() != 200 {
+                    lost.push(round);
+                }
+                answer.bytes().await?;
+            }
+            tokio::time::sleep(pause).await;
+        }
+        assert!(lost.is_empty(), "{} lost, in rounds {lost:?}", lost.len());
         Ok(())
     })
     .await

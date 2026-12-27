@@ -710,6 +710,7 @@
     "step.wrapUpTeam": "குழுவினரின் பணியை முடிக்கிறது…",
     "step.tool": "{name} பயன்படுத்துகிறது…",
     "summary.filesChanged": "{count, plural, =0 {கோப்புகள் மாறவில்லை} one {# கோப்பு மாற்றப்பட்டது} other {# கோப்புகள் மாற்றப்பட்டன}}",
+    "summary.filesUnread": "என்ன மாறியது என்பதைப் படிக்க முடியவில்லை",
     "done.openChanges": "மாற்றங்களைத் திற",
     "summary.wrote": "{kind, select, created {உருவாக்கப்பட்டது} other {புதுப்பிக்கப்பட்டது}} {name}",
     "done.open": "திற",
