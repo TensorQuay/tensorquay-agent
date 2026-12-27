@@ -16,6 +16,7 @@ test.skip(!process.env.TQA_STACK_URL, "Requires the owned task-page stack");
 
 // The scripted model answers by a task's first message (fixtures/task-page.json).
 const FIRST = "Start four times, please.";
+const FIRST_ANSWER = "The first environment is ready.";
 const MESSAGE = "Answer after three failed starts.";
 const ANSWER = "The fourth environment started, and here is the answer.";
 const EVERY_MS = 100;
@@ -129,6 +130,11 @@ test("WEB-E2E-278 a message stays on the page through three failed starts and a 
   await marker("filled", scaled(60_000));
   await page.reload();
   await expect(status).toHaveText(/^Done/, { timeout: scaled(60_000) });
+  // The header says Done from the task's record, before its history is in. A message sent before that can leave the page
+  // for a moment (a known issue of 18.6.5); this case is about the failed starts, so it waits for the history.
+  await expect(
+    page.getByRole("region", { name: "Transcript" }).getByText(FIRST_ANSWER),
+  ).toBeVisible({ timeout: scaled(60_000) });
 
   await ask("starve-wanted", task);
   await marker("starve-watching", scaled(30_000));
