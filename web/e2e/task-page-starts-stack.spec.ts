@@ -8,7 +8,7 @@ import { signedIn } from "./ux/flow";
 
 // WEB-E2E-278: WEB-U-820 on the real stack. A task's environment starts and runs out of memory while it loads the task's
 // long history, three times, and the fourth goes on. The driver (deploy/tests/demo_task_page_starts.py) fills the history,
-// ends the idle environment and leaves each of the next three too little memory; the gateway starts them after 0, 5 and
+// freezes the idle environment, ends it once the message was handed to it, and leaves each of the next three too little memory; the gateway starts them after 0, 5 and
 // 15 s and the good one after 45 (manager/losses.rs). All that time the message sent meanwhile is on the page once, and the
 // page never says Done. On 18.6.4 it was gone between two starts.
 
@@ -132,9 +132,11 @@ test("WEB-E2E-278 a message stays on the page through three failed starts and a 
 
   await ask("starve-wanted", task);
   await marker("starve-watching", scaled(30_000));
+  // Its environment is frozen and still linked: the gateway hands it the message, and only then it ends.
   await input.fill(MESSAGE);
   await input.press("Enter");
   await expect(input).toHaveValue("");
+  await ask("starve-sent", task);
   // A second tab, opened in the middle of it.
   const second = await context.newPage();
   await second.goto(page.url());

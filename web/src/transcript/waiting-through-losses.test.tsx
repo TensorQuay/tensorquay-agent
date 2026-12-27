@@ -96,7 +96,7 @@ function task(own: boolean) {
     <QueryClientProvider client={cache}>
       <LiveConversation
         conversation={conversation}
-        initialMessage={own ? TEXT : null}
+        initialMessage={own ? { id: mine.id, text: TEXT } : null}
       />
     </QueryClientProvider>
   );

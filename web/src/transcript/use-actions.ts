@@ -16,7 +16,7 @@ import {
   unanswered,
   type Unanswered,
 } from "./unanswered";
-import { usePrompt } from "./use-prompt";
+import { usePrompt, type FirstMessage } from "./use-prompt";
 
 const late = () => import("./left-behind");
 
@@ -24,7 +24,7 @@ const late = () => import("./left-behind");
 export function useActions(
   id: string,
   transcript: Transcript,
-  initialMessage: string | null = null,
+  initialMessage: FirstMessage | null = null,
   /** Told of a message the gateway holds, for the page to list it at once (WEB-U-610). */
   onHeld?: (message: {
     id: string;
@@ -119,7 +119,7 @@ export function useActions(
       prompt.held(next);
       return true;
     }
-    return prompt.accepted(next);
+    return prompt.accepted(next, result.value.message_id);
   }
   /**
    * Stops the run that goes. While a task's history still loads, the transcript's run is an old one passing by, and a

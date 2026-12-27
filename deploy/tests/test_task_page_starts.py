@@ -36,6 +36,10 @@ class StarverTests(unittest.TestCase):
             if starved:
                 self.assertEqual(wait_for(markers / starts.FILLED), TASK)
                 ask(markers / starts.WANTED, task)
+                if marker == starts.STARVED or docker.said != "oom\n":
+                    wait_for(markers / starts.WATCHING)
+                    self.assertNotIn("kill", [call[1] for call in docker.calls], "ended before the message was sent")
+                    ask(markers / starts.SENT, task)
             text = wait_for(markers / marker)
             starver.finish()
         return text, starver
@@ -45,8 +49,8 @@ class StarverTests(unittest.TestCase):
         text, starver = self.outcome(docker, TASK, starts.STARVED)
         self.assertEqual(text, "start1 start2 start3")
         self.assertEqual(starver.outcome, "3 starts ran out of memory")
-        changed = [(call[1], call[-1]) for call in docker.calls if call[1] in ("kill", "update")]
-        self.assertEqual(changed, [("kill", "start0"), ("update", "start1"), ("update", "start2"), ("update", "start3")])
+        changed = [(call[1], call[-1]) for call in docker.calls if call[1] in ("pause", "kill", "update")]
+        self.assertEqual(changed, [("pause", "start0"), ("kill", "start0"), ("update", "start1"), ("update", "start2"), ("update", "start3")])
         self.assertIn(TASK, docker.calls[0][-1], "the history is filled first")
         self.assertTrue(all("label=tqa.conversation=" + TASK in call for call in docker.calls if call[1] == "ps"))
 

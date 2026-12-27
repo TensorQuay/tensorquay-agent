@@ -76,6 +76,7 @@ import { useActions } from "./use-actions";
 import { useFollow } from "./use-follow";
 import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
 import { useKeyUses, withKeyUses } from "./use-key-uses";
+import type { FirstMessage } from "./use-prompt";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
 import { useWorkspaceWatched } from "./use-workspace-watched";
@@ -101,7 +102,7 @@ export function LiveConversation({
   initialMessage = null,
 }: {
   conversation: Conversation;
-  initialMessage?: string | null;
+  initialMessage?: FirstMessage | null;
 }) {
   const { transcript, connection, opening } = useTranscript(
     conversation.id,
@@ -337,6 +338,19 @@ export function LiveConversation({
   // reload or another tab can take it back; once it went out, the transcript has it. A team's wake, or a member's
   // first turn, shows as the gateway's notice instead, with no Cancel (WEB-U-387, WEB-U-388).
   const { waiting } = held;
+  // This tab's own message, once the gateway's list has it, stands there and not here too, whatever its environment does
+  // meanwhile (WEB-U-833): by its number; while the send still waits for that, one of theirs that is new since the press.
+  const [listedBefore, setListedBefore] = useState<ReadonlySet<string> | null>(
+    null,
+  );
+  const ownMessage = actions.prompt?.failure ? undefined : actions.prompt;
+  const ownListed =
+    !!ownMessage &&
+    [...waiting, ...held.held].some(({ id, author }) =>
+      ownMessage.message === null
+        ? author.id === me && listedBefore?.has(id) === false
+        : id === ownMessage.message,
+    );
   const ownWaiting =
     actions.prompt !== null &&
     !actions.prompt.failure &&
@@ -381,6 +395,7 @@ export function LiveConversation({
     if (actions.sending || resent) return;
     setBarPress(null);
     setSentBefore(new Set(unsentCards.map(({ id }) => id)));
+    setListedBefore(held.listed && new Set(held.listed.map(({ id }) => id)));
     setResent(message.id);
     // Sent, or kept by the gateway once more: the new message takes the place of this record.
     if (await actions.send(message.text, message.attachments, true))
@@ -392,6 +407,7 @@ export function LiveConversation({
   // stops waiting on screen. One listed in another state went out, and the transcript has it.
   const seenWaiting = useRef(new Set<string>());
   const { withdraw } = actions;
+  const ownId = actions.prompt?.message;
   useEffect(() => {
     if (!held.listed) return;
     // A team's wake or a member's first turn is the gateway's, never this tab's message: its going is no cancel of the
@@ -405,11 +421,11 @@ export function LiveConversation({
       const state = states.get(id);
       if (state === "waiting_for_slot") continue;
       seenWaiting.current.delete(id);
-      if (state === undefined && ownWaiting) withdraw();
+      if (state === undefined && ownWaiting && id === ownId) withdraw();
     }
     for (const [id, state] of states)
       if (state === "waiting_for_slot") seenWaiting.current.add(id);
-  }, [held.listed, ownWaiting, withdraw]);
+  }, [held.listed, ownWaiting, ownId, withdraw]);
   const send = async (text: string) => {
     setBarPress(null);
     resume();
@@ -419,6 +435,7 @@ export function LiveConversation({
       return team.actions.answer(text).finally(() => setAnswering(null));
     }
     setSentBefore(new Set(unsentCards.map(({ id }) => id)));
+    setListedBefore(held.listed && new Set(held.listed.map(({ id }) => id)));
     const sent = await actions.send(text, attachments.paths);
     if (sent) attachments.clear();
     // Refused, or let through again: the task's own read says whether it can run (GW-I-461).
@@ -720,22 +737,20 @@ export function LiveConversation({
                   onGone={arrival.request}
                 />
               ))}
-              {actions.prompt &&
-                !promptListed &&
-                !(ownWaiting && waiting.length > 0) && (
-                  <OptimisticMessage
-                    text={actions.prompt.text}
-                    status={actions.prompt.status}
-                    failed={Boolean(actions.prompt.failure)}
-                    inBox={actions.draft === actions.prompt.text}
-                    message={actions.prompt.failure ?? undefined}
-                    error={actions.refused}
-                    onRetry={() => {
-                      if (actions.prompt) void send(actions.prompt.text);
-                    }}
-                    onGone={arrival.request}
-                  />
-                )}
+              {actions.prompt && !promptListed && !ownListed && (
+                <OptimisticMessage
+                  text={actions.prompt.text}
+                  status={actions.prompt.status}
+                  failed={Boolean(actions.prompt.failure)}
+                  inBox={actions.draft === actions.prompt.text}
+                  message={actions.prompt.failure ?? undefined}
+                  error={actions.refused}
+                  onRetry={() => {
+                    if (actions.prompt) void send(actions.prompt.text);
+                  }}
+                  onGone={arrival.request}
+                />
+              )}
             </PanelBoundary>
           </div>
         </div>

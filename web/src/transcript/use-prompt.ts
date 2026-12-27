@@ -12,10 +12,15 @@ import {
 import { keptUnstarted, notStarted } from "./not-started";
 import type { Transcript } from "./types";
 
+/** A new task's first message, sent before its page opened: the gateway's number for it, and its words. */
+export type FirstMessage = { id: string; text: string };
+
 type Prompt = {
   id: number;
   text: string;
   users: number;
+  /** The gateway's number for it, once accepted. */
+  message: string | null;
   failure: number;
   accepted: boolean;
   /** Sent again from its card, which stays its place: never put back in the box (WEB-U-637). */
@@ -26,7 +31,7 @@ type Prompt = {
 export function usePrompt(
   transcript: Transcript,
   request: { pending: boolean; error: Error | null },
-  initial: string | null,
+  initial: FirstMessage | null,
   /** The gateway's list of messages can't be read, so it can't show one whose environment didn't start. */
   unlisted = false,
 ) {
@@ -40,8 +45,9 @@ export function usePrompt(
     initial
       ? {
           id: 1,
-          text: initial,
+          text: initial.text,
           users: 0,
+          message: initial.id,
           failure: 0,
           accepted: true,
           again: false,
@@ -94,6 +100,7 @@ export function usePrompt(
       id: (prompt?.id ?? 0) + 1,
       text,
       users,
+      message: null,
       failure: transcript.actionFailure?.generation ?? 0,
       accepted: false,
       again,
@@ -113,8 +120,8 @@ export function usePrompt(
   }
   /** A waiting message cancelled, here or in another tab (WEB-U-167): nothing waits on screen any more. */
   const withdraw = useCallback(() => setPrompt(null), []);
-  function accepted(next: Prompt): boolean {
-    setPrompt({ ...next, accepted: true });
+  function accepted(next: Prompt, message: string): boolean {
+    setPrompt({ ...next, accepted: true, message });
     const failed = latest.current.actionFailure;
     const sent = (failed?.generation ?? 0) <= next.failure;
     if (sent && !next.again) setDraft("");
@@ -136,6 +143,7 @@ export function usePrompt(
           text: prompt.text,
           failure: failure ?? null,
           status: progress ?? ("sending" as const),
+          message: prompt.message,
         }
       : null,
   };

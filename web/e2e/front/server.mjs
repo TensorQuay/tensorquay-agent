@@ -40,6 +40,7 @@ import {
   beginNext,
   holdMessage,
   publishHeld,
+  rest,
   cancel,
   close,
   resume,
@@ -685,6 +686,11 @@ async function handle(request, response) {
   if (suffix === "/_fixture/claim" && method === "POST") {
     claimWaiting(conversation);
     json(response, 200, { claimed: true });
+    return;
+  }
+  if (suffix === "/_fixture/rest" && method === "POST") {
+    rest(conversation);
+    json(response, 200, { resting: true });
     return;
   }
   if (suffix === "/_fixture/admission" && method === "POST") {

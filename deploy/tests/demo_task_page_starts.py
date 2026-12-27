@@ -1,7 +1,8 @@
 """WEB-E2E-278 on the task-page stack: an environment that starts, runs out of memory while it loads its task's history,
-three times, and then goes on. The spec asks in two steps, with the task's id. `fill-wanted`: the task gets a long history
-(small events of no run, which no page and no model shows). `starve-wanted`: its idle sandbox is ended, and each of the
-next three is left enough memory to start and register, too little for the history, so the system itself ends it;
+three times, and then goes on. The spec asks in three steps, with the task's id. `fill-wanted`: the task gets a long
+history (small events of no run, which no page and no model shows). `starve-wanted`: its idle sandbox is frozen, so that
+the spec can send into it at its leisure. `starve-sent`: that sandbox is ended, and each of the next three is left enough
+memory to start and register, too little for the history, so the system itself ends it;
 `starved` names them once the last has ended. Started and read as the killer of `demo_task_page_recovery` is."""
 
 from pathlib import Path
@@ -15,6 +16,7 @@ FILL_WANTED = "fill-wanted"
 FILLED = "filled"
 WANTED = "starve-wanted"
 WATCHING = "starve-watching"
+SENT = "starve-sent"
 STARVED = "starved"
 TIMES = 3
 # Measured on 18.6.4: a runtime registers within 16 MB and goes on in 12; with this history it takes up to 48.
@@ -55,7 +57,11 @@ class Starver(Killer):
             before = self.sandboxes(task)
             if len(before) != 1:
                 raise RuntimeError("expected one running sandbox for the task, found {}".format(len(before)))
+            # Frozen first: ended at once, it was sometimes gone before the message was sent, and the page took none.
+            compose.command(["docker", "pause", before[0]], self.env)
             self.mark(WATCHING, task)
+            if self.asked(SENT) is None:
+                return
             compose.command(["docker", "kill", before[0]], self.env)
             while len(self.starved) < TIMES:
                 self.starved.append(self.starve(task, before + self.starved))

@@ -18,6 +18,7 @@ import {
   unanswered,
   type Unanswered,
 } from "../transcript/unanswered";
+import type { FirstMessage } from "../transcript/use-prompt";
 import { late as keeping } from "../unsent/boxes";
 
 import { firstTitle } from "./first-title";
@@ -182,7 +183,10 @@ export function useFirstMessage(
         );
       }
       cache.setQueryData(["conversation", conversation.id], conversation);
-      cache.setQueryData(["first-message", conversation.id], message);
+      cache.setQueryData<FirstMessage>(["first-message", conversation.id], {
+        id: response.message_id,
+        text: message,
+      });
       void cache.invalidateQueries({ queryKey: ["conversations"] });
       void cache.invalidateQueries({ queryKey: ["workspaces"] });
       unanswered.delete(key);

@@ -14,6 +14,7 @@ import { useShell } from "../shell/shell-context";
 import { TabTitle } from "../shell/TabTitle";
 import { LiveConversation } from "../transcript/LiveConversation";
 import { StepStateProvider } from "../transcript/step-state";
+import type { FirstMessage } from "../transcript/use-prompt";
 import { Button } from "../ui/Button";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { part } from "../ui/part";
@@ -129,7 +130,7 @@ export function ConversationPage({ id }: { id: string }) {
       <LiveConversation
         conversation={conversation.data}
         initialMessage={
-          cache.getQueryData<string>(["first-message", id]) ?? null
+          cache.getQueryData<FirstMessage>(["first-message", id]) ?? null
         }
       />
     </StepStateProvider>
