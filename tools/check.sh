@@ -100,7 +100,7 @@ fi
 
 run_gate G-01 cargo fmt --all --check
 run_gate G-02 cargo clippy --workspace --all-targets -- -D warnings
-run_gate G-03 env TQA_TEST_DEADLINE_SCALE=4 cargo nextest run --workspace
+run_gate G-03 env TQA_TEST_DEADLINE_SCALE=4 cargo nextest run --workspace --retries 0
 # A runner whose disk holds one workspace build at a time (CI's: G-03's alone is 39 GB without debug information)
 # sets TQA_CHECK_LOW_DISK=1: G-03's build goes once its tests are done. The coverage gates build into their own
 # directory (llvm-cov-target), and the two small builds after them (G-08, G-09-catalog) start again.
@@ -130,6 +130,8 @@ run_gate G-05-zip python3 tools/check-zip-reads.py
 # G-05-chrono (ADR-0017 point 9, 17 Nov 2026): chrono's unmaintained advisory is ignored only while no crate of ours
 # depends on it; its users stay oxidize-pdf and rmcp.
 run_gate G-05-chrono tools/check-chrono-users.sh
+# TK-U-068: the tool that names the gateway's contracts that passed only on their second try on GitHub.
+run_gate TK-U-flaky python3 -m unittest tools/test_flaky_tests.py
 # G-05-images (SEC-030, ADR-0017): third-party images in the compose files are on the approved list, pinned, licensed.
 run_gate G-05-images-unit python3 -m unittest tools/test_check_images.py
 run_gate G-05-images python3 tools/check-images.py

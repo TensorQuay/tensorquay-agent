@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="0" failures="1" errors="0" uuid="00000000-0000-4000-8000-000000000000" timestamp="2026-12-27T12:13:00.000+08:00" time="0.007">
+    <testsuite name="flakes" tests="4" skipped="0" errors="0" failures="1">
+        <testcase name="tests::green" classname="flakes" timestamp="2026-12-27T12:13:00.000+08:00" time="0.003"/>
+        <testcase name="tests::always_red" classname="flakes" timestamp="2026-12-27T12:13:00.000+08:00" time="0.003">
+            <failure message="thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41" type="test failure with exit code 101">thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <rerunFailure timestamp="2026-12-27T12:13:00.000+08:00" time="0.003" message="thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41" type="test failure with exit code 101">thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::always_red ... FAILED
+
+failures:
+
+failures:
+    tests::always_red
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </rerunFailure>
+            <system-out>
+running 1 test
+test tests::always_red ... FAILED
+
+failures:
+
+failures:
+    tests::always_red
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;tests::always_red&apos; (1234) panicked at src/lib.rs:10:41:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="tests::once_red" classname="flakes" timestamp="2026-12-27T12:13:00.000+08:00" time="0.003">
+            <flakyFailure timestamp="2026-12-27T12:13:00.000+08:00" time="0.003" message="thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:5:107" type="test failure with exit code 101">thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:5:107:
+left: [(&quot;page_closed&quot;)]
+ right: &lt;&amp;&gt; &quot;access_changed&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::once_red ... FAILED
+
+failures:
+
+failures:
+    tests::once_red
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::once_red&apos; (1234) panicked at src/lib.rs:5:107:
+left: [(&quot;page_closed&quot;)]
+ right: &lt;&amp;&gt; &quot;access_changed&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </flakyFailure>
+        </testcase>
+        <testcase name="tests::once_red_too" classname="flakes" timestamp="2026-12-27T12:13:00.000+08:00" time="0.003">
+            <flakyFailure timestamp="2026-12-27T12:13:00.000+08:00" time="0.003" message="thread &apos;tests::once_red_too&apos; (1234) panicked at src/lib.rs:5:107" type="test failure with exit code 101">thread &apos;tests::once_red_too&apos; (1234) panicked at src/lib.rs:5:107:
+left: [(&quot;page_closed&quot;)]
+ right: &lt;&amp;&gt; &quot;access_changed&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test tests::once_red_too ... FAILED
+
+failures:
+
+failures:
+    tests::once_red_too
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+                <system-err>
+thread &apos;tests::once_red_too&apos; (1234) panicked at src/lib.rs:5:107:
+left: [(&quot;page_closed&quot;)]
+ right: &lt;&amp;&gt; &quot;access_changed&quot;
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>
