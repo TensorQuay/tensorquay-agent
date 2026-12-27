@@ -8,24 +8,24 @@
 use std::path::Path;
 
 use sqlx::PgConnection;
-use tqa_types::{EndReason, TeamMessageBody, TeamMessageType};
+use tqa_types::{EndReason, QueueReason, TeamMessageBody, TeamMessageType};
 use uuid::Uuid;
 
 use crate::{GatewayError, app::State, files::handed};
 
 /// Why a helper stops before it reported.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Why {
-    /// The team reached the helpers' share of its budget (`helpers_stop_percent`).
-    Share,
+pub(crate) enum Why<'a> {
+    /// The team reached the helpers' share of its budget. Keep their last published waits across cancellation.
+    Share(&'a [(Uuid, QueueReason)]),
     /// The team ended.
     End(EndReason),
 }
 
-impl Why {
+impl Why<'_> {
     const fn words(self) -> &'static str {
         match self {
-            Self::Share => "the team reached its helpers' share of the budget",
+            Self::Share(_) => "the team reached its helpers' share of the budget",
             Self::End(EndReason::Done) => "the lead finished the team",
             Self::End(EndReason::Stopped) => "the team was stopped",
             Self::End(EndReason::Budget) => "the team's budget ran out",
@@ -74,13 +74,21 @@ pub(crate) async fn at_share(state: &State, team: Uuid) -> Result<(), GatewayErr
         Ok(())
     })
     .await?;
+    let mut waits = Vec::new();
     for helper in &helpers {
+        // A missing observation must never delay or prevent a stop.
+        if let Ok(id) = helper.to_string().parse()
+            && let Ok(Some(position)) = state.manager.published_position(&id)
+            && let Some(reason) = position.reason()
+        {
+            waits.push((*helper, reason));
+        }
         // One cancel that fails leaves the others to stop; its run then ends on the relay's refusal.
         if let Err(error) = super::stop::cancel_member(state, *helper).await {
             tracing::warn!(member = %helper, code = error.code(), "a helper's run wasn't cancelled at its share");
         }
     }
-    if let Some((channel, seq)) = hand_back(state, team, &helpers, Why::Share).await? {
+    if let Some((channel, seq)) = hand_back(state, team, &helpers, Why::Share(&waits)).await? {
         state.channels.published(channel, seq);
     }
     Ok(())
@@ -108,7 +116,7 @@ pub(crate) async fn hand_back(
     state: &State,
     team: Uuid,
     members: &[Uuid],
-    why: Why,
+    why: Why<'_>,
 ) -> Result<Option<(Uuid, u64)>, GatewayError> {
     let helpers = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut connection = state.pool.acquire().await?;
@@ -161,7 +169,7 @@ async fn unreported(
 }
 
 /// Hands back one helper: its files read and kept under the report's seq, in the transaction that stores it.
-async fn one(state: &State, helper: &Helper, why: Why) -> Result<u64, GatewayError> {
+async fn one(state: &State, helper: &Helper, why: Why<'_>) -> Result<u64, GatewayError> {
     let name = &helper.name;
     let mut text = if helper.since.is_some() {
         format!(
@@ -178,7 +186,18 @@ async fn one(state: &State, helper: &Helper, why: Why) -> Result<u64, GatewayErr
     let mut root = std::path::PathBuf::new();
     let mut note = String::new();
     if helper.since.is_none() {
-        // Nothing to read or to attach.
+        // Cancellation removes the queue entry. Only report a known wait, never infer it from the workspace.
+        if let Why::Share(waits) = why
+            && let Some((_, reason)) = waits.iter().find(|(id, _)| *id == helper.conversation)
+        {
+            text.push_str(match reason {
+                QueueReason::DesktopSessions => " It was waiting for a free Desktop.",
+                QueueReason::Slot => " It was waiting for a slot.",
+                QueueReason::Workspace => " It was waiting for its turn on the files.",
+                QueueReason::OwnLimit => " It was waiting for one of the person's tasks to finish.",
+                QueueReason::OwnSandbox => " It was waiting for its previous sandbox to close.",
+            });
+        }
     } else if !helper.own_copy {
         text.push_str(
             " It worked in your own files, so its changes are already there: nothing to attach.",

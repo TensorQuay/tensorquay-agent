@@ -898,6 +898,8 @@
     "team.memberGone": "{name} avait déjà terminé.",
     "team.answerLater": "Les messages de l’équipe sont pleins pour aujourd’hui. Réessayez plus tard.",
     "team.helperOf": "Assistant de {lead} · {name}",
+    "team.ownCopy": "Copie personnelle",
+    "team.onLeadFiles": "Sur les fichiers du chef",
     "team.answerAlready": "Cette question a déjà été répondue.",
     "team.answerStopped": "L’équipe s’est arrêtée, le chef ne recevra donc pas cette réponse.",
     "team.answerUnknown": "Cette question n’est plus ouverte.",

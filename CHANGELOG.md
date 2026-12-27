@@ -3,6 +3,14 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+### Fixed
+
+- The team panel and the lead can distinguish helpers waiting for a Desktop from those waiting for a slot.
+  The helper page and **All helpers** say whose files each helper uses. A helper stopped at the budget reserve
+  before starting reports what it was waiting for when known. [#344](https://github.com/TensorQuay/tensorquay-agent/issues/344)
+
 ## 18.6.4 (27 December 2026)
 
 A small fix release, for everyone on 18.6.3. A long task whose first message is long could stop answering for

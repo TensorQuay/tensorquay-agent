@@ -98,6 +98,8 @@
     "team.memberGone": "{name} had already finished.",
     "team.answerLater": "The team's messages are full for today. Try again later.",
     "team.helperOf": "Helper of {lead} · {name}",
+    "team.ownCopy": "Own copy",
+    "team.onLeadFiles": "On the lead's files",
     "team.answerAlready": "This question was already answered.",
     "team.answerStopped": "The team has stopped, so the lead won't get this answer.",
     "team.answerUnknown": "This question is no longer open.",

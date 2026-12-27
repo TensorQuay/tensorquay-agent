@@ -28,3 +28,30 @@ pub(super) fn waits(name: &str, said: &Value) -> Option<String> {
          the {done} work is done, stop {stop} (tqa-watch --stop {first}) and end your turn."
     ))
 }
+
+/// A watcher's specific recovery instructions take precedence over a queue description.
+pub(super) fn at_start(name: &str, answer: &Value) -> Option<String> {
+    let member = &answer["member"];
+    waits(name, answer).or_else(|| {
+        (member["state"] == "queued" && wait_for(member).is_some()).then(|| queued(name, member))
+    })
+}
+
+/// Only known reasons become text. Older and unknown answers retain the original wording.
+pub(super) fn queued(name: &str, member: &Value) -> String {
+    match wait_for(member) {
+        Some(wait) => format!("{name} is queued: waiting for {wait}."),
+        None => format!("{name} is queued: it starts when a slot frees."),
+    }
+}
+
+fn wait_for(member: &Value) -> Option<&'static str> {
+    match member["reason"].as_str()? {
+        "desktop_sessions" => Some("a free Desktop"),
+        "workspace" => Some("its turn on your files"),
+        "own_sandbox" => Some("its previous sandbox to close"),
+        "own_limit" => Some("one of this person's tasks to finish"),
+        "slot" => Some("a free slot"),
+        _ => None,
+    }
+}

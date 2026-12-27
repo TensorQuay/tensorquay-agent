@@ -899,6 +899,8 @@
     "team.memberGone": "{name} telah selesai sebelum ini.",
     "team.answerLater": "Mesej pasukan penuh untuk hari ini. Cuba lagi kemudian.",
     "team.helperOf": "Pembantu {lead} · {name}",
+    "team.ownCopy": "Salinan sendiri",
+    "team.onLeadFiles": "Menggunakan fail ketua",
     "team.answerAlready": "Soalan ini telah dijawab sebelum ini.",
     "team.answerStopped": "Pasukan telah dihenti, jadi ketua tidak akan menerima jawapan ini.",
     "team.answerUnknown": "Soalan ini tidak lagi terbuka.",

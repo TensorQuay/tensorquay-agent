@@ -66,7 +66,7 @@ impl TeamClient for Fixed {
         _: &str,
         _: &CancellationToken,
     ) -> Result<Value, TeamFailure> {
-        Err(TeamFailure::new("unused", "unused"))
+        Ok(self.read.clone())
     }
     async fn read(
         &self,
@@ -108,6 +108,56 @@ fn start(more: &Value) -> Value {
         answer.extend(more.clone());
     }
     answer
+}
+
+// TEST: TOOL-U-190
+#[tokio::test]
+async fn tool_u_190_an_older_or_unknown_queue_reason_keeps_the_existing_words() -> TestResult {
+    for now in [
+        json!({"state": "queued"}),
+        json!({"state": "queued", "reason": "future_reason"}),
+    ] {
+        let read = reads(
+            "read_helper",
+            json!({"name": "editor", "since": null, "limit": null}),
+            json!({"now": now, "events": [], "last_seq": 0, "more": false}),
+        )
+        .await?;
+        assert_eq!(
+            read.lines().next(),
+            Some("editor is queued: it starts when a slot frees.")
+        );
+    }
+    Ok(())
+}
+
+// TEST: TOOL-U-190
+#[tokio::test]
+async fn tool_u_190_a_desktop_wait_is_not_a_slot_wait() -> TestResult {
+    let args = json!({"role": "editor", "workspace": "own_copy", "profile": null, "files": null,
+                      "brief": {"objective": "Review the draft.", "output": "Notes.",
+                                "sources": null, "boundaries": "Read only."}});
+    let queued = json!({"state": "queued", "reason": "desktop_sessions"});
+    let answer = start(
+        &json!({"member": {"name": "editor", "workspace": "own_copy",
+                                          "state": "queued", "reason": "desktop_sessions"}}),
+    );
+    let started = reads("start_member", args, answer).await?;
+    let read = reads(
+        "read_helper",
+        json!({"name": "editor", "since": null, "limit": null}),
+        json!({"now": queued, "events": [], "last_seq": 0, "more": false}),
+    )
+    .await?;
+    for text in [started, read] {
+        let words = text.to_lowercase();
+        assert!(
+            words.contains("desktop") && words.contains("wait"),
+            "{text}"
+        );
+        assert!(!words.contains("slot"), "{text}");
+    }
+    Ok(())
 }
 
 #[tokio::test]

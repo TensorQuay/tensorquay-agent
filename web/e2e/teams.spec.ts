@@ -238,6 +238,45 @@ test("WEB-E2E-024 at 390 px the strip is one line that opens All helpers", async
   await expect(sheet.getByText("Waiting for a slot (1 ahead)")).toBeVisible();
 });
 
+// WEB-U-840/841: the same queue reason and workspace label in the sheet at both widths.
+for (const width of [390, 1280] as const)
+  test(`WEB-U-840/841 a Desktop wait is not a slot wait at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    await page.goto("/");
+    const id = await leadIdFromList(page);
+    await page.route(
+      `**/api/v1/conversations/${encodeURIComponent(id)}/team`,
+      async (route) => {
+        const response = await route.fetch();
+        const team = (await response.json()) as { helpers: { name: string }[] };
+        const helpers = team.helpers.map((helper) =>
+          helper.name === "writer"
+            ? { ...helper, position: null, reason: "desktop_sessions" }
+            : helper,
+        );
+        await route.fulfill({ response, json: { ...team, helpers } });
+      },
+    );
+    await page.goto(`/c/${encodeURIComponent(id)}`);
+    const strip = page.getByRole("region", { name: "Helpers" });
+    await strip
+      .getByRole("button", {
+        name: width === 390 ? /^2 helpers · Budget/ : "All helpers",
+      })
+      .click();
+    const sheet = page.getByRole("dialog", { name: "All helpers" });
+    const writer = sheet.getByRole("listitem").filter({ hasText: "writer" });
+    await expect(writer.getByText(/waiting for a free desktop/i)).toBeVisible();
+    await expect(writer).not.toContainText(/waiting for a slot/i);
+    await expect(writer.getByText(/own copy/i)).toBeVisible();
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+
 // A pass over the pages before 17.0: a team line is one line ending in "…", so a long report never widens the lead's
 // transcript; before, every turn grew to that line's width and the end note ran off a phone's screen.
 for (const width of [390, 1280] as const)

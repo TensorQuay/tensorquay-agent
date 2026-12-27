@@ -899,6 +899,8 @@
     "team.memberGone": "{name} đã hoàn thành từ trước.",
     "team.answerLater": "Các tin nhắn của nhóm đã đầy cho hôm nay. Hãy thử lại sau.",
     "team.helperOf": "Trợ lý của {lead} · {name}",
+    "team.ownCopy": "Bản sao riêng",
+    "team.onLeadFiles": "Dùng tệp của người dẫn đầu",
     "team.answerAlready": "Câu hỏi này đã được trả lời.",
     "team.answerStopped": "Nhóm đã dừng, vì vậy người dẫn đầu sẽ không nhận được câu trả lời này.",
     "team.answerUnknown": "Câu hỏi này không còn mở.",

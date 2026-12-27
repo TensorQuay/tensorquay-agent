@@ -160,7 +160,14 @@ pub(crate) async fn transcript(
         Ok((member, now(&mut connection, member).await?))
     })
     .await?;
-    let (member, now) = member;
+    let (member, mut now) = member;
+    // Query admission only after the authorized read releases its database connection.
+    if now["state"] == "queued"
+        && let Some(wait) = super::people_read::queue_wait(&state, member).await
+    {
+        now = json!(wait);
+        now["state"] = json!("queued");
+    }
     let id: ConversationId = member
         .to_string()
         .parse()
