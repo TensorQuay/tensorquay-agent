@@ -6,6 +6,9 @@ use tqa_testkit::{FakeClock, FakeGateway, FakeGatewayOptions, FakeSleeper, Scrip
 
 /// The name the container reaches the test process by.
 const GATEWAY_HOST: &str = "host.docker.internal";
+/// How long a scripted run in a real container may take: a liveness bound, not a timing. Under a cap of four cores
+/// `npm init` alone took more than the 5 s of the in-process cases (RT-I-012, 28 Dec 2026).
+const CONTAINER_WORK: Duration = Duration::from_mins(1);
 
 pub struct DockerFixture {
     pub gateway: FakeGateway,
@@ -99,10 +102,13 @@ impl DockerFixture {
         docker(&command, Duration::from_secs(15)).await
     }
     pub async fn wait_event(&self, name: &str) -> TestResult {
-        support::wait_for(||self.gateway.frames().iter().any(|frame|matches!(frame,tqa_types::ServerFrame::Event {event,..} if support::event_name(event)==name))).await
+        support::wait_within(CONTAINER_WORK, ||self.gateway.frames().iter().any(|frame|matches!(frame,tqa_types::ServerFrame::Event {event,..} if support::event_name(event)==name))).await
     }
     pub async fn wait_file(&self, name: &str) -> TestResult {
-        support::wait_for(|| self.directory.path().join("workspace").join(name).exists()).await
+        support::wait_within(CONTAINER_WORK, || {
+            self.directory.path().join("workspace").join(name).exists()
+        })
+        .await
     }
     pub async fn remove(self) -> TestResult {
         self.command(&["rm", "-f"]).await?;

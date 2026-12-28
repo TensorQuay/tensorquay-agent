@@ -246,15 +246,20 @@ pub fn event_name(event: &Event) -> String {
         .unwrap_or_default()
 }
 /// Waits for `ready` within a liveness bound that scales with `TQA_TEST_DEADLINE_SCALE` (coverage runs set it).
-pub async fn wait_for(mut ready: impl FnMut() -> bool) -> Result<(), Box<dyn std::error::Error>> {
-    tokio::time::timeout(
-        tqa_testkit::deadline::scaled(Duration::from_secs(5)),
-        async {
-            while !ready() {
-                tokio::task::yield_now().await;
-            }
-        },
-    )
+pub async fn wait_for(ready: impl FnMut() -> bool) -> Result<(), Box<dyn std::error::Error>> {
+    wait_within(Duration::from_secs(5), ready).await
+}
+/// As [`wait_for`], within a bound of the caller's own: a real container's work takes longer than a task's in this
+/// process.
+pub async fn wait_within(
+    bound: Duration,
+    mut ready: impl FnMut() -> bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tokio::time::timeout(tqa_testkit::deadline::scaled(bound), async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    })
     .await?;
     Ok(())
 }
