@@ -319,8 +319,10 @@ def l16():
     is summed up twice without a free block for its history file, the agent makes room again, and from the next message on
     the file holds everything and the model is told of it."""
     facts = ["The code word is HERON.", "The printer is Ivo Brandt.", "Never touch the folder archive."]
-    # Whole megabytes, then single blocks, and the proof: not one byte more.
+    # Whole megabytes, single blocks, single bytes, and the proof: not one byte more.
     fill = ("dd if=/dev/zero of=big bs=1M 2>/dev/null; dd if=/dev/zero of=rest bs=4k 2>/dev/null; sync; "
+            # A sync gives back what the file system had reserved: byte by byte until it refuses, and again after it.
+            "for i in 1 2 3; do while printf x >> last; do :; done 2>/dev/null; sync; done; "
             "echo x > probe 2>/dev/null && [ -s probe ] && echo ROOM LEFT || echo NOT A BYTE MORE; df -k . | tail -1")
 
     def freed(stack, conversation, name):
@@ -344,7 +346,7 @@ def l16():
             yield "there is room again, and nothing sends the model to the file"
     return Story(window=32_000, max_output=4096, summaries=3, after=after,
                  replies=[answer(f"Noted {number}.") for number in range(4)] + [shell(fill), answer("It is full.")]
-                 + long_runs(2, 24) + [shell("rm -f big rest probe; sync; df -k . | tail -1"), answer("Deleted."), answer("There is.")]
+                 + long_runs(2, 24) + [shell("rm -f big rest last probe; sync; df -k . | tail -1"), answer("Deleted."), answer("There is.")]
                  + long_runs(1, 24, first=3) + [answer("I'll look.")],
                  messages=["Hello. A long piece of work follows.", *facts, "Fill the disk with a file, please.",
                            "Now the first long piece of work.", "Now the second long piece of work.", freed,
