@@ -46,11 +46,18 @@ test("E2E-AGENTS-026 the lead's own Stop mid-run: its helper goes on, and the st
   await bootstrap(page);
   const phrase = "EDGE-F stop the lead while a helper works";
   const leadId = await edgeLead(page, baseURL, phrase);
+  // A new helper reads "working" for a moment, then waits for its machine, before its first run: only its run's start
+  // says that it works. The run is read before the state, so the state is the one after it.
   await expect
-    .poll(async () => helperStates(page, leadId), {
-      timeout: afterStart(120_000),
-    })
-    .toEqual({ "holder-one": "working" });
+    .poll(
+      async () => {
+        const helper = (await team(page, leadId))?.helpers[0]?.conversation;
+        const runs = helper ? await runsStarted(page, helper) : 0;
+        return { runs, states: await helperStates(page, leadId) };
+      },
+      { timeout: afterStart(120_000) },
+    )
+    .toEqual({ runs: 1, states: { "holder-one": "working" } });
   await page.goto(`/c/${encodeURIComponent(leadId)}`);
   // The lead's second reply is held, so its run is still going: its Stop says it stops only the lead's step.
   const stop = page.getByRole("button", { name: "Stop", exact: true });
