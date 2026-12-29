@@ -59,6 +59,9 @@ Known limits, beside those of 18.6.5 below:
   starts a watcher, and that a saved key doesn't work in one.
 - **A watcher's report of several lines arrives whole (RT-I-156).** The task could be woken with the first line alone and get the
   rest ten seconds later. A wake now waits 0.3 seconds for the lines that belong to it.
+- **A second tab no longer says "Done" while your message waits (WEB-U-878, WEB-U-954).** A page opened while the task's environment
+  started again could say so until the task's long history was there: for a moment, and for some seconds on a slow computer. Now it
+  says "Starting…", as the page that sent the message does. Nothing was ever lost.
 
 ## 18.6.6 (30 December 2026)
 

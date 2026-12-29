@@ -194,11 +194,21 @@ export function LiveConversation({
   );
   // GW-I-129: a message sent while the agent works is held by the gateway until the run ends.
   const slotWait = ["queued", "creating"].includes(now.sandbox);
-  const held = useHeldMessages(
-    conversation.id,
-    transcript,
-    connection === "live",
+  // Which of them stand at the end goes by how the task stands now, as the header does: while a long history loads, the
+  // transcript has no environment yet, and one that starts meanwhile would be missed (WEB-U-878).
+  const stands = useMemo(
+    () =>
+      opening
+        ? {
+            ...transcript,
+            sandbox: opening.sandbox,
+            recovery: opening.recovery,
+            run: opening.run,
+          }
+        : transcript,
+    [transcript, opening],
   );
+  const held = useHeldMessages(conversation.id, stands, connection === "live");
   const actions = useActions(
     conversation.id,
     transcript,

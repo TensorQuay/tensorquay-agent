@@ -15,6 +15,7 @@ import { templates } from "../test/templates";
 import { shellData } from "../test/workspaces";
 
 import { LiveConversation } from "./LiveConversation";
+import { REPLAY_HOLD_MAX_MS } from "./store";
 
 const sources: Source[] = [];
 vi.mock("../api/stream", () => ({
@@ -185,6 +186,26 @@ describe("WEB-U-878 a second tab, opened while a message waits for the next envi
       expect(seen).toEqual([seen[0]]);
     },
   );
+
+  // A history that takes longer than the page holds it back shows as it comes, and its old runs pass by as if they went on.
+  it("stays at the talk's end while a slow history's old run passes by", async () => {
+    vi.spyOn(api, "conversation").mockResolvedValue(conversation);
+    const { stream, looks, seen } = tab(message);
+    stream();
+    stream(session("creating"));
+    await looks(LATE + 100);
+    expect(block()).toBeNull();
+    seen.splice(0, seen.length - 1);
+    // Its run has begun and not ended when the hold is over; a frame a second says that the history still comes.
+    stream(...earlier.slice(0, 2));
+    for (let seq = 3; seq * 1000 <= REPLAY_HOLD_MAX_MS + 3000; seq++) {
+      stream(frame(seq, { type: "text.delta", text: "One more line. " }));
+      await looks(1000);
+    }
+    expect(screen.getByText("Start, please.")).toBeVisible();
+    expect(block()).toBeNull();
+    expect(seen).toEqual([seen[0]]);
+  });
 
   it("leaves one held behind a run that goes on over the box, under Working…", async () => {
     const { stream, looks, seen } = tab(message, "running");
