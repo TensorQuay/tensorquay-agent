@@ -9,8 +9,8 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried those that had never been
 tried on a real installation, and mended what turned up. A watcher's report no longer gets lost when the workspace is full or
-a run has failed, a connector's call isn't made twice when its answer gets lost, large workspaces are copied without the
-server running out of memory, and what a run changed is shown also when it wrote thousands of files. Typing Chinese,
+a run has failed, an agent is told when a connector's call may have been done although its answer got lost, large workspaces
+are copied without the server running out of memory, and what a run changed is shown also when it wrote thousands of files. Typing Chinese,
 Japanese or Korean no longer sends or saves half a word. No database migration, no new setting and no protocol change (revision 18, as in 18.6.4). Most of it works at once; the
 [upgrade notes](deploy/README.md) say what a task gets with its next environment.
 
@@ -123,7 +123,7 @@ Known limits:
   could stand there twice when the page had not read the waiting messages yet, or be missing when you sent another one from
   a second tab at the same time, or when you pressed **Cancel** in a second tab just after its environment had taken it.
 
-- **A connector's call that was cut off is no longer done twice (GW-I-686, RT-I-127, RT-I-128, CORE-U-115, WEB-U-851).**
+- **An agent is told that a connector's call that was cut off may have been done (GW-I-686, RT-I-127, RT-I-128, CORE-U-115, WEB-U-851).**
   When a connector, a tool server or the computer got a call and its answer never came (the line broke, the time ran
   out, the task was stopped, its environment ended, the server was restarted for an upgrade), the agent read that the
   call had failed or "may be retried", though the other side may have done it. An agent that asks again then books or
