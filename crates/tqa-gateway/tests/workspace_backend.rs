@@ -193,6 +193,67 @@ fn with_a_desktop() -> String {
     )
 }
 
+/// What 18.6.5 did right stays (GW-I-743): an environment that an administrator turns into a Desktop while a task's microVM
+/// runs is that task's next one only, so its messages go on being taken, and choosing the environment it has is no switch.
+#[sqlx::test(migrations = "./migrations")]
+async fn gw_i_744_a_microvm_that_runs_goes_on_when_its_environment_becomes_a_desktop(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &with_a_desktop(), async |f| {
+        let (_, cookie) = f.admin().await?;
+        choose(f, Some("firecracker")).await?;
+        let body = json!({"title": "vm", "model_route": "local", "template": "workstation"});
+        let (status, made) = task(f, &cookie, "vm", body).await?;
+        assert_eq!(status, 201, "{made}");
+        let vm = made["id"].as_str().ok_or("id")?.to_owned();
+        assert_eq!(task_backend(f, &vm).await?, "firecracker");
+        // The administrator's edit: the environment the task has is a Desktop from now on.
+        sqlx::query("UPDATE templates SET capabilities=array_append(capabilities,'desktop') WHERE name='workstation'")
+            .execute(&f.pool)
+            .await?;
+        let says = async |key: &str| {
+            let path = format!("/api/v1/conversations/{vm}/messages");
+            let body = json!({"text": "Go on"});
+            send(f, &cookie, Method::POST, &path, (Some(body), Some(key))).await
+        };
+        let phase = async |phase: &str| {
+            sqlx::query("DELETE FROM sandbox_instances WHERE conversation_id=$1::uuid")
+                .bind(&vm)
+                .execute(&f.pool)
+                .await?;
+            sqlx::query("INSERT INTO sandbox_instances (conversation_id,sandbox_id,phase) VALUES ($1::uuid,'vm-1',$2)")
+                .bind(&vm)
+                .bind(phase)
+                .execute(&f.pool)
+                .await
+        };
+        for running in ["live", "starting"] {
+            phase(running).await?;
+            let (_, taken) = says(running).await?;
+            assert_ne!(
+                taken["error"]["code"], "desktop_needs_docker",
+                "{running}: {taken}"
+            );
+        }
+        // The one it has already: no switch, so nothing to refuse, as before.
+        sqlx::query("DELETE FROM sandbox_instances").execute(&f.pool).await?;
+        sqlx::query("DELETE FROM idempotency").execute(&f.pool).await?;
+        let path = format!("/api/v1/conversations/{vm}/environment");
+        let same = json!({"template": "workstation"});
+        let (status, kept) =
+            send(f, &cookie, Method::PUT, &path, (Some(same), Some("same"))).await?;
+        assert_eq!((status, &kept["template"]), (200, &json!("workstation")), "{kept}");
+        // Its next start would be a Desktop: without one that runs, the message says so.
+        let (status, refused) = says("asleep").await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &json!("desktop_needs_docker"))
+        );
+        Ok(())
+    })
+    .await
+}
+
 // TEST: GW-I-743
 /// Found on 29 Dec 2026 on an installation in use: such a task could be switched to a Desktop, and every message to it then
 /// failed as its environment started, with the advice to send it again.

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM conversations c JOIN templates t ON t.name=c.template WHERE c.id=$1 AND c.backend='firecracker' AND 'desktop'=ANY(t.capabilities) AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=c.id AND s.phase IN ('starting','live'))) AS \"never!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "never!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "aec8fd8ee657ac8b8ef6cc6425c96994a3082370726a094c4222b524ba84951e"
+}

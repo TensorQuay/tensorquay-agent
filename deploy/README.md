@@ -1122,7 +1122,7 @@ No migration, no new setting. If you come from a release before 18.6.5, read the
   open during the upgrade: until then they show the earlier words.
 - **If a task in a microVM was switched to a Desktop and no longer answers,** choose another environment for it, such as
   Workstation, and send your message again. Its files and its conversation are all there. For a Desktop, start a new task
-  with a new workspace: it runs in Docker by itself.
+  with a new workspace: it runs in Docker by itself, where your installation runs Docker too.
 - **To go back to 18.6.5** you need no restore: see "Without restoring the database" under
   [Upgrading to a new release](#upgrading-to-a-new-release). There, such a task can be switched to a Desktop again.
 

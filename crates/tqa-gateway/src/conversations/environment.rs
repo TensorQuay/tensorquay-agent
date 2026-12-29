@@ -52,11 +52,14 @@ pub(super) async fn switch(
         }
         // A profile that sets a template keeps it (ADR-0012 decision 7).
         crate::profiles::set("template", Some(&input.template), row.by_profile.as_deref())?;
-        // A task's files keep it where it runs: in a microVM no Desktop starts, however often it is asked for (GW-I-743).
-        let backend = crate::workspaces::backend::parse(&row.backend)
-            .ok_or(GatewayError::StoreUnavailable)?;
-        crate::workspaces::backend::admits_desktop(backend, desktop)?;
         let switched = row.template != input.template;
+        // A task's files keep it where it runs: in a microVM no Desktop starts, however often it is asked for (GW-I-743).
+        // The one it has already is no switch (GW-I-744).
+        if switched {
+            let backend = crate::workspaces::backend::parse(&row.backend)
+                .ok_or(GatewayError::StoreUnavailable)?;
+            crate::workspaces::backend::admits_desktop(backend, desktop)?;
+        }
         if switched && busy(&mut transaction, uuid).await? {
             return Err(GatewayError::Conflict("run_active"));
         }

@@ -19,7 +19,8 @@ database migration, no new setting and no protocol change (revision 18, as in 18
   then failed as its environment started, and the page advised to send it again, which couldn't help. Now the switch is
   refused and the task keeps its environment. A message to a task that was switched before is refused with the reason and with
   what helps: another environment in this task, or a Desktop in a new task with a new workspace, which runs in Docker by
-  itself. The task's files and its conversation were never affected. Found on 29 December 2026 on an installation in use.
+  itself where your installation runs Docker too. A task whose microVM runs goes on as before, also when an administrator
+  turns its environment into a Desktop meanwhile (GW-I-744). The task's files and its conversation were never affected. Found on 29 December 2026 on an installation in use.
 
 ## 18.6.5 (29 December 2026)
 
