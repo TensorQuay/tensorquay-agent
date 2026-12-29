@@ -7,6 +7,7 @@ import {
   edgeLead,
   events,
   fileText,
+  helpersOnceStarted,
   helperStates,
   leadRow,
   marker,
@@ -356,7 +357,7 @@ test("E2E-AGENTS-022 Stop team while helpers work: the dialog, every helper stop
   const phrase = "EDGE-B stop a team while it works";
   const leadId = await edgeLead(page, baseURL, phrase);
   await expect
-    .poll(async () => helperStates(page, leadId), {
+    .poll(async () => helpersOnceStarted(page, leadId), {
       timeout: afterStart(120_000),
     })
     .toEqual({ "holder-one": "working", "holder-two": "working" });
@@ -499,7 +500,7 @@ test("E2E-AGENTS-023 a gateway restart while helpers work: the team comes back, 
   const phrase = "EDGE-C restart while helpers work";
   const leadId = await edgeLead(page, baseURL, phrase);
   await expect
-    .poll(async () => helperStates(page, leadId), {
+    .poll(async () => helpersOnceStarted(page, leadId), {
       timeout: afterStart(120_000),
     })
     .toEqual({ "holder-one": "working", "holder-two": "working" });
@@ -540,7 +541,7 @@ test("E2E-AGENTS-024 deleting a lead with live helpers: the dialog names them, a
   const phrase = "EDGE-D delete a lead with live helpers";
   const leadId = await edgeLead(page, baseURL, phrase);
   await expect
-    .poll(async () => helperStates(page, leadId), {
+    .poll(async () => helpersOnceStarted(page, leadId), {
       timeout: afterStart(120_000),
     })
     .toEqual({ "holder-one": "working", "holder-two": "working" });
@@ -593,7 +594,7 @@ test("E2E-AGENTS-025 helpers per lead at 1: a second start is refused, and the s
     const phrase = "EDGE-E start more helpers than allowed";
     const leadId = await edgeLead(page, baseURL, phrase);
     await expect
-      .poll(async () => helperStates(page, leadId), {
+      .poll(async () => helpersOnceStarted(page, leadId), {
         timeout: afterStart(120_000),
       })
       .toEqual({ "holder-one": "working" });

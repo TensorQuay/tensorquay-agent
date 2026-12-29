@@ -8,12 +8,15 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
+import { NETWORK_CHANGED } from "./flow";
 import type { observations } from "./observer";
 
 type Evidence = {
   conversations: string[];
   samples: Awaited<ReturnType<typeof observations>>[];
   consoleFailures: string[];
+  /** Requests that a change of the host's network cut (`NETWORK_CHANGED`): not the page's fault, kept in the evidence. */
+  networkChanged: string[];
   requests: {
     method: string;
     path: string;
@@ -99,10 +102,16 @@ export const test = base.extend<{ log: Evidence }>({
       conversations: [],
       samples: [],
       consoleFailures: [],
+      networkChanged: [],
       requests: [],
     };
     observeRequests(page, log);
     page.on("console", (message) => {
+      if (message.text() === NETWORK_CHANGED) {
+        if (log.networkChanged.length < 20)
+          log.networkChanged.push(resourcePath(message.location().url));
+        return;
+      }
       if (
         ["error", "warning"].includes(message.type()) &&
         log.consoleFailures.length < 20

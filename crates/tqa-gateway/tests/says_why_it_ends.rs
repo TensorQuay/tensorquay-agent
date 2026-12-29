@@ -77,10 +77,37 @@ async fn creates_reach(f: &Fixture, count: usize) -> TestResult {
     Ok(())
 }
 
+/// Takes the task's environment away once its worker has it as running: passes of the worker over it, as only they ask the
+/// engine for its address again and again. Taken away between its registration and the worker's first pass, which a loaded
+/// machine stretches, it is a start that failed, never a loss, and the page is told that instead (found on 29 Dec 2026).
+async fn lose(f: &Fixture) -> TestResult {
+    let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+    let asked = || -> Result<usize> {
+        let asked = f.backend.address_asked.lock().map_err(|_| "lock")?;
+        Ok(asked.get(&lost.id).copied().unwrap_or_default())
+    };
+    let before = asked()?;
+    tokio::time::timeout(support::liveness(), async {
+        while asked()? < before + 3 {
+            f.clock.changes();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await
+    .map_err(|_| "the worker never took the environment as running")??;
+    f.backend.lose(&lost).await?;
+    Ok(())
+}
+
 /// Reads until the page is told that the environment is gone: its delay counts from then.
 async fn gone(stream: &mut support::stream::Stream) -> TestResult {
     for _ in 0..64 {
-        if let ServerFrame::SessionReady { sandbox, .. } = stream.next().await?.1
+        let (_, frame) = stream
+            .next()
+            .await
+            .map_err(|error| format!("waiting for the word of the loss: {error}"))?;
+        if let ServerFrame::SessionReady { sandbox, .. } = frame
             && sandbox.state == SandboxState::Destroyed
         {
             return Ok(());
@@ -104,9 +131,8 @@ async fn given_up(
     f.clock.observed().await?;
     *f.backend.last_end.lock().map_err(|_| "lock")? = Some(end);
     for delay in [0, 5, 15, 45] {
-        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
         let created = f.backend.creates.load(Ordering::SeqCst);
-        f.backend.lose(&lost).await?;
+        lose(f).await?;
         drop(runtime);
         f.clock.observed().await?;
         gone(&mut stream).await?;
@@ -116,8 +142,7 @@ async fn given_up(
         runtime = f.runtime(task).await?;
         f.clock.observed().await?;
     }
-    let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
-    f.backend.lose(&lost).await?;
+    lose(f).await?;
     drop(runtime);
     f.clock.observed().await?;
     for _ in 0..64 {
@@ -286,7 +311,6 @@ async fn gw_i_644_the_start_after_one_that_died_takes_the_current_image(
         async |f| {
             let (owner, cookie) = f.admin().await?;
             let task = f.conversation(owner.id).await?;
-            let handle = f.gateway.sandboxes().ensure(&task.id).await?;
             let mut runtime = f.runtime(&task).await?;
             runtime.send(&started("r-1")?).await?;
             f.until_sequence(&task.id, 1).await?;
@@ -304,7 +328,7 @@ async fn gw_i_644_the_start_after_one_that_died_takes_the_current_image(
             let path = format!("/api/v1/conversations/{}/messages", task.id);
             let image = |f: &Fixture| f.backend.created(&task.id).map(|(image, _)| image);
             let created = f.backend.creates.load(Ordering::SeqCst);
-            f.backend.lose(&handle).await?;
+            lose(f).await?;
             drop(runtime);
             tokio::time::timeout(support::liveness(), async {
                 while f.backend.creates.load(Ordering::SeqCst) <= created {
@@ -389,8 +413,7 @@ async fn gw_i_648_an_unsent_message_keeps_its_cause_through_the_next_start(
         // Lost, and the replacement starts: still the same task without memory.
         f.clock.freeze();
         f.clock.observed().await?;
-        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
-        f.backend.lose(&lost).await?;
+        lose(f).await?;
         drop(runtime);
         tokio::time::timeout(support::liveness(), async {
             while f.backend.creates.load(Ordering::SeqCst) < created + 2 {

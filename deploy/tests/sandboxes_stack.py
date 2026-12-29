@@ -406,6 +406,8 @@ def browse(person, out, step, **fields):
     argument = json.dumps(dict(fields, origin=person.stack.origin, cookies=cookies(person), out=str(out), step=step))
     answer = json.loads(person.stack.command(["node", "deploy/tests/sandboxes_page.mjs", argument]).splitlines()[-1])
     assert not answer["problems"], "{}: {}".format(step, answer["problems"])
+    if answer["cut"]:
+        print("Browser: {} request(s) cut by a host network change (net::ERR_NETWORK_CHANGED)".format(len(answer["cut"])), flush=True)
     return answer
 
 

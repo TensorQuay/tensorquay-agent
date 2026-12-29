@@ -8,7 +8,7 @@ import type { ErrorTarget } from "../src/protocol/generated/protocol";
 
 import { parseStackFrame } from "./stack-frames";
 import { afterStart } from "./stack-start";
-import { bootstrap } from "./ux/flow";
+import { NETWORK_CHANGED, bootstrap } from "./ux/flow";
 
 test.skip(
   !process.env.TQA_STACK_URL,
@@ -57,9 +57,7 @@ test("SEC-001 real blocked network access", async ({ page }) => {
   // checked below.
   const networkChanged: string[] = [];
   page.on("console", (message) => {
-    if (
-      message.text() === "Failed to load resource: net::ERR_NETWORK_CHANGED"
-    ) {
+    if (message.text() === NETWORK_CHANGED) {
       networkChanged.push(message.location().url);
       return;
     }
@@ -127,6 +125,11 @@ test("GW-I-323 a site the proxy refused is listed and allowed from Settings", as
 }) => {
   const logged: string[] = [];
   page.on("console", (message) => {
+    // Its task's start changes the host's network too, as in SEC-001 above.
+    if (message.text() === NETWORK_CHANGED) {
+      console.log(`Cut by a network change: ${message.location().url}`);
+      return;
+    }
     if (["error", "warning"].includes(message.type()))
       logged.push(message.text());
   });

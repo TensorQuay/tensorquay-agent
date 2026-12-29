@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 import { afterStart, budget, START_MS } from "./stack-start";
-import { bootstrap, signIn } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 /** A named step in the run's log (the list reporter prints steps): the log shows every part the test reached. */
 const step = (title: string) => test.step(title, () => undefined);
@@ -20,7 +20,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   const page = await browser.newPage({ baseURL });
   try {
-    await bootstrap(page);
+    await signedIn(page);
   } finally {
     await page.close();
   }
@@ -57,7 +57,7 @@ test("WEB-U-079 on the real stack: Stop ends a run, a message sent meanwhile wai
 }) => {
   test.setTimeout(budget(1, 90_000));
   if (!baseURL) throw new Error("The driver must supply the stack origin");
-  await signIn(page);
+  await signedIn(page);
   const id = await task(page, baseURL, "Held reply");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Hold this reply until I stop it.");
@@ -125,7 +125,7 @@ test("WEB-U-014/015 on the real stack: a long answer streams, its code copies, a
   test.setTimeout(budget(1, 90_000));
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await signIn(page);
+  await signedIn(page);
   const id = await task(page, baseURL, "Long answer");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Write a long answer with code.");
@@ -181,7 +181,7 @@ test("WEB-E2E-201 on the real stack: the times beside a message and an answer ar
   page,
 }) => {
   test.setTimeout(budget(1, 60_000));
-  await signIn(page);
+  await signedIn(page);
   for (const [which, word] of [
     ["long", "Answered"],
     ["held", "Stopped"],

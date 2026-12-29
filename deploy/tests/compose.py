@@ -449,11 +449,13 @@ def _retire(env, failure, configuration):
             raise ValueError("Unexpected sandbox " + kind + " identifier")
         if identities:
             command(removal + identities, env)
+    # --volumes: a container's unnamed volumes go with it; without it one night of runs left 17 of them, 27 GB.
     actions = (lambda: command(configuration + ["stop", "--timeout", "10", "gateway"], env),
-               lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force"], "container"),
+               lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force", "--volumes"], "container"),
                # With microVMs beside Docker, their VM hosts are an instance of their own, `<network>-vm` (29 Nov 2026:
                # five were left running, their deleted disks held open, 12 GB).
-               lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force"], "VM host", label + "-vm"),
+               lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force", "--volumes"], "VM host",
+                              label + "-vm"),
                # Only the gateway's per-sandbox networks carry tqa.subnet; Compose's own sandbox network shares the
                # instance label, and `compose down` removes it once nothing is attached.
                lambda: remove(["docker", "network", "ls", "-q", "--filter", "label=tqa.subnet"], ["docker", "network", "rm"],
@@ -524,7 +526,7 @@ def remove_project(env):
     when `compose down` fails or times out, so no stack outlives its run."""
     label = "label=com.docker.compose.project=" + env["COMPOSE_PROJECT_NAME"]
     for listing, removal in (
-            (["docker", "ps", "-aq"], ["docker", "rm", "--force"]),
+            (["docker", "ps", "-aq"], ["docker", "rm", "--force", "--volumes"]),
             (["docker", "network", "ls", "-q"], ["docker", "network", "rm"]),
             (["docker", "volume", "ls", "-q"], ["docker", "volume", "rm", "--force"])):
         identities = command(listing + ["--filter", label], env, capture=True, timeout=TEARDOWN_TIMEOUT).stdout.split()

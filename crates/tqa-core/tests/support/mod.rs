@@ -176,7 +176,12 @@ impl Harness {
             route: route(),
             workspace: WorkspaceRoot::open(directory.path())?,
             env_allow: vec![],
-            tool_limits: ToolLimits::RECOMMENDED,
+            // A file is read on a real thread while `drive` races through fake time: under load the 30 s a read may take
+            // were over first, and a test went on without its file (CORE-U-102, CI, 29 Dec 2026).
+            tool_limits: ToolLimits {
+                file_timeout: Duration::from_hours(1),
+                ..ToolLimits::RECOMMENDED
+            },
             memory: false,
             jitter: Box::new(FixedJitter::new(0.5)?),
             fallback_routes: vec![],

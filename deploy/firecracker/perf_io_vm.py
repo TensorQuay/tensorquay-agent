@@ -12,6 +12,12 @@ the same interpreter, the runtime image's python3 that the guest's rootfs is bui
 of a host directory: PERF-012's Docker half shows a bind mount reads as the host disk. Rounds alternate which side goes
 first. A round must finish within the shell tool's 30 s deadline; one that doesn't fails the run with its reason.
 
+The verdict is that of the middle one of three runs, for each ratio, each run in an installation of its own: a round's
+small writes last 30 to 40 ms, and single runs of one version gave 0.61 to 0.86 in one night (29 Dec 2026). When it is
+red, measure the last release's images in turn with these before naming a cause. After the verdict the same rounds run
+once on a large file (256 MiB, 32,768 random operations), where a guest's small writes are far slower than the host's:
+that figure is recorded, without a target.
+
 Run from the repository root, one stack at a time on the host (the variables are stack.py's):
     TQA_DOCKER_TESTS=1 TQA_VMM_IMAGE=<tqa-vmm image> TQA_FC_KERNEL_DIR=<kernel dir> python3 deploy/firecracker/perf_io_vm.py
 """
@@ -39,6 +45,9 @@ RATIO_MIN = 0.70
 # Each guest round within the shell tool's 30 s deadline with room to spare: 64 MiB sequential, 4096 random 4 KiB.
 DEFAULT_SIZE_MIB = 64
 DEFAULT_RANDOM_OPS = 4096
+# The runs whose middle one is judged, and the large file that is measured after them and only recorded.
+DEFAULT_RUNS = 3
+LARGE_FILE = {"size_mib": 256, "random_ops": 32768}
 RUN_SECONDS = 120
 USAGE = {"prompt_tokens": 10, "completion_tokens": 10}
 
@@ -179,6 +188,12 @@ def verdict(summary):
     return "pass" if all(value >= RATIO_MIN for name, value in summary.items() if name.endswith("_ratio")) else "fail"
 
 
+def middle(summaries):
+    """Each ratio's middle value over the runs (of an even number, the lower one of the two)."""
+    return {name: perf_common.percentile([summary[name] for summary in summaries], 50)
+            for name in summaries[0] if name.endswith("_ratio")}
+
+
 class Transcript:
     """A conversation's stored events, read on from the last one seen: the whole run of rounds holds more than one
     replay page."""
@@ -248,31 +263,29 @@ def measure(demo, options, sizes):
     return runtime, host, rounds
 
 
-def check(options):
-    sizes = {"size_mib": options.size_mib, "random_ops": options.random_ops}
-
+def check(options, sizes, label, kept, target=RATIO_MIN):
+    """One run's rounds: its record is written, and its summary goes to `kept`; the caller judges."""
     def run(demo):
         runtime, host, rounds = measure(demo, options, sizes)
         python = same_interpreter(rounds)
         summary = summarize(rounds)
-        result = verdict(summary)
+        kept.append(summary)
         record = perf_common.environment(demo.env, {"runtime": runtime, "vmm": demo.env["TQA_VMM_IMAGE"]})
         record["filesystem"] = subprocess.run(["findmnt", "-no", "SOURCE,FSTYPE", "-T", str(host)],
                                               capture_output=True, text=True, check=True).stdout.strip()
         path = perf_common.write("PERF-012", record, {
-            "backend": "firecracker", "warmups": options.warmups, "rounds": options.rounds,
-            "size_mib": options.size_mib, "random_ops": options.random_ops,
+            "backend": "firecracker", "run": label, "warmups": options.warmups, "rounds": options.rounds,
+            "size_mib": sizes["size_mib"], "random_ops": sizes["random_ops"],
             "order": "alternating, host first on even rounds",
             "workspace": "the task's workspace image (ext4 on a block device) at /workspace; between the guest's phases "
                          "the image is fsynced and evicted on the host, the flush charged to the write before it",
             "drive_cache": "Writeback (workspace and state, SBX-F-039)",
             "host": "a bind mount on the filesystem of the stack's storage, in a container",
             "interpreter": "the runtime image's python {} on both sides".format(python)},
-            rounds, summary, {"every_ratio_at_least": RATIO_MIN}, result)
-        print("PERF-012 (microVM) {} {} -> {}".format(result, {key: value for key, value in summary.items()
-                                                                if key.endswith("_ratio")}, path), flush=True)
-        if result != "pass":
-            raise AssertionError("PERF-012 (microVM) ratio below {}: {}".format(RATIO_MIN, summary))
+            rounds, summary, {"every_ratio_at_least": target}, "recorded" if target is None else verdict(summary))
+        print("PERF-012 (microVM) {}: {}; small writes a second: guest {}, host {} -> {}".format(
+            label, {key: value for key, value in summary.items() if key.endswith("_ratio")},
+            summary["guest_rand_write_ops"], summary["host_rand_write_ops"], path), flush=True)
     return run
 
 
@@ -284,14 +297,28 @@ def parser():
     options.add_argument("--rounds", type=int, default=12)
     options.add_argument("--size-mib", type=int, default=DEFAULT_SIZE_MIB)
     options.add_argument("--random-ops", type=int, default=DEFAULT_RANDOM_OPS)
+    options.add_argument("--runs", type=int, choices=range(1, 10), default=DEFAULT_RUNS)
+    options.add_argument("--large-file", action=argparse.BooleanOptionalAction, default=True)
     return options
 
 
-def main():
-    options = parser().parse_args()
-    sizes = {"size_mib": options.size_mib, "random_ops": options.random_ops}
-    script = scenario(options.warmups + options.rounds, sizes, BENCH.read_text())
-    stack.run("perf-012", script, check(options))
+def main(arguments=None):
+    options, kept = parser().parse_args(arguments), []
+
+    def play(sizes, label, summaries, **target):
+        script = scenario(options.warmups + options.rounds, sizes, BENCH.read_text())
+        stack.run("perf-012", script, check(options, sizes, label, summaries, **target))
+
+    for number in range(1, options.runs + 1):
+        play({"size_mib": options.size_mib, "random_ops": options.random_ops},
+             "run {} of {}".format(number, options.runs), kept)
+    judged = middle(kept)
+    result = verdict(judged)
+    print("PERF-012 (microVM) {} {}, the middle of {} runs".format(result, judged, options.runs), flush=True)
+    if options.large_file:
+        play(LARGE_FILE, "large file, recorded only", [], target=None)
+    if result != "pass":
+        raise SystemExit("PERF-012 (microVM) ratio below {}: {}".format(RATIO_MIN, judged))
 
 
 if __name__ == "__main__":

@@ -301,7 +301,9 @@ GIVES_PLACE = {"model": "fixture", "select": "prompt", "responses": [
         "boundaries": "Don't edit the lead's files."}})),
     reply(LEADS, call("shell", {"command": "sleep {}; echo held".format(HELD_SECONDS), "timeout_ms": 240000})),
     reply(LEADS, call("ask_all", {"text": "What does place.md say?"})),
-    *[reply(LEADS, call("read_reports", {"wait": 30, "limit": None})) for _ in range(5)],
+    # As ask_all tells it, the lead ends its turn: its place is free for the helper, whose report wakes it.
+    reply(LEADS, text("Asked; I wait for the report.")),
+    reply(LEADS, call("read_reports", {"wait": 0, "limit": None})),
     reply(LEADS, call("done", {"summary": "Heard."})),
     reply(LEADS, text("Done.")),
     reply("You are " + WAITS, call("shell", {"command": "echo mine > place.md; " + BOOT})),

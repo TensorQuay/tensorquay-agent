@@ -44,6 +44,16 @@ const stored = (page: Page) =>
 const message = (page: Page) =>
   page.getByRole("textbox", { name: "Message", exact: true });
 
+/**
+ * Presses Send, unless the page noticed the ended session by itself just before: it has left for the sign-in then, with the
+ * text kept, and there is nothing to press (on a slow runner, 29 Dec 2026).
+ */
+async function unlessGone(page: Page, press: Promise<void>) {
+  await press.catch((error: unknown) => {
+    if (!/\/login\?next=/.test(page.url())) throw error;
+  });
+}
+
 // WEB-E2E-173: what a person was writing is there again after the page went to sign-in and they signed in.
 test.describe("WEB-E2E-173 unsent text survives signing in again", () => {
   test.setTimeout(90_000);
@@ -114,7 +124,7 @@ test.describe("WEB-E2E-173 unsent text survives signing in again", () => {
     await page.goto(task);
     await message(page).fill(TEXT);
     const cookie = await sessionEnds(page);
-    await message(page).press("Enter");
+    await unlessGone(page, message(page).press("Enter", { timeout: NOTICED }));
     await expect(page).toHaveURL(/\/login\?next=/, { timeout: NOTICED });
     await signInAgain(page, cookie);
     await expect(page).toHaveURL(new RegExp(`${task}$`));
@@ -137,7 +147,8 @@ test.describe("WEB-E2E-173 unsent text survives signing in again", () => {
       const box = page.locator("textarea.composer-input");
       await box.fill(TEXT);
       const cookie = await sessionEnds(page);
-      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const send = page.getByRole("button", { name: "Send", exact: true });
+      await unlessGone(page, send.click({ timeout: NOTICED }));
       await expect(page).toHaveURL(/\/login\?next=/, { timeout: NOTICED });
       await signInAgain(page, cookie);
       await expect(page).toHaveURL(new RegExp(`:3100${path}$`));

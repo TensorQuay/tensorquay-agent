@@ -163,6 +163,31 @@ export async function helperStates(
   );
 }
 
+/**
+ * Each helper's state once its first run has started; before that, the state with "no run yet" behind it. A new helper
+ * reads "working" for a moment, then waits for its machine, so "working" alone can be met before it works at all. The
+ * runs are read before the states, so each state is one from after its helper's run began.
+ */
+export async function helpersOnceStarted(
+  page: Page,
+  leadId: string,
+): Promise<Record<string, string>> {
+  const started = new Set<string>();
+  for (const helper of (await team(page, leadId))?.helpers ?? []) {
+    const seen = await events(page, helper.conversation);
+    if (seen.some((event) => event.type === "run.started"))
+      started.add(helper.name);
+  }
+  return Object.fromEntries(
+    Object.entries(await helperStates(page, leadId)).map(
+      ([name, state]): [string, string] => [
+        name,
+        started.has(name) ? state : `${state}, no run yet`,
+      ],
+    ),
+  );
+}
+
 /** Stops the team if it still runs (each case's end), and waits for it to have ended. */
 export async function stopIfRunning(
   page: Page,

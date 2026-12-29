@@ -252,10 +252,10 @@ class RetireTests(unittest.TestCase):
             self.assertIs(compose.retire(dict(self.ENV), None), failure)
         self.assertEqual(calls[0], compose.COMPOSE + ["stop", "--timeout", "10", "gateway"])
         self.assertEqual(calls[1], ["docker", "ps", "-aq", "--filter", "label=tqa.instance=owned-sandboxes"])
-        self.assertEqual(calls[2], ["docker", "rm", "--force", "a" * 12])
+        self.assertEqual(calls[2], ["docker", "rm", "--force", "--volumes", "a" * 12])
         # The VM hosts of microVMs beside Docker, an instance of their own, then both kinds of network.
         self.assertEqual(calls[3], ["docker", "ps", "-aq", "--filter", "label=tqa.instance=owned-sandboxes-vm"])
-        self.assertEqual(calls[4], ["docker", "rm", "--force", "a" * 12])
+        self.assertEqual(calls[4], ["docker", "rm", "--force", "--volumes", "a" * 12])
         self.assertEqual(calls[6], ["docker", "network", "rm", "a" * 12])
         self.assertEqual(calls[7], ["docker", "network", "ls", "-q", "--filter", "label=tqa.vm_subnet", "--filter",
                                     "label=tqa.instance=owned-sandboxes"])
@@ -394,7 +394,7 @@ class TeardownTests(unittest.TestCase):
             compose.down(["docker", "compose"], env)
         label = "label=com.docker.compose.project=tqa-compose-x"
         self.assertIn(["docker", "ps", "-aq", "--filter", label], calls)
-        self.assertIn(["docker", "rm", "--force", "c0ffee00c0ffee"], calls)
+        self.assertIn(["docker", "rm", "--force", "--volumes", "c0ffee00c0ffee"], calls)
         self.assertIn(["docker", "network", "rm", "abc123def456"], calls)
         self.assertIn(["docker", "volume", "rm", "--force", "tqa-compose-x_postgres"], calls)
 
@@ -411,7 +411,7 @@ class TeardownTests(unittest.TestCase):
         with patch.object(compose.subprocess, "run", side_effect=run):
             compose.down(["docker", "compose"], {"COMPOSE_PROJECT_NAME": "tqa-compose-x"})
         self.assertIn("down", calls[0])
-        self.assertIn(["docker", "rm", "--force", "c0ffee00c0ffee"], calls)
+        self.assertIn(["docker", "rm", "--force", "--volumes", "c0ffee00c0ffee"], calls)
 
     def test_an_unexpected_identifier_is_never_passed_on(self):
         def run(args, **_options):

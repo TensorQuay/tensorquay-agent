@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { afterStart } from "./stack-start";
-import { bootstrap, signIn } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 // WEB-E2E-042 on the real stack (WEB-U-068 backs it up on the fake front): the environment recovers after a
 // failure. The driver (deploy/tests/demo_task_page_recovery.py) kills the task's own sandbox container mid-run when
@@ -21,7 +21,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   const page = await browser.newPage({ baseURL });
   try {
-    await bootstrap(page);
+    await signedIn(page);
   } finally {
     await page.close();
   }
@@ -86,7 +86,7 @@ test("WEB-E2E-042 the environment recovers after a failure, twice mid-run, and t
   // Three 10 s calls, two replacements (one after 5 s) and the environment starts: past the stack's default 60 s.
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await signIn(page);
+  await signedIn(page);
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "Message" });
   await input.fill("Recover from a lost environment, then answer.");
