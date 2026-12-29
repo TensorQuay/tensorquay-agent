@@ -241,6 +241,14 @@ describe("WEB-U-865 a new task from something deleted meanwhile", () => {
       [],
       /This environment is no longer available\. Choose another environment\./,
     ],
+    // No Desktop runs where it was asked for, and "a Desktop in a new task" is what was just refused (18.6.6).
+    [
+      "a Desktop where only microVMs run",
+      409,
+      "desktop_needs_docker",
+      [],
+      /A Desktop needs a Docker environment, and this installation starts none for this task\. Choose another environment\.$/,
+    ],
   ] as const)(
     "names %s and says to choose another",
     async (_, status, code, details, words) => {

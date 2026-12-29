@@ -14,6 +14,7 @@ import { TabTitle } from "../shell/TabTitle";
 import {
   actionFailure,
   failureSentence,
+  NO_DESKTOP_HERE,
   requestFailureMessage,
 } from "../transcript/action-failure";
 import { Composer } from "../transcript/Composer";
@@ -53,6 +54,8 @@ function notMade(error: Error, t: Translate): string {
     return failureSentence(actionFailure("profile_unusable"), t);
   if (error instanceof ApiError && error.code === "unknown_template")
     return failureSentence(actionFailure("template_unavailable"), t);
+  if (error instanceof ApiError && error.code === "desktop_needs_docker")
+    return failureSentence(NO_DESKTOP_HERE, t);
   if (error instanceof ApiError && error.code === "model_gone")
     return t("controls.modelGone");
   if (error instanceof ApiError && error.code === "forbidden")

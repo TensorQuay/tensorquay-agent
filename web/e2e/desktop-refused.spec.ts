@@ -45,6 +45,10 @@ test("WEB-E2E-302 New task with Desktop where only microVMs run says why, and ke
   await input.fill("Fill in the form.");
   await input.press("Enter");
   await saysWhatHelps(page);
+  // Not what was just refused: no Desktop runs here, in this new task or in the next (18.6.6).
+  await expect(
+    page.getByRole("alert").filter({ hasText: /\S/ }).first(),
+  ).not.toContainText(/in a new task/i);
   await expect(input).toHaveValue("Fill in the form.");
 });
 

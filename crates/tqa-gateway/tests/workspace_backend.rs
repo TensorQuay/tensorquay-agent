@@ -195,7 +195,8 @@ fn with_a_desktop() -> String {
 
 /// What 18.6.5 did right stays (GW-I-743): an environment that an administrator turns into a Desktop while a task's microVM
 /// runs is that task's next one only, so its messages go on being taken, and choosing the environment it has is no switch.
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_744_a_microvm_that_runs_goes_on_when_its_environment_becomes_a_desktop(
     pool: PgPool,
 ) -> TestResult {
