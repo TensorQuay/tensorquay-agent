@@ -99,13 +99,32 @@ class Starver(Killer):
             if time.monotonic() > limit:
                 raise RuntimeError("the sandbox went on with {}".format(LEFT))
             time.sleep(0.05)
-        # The engine's own word that it was memory, not something else that ended it.
         said = compose.command(["docker", "events", "--since", str(since), "--until", str(int(time.time()) + 1),
                                 "--filter", "container=" + container, "--filter", "event=oom",
-                                "--format", "{{.Action}}"], self.env, capture=True).stdout
-        if "oom" not in said.split():
-            raise RuntimeError("the sandbox didn't end for its memory")
+                                "--filter", "event=kill", "--filter", "event=die",
+                                "--format", '{{.Action}} {{index .Actor.Attributes "exitCode"}}'],
+                               self.env, capture=True).stdout
+        if not for_memory(said):
+            raise RuntimeError("the sandbox didn't end for its memory: {}".format(
+                ", ".join(line.strip() for line in said.splitlines()) or "the engine told of no end"))
         return container
+
+
+def for_memory(said):
+    """Whether the engine's events, oldest first, say that the system ended a sandbox left without memory: its own word
+    (`oom`), or an end by SIGKILL (137) that nobody asked the engine for. The engine can miss the first (27 Dec 2026, a
+    runner of GitHub's: the third start died with 137 and there was no `oom`); a kill asked of it always leaves a `kill`
+    before the end."""
+    for line in said.splitlines():
+        action, _, code = line.strip().partition(" ")
+        if action == "oom":
+            return True
+        if action == "kill":
+            return False
+        if action == "die":
+            # An `oom` is told before the end or right after it.
+            return code == "137" or "oom" in said.split()
+    return False
 
 
 def start(env, configuration):

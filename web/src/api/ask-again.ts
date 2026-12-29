@@ -76,6 +76,14 @@ export function askAgain(client: QueryClient) {
         (query) =>
           together(query) === key && waiting(query) && query.isActive(),
       );
+  /** Whether one of them is being read now: nothing is asked beside it, and its end looks at the others (WEB-U-875). */
+  const reading = (key: string) =>
+    cache
+      .getAll()
+      .some(
+        (query) =>
+          together(query) === key && query.state.fetchStatus === "fetching",
+      );
   const look = (query: Query) => {
     const key = together(query);
     if (reachNow() !== "answers" || !waiting(query) || waits.has(key)) return;
@@ -88,7 +96,7 @@ export function askAgain(client: QueryClient) {
           // Another reader may have it by now, or the server may be gone again: its next answer looks once more.
           const left = group(key);
           const next = left[times % left.length];
-          if (reachNow() !== "answers" || !next) return;
+          if (reachNow() !== "answers" || !next || reading(key)) return;
           asked.set(key, times + 1);
           again(next);
         },
@@ -106,12 +114,21 @@ export function askAgain(client: QueryClient) {
   const stopCache = cache.subscribe(
     ({ query, type }: { query: Query; type: string }) => {
       const key = together(query);
+      // However its reading ended, another that waits with it has its turn: refused for good, it may have been the one
+      // asked for them all (WEB-U-867).
+      const turn = () => {
+        const [other] = key === query.queryHash ? [] : group(key);
+        if (other) look(other);
+      };
       if (type === "removed") {
         came.delete(query.queryHash);
         if (key === query.queryHash) asked.delete(key);
       } else if (query.state.status === "success") {
         // Read again, as at each change of a run, it says nothing new of the others.
-        if (came.has(query.queryHash)) return;
+        if (came.has(query.queryHash)) {
+          turn();
+          return;
+        }
         came.add(query.queryHash);
         asked.delete(key);
         if (key !== query.queryHash)
@@ -121,6 +138,7 @@ export function askAgain(client: QueryClient) {
       else if (type === "updated") {
         if (query.state.status === "error") came.delete(query.queryHash);
         look(query);
+        turn();
       }
     },
   );

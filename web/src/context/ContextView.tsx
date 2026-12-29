@@ -21,14 +21,17 @@ const TIME_MARK = "\u0000";
 export function ContextView({
   state,
   showReasons = false,
+  microVm = false,
 }: {
   state: ContextState;
   /** Why a folder was left out is for administrators, who can fix it. */
   showReasons?: boolean;
+  /** A task in a microVM gets no skills yet, and says so (WEB-U-838). */
+  microVm?: boolean;
 }) {
   return (
     <ContextCatalogue>
-      <ContextBody state={state} showReasons={showReasons} />
+      <ContextBody state={state} showReasons={showReasons} microVm={microVm} />
     </ContextCatalogue>
   );
 }
@@ -36,9 +39,11 @@ export function ContextView({
 function ContextBody({
   state,
   showReasons,
+  microVm,
 }: {
   state: ContextState;
   showReasons: boolean;
+  microVm: boolean;
 }) {
   const t = useT();
   if (state.kind === "none")
@@ -55,6 +60,9 @@ function ContextBody({
         <RelativeTime value={state.startedAt} />
         {after}
       </p>
+      {microVm && (
+        <p className="type-small muted">{t("context.noSkillsInMicroVm")}</p>
+      )}
       {state.kind === "nothing" ? (
         <p className="muted">{t("context.nothing")}</p>
       ) : (

@@ -137,6 +137,17 @@ fn failure(failure: ConnectorFailure) -> GatewayError {
     GatewayError::Connector(failure)
 }
 
+/// Opening a session, listing the tools or ending the session does nothing for anyone: a lost answer to that leaves no
+/// doubt, and the connector counts as one that can't be reached.
+fn nothing_done(error: GatewayError) -> GatewayError {
+    match error {
+        GatewayError::Connector(ConnectorFailure::AnswerLost) => {
+            failure(ConnectorFailure::Unavailable)
+        }
+        other => other,
+    }
+}
+
 /// `POST /mcp/{connector}`: one JSON-RPC message or batch from a runtime, to one connector.
 ///
 /// # Errors
@@ -220,7 +231,14 @@ async fn relay_call(
         (reqwest::Method::POST, &outbound, Some(body)),
         credential,
     )
-    .await;
+    .await
+    .map_err(|error| {
+        if messages.calls_a_tool() {
+            error
+        } else {
+            nothing_done(error)
+        }
+    });
     if let Err(error) = &answer {
         tracing::warn!(
             connector = %name,
@@ -361,7 +379,19 @@ fn refuses_own_credential(source: Option<CredentialSource>, status: reqwest::Sta
         )
 }
 
-/// Sends the body to the remote at checked addresses and reads its bounded JSON answer.
+/// Why no answer came to a request: a connection that couldn't be made in time is both, and nothing was sent.
+fn unanswered(error: &reqwest::Error) -> GatewayError {
+    failure(if error.is_connect() || error.is_builder() {
+        ConnectorFailure::Unavailable
+    } else if error.is_timeout() {
+        ConnectorFailure::Timeout
+    } else {
+        ConnectorFailure::AnswerLost
+    })
+}
+
+/// Sends the body to the remote at checked addresses and reads its bounded JSON answer. Once the request may have gone out,
+/// a failure is [`ConnectorFailure::AnswerLost`], unless the remote refused it (GW-I-686).
 async fn forward(
     state: &State,
     connector: &ConnectorDocument,
@@ -409,13 +439,7 @@ async fn forward(
         request = inject(request, connector, &credential.value)?
             .header(reqwest::header::ACCEPT_ENCODING, "identity");
     }
-    let response = request.send().await.map_err(|error| {
-        if error.is_timeout() {
-            failure(ConnectorFailure::Timeout)
-        } else {
-            unavailable()
-        }
-    })?;
+    let response = request.send().await.map_err(|error| unanswered(&error))?;
     let status = response.status();
     if status.is_redirection() {
         return Err(failure(ConnectorFailure::Redirect));
@@ -425,9 +449,15 @@ async fn forward(
     if refuses_own_credential(source, status) {
         return Err(failure(ConnectorFailure::CredentialRejected));
     }
+    // A refusal did nothing, whatever becomes of its words.
+    let unread = if status.is_client_error() {
+        ConnectorFailure::Unavailable
+    } else {
+        ConnectorFailure::AnswerLost
+    };
     // A compressed answer was never readable here: as JSON it isn't any, and as a stream it is noise.
     if status.is_server_error() || answer_scrub::compressed(response.headers()) {
-        return Err(unavailable());
+        return Err(failure(unread));
     }
     let answer_headers = response.headers().clone();
     let content_type = answer_headers
@@ -438,11 +468,11 @@ async fn forward(
     if content_type.starts_with("text/event-stream") {
         return Ok(Upstream::Stream(status, answer_headers, response));
     }
-    let bytes = bounded_body(response).await?;
+    let bytes = bounded_body(response, unread).await?;
     let answer = if bytes.is_empty() {
         None
     } else {
-        Some(serde_json::from_slice(&bytes).map_err(|_| unavailable())?)
+        Some(serde_json::from_slice(&bytes).map_err(|_| failure(unread))?)
     };
     Ok(Upstream::Json(status, answer_headers, answer))
 }
@@ -503,8 +533,11 @@ fn inject(
     )
 }
 
-/// Reads at most one message's worth of answer.
-async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, GatewayError> {
+/// Reads at most one message's worth of answer; one that breaks off is `unread`.
+async fn bounded_body(
+    response: reqwest::Response,
+    unread: ConnectorFailure,
+) -> Result<Vec<u8>, GatewayError> {
     let mut bytes = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -512,7 +545,7 @@ async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, GatewayErr
             failure(if error.is_timeout() {
                 ConnectorFailure::Timeout
             } else {
-                ConnectorFailure::Unavailable
+                unread
             })
         })?;
         if bytes.len() + chunk.len() > MAX_MESSAGE_BYTES {

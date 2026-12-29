@@ -184,6 +184,12 @@ describe("WEB-U-018 persisted environment selection", () => {
       "unknown_template",
       "This environment is no longer available. Choose another environment.",
     ],
+    // WEB-U-845 (found on 27 Dec 2026): it said only that the change failed, and to try again.
+    [
+      409,
+      "desktop_needs_docker",
+      "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
+    ],
   ] as const)(
     "keeps the current selection on %s and maps the error code",
     async (status, code, message) => {

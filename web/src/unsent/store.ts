@@ -5,8 +5,11 @@ import { unanswered } from "../transcript/unanswered";
 import { unsent, UNSENT_KEY, type OpenBox } from "./boxes";
 import { FilesLost } from "./FilesLost";
 
-/** The longest text that can be sent has no more characters than this; a longer one isn't kept, and never cut. */
-export const UNSENT_MAX = 64 * 1024;
+/**
+ * A longer text isn't kept, and never cut. Far more than one message takes: a long paste stays until its person
+ * shortened it or made a file of it (WEB-U-850). A browser holds about five million characters for a tab.
+ */
+export const UNSENT_MAX = 1_000_000;
 export type Unsent = {
   account: string;
   text: string;
@@ -58,17 +61,27 @@ function read(): Map<string, Unsent> {
     return new Map();
   }
 }
+/** Writes them all; a storage that is full gives up the longest first, so one long paste costs no other box its text. */
 function write(kept: Map<string, Unsent>): void {
-  try {
-    if (kept.size)
-      sessionStorage.setItem(
-        UNSENT_KEY,
-        JSON.stringify(Object.fromEntries(kept)),
+  const fit = new Map(kept);
+  for (;;)
+    try {
+      if (!kept.size) sessionStorage.removeItem(UNSENT_KEY);
+      // Nothing of them fits: what is stored stays as it is.
+      else if (fit.size)
+        sessionStorage.setItem(
+          UNSENT_KEY,
+          JSON.stringify(Object.fromEntries(fit)),
+        );
+      return;
+    } catch {
+      const [longest] = [...fit].sort(
+        ([, a], [, b]) => b.text.length - a.text.length,
       );
-    else sessionStorage.removeItem(UNSENT_KEY);
-  } catch {
-    // Storage refused: there is nothing to change.
-  }
+      // Even its emptying was refused.
+      if (!longest) return;
+      fit.delete(longest[0]);
+    }
 }
 
 /**

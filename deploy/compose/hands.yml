@@ -1,0 +1,10 @@
+# WEB-E2E-365 to 368: a task by touch alone, by keyboard alone, and a page that waits (deploy/tests/demo_hands.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/hands.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/hands.json
+        target: /scenarios/hands.json
+        read_only: true
+        bind: {create_host_path: false}

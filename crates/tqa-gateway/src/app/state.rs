@@ -25,6 +25,10 @@ pub(crate) struct State {
     pub forwarders: crate::auth::Forwarders,
     /// Every line a page holds open, and whether its person may still look (GW-I-460).
     pub looking: Arc<crate::auth::Looking>,
+    /// The tasks something waits for room in (GW-I-691).
+    pub no_room: crate::actions::no_room::Tasks,
+    /// The line in which copies of workspaces go (GW-I-667).
+    pub copies: crate::workspaces::line::Line,
     /// Failed personal-token authentications per address.
     pub token_failures: TokenFailures,
     pub storage: Storage,

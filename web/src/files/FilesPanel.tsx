@@ -357,7 +357,11 @@ export function FilesPanel({
           </Suspense>
         ) : current === "context" ? (
           <Suspense fallback={<Skeleton label={t("context.loading")} />}>
-            <ContextView state={context} showReasons={admin} />
+            <ContextView
+              state={context}
+              showReasons={admin}
+              microVm={transcript?.microVm ?? false}
+            />
           </Suspense>
         ) : current === "changes" ? (
           <Suspense fallback={<Skeleton label={t("changes.loading")} />}>

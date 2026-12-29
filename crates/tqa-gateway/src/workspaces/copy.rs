@@ -3,6 +3,7 @@
 //! with `O_NOFOLLOW`: a link (or anything swapped in for an entry while the walk runs) is never followed. A link is
 //! copied as a link; other special files are skipped. Each file is written under a temporary name and renamed, so a
 //! fork never shows a half-written file.
+use super::flushed::{Disk, Kernel, Together};
 use rustix::fs::{self as sys, AtFlags, FileType, Mode, OFlags};
 use std::{
     cell::Cell,
@@ -198,11 +199,33 @@ fn entries(directory: &OwnedFd) -> Result<Vec<(Vec<u8>, FileType)>, CopyError> {
 /// # Errors
 /// `Exceeded` past the byte, entry or depth bound, or the first I/O failure. The caller removes a partial target.
 pub(crate) fn copy_tree(source: &Path, target: &Path, limits: Limits) -> Result<u64, CopyError> {
-    copy_walk(source, target, limits).map(|(bytes, _)| bytes)
+    copy_tree_to(source, target, limits, &mut Kernel)
 }
 
-/// `copy_tree`, also returning the most directories the walk held open at once.
+/// [`copy_tree`] onto `disk`, which takes the files a step at a time.
+fn copy_tree_to(
+    source: &Path,
+    target: &Path,
+    limits: Limits,
+    disk: &mut impl Disk,
+) -> Result<u64, CopyError> {
+    copy_walk_to(source, target, limits, disk).map(|(bytes, _)| bytes)
+}
+
+/// [`copy_walk_to`] the real disk.
+#[cfg(test)]
 fn copy_walk(source: &Path, target: &Path, limits: Limits) -> Result<(u64, usize), CopyError> {
+    copy_walk_to(source, target, limits, &mut Kernel)
+}
+
+/// [`copy_tree_to`], also returning the most directories the walk held open at once.
+fn copy_walk_to(
+    source: &Path,
+    target: &Path,
+    limits: Limits,
+    disk: &mut impl Disk,
+) -> Result<(u64, usize), CopyError> {
+    let mut files = Together::new(disk);
     let mut walk = Walk::new(limits, true);
     let open = Rc::new(Cell::new((0, 0)));
     let root =
@@ -230,12 +253,14 @@ fn copy_walk(source: &Path, target: &Path, limits: Limits) -> Result<(u64, usize
                     std::os::unix::fs::symlink(OsStr::from_bytes(link.as_bytes()), &target_path)?;
                 }
                 FileType::RegularFile => {
-                    copy_file(&directory.fd, &name, &to, &target_path, &mut walk)?;
+                    let paths = (to.as_path(), target_path.as_path());
+                    copy_file(&directory.fd, &name, paths, &mut walk, &mut files)?;
                 }
                 _ => (),
             }
         }
     }
+    files.finish()?;
     Ok((walk.bytes, open.get().1))
 }
 
@@ -243,9 +268,9 @@ fn copy_walk(source: &Path, target: &Path, limits: Limits) -> Result<(u64, usize
 fn copy_file(
     directory: &OwnedFd,
     name: &[u8],
-    to: &Path,
-    target_path: &Path,
+    (to, target_path): (&Path, &Path),
     walk: &mut Walk,
+    files: &mut Together<'_, impl Disk>,
 ) -> Result<(), CopyError> {
     let file = match sys::openat(directory, name, FILE, Mode::empty()) {
         Err(rustix::io::Errno::NOENT) => return Ok(()),
@@ -263,11 +288,11 @@ fn copy_file(
     temporary_name.extend_from_slice(name);
     temporary_name.extend_from_slice(b".tqa-copy");
     let temporary = to.join(OsStr::from_bytes(&temporary_name));
-    let mut output = fs::File::create_new(&temporary)?;
+    let output = fs::File::create_new(&temporary)?;
     // Bounded: a file that grows while it is copied cannot take more than the quota allows.
     let mut input =
         fs::File::from(file).take(expected.saturating_add(walk.remaining()).saturating_add(1));
-    let copied = std::io::copy(&mut input, &mut output)?;
+    let copied = files.copy(&mut input, output)?;
     walk.file(copied.saturating_sub(expected))?;
     fs::rename(&temporary, target_path)?;
     Ok(())

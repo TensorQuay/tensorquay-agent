@@ -211,7 +211,9 @@ export function RouteCheck({
         )}
         {state.kind === "refused" && state.keyMissing && (
           <p className="type-small">
-            <Link href="/settings/keys/shared">{t("models.addKey")}</Link>
+            <Link href="/settings/keys/shared" className="callout-link">
+              {t("models.addKey")}
+            </Link>
           </p>
         )}
         <div className="dialog-actions">

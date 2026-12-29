@@ -28,8 +28,12 @@ const FAILURE_COPY: Readonly<Record<string, Failure>> = {
     reason: "fail.runtimeStart",
     next: "fail.runtimeStartNext",
   },
-  // A failed start whose cause is known (startFailure): neither goes away by sending again (WEB-U-817).
+  // A failed start whose cause is known (startFailure): a full memory or history stays full when it is sent again
+  // (WEB-U-817).
   start_memory: { reason: "fail.memory", next: "fail.memoryNext" },
+  // Killed from outside, and the engine doesn't say why (GW-I-690): most likely the memory. It is a guess, and a message
+  // brings the task back (WEB-U-870).
+  start_killed: { reason: "fail.killed", next: "fail.killedNext" },
   start_history: { reason: "fail.historyFull", next: "fail.historyFullNext" },
   action_failed: { reason: "fail.action", next: "fail.againNext" },
   workspace_quota: {

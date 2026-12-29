@@ -102,7 +102,7 @@ pub enum Event {
     #[serde(rename = "permission.expired")]
     PermissionExpired {},
     /// A watcher started (revision 17, ADR-0042): the runtime runs `command` past its call, and each line it prints
-    /// wakes the task. Journaled outside any run.
+    /// wakes the task. One started during a run is journaled in it, after a tool's result (18.6.6), or once it is over.
     #[serde(rename = "watcher.started")]
     WatcherStarted {
         /// Its id in its sandbox (`w1`).
@@ -127,7 +127,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit: Option<crate::WatcherExit>,
     },
-    /// A watcher ended (revision 17, ADR-0042), and why. Journaled outside any run.
+    /// A watcher ended (revision 17, ADR-0042), and why. Journaled as its start is, never before its own waiting wakes.
     #[serde(rename = "watcher.ended")]
     WatcherEnded {
         /// Its id in its sandbox.

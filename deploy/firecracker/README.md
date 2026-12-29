@@ -207,17 +207,22 @@ sets an environment key that `[sandbox.env]` does not set, is refused, so set ev
 - **Workspace size:** a new workspace image (sparse) is `[workspaces] quota_bytes` plus room for ext4's own metadata,
   5% of the quota and at least 128 MiB, made without a root reserve. The space the sandbox can write is at least the
   quota: a 1 GiB quota makes a 1152 MiB image, 10 GiB makes 10752 MiB. Writing past it fails inside the sandbox with
-  "no space left" and a `workspace.full` event; that is the hard bound on this backend. Between runs the gateway
-  charges a workspace the image's allocated blocks, which include ext4's journal and tables, so a workspace can count
-  a few tens of MiB more than its files and be refused new runs slightly before its files reach the quota.
+  "no space left" and a `workspace.full` event; that is the hard bound on this backend. What the page shows as a
+  workspace's size are the image's allocated blocks, with ext4's journal and tables. No run is refused for them.
+- **An image grows and never gets smaller:** what the guest deletes or writes anew isn't given back to the host. A task
+  that keeps rewriting a few files can so take its image's whole size, whatever its files add up to: 40 files of 4 MiB,
+  rewritten for under two minutes, took 9.6 GiB. Plan the storage disk for the full size of every workspace's image, and
+  delete the workspaces you no longer need: that gives their space back. Copying a workspace takes what its image takes.
 - **Upgrading from `[firecracker] workspace_bytes`:** the setting is deprecated. It is still checked (64 MiB to 2 TiB),
   a start-up warning says it is ignored, and you can remove it. New images follow the quota; existing images keep the
   size they were made with. An existing image smaller than the quota fills up (and reports `workspace.full`) before the
   quota is reached; one larger than the quota is still held to the quota between runs.
 - **Forks** copy the workspace image as a file: a reflink where the filesystem offers one, else a sparse copy. The
   image is never mounted. A fork taken while the source's VM runs is marked inconsistent, as on Docker.
-- **Not yet available on this backend:** browsing workspace files, uploads and run changes. They answer
-  `409 files_unavailable` until the runtime's workspace service exists (ADR-0030).
+- **Files, uploads and run changes** go through the task's own runtime (ADR-0030), since the gateway never reads an image:
+  opening them may start the task's microVM, and a person who may only view sees the files while a task of the owner runs.
+- **Not yet available on this backend:** skills (ADR-0036), and, with long-term memory on, a person's own changes to memory
+  notes and the notes the gateway keeps of finished tasks (ADR-0041).
 - **Memory, per VM:** the guest gets the sandbox's memory limit as its RAM (`[sandbox]` memory, or the environment's
   own). The VM host container may use that plus `vmm_overhead_bytes` (512 MiB by default, see **VM host memory**
   above), and the host kills the whole VM beyond it. Inside the guest, the sandbox (the runtime and every tool) is capped at the guest's memory

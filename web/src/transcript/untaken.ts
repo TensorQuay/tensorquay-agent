@@ -5,7 +5,7 @@ import type { Item, Transcript } from "./types";
 type Seen = Pick<Transcript, "items" | "sandbox" | "run" | "recovery">;
 
 /** Whether an item is a person's turn from past `seq`: its id has its event's sequence. */
-const turnPast = (item: Item, seq: number) =>
+export const turnPast = (item: Item, seq: number) =>
   item.kind === "user" &&
   !item.wake &&
   !item.channelWake &&
@@ -54,7 +54,7 @@ export type Standing = { seq: number | undefined; messages: QueuedMessage[] };
 /**
  * What stands there by the list just read. One that left the list was taken, by an event the list already counts (`seq`)
  * and that may still be on its way to the page: it keeps its place until the transcript has come that far, or it would
- * stand nowhere meanwhile. Everything else in the list holds at once, also on a page whose history still loads.
+ * stand nowhere meanwhile. But one put back is listed when it goes out too: out of the list, it was cancelled. Everything else in the list holds at once, also on a page whose history still loads.
  */
 export function standing(
   list: QueuedMessages | null,
@@ -64,9 +64,10 @@ export function standing(
   const messages = untaken(list, transcript, before?.messages);
   const ahead = list?.seq !== undefined && list.seq > transcript.lastSeq;
   if (!list || !before || !ahead) return { seq: list?.seq, messages };
-  const left = before.messages.filter(({ id }) => {
+  const left = before.messages.filter(({ id, state }) => {
     const listed = list.items.find((item) => item.id === id);
-    return !listed || (listed.state === "sent" && listed.taken !== false);
+    if (!listed) return state !== "held";
+    return listed.state === "sent" && listed.taken !== false;
   });
   const still = untaken(
     { items: left, ...(before.seq === undefined ? {} : { seq: before.seq }) },

@@ -70,6 +70,48 @@ async fn bind_seeded(
     }
 }
 
+/// The file's entry is the one applied before, so an administrator's change stays; what only the file sets, which an earlier
+/// version's save lost, comes back (GW-I-699). Answers whether it wrote.
+async fn unchanged(
+    connection: &mut PgConnection,
+    document: &ConnectorDocument,
+    (version, stored, listed): (i64, serde_json::Value, bool),
+) -> Result<bool, GatewayError> {
+    let mut mended: ConnectorDocument =
+        serde_json::from_value(stored.clone()).map_err(|_| invalid_record())?;
+    let lost = super::file_only::keep(&mut mended, document);
+    if !lost && listed {
+        return Ok(false);
+    }
+    let now = version + i64::from(lost);
+    let value = if lost {
+        serde_json::to_value(&mended)?
+    } else {
+        stored
+    };
+    sqlx::query!(
+        "UPDATE connectors SET document=$2,version=$3,seed_state='current' WHERE name=$1",
+        document.name,
+        value,
+        now
+    )
+    .execute(&mut *connection)
+    .await?;
+    if lost {
+        let change = Change {
+            area: AREA,
+            actor: None,
+            item: &document.name,
+            action: "replace",
+            before: Some(version),
+            after: Some(now),
+            value_changed: true,
+        };
+        audit(connection, &change).await?;
+    }
+    Ok(true)
+}
+
 /// Imports one seed connector when it is new or its seed entry changed; returns whether it wrote anything.
 async fn seed_one(
     connection: &mut PgConnection,
@@ -115,16 +157,12 @@ async fn seed_one(
         .as_deref()
         .is_some_and(|stored| bool::from(stored.ct_eq(&seed[..])))
     {
-        if current.seed_state.as_deref() == Some("current") {
-            return Ok(false);
-        }
-        sqlx::query!(
-            "UPDATE connectors SET seed_state='current' WHERE name=$1",
-            document.name
-        )
-        .execute(&mut *connection)
-        .await?;
-        return Ok(true);
+        let stored = (
+            current.version,
+            current.document,
+            current.seed_state.as_deref() == Some("current"),
+        );
+        return unchanged(connection, document, stored).await;
     }
     let version = current.version + 1;
     sqlx::query!(

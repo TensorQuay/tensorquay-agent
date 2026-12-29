@@ -75,6 +75,33 @@ async fn rt_i_070_a_run_end_keeps_the_browser_and_its_sign_in() -> TestResult {
     Ok(())
 }
 
+// TEST: RT-I-130
+/// The browser starts with the session, before any run, and reads whom to trust as it starts: the install CA's policy is
+/// there by then. Written with the first run, it came a second too late (seen on the real stack on 28 Dec 2026).
+#[tokio::test]
+async fn rt_i_130_the_browsers_policy_is_there_before_the_browser_starts() -> TestResult {
+    let browser = tempfile::tempdir()?;
+    let profile = browser.path().join("profile");
+    let f = Fixture::new(vec![]).await?;
+    let mut session = serde_json::to_value(desktop_session()?)?;
+    session["host_ca"] = json!("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
+    f.gateway
+        .set_session(ClientFrame::parse(&serde_json::to_vec(&session)?)?)?;
+    f.gateway.set_bound(true);
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.browser_profile.lock().map_err(|_| "lock")? = Some(profile);
+    let reopened = testing.browser_reopened.clone();
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    wait_for(|| reopened.load(Ordering::SeqCst) == 1).await?;
+    let policy = f.directory.path().join("state").join("browser-policy.json");
+    let policy = std::fs::read_to_string(policy);
+    stop(shutdown, task).await?;
+    f.gateway.shutdown().await?;
+    assert_eq!(policy?, r#"{"CACertificates":["AAAA"]}"#);
+    Ok(())
+}
+
 // TEST: RT-I-070
 /// The switch turned off while a run goes on (ADR-0039 section 6, amended 10 Dec 2026): that run's end empties the
 /// browser, announced as a clean reset, the one run's end that does; the next run's end keeps again.

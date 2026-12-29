@@ -6,6 +6,8 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
+use bollard::query_parameters::LogsOptions;
+use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
 use tqa_sandbox::{ByteSize, CpuLimit, ImageRef, SandboxBackend, SandboxError, SandboxHandle};
 
@@ -123,14 +125,84 @@ async fn pids(
                         |inspect| format!("{:?}", inspect.state),
                     );
                 return Err(format!(
-                    "the {which} read failed {} times: {}; container state: {state}",
+                    "the {which} read failed {} times: {}; container state: {state}; its log:\n{}",
                     failures.len(),
-                    failures.join(", ")
+                    failures.join(", "),
+                    log(fixture, &stormed.id).await
                 )
                 .into());
             }
         }
     }
+}
+
+/// The stormed sandbox's own log: why its runtime ended, when it did. SEC-010 once failed on CI with a runtime that had
+/// ended a second after its start (exit 101), and its log had gone with the container.
+async fn log(fixture: &support::Fixture, id: &str) -> String {
+    let options = LogsOptions {
+        stdout: true,
+        stderr: true,
+        ..Default::default()
+    };
+    let mut stream = fixture.docker.logs(id, Some(options));
+    let mut text = String::new();
+    // What came is told, also when the read fails or stops.
+    while let Ok(Some(Ok(chunk))) =
+        tokio::time::timeout(Duration::from_secs(10), stream.next()).await
+    {
+        text.push_str(&String::from_utf8_lossy(&chunk.into_bytes()));
+    }
+    text
+}
+
+/// The sandbox's runtime is up: it has opened its journal, read from its state folder on the host. Its clean-up's thread is
+/// there before that. Its log can't say so: this test provides no gateway, and a dial that fails isn't logged. A storm that
+/// is faster than the runtime's start leaves it no thread to start with, and no person's agent runs before it.
+async fn runtime_is_up(
+    fixture: &support::Fixture,
+    stormed: &SandboxHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let journal = fixture.state.path().join("events.jsonl");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while !journal.exists() {
+        if tokio::time::Instant::now() >= deadline {
+            // What it stands at: ended, or up and waiting for something, and whether its folder can be read at all.
+            let state = bounded(fixture.docker.inspect_container(&stormed.id, None))
+                .await
+                .map_or_else(
+                    |error| format!("inspect failed: {error}"),
+                    |inspect| format!("{:?}", inspect.state),
+                );
+            let processes = bounded(
+                fixture
+                    .docker
+                    .top_processes(&stormed.id, None::<bollard::query_parameters::TopOptions>),
+            )
+            .await
+            .map_or_else(
+                |error| format!("not listed: {error}"),
+                |top| format!("{:?}", top.processes),
+            );
+            let folder = match std::fs::read_dir(fixture.state.path()) {
+                Ok(files) => format!(
+                    "{:?}",
+                    files
+                        .flatten()
+                        .map(|file| file.file_name())
+                        .collect::<Vec<_>>()
+                ),
+                Err(error) => format!("unreadable: {error}"),
+            };
+            return Err(format!(
+                "the sandbox's runtime didn't come up; container state: {state}; its processes: {processes}; \
+                 its state folder: {folder}; its log:\n{}",
+                log(fixture, &stormed.id).await
+            )
+            .into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
 }
 
 /// An error's own words: a backend error's display redacts its detail, which a test may show.
@@ -189,8 +261,9 @@ async fn finished_storm(
                     |inspect| format!("{:?}", inspect.state),
                 );
             return Err(format!(
-                "the storm never finished: {}; container state: {state}",
-                std::fs::read_to_string(&path).unwrap_or_default()
+                "the storm never finished: {}; container state: {state}; its log:\n{}",
+                std::fs::read_to_string(&path).unwrap_or_default(),
+                log(fixture, &stormed.id).await
             )
             .into());
         }
@@ -231,6 +304,7 @@ async fn sec_010_a_process_storm_stops_at_the_pids_limit_and_other_sandboxes_are
             )
             .await
             .map_err(|error| format!("the neighbour's create failed: {}", why(&error)))?;
+        runtime_is_up(fixture, &stormed).await?;
         // In the background: the exec's shell starts the storm and returns.
         let command = [
             "sh",

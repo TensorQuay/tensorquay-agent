@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stack  # noqa: E402
@@ -415,11 +416,8 @@ class Edges(unittest.TestCase):
             stack_edges.main("all")
         finally:
             stack_edges.run = original
-        self.assertEqual(ran, [("edges", True, True), ("lifetime", True, False), ("vm-target", False, False)])
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(ran, [("edges", True, True), ("lifetime", True, False), ("vm-edges", False, False),
+                               ("vm-target", False, False)])
 
 
 class ForcedRemoval(unittest.TestCase):
@@ -477,6 +475,14 @@ class PidsScenario(unittest.TestCase):
         self.assertIn("idle_seconds=30\n", settings)
 
 
+class KeyInHistory(unittest.TestCase):
+    def test_a_real_stand_in_is_found_and_the_cases_own_search_for_one_is_not(self):
+        history = [json.dumps(reply) for reply in stack_edges.EDGES["responses"]]
+        self.assertTrue(any("tqa_ph_" in reply for reply in history))
+        self.assertFalse(any(stack_edges.has_stand_in(reply) for reply in history))
+        self.assertTrue(stack_edges.has_stand_in(json.dumps({"content": "KEY=tqa_ph_" + "aB3-_" * 8 + "xyz"})))
+
+
 class FailureDiagnostics(unittest.TestCase):
     """What a failed case prints besides the exited services: the VM hosts, the gateway's warnings, the timeline."""
 
@@ -522,3 +528,34 @@ class FailureDiagnostics(unittest.TestCase):
         printed = []
         stack.dump_gateway_warnings(["docker", "compose"], {}, run=broken, out=printed.append)
         self.assertIn("could not read", printed[0])
+
+
+class MidRun(unittest.TestCase):
+    """SBX-F-050's own check: a watcher that was done before the gateway's replacement shows nothing about it."""
+
+    def run_with(self, woken_early):
+        import stack_stories
+        wake = {"event": {"type": "message.user", "origin": {"kind": "watcher"}, "text": "heard-after-replacement"}}
+        result = {"event": {"type": "tool.result", "content": "times begun: 1, last second: 120"}}
+        replaced = []
+        stack = mock.Mock(vm_hosts=lambda: ["a", "b"])
+        stack.request.side_effect = lambda path, body=None: {"id": (body or {}).get("title", "")}
+        with mock.patch.multiple(
+                stack_stories, until=mock.DEFAULT, upgraded=lambda _: replaced.append(True),
+                until_runs=lambda _, task, count, seconds: [result] if task == "Busy" else [wake] * (count - 1),
+                events=lambda _, task: [wake] if task == "Heard" and woken_early else [],
+                tool_results=lambda stored: [frame["event"] for frame in stored if frame["event"]["type"] == "tool.result"],
+        ), mock.patch("time.sleep"):
+            stack_stories.mid_run(stack)
+        self.assertEqual(replaced, [True])
+
+    def test_a_watcher_across_the_replacement_passes(self):
+        self.run_with(woken_early=False)
+
+    def test_a_watcher_done_before_the_replacement_fails(self):
+        with self.assertRaisesRegex(AssertionError, "the watcher still waited"):
+            self.run_with(woken_early=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -111,7 +111,9 @@ async fn tool_i_012_a_crash_is_restarted_once_and_a_second_disables_the_server()
                 .err()
                 .ok_or("the crash fails the call")?;
             assert!(
-                failure.model_message().starts_with("mcp_server_exited: "),
+                failure
+                    .model_message()
+                    .starts_with("connector_answer_lost: "),
                 "{}",
                 failure.model_message()
             );

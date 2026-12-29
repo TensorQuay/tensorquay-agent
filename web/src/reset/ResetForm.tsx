@@ -111,7 +111,11 @@ export function ResetForm({ token }: { token: string }) {
       {invalid ? (
         <div className="stack">
           <p>{t("reset.invalid")}</p>
-          <Link href="/login">{t("join.signIn")}</Link>
+          <p>
+            <Link href="/login" className="callout-link">
+              {t("join.signIn")}
+            </Link>
+          </p>
         </div>
       ) : person.isError ? (
         <ErrorMessage error={person.error} />

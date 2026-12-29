@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -6,8 +6,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   edgeLead,
   events,
+  fileText,
   helperStates,
   leadRow,
+  marker,
   started,
   stopIfRunning,
   stopStarted,
@@ -15,7 +17,7 @@ import {
   writing,
   type EdgeHelper,
 } from "./agents-stack-api";
-import { afterStart, budget, scaled } from "./stack-start";
+import { afterStart, budget } from "./stack-start";
 import { bootstrap } from "./ux/flow";
 
 /** The account menu's language, as a person sets it (the language is the account's, kept by the gateway). */
@@ -70,33 +72,6 @@ async function messages(page: Page, lead: string): Promise<TeamMessage[]> {
   );
   expect(response.status()).toBe(200);
   return ((await response.json()) as { items: TeamMessage[] }).items;
-}
-
-async function fileText(page: Page, task: string, path: string) {
-  const response = await page.request.get(
-    `/api/v1/conversations/${task}/files/content?path=${encodeURIComponent(path)}`,
-  );
-  expect(response.status(), path).toBe(200);
-  return ((await response.json()) as { text: string | null }).text;
-}
-
-/** Waits for `name` among the driver's markers, bounded and scaled; a missing one fails naming it. */
-async function marker(name: string, failed: string) {
-  const directory = process.env.TQA_AGENTS_MARKERS ?? "";
-  if (!directory) throw new Error("The driver must supply TQA_AGENTS_MARKERS");
-  const bound = scaled(240_000);
-  const started = Date.now();
-  for (;;) {
-    const failure = await readFile(join(directory, failed), "utf8").catch(
-      () => null,
-    );
-    if (failure !== null)
-      throw new Error(`The driver wrote ${failed}: ${failure}`);
-    if (await readFile(join(directory, name), "utf8").catch(() => null)) return;
-    if (Date.now() - started > bound)
-      throw new Error(`Marker ${name} missing after ${bound / 1000} s`);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
 }
 
 /**

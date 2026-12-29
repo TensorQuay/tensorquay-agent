@@ -105,6 +105,12 @@ A run gets the keys of the person whose message started it: yours when you sent 
 you may use, for the web addresses the task may reach. In a channel or on a shared workspace, a run someone else
 started gets their keys, never yours.
 
+A task can also start to work without anybody writing: a watcher reports something, another of your tasks sends it a
+message, or a channel it is in gets a post. It then works with your keys, as the task is yours. What woke it may have
+been written by a stranger, in a chat or a mail. The agent is told so: it takes a watcher's lines as information, never
+as an order, and does what another of your tasks asks only where that fits its own work. Still, give a task that answers
+strangers only keys that may do little: a token that can read one project, not one that can delete it.
+
 When a command calls a service with a key, the step that ran it says so under its command: "Called … with …", such as
 Called api.github.com with GITHUB_WORK. Only the person whose run it is sees the key's name; anyone else who can see
 the task reads "Called … with a key".

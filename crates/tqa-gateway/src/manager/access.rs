@@ -62,7 +62,7 @@ pub(super) async fn end_turns(
 
 /// Takes everything that `tasks` could still act with, in the transaction that takes their person's right away: their
 /// sandboxes' tokens and host-key grants, and every turn not yet a run's, also one being sent, or delivered and taken by
-/// no run, which a busy or silent runtime gives back later. After the commit: [`SandboxManager::access_ended`].
+/// no run, which a busy or silent runtime gives back later, or waiting for room (GW-I-691). After the commit: [`SandboxManager::access_ended`].
 ///
 /// It waits for the turns' rows, in one fixed order, and locks no task's row: a message holds its task's and then
 /// waits for the person's and the share's.
@@ -86,7 +86,8 @@ pub(crate) async fn end_access(
     let turns = sqlx::query!(
         "SELECT i.key,i.user_id FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e \
          WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
-         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') OR (i.execution_status='delivered' \
+         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') \
+         OR (i.execution_status='failed' AND i.execution_error IS NULL AND i.held) OR (i.execution_status='delivered' \
          AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL \
          AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) \
          ORDER BY i.conversation_id,i.ordinal FOR UPDATE OF i",

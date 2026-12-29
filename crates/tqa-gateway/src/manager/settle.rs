@@ -94,6 +94,8 @@ pub(super) struct Settled {
     pub given_up: Vec<String>,
     /// The messages put back.
     pub put_back: Vec<Turn>,
+    /// Other tasks' messages that failed here, whose senders are to be told after the commit.
+    pub untold: Vec<crate::task_messages::Undelivered>,
 }
 
 /// Settles what `task`'s removed sandbox left unfinished. The caller holds the task's row, so the journal is whole.
@@ -111,7 +113,8 @@ pub(super) async fn settle(
     // runtime's own rule for a resume (`tqa_context`): a user message after the last run's start; asked for each
     // message, as an older one that was never answered says nothing about a newer one.
     let left = sqlx::query!(
-        "SELECT i.key, i.user_id, i.ordinal, i.route, i.created_at, i.route LIKE '%/messages' AS \"message!\" \
+        "SELECT i.key, i.user_id, i.ordinal, i.route, i.created_at, i.queued_frame, \
+         i.route LIKE '%/messages' AS \"message!\" \
          FROM idempotency i LEFT JOIN LATERAL (SELECT e.lifecycle, e.created_at FROM events e \
          WHERE e.conversation_id=$1 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
          WHERE i.conversation_id=$1 AND i.team_copy_seq IS NULL AND ((i.route LIKE '%/messages' \
@@ -143,27 +146,33 @@ pub(super) async fn settle(
         .any(|row| row.message && is_taken(row.created_at));
     let (mut again, mut taken, mut failed, mut ended) = (vec![], vec![], vec![], vec![]);
     // A Stop with nothing to stop is dropped: no sandbox starts only to be told.
-    let stops = ending == Ending::GoesOn
-        && (unanswered
-            || crate::events::run_activity(&mut *connection, task)
-                .await?
-                .unfinished());
-    let (mut given_up, mut put_back) = (vec![], vec![]);
+    let stops = ending == Ending::GoesOn && (unanswered || run_is_open(connection, task).await?);
+    let (mut given_up, mut put_back, mut untold) = (vec![], vec![], vec![]);
     for row in left {
+        let frame = row.queued_frame.as_deref();
+        let message = super::unsent::not_started(task, (&row.key, row.user_id), frame)?;
         let turn: Turn = (row.key, row.user_id);
         match (row.message, ending) {
             (true, Ending::Over) => {}
             // In the transcript, and answered by the next runtime, whenever its person has one again: told as not sent, with
             // Send again beside it, it would be answered twice.
             (true, _) if is_taken(row.created_at) => taken.push(turn),
-            (true, Ending::Fails) => failed.push(turn),
-            // Its person stopped it before anyone took it.
-            (true, Ending::GoesOn) if last_stop.is_some_and(|stop| stop > row.ordinal) => {
+            // Failed, another task's message never goes later: its sender is told.
+            (true, Ending::Fails) => {
+                failed.push(turn);
+                untold.extend(message);
+            }
+            // Its person stopped it before anyone took it: their own words, never a watcher's or another task's.
+            (true, Ending::GoesOn)
+                if last_stop.is_some_and(|stop| stop > row.ordinal)
+                    && super::unsent::typed(frame) =>
+            {
                 ended.push(turn);
             }
             (true, Ending::GoesOn) if before.contains(&turn) => {
                 given_up.push(row.route);
                 failed.push(turn);
+                untold.extend(message);
             }
             (true, Ending::GoesOn) => {
                 put_back.push(turn.clone());
@@ -178,6 +187,7 @@ pub(super) async fn settle(
         changed: !(again.is_empty() && failed.is_empty() && ended.is_empty()),
         given_up,
         put_back,
+        untold,
     };
     set(connection, again, "queued", None).await?;
     set(connection, taken, "delivered", None).await?;
@@ -185,6 +195,11 @@ pub(super) async fn settle(
     set(connection, failed, "failed", Some(cause)).await?;
     super::access::end_turns(connection, ended).await?;
     Ok(settled)
+}
+
+async fn run_is_open(connection: &mut PgConnection, task: Uuid) -> Result<bool, GatewayError> {
+    let activity = crate::events::run_activity(connection, task).await?;
+    Ok(activity.unfinished())
 }
 
 /// `turns` are `status` now; one that waits again is held, as any the runtime gave back.

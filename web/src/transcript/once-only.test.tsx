@@ -95,14 +95,21 @@ async function open({
   first = false,
   lists = "today" as Lists,
   before = [] as ServerFrame[],
+  /** The list isn't read until the test lets it. */
+  late = false,
 }) {
   let transcript: Transcript = before.reduce(apply, emptyTranscript());
   let list: QueuedMessages = { items: [], seq: before.length };
   let reply: ((held: boolean) => void) | null = null;
+  // Reads of the list under way, while the test holds them back.
+  let reads: (() => void)[] | null = late ? [] : null;
   vi.spyOn(api, "queuedMessages").mockImplementation(() =>
     lists === "fails"
       ? Promise.reject(new ApiError(403, "forbidden", "No."))
-      : Promise.resolve(list),
+      : new Promise((resolve) => {
+          if (reads) reads.push(() => resolve(list));
+          else resolve(list);
+        }),
   );
   const sends = vi.spyOn(api, "message").mockReturnValue({
     execute: () =>
@@ -146,9 +153,9 @@ async function open({
   };
   return {
     frames,
-    press: async () => {
+    press: async (text = TEXT) => {
       const box = screen.getByRole("textbox", { name: "Message" });
-      fireEvent.change(box, { target: { value: TEXT } });
+      fireEvent.change(box, { target: { value: text } });
       fireEvent.keyDown(box, { key: "Enter" });
       await settle();
       expect(sends, "it was sent").toHaveBeenCalledTimes(1);
@@ -161,6 +168,17 @@ async function open({
     has: async (items: QueuedMessage[], seq: number, told = true) => {
       list = lists === "older" ? { items: items.map(older) } : { items, seq };
       if (told) await frames({ type: "message.queue", held: [], dropped: [] });
+    },
+    /** From now on a read of the list takes until `listed`. */
+    slow: () => {
+      reads = [];
+    },
+    listed: async () => {
+      const waiting = reads ?? [];
+      expect(waiting.length, "the list was asked for").toBeGreaterThan(0);
+      reads = null;
+      act(() => waiting.forEach((read) => read()));
+      await settle();
     },
     environment: (
       state: "queued" | "creating" | "ready" | "destroyed",
@@ -363,5 +381,127 @@ describe("WEB-U-833 a message stands on the page exactly once", () => {
     await task.taken(4);
     await task.has([], 4);
     once();
+  });
+});
+
+// TEST: WEB-U-835
+// Three moments of one request each, found by reading on 27 December 2026.
+describe("WEB-U-835 a message stands once also while the page waits for an answer", () => {
+  it("the list read for the first time after the press, before the send is answered", async () => {
+    const task = await open({ late: true, before: [...earlier, done] });
+    const once = looks();
+    await task.press();
+    await task.has([mine], 3, false);
+    await task.listed();
+    await task.environment("creating");
+    await task.replies();
+    await task.environment("ready");
+    await task.has([untaken], 3);
+    await task.taken(4);
+    once();
+  });
+
+  // The gateway's list says them as they were sent, to the last character (GW-I-674).
+  it.each([
+    ["blanks at the ends", "  Go on, please.  "],
+    ["line breaks at the ends", "\n\nGo on.\nThen stop.\n\n"],
+    ["a slash at the start", "/clear all of it"],
+    ["letters of two forms", "e\u0301 \u00e9 \u{1f44d}\u{1f3fd} \u200b"],
+    ["markup", '<b>"it\'s"</b> & \\n {{x}}'],
+    ["the longest there is", "\u00e4".repeat(32_768)],
+  ])("words with %s, before the send is answered", async (_, text) => {
+    const same = () =>
+      [...document.querySelectorAll(".user-message .message-text")].filter(
+        (node) => node.textContent === text,
+      ).length;
+    const task = await open({ before: [...earlier, done] });
+    await task.press(text);
+    expect(same()).toBe(1);
+    await task.has([{ ...mine, text }], 3);
+    expect(same()).toBe(1);
+    await task.replies();
+    expect(same()).toBe(1);
+  });
+
+  it("another message of the same person's, sent from another tab meanwhile", async () => {
+    const task = await open({ before: [...earlier, done] });
+    const once = looks();
+    const other = { ...mine, id: "6", text: "From the other tab." };
+    await task.press();
+    await task.has([other], 3);
+    expect(stands(other.text)).toBe(1);
+    await task.replies();
+    await task.has([other, mine], 3);
+    expect(stands(other.text)).toBe(1);
+    once();
+  });
+
+  // Each of these was broken on purpose on 27 December 2026, and no test noticed it.
+  it("the same words from another tab are another message, by the gateway's number (WEB-U-855)", async () => {
+    const task = await open({ before: [...earlier, done] });
+    await task.press();
+    await task.replies();
+    // The list was read before this tab's own message was in it.
+    await task.has([{ ...mine, id: "8" }], 3);
+    expect(stands()).toBe(2);
+    await task.has([mine, { ...mine, id: "8" }], 3);
+    expect(stands()).toBe(2);
+  });
+
+  it("one that waits for a free place doesn't say that it starts (WEB-U-855)", async () => {
+    const task = await open({ before: [...earlier, done] });
+    await task.environment("queued");
+    await task.has([mine], 3);
+    const own = () => screen.getAllByLabelText("Your message").at(-1);
+    expect(own()).toHaveTextContent(TEXT);
+    expect(own()).not.toHaveTextContent(/Starting/);
+    await task.environment("creating");
+    expect(own()).toHaveTextContent(/Starting/);
+  });
+
+  /**
+   * A second tab in which Cancel is pressed as the task gets its place: the button stands there only while it waits for one
+   * (WEB-U-167), and the gateway has just given it.
+   */
+  async function cancelsTooLate(lists: Lists) {
+    const task = await open({ lists, before: [...earlier, done] });
+    const once = looks();
+    await task.environment("queued");
+    await task.has([mine], 3);
+    vi.spyOn(api, "cancelQueuedMessage").mockRejectedValue(
+      new ApiError(409, "message_sent", "It was already sent."),
+    );
+    task.slow();
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+    await settle();
+    expect(screen.getByText(/already started/i)).toBeVisible();
+    await task.environment("creating");
+    // It is on its way: no second Cancel.
+    expect(screen.queryByRole("button", { name: /^Cancel/ })).toBeNull();
+    return { task, once };
+  }
+
+  it.each(["the list", "its turn"])(
+    "a Cancel in another tab that came too late, until %s says more",
+    async (first) => {
+      const { task, once } = await cancelsTooLate("today");
+      if (first === "the list") {
+        await task.has([untaken], 3, false);
+        await task.listed();
+        await task.environment("ready");
+      }
+      await task.taken(4);
+      once();
+    },
+  );
+
+  it("such a Cancel with an older gateway: never twice", async () => {
+    const { task } = await cancelsTooLate("older");
+    expect(stands()).toBe(0);
+    await task.taken(4);
+    expect(stands()).toBe(1);
+    await task.has([untaken], 4, false);
+    await task.listed();
+    expect(stands()).toBe(1);
   });
 });

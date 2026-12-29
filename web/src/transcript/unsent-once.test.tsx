@@ -609,7 +609,9 @@ describe("WEB-U-641 a message that wasn't sent, while the list can't be read", (
     expect(button("Send again")).toHaveLength(1);
     // The stream says that the first one's turn is there.
     await stream({
-      items: [{ kind: "user", id: "u7", text: TEXT, attachments: [] }] as never,
+      items: [
+        { kind: "user", id: "user-7", text: TEXT, attachments: [] },
+      ] as never,
     });
     fireEvent.click(button("Send again")[0]!);
     await settle();

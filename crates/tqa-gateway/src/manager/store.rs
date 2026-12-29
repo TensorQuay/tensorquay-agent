@@ -351,6 +351,7 @@ impl SandboxManager {
             self.stands_in_line(task, None);
         }
         self.put_back.now(id, settled.put_back);
+        self.tell_senders(task, settled.untold);
         if !settled.given_up.is_empty() {
             let cause = GatewayError::Sandbox {
                 stage: "message",

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 
+import { forInputMethod } from "./input-method";
+
 /**
  * How every control that opens is dismissed (the UI standard: Menu, Popover, In-place edit): Esc inside it calls
  * `onEscape`, and a press anywhere outside it calls `onOutside`. What each means (cancel, commit, close) and where focus
@@ -32,7 +34,7 @@ export function useDismiss(
     const element = ref.current;
     if (!element) return;
     function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || forInputMethod(event)) return;
       event.preventDefault();
       event.stopPropagation();
       latest.current.onEscape();

@@ -82,9 +82,14 @@ async function rejectsWrongSetupToken(page: Page) {
     await expect(probe.getByLabel("Setup token")).toHaveValue(
       "synthetic-wrong-setup-token",
     );
-    expect(logged, "setup: only the expected 401 is logged").toEqual([
-      expect.stringMatching(/status of 401/),
-    ]);
+    // Firefox logs no failed request, and warns of a password field on the stack's plain http address.
+    const firefox = browser.browserType().name() === "firefox";
+    expect(
+      logged.filter(
+        (text) => !(firefox && text.includes("Password fields present on")),
+      ),
+      "setup: only the expected 401 is logged",
+    ).toEqual(firefox ? [] : [expect.stringMatching(/status of 401/)]);
   } finally {
     await context.close();
   }

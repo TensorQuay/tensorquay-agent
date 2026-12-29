@@ -23,11 +23,14 @@ const NOT_THERE: ReadonlySet<string> = new Set([
 ]);
 const unread = (error: unknown) =>
   !!error && !(error instanceof ApiError && NOT_THERE.has(error.code));
-/** In place of the paths: no path holds a control character of these. */
+/**
+ * In place of the paths: no path holds a control character of these. One that is being read and one that wasn't recorded
+ * look the same to a person, so they are one: a page of a long task would else draw its whole transcript again at each of
+ * its answers that nothing was recorded (WEB-U-842).
+ */
 const STATES = {
   "\u0003": "unread",
-  "\u0004": "waiting",
-  "\u0005": "unrecorded",
+  "\u0004": "unknown",
 } as const;
 const isState = (paths: string): paths is keyof typeof STATES =>
   paths in STATES;
@@ -69,7 +72,7 @@ export function useChangedFiles(
       const result = results[index - older];
       // None found by a look that stopped at its bound (a very large workspace) isn't none.
       if (result?.data?.truncated && result.data.files.length === 0)
-        return `${run}\u0000\u0005`;
+        return `${run}\u0000\u0004`;
       if (result?.data)
         return `${run}\u0000${result.data.files.map((file) => file.path).join("\u0002")}`;
       // Asked again after a failure, it is pending once more: still unread, so its line and button stay.
@@ -78,7 +81,7 @@ export function useChangedFiles(
         (result?.isPending && result.errorUpdateCount)
       )
         return `${run}\u0000\u0003`;
-      return `${run}\u0000${result?.isPending ? "\u0004" : "\u0005"}`;
+      return `${run}\u0000\u0004`;
     })
     .join("\u0001");
   return useMemo(

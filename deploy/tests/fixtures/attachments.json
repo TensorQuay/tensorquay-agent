@@ -1,0 +1,208 @@
+{
+  "model": "fixture",
+  "select": "prompt",
+  "responses": [
+    {
+      "when": "Count what I attached",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo \"$(ls uploads | wc -l) files, $(cat uploads/* | wc -c) bytes\""
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Count what I attached",
+      "events": [
+        {
+          "type": "text",
+          "text": "I counted them."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Look at my pictures",
+      "events": [
+        {
+          "type": "text",
+          "text": "Parts: {request:/messages/1/content/1/type}, {request:/messages/1/content/2/type}, {request:/messages/1/content/3/type}, {request:/messages/1/content/4/type}, then {request:/messages/1/content/5/type}."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Listen to my message",
+      "events": [
+        {
+          "type": "text",
+          "text": "Sound: {request:/messages/1/content/1/input_audio/format}."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Keep these files for me",
+      "events": [
+        {
+          "type": "text",
+          "text": "I keep them."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Keep these files for me",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "rm uploads/old.bin && ls uploads"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Keep these files for me",
+      "events": [
+        {
+          "type": "text",
+          "text": "I deleted old.bin."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Keep these files for me",
+      "events": [
+        {
+          "type": "text",
+          "text": "The new file is here."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Make a large file",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "head -c 300000000 /dev/urandom > film.bin && sha256sum film.bin"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Make a large file",
+      "events": [
+        {
+          "type": "text",
+          "text": "The large file is ready."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Make a small site",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "mkdir -p shop && printf '<!doctype html><title>Shop</title><h1>Our shop</h1><a href=\"prices.html\">Prices</a>' > shop/index.html && printf '<!doctype html><title>Prices</title><h1>Chair 120</h1>' > shop/prices.html"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Make a small site",
+      "events": [
+        {
+          "type": "text",
+          "text": "The site is ready."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Print the offer as a PDF",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "printf '<!doctype html><h1>Offer 12</h1><p>Twelve oak chairs</p>' > offer.html && chromium --headless --no-sandbox --print-to-pdf=offer.pdf offer.html 2>/dev/null; head -c 5 offer.pdf"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Print the offer as a PDF",
+      "events": [
+        {
+          "type": "text",
+          "text": "The offer is in offer.pdf."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    }
+  ]
+}

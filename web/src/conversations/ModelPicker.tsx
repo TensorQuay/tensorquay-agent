@@ -37,6 +37,10 @@ export function ModelPicker({
       onChange={onChange}
       disabled={disabled}
       disabledReason={disabledReason}
+      // The one chosen was deleted: another can only be chosen here, so the picker opens (WEB-U-864).
+      {...(models?.length && !models.some((model) => model.name === route)
+        ? { placeholder: t("picker.modelUnavailable") }
+        : {})}
       {...(placement ? { placement } : {})}
       icon={Sparkles}
       options={

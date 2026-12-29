@@ -375,10 +375,10 @@ describe("WEB-U-235 a built-in the gateway found on this host", () => {
 });
 
 // E2E-VM-013: on a microVM install, a built-in whose disk image isn't built can't be used, so it doesn't become the
-// default; its row says why in one line, naming the build script, and its page says it in plain words with the command
-// that builds it (17.3).
+// default; its row says why in one line, and its page says it in plain words: the gateway builds it (since 18.3.0), so
+// nobody is sent to a script on the host (found by reading on 27 Dec 2026).
 describe("WEB-U-163 an environment whose microVM disk image isn't built", () => {
-  it("says so in plain words, with the command that builds it", async () => {
+  it("says so in plain words, and that the gateway builds it", async () => {
     const workstation = environment("workstation", {
       display_name: "Workstation",
       last_set_by: "builtin",
@@ -403,7 +403,7 @@ describe("WEB-U-163 an environment whose microVM disk image isn't built", () => 
     expect(
       cellNote(
         line,
-        "No VM disk image yet. Build it with images/rootfs/build_rootfs.py, then check again.",
+        "No VM disk image yet. The gateway builds it by itself, which takes up to a minute for each environment. Then check it again.",
       ),
     ).toBeVisible();
     fireEvent.click(
@@ -412,14 +412,10 @@ describe("WEB-U-163 an environment whose microVM disk image isn't built", () => 
     const status = await screen.findByRole("region", { name: "Status" });
     expect(
       within(status).getByText(
-        "Workstation's microVM disk image isn't built yet, so tasks can't use it. On the gateway's host, build it with:",
+        "Workstation's microVM disk image isn't built yet, so tasks can't use it. The gateway builds it by itself, which takes up to a minute for each environment. Then check it again. If it still isn't there then, the gateway's log says why; once it's fixed, restart the gateway, which builds it again.",
       ),
     ).toBeVisible();
-    expect(
-      within(status).getByText(
-        `python3 images/rootfs/build_rootfs.py --image ${workstation.image_id ?? ""} --vmm-image tqa-vmm --out <storage.root>/images`,
-      ),
-    ).toBeVisible();
-    expect(within(status).getByText("Then check it again.")).toBeVisible();
+    // Nobody is sent to a script on the host.
+    expect(status).not.toHaveTextContent(/build_rootfs|--image/);
   });
 });

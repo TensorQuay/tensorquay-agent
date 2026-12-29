@@ -792,6 +792,10 @@ async fn gw_i_422_a_bad_file_refuses_the_whole_send_before_anything_goes(
                 (413, (json!("upload_too_large"), json!("big.bin"))),
                 "{answer}"
             );
+            assert_eq!(
+                answer["error"]["message"],
+                "big.bin: larger than one file may be: at most 2 KB a file"
+            );
             for (n, escaping) in ["../outside.txt", "/etc/hostname", "a//b"]
                 .into_iter()
                 .enumerate()

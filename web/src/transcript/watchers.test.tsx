@@ -129,6 +129,62 @@ describe("WEB-U-569 watchers and task messages in the transcript", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  // WEB-U-856: since 18.6.6 a run writes its own watchers' starts and stops, after its tool results.
+  it("counts and says a start and a stop in the middle of a run, which goes on", async () => {
+    const until = [
+      frame(1, {
+        type: "message.user",
+        text: "Watch the chat.",
+        attachments: [],
+      }),
+      frame(2, { type: "run.started", run_id: runId }),
+      frame(3, { type: "step.started", step: 1, attempt: 1 }),
+      frame(4, {
+        type: "tool.call",
+        call_id: "c1",
+        name: "shell",
+        arguments: { command: "tqa-watch python3 watch_chat.py" },
+      }),
+      frame(5, { type: "tool.start", call_id: "c1" }),
+      frame(6, { type: "tool.end", call_id: "c1", status: "ok", exit_code: 0 }),
+      frame(7, {
+        type: "tool.result",
+        call_id: "c1",
+        status: "ok",
+        content: "w1",
+      }),
+      frame(8, {
+        type: "watcher.started",
+        watcher: "w1",
+        command: "python3 watch_chat.py",
+      }),
+    ].reduce(apply, emptyTranscript());
+    // The header's list is read now, not at the run's end; the run still goes.
+    expect(until.watcherEvents).toBe(1);
+    expect(until.run.status).toBe("running");
+    const done = [
+      frame(9, {
+        type: "watcher.ended",
+        watcher: "w1",
+        reason: "stopped_by_agent",
+      }),
+      frame(10, { type: "step.completed", step: 1, duration_ms: 10 }),
+      frame(11, { type: "step.started", step: 2, attempt: 1 }),
+      frame(12, { type: "text.delta", text: "I answered Anna." }, 2),
+      frame(13, { type: "step.completed", step: 2, duration_ms: 10 }),
+      frame(14, { type: "run.completed", run_id: runId }),
+    ].reduce(apply, until);
+    render(<TranscriptView transcript={done} />);
+    const answer = await screen.findByText("I answered Anna.");
+    for (const text of [
+      "Watcher w1 started: python3 watch_chat.py",
+      "Watcher w1 was stopped by the agent.",
+    ])
+      expect(screen.getByText(text).compareDocumentPosition(answer), text).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+  });
+
   it("shows a watcher's wake as the watcher's, never as the person's message", () => {
     const state = [
       frame(1, {

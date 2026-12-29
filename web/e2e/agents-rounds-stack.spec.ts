@@ -32,7 +32,12 @@ type RoundsTeam = {
     budget: { tokens: number; spent: number };
   }[];
   tokens_all_rounds: number;
-  helpers: { name: string; round: number; state: string }[];
+  helpers: {
+    name: string;
+    round: number;
+    state: string;
+    conversation: string;
+  }[];
 };
 
 async function rounds(page: Page, leadId: string): Promise<RoundsTeam | null> {
@@ -111,6 +116,14 @@ test("E2E-AGENTS-040 a person's follow-up opens round 2, which brings a helper b
     team.helpers.map((each) => [each.name, each.round]),
   );
   expect(round).toEqual({ tallier: 2, "checker-r": 1 });
+
+  // Its copy was kept: in round 2 the tallier reads the file it wrote in round 1 and never reported.
+  const tallier = team.helpers.find((each) => each.name === "tallier");
+  if (!tallier) throw new Error("The team lists no tallier");
+  const results = (await events(page, tallier.conversation))
+    .filter((event) => event.type === "tool.result")
+    .map((event) => event.content?.trim());
+  expect(results).toContain("kept: four");
 
   // The log has one round_started, for round 2, to the person.
   const log = await page.request.get(

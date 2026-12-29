@@ -13,7 +13,7 @@ use tqa_testkit::{
     FakeClock, FakeGateway, FakeGatewayOptions, FakeSleeper, FixedJitter, Script, Scripted,
 };
 use tqa_types::{ClientFrame, Event, ServerFrame};
-type RuntimeTask = (CancellationToken, JoinHandle<Result<(), RuntimeError>>);
+pub type RuntimeTask = (CancellationToken, JoinHandle<Result<(), RuntimeError>>);
 pub type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// A wall clock that stands still until a test sets it; its clones show the same time.
 #[derive(Clone)]

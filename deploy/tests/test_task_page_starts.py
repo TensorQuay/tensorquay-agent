@@ -1,5 +1,5 @@
 """WEB-E2E-278's starver (demo_task_page_starts.py), with Docker mocked: it fills the named task's history, ends its idle
-sandbox, starves the next three, and takes a sandbox's end for memory only on the engine's word."""
+sandbox, starves the next three, and takes a sandbox's end for memory on the engine's word, or when the system killed it."""
 
 from pathlib import Path
 import tempfile
@@ -55,8 +55,15 @@ class StarverTests(unittest.TestCase):
         self.assertTrue(all("label=tqa.conversation=" + TASK in call for call in docker.calls if call[1] == "ps"))
 
     def test_an_end_that_was_not_memory_is_a_failure(self):
-        text, _ = self.outcome(Docker(said=""), TASK, starts.FAILED)
-        self.assertIn("didn't end for its memory", text)
+        text, _ = self.outcome(Docker(said="die 1\n"), TASK, starts.FAILED)
+        self.assertIn("didn't end for its memory: die 1", text)
+
+    def test_the_engine_s_events_say_whether_it_was_memory(self):
+        for said, memory in (("oom \ndie 137\n", True), ("die 137\noom \n", True), ("die 137\n", True),
+                             ("kill \ndie 137\n", False), ("die 1\n", False), ("die 0\n", False),
+                             # Whoever tidies up afterwards ended nothing.
+                             ("die 137\nkill \n", True), ("", False)):
+            self.assertIs(starts.for_memory(said), memory, said)
 
     def test_a_task_without_one_running_sandbox_is_a_failure(self):
         docker = Docker(running=2)

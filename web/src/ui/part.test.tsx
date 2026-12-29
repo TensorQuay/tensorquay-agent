@@ -148,8 +148,8 @@ describe("WEB-U-618 a part whose code couldn't load is asked for again", () => {
 });
 
 // WEB-U-744 (18.6.1): a page left open over an upgrade asks for code files the new version no longer has, so Try again
-// could never help. Once a second try has failed too and the server says that the file is gone, the page offers its reload
-// instead. A line that dropped for a moment is no upgrade: the file is there, or nothing answers, and Try again stays.
+// could never help. Once the server says that the file is gone, the page offers its reload instead, after the first failure
+// already (28 Dec 2026). A line that dropped for a moment is no upgrade: the file is there, or nothing answers, and Try again stays.
 describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
   const reload = vi.fn();
   const panel = (Part: ComponentType<{ name?: string }>) =>
@@ -181,14 +181,11 @@ describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
   };
   afterEach(() => vi.unstubAllGlobals());
 
-  it("offers it after the second failure, in the button's place, not after the first", async () => {
+  it("offers it after the first failure, in the button's place", async () => {
     const asked = file(404);
     const { Part } = failing(9);
     panel(Part);
     await settle();
-    expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
-    expect(asked).not.toHaveBeenCalled();
-    await again();
     expect(asked.mock.calls.map(([url]) => url)).toEqual([
       "/_next/static/chunks/part.js",
     ]);
@@ -261,10 +258,33 @@ describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
     }
     render(<Page />);
     await settle();
-    await again();
     expect(screen.getAllByRole("status")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Reload the page" }));
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing when a part fails as it draws: its code is there", async () => {
+    const asked = file(404);
+    panel(() => {
+      throw new Error("Can't draw /_next/static/chunks/part.js");
+    });
+    await settle();
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("takes no answer within 3 seconds for a line that is slow, so a notice never waits for it", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", () => new Promise(() => undefined));
+      const gone = codeFileGone(
+        new Error("Failed to load chunk /_next/static/chunks/part.js"),
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(gone).resolves.toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -302,13 +322,17 @@ const PARTS: Record<
   "transcript/team-slot.tsx TeamLayer": "in its place",
 };
 /**
- * Three stay away without a word, on purpose (the reason is beside each): the line about a sound file, the watchers'
- * bar, and a message's files.
+ * Five stay away without a word, on purpose (the reason is beside each): the line about a sound file, the watchers'
+ * bar, a message's files, the line of a model that took over, and what an administrator checks of a refused model.
  */
 const QUIET = [
   "transcript/Composer.tsx SoundLine",
   "transcript/LiveConversation.tsx WatchersBar",
+  // The refusal's own words stand there, without the way to the model (WEB-U-877).
+  "transcript/RefusedModel.tsx Loaded",
   "transcript/TranscriptTurns.tsx SentAttachments",
+  // Its own words stand there when its code can't load: the names the run recorded (WEB-U-844).
+  "transcript/TranscriptTurns.tsx SwitchedModel",
 ];
 
 const SRC = join(process.cwd(), "src");

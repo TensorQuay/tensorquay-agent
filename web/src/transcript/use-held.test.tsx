@@ -202,6 +202,30 @@ describe("WEB-U-167 a message waiting for a slot", () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
+  // TEST: WEB-U-868
+  it("has a cancelled one gone at once, also while the page is behind the list, and in its own task only", async () => {
+    const other = "0195d8c0-0000-7000-8000-000000000002";
+    // The gateway's list is slow to say so: it is still the one from before the cancel.
+    vi.spyOn(api, "queuedMessages").mockResolvedValue({
+      items: [message("1", "waiting_for_slot")],
+      seq: 9,
+    });
+    vi.spyOn(api, "cancelQueuedMessage").mockResolvedValue(undefined);
+    const waits = at({ sandbox: "queued", lastSeq: 3 });
+    const { result, rerender } = renderHook(
+      ({ task }) => useHeldMessages(task, waits, true),
+      { wrapper: provider(), initialProps: { task: id } },
+    );
+    await waitFor(() => expect(result.current.waiting).toHaveLength(1));
+    await act(() => result.current.remove("1"));
+    await waitFor(() => expect(result.current.waiting).toEqual([]));
+    expect(result.current.listed).toEqual([]);
+    expect(result.current.held).toEqual([]);
+    // Another task counts its messages anew.
+    rerender({ task: other });
+    await waitFor(() => expect(result.current.waiting).toHaveLength(1));
+  });
+
   it("says a waiting message that had already started did, and a held one that it was sent", async () => {
     vi.spyOn(api, "queuedMessages").mockResolvedValue({
       items: [message("1", "waiting_for_slot"), message("2", "held")],

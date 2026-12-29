@@ -510,7 +510,8 @@ pub trait DecisionEngine: Send + Sync {
   - the last step has `step.completed`: start the next step;
   - the last step has `model.completed` but no `step.completed`: resume in the tool phase. Calls with a
     `tool.result` are done; a call with `tool.start` but no result gets a `tool.result` with status `interrupted`
-    ("the sandbox stopped while this tool ran; it may be retried"); a call never started is dispatched now; a run
+    ("the sandbox stopped while this tool ran; it may be retried"; for a command, that it may have run in part; for what
+    acts outside the workspace, that it may have been done all the same: CORE-U-115); a call never started is dispatched now; a run
     whose last event is the retired `run.parked` (parked for an approval before ADR-0035) is failed with
     `approvals_removed` instead, and its waiting call never runs;
   - otherwise (the highest attempt has no `model.completed`) the model is called again with `attempt + 1`;

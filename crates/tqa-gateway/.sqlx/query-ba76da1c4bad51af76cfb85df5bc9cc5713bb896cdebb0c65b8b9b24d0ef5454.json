@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT seq, lifecycle AS \"lifecycle!\", created_at > CURRENT_TIMESTAMP - make_interval(secs => $2::double precision) AS \"recent!\" FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL AND seq<=COALESCE($3,seq) ORDER BY seq DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lifecycle!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "lifecycle"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "recent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "ba76da1c4bad51af76cfb85df5bc9cc5713bb896cdebb0c65b8b9b24d0ef5454"
+}

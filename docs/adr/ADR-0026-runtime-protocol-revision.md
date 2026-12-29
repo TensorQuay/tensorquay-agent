@@ -133,5 +133,8 @@ in a closed list it refuses the whole answer or frame. So a new word never goes 
 and a waiting message's `reason` stay as they were, and the cause stands beside them. From this version on a page leaves out a
 cause it doesn't know (WEB-U-819).
 
+The list grew by `killed` on 27 Dec 2026 (GW-I-690): an environment killed from outside while the engine doesn't say that it was
+the memory, which it can miss. An older page leaves the word out and goes by the code, as the rule above says.
+
 ## Planned
 - A gateway-initiated `run.stop{run_id, reason}` that the runtime ends with `run.failed{code: workspace_quota | state_quota}`, so the history records why a run over its workspace or state quota ended. Until then the gateway cancels such a run with `run.cancel` and explains it only in its own typed notice (`workspace_quota`, `state_quota`).

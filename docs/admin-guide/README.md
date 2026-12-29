@@ -116,6 +116,10 @@ The gateway listens on its own computer only. For people on other computers, a w
 proxy, such as Caddy or nginx) answers with HTTPS, and `public_origin` in `gateway.toml` is the address they type.
 Their browsers must trust that server's certificate. There are three ways, the best first.
 
+Without HTTPS, as on the server's own computer at `http://localhost`, a browser keeps at most six connections to one
+address, and each window with an open task uses one. Keep to five such windows: with six, every page says that the server
+could not be reached, until one is closed. With HTTPS this bound is gone.
+
 1. A public certificate. Give the server a name in a domain you own, such as `agent.example.com`, and let the
    proxy get a certificate for it. The server needn't be reachable from the internet: with the [DNS
    challenge](https://caddyserver.com/docs/automatic-https#dns-challenge) it is enough that the proxy may change the

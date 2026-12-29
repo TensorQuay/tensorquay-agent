@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment, lazy, Suspense, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
 import { useT } from "../i18n/I18nProvider";
@@ -11,11 +11,12 @@ import { Skeleton } from "../ui/Skeleton";
 import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
 import { connectorRefused } from "./connector-call";
-import { DeferredMarkdown } from "./DeferredMarkdown";
+import { DeferredMarkdown, warmMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
 import { shownText } from "./origin-text";
 import { present, type TurnView } from "./present";
 import { RecordedSummary } from "./RecordedSummary";
+import type { SwitchedModel as Switched } from "./SwitchedModel";
 import {
   type Line,
   LineRun,
@@ -41,6 +42,19 @@ const SentAttachments = lazy(() =>
       default: ({ paths }) => (
         <p className="type-small muted">{paths.map(fileName).join(", ")}</p>
       ),
+    }),
+  ),
+);
+
+// A model that took over, named as the picker does (WEB-U-844): few tasks have one, so it loads with the first. Where its
+// code can't load, the line keeps the names the run recorded.
+const SwitchedModel = lazy(() =>
+  import("./SwitchedModel").then(
+    ({ SwitchedModel }) => ({ default: SwitchedModel }),
+    (): { default: typeof Switched } => ({
+      default: function Recorded(names) {
+        return useT()("notice.routeFallback", names);
+      },
     }),
   ),
 );
@@ -102,6 +116,8 @@ export function TranscriptTurns({
   admin = false,
 }: TranscriptViewProps) {
   const t = useT();
+  // A message stands here: its answer will need the parser.
+  useEffect(warmMarkdown, []);
   const turns = present(transcript, t, changedFiles);
   const now = useToday();
   const { before, rest } = placeLines(
@@ -394,13 +410,20 @@ function Notices({
       return last.get(out.connector) === notice ? (
         <ConnectorOut key={notice.id} {...out} />
       ) : null;
+    const models = tookOver(notice);
     return (
       <p className="transcript-notice type-small muted" key={notice.id}>
-        {notice.template
-          ? t("notice.switched", {
-              template: templateNames[notice.template] ?? notice.template,
-            })
-          : noticeText(notice.copy, t)}
+        {notice.template ? (
+          t("notice.switched", {
+            template: templateNames[notice.template] ?? notice.template,
+          })
+        ) : models ? (
+          <Suspense fallback={null}>
+            <SwitchedModel {...models} />
+          </Suspense>
+        ) : (
+          noticeText(notice.copy, t)
+        )}
         {notice.provider && (
           <ProviderWords
             text={notice.provider}
@@ -416,6 +439,12 @@ function Notices({
 const connectorOut = ({ copy }: TurnView["notices"][number]) =>
   "connector" in copy ? copy : null;
 
+/** The two models of a notice that one took over from the other, as the run recorded them; null for any other notice. */
+const tookOver = ({ copy }: TurnView["notices"][number]) =>
+  "key" in copy && copy.key === "notice.routeFallback"
+    ? { from: String(copy.values?.from), to: String(copy.values?.to) }
+    : null;
+
 /** Why the agent can't use a connector in this run, as a failed call says it; nothing for a code that isn't one's. */
 function ConnectorOut({
   connector,
@@ -430,7 +459,13 @@ function ConnectorOut({
   const text = t(refusal.key, { connector });
   return (
     <p className="transcript-notice type-small muted">
-      {refusal.link ? <Link href="/settings/keys">{text}</Link> : text}
+      {refusal.link ? (
+        <Link href="/settings/keys" className="activity-link">
+          {text}
+        </Link>
+      ) : (
+        text
+      )}
     </p>
   );
 }

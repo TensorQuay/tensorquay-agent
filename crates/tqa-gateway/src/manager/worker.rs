@@ -75,6 +75,10 @@ impl SandboxManager {
         if slot.unconfirmed.load(Ordering::Acquire) {
             return self.teardown_first(id, slot).await;
         }
+        slot.stops.store(0, Ordering::Release);
+        // One that fails ends the worker, also for a run that is still open: whoever asked for it is told, and a turn that
+        // waited is told as not sent. Counted as one more stop it went on for good: each worker counts anew, and the turn
+        // that still waited started the next one (GW-I-702).
         let mut handle = self.start(id, slot).await?;
         if !slot.adopted.load(Ordering::Acquire) {
             self.overdue()?.done(id);
@@ -92,7 +96,12 @@ impl SandboxManager {
                     | GatewayError::Timeout
                     | GatewayError::Conflict("sandbox_not_ready"),
                 ) => (),
-                Err(error) => return Err(error),
+                Err(error) => {
+                    // Told only with the failure it belongs to: a store that failed for a moment ends no worker.
+                    slot.stops
+                        .store(idle.losses.unstarted().unwrap_or(0), Ordering::Release);
+                    return Err(error);
+                }
             }
             tokio::select! {biased;
                 ()=self.services.cancel.cancelled()=>return Err(GatewayError::Cancelled),
@@ -655,6 +664,20 @@ impl SandboxManager {
         let routes = self.fail_actions(id, cause).await?;
         // Report before cleanup, so a failing cleanup can never hide the failure from the user.
         self.report_failure(id, &routes, cause).await?;
+        // Its replacement failed: with the count, a page whose run is still open says so (GW-I-702). A helper's lead isn't
+        // told here: each such word is a new wake for it, and its answer starts the helper once more.
+        let losses = slot.stops.swap(0, Ordering::AcqRel);
+        if losses > 0 {
+            let retry_in_secs = None;
+            self.recovery_notice(
+                id,
+                tqa_types::SandboxState::Failed,
+                tqa_types::SandboxRecovery {
+                    losses,
+                    retry_in_secs,
+                },
+            )?;
+        }
         self.retire(id, slot, super::Teardown::StartFailed).await
     }
 
@@ -669,7 +692,8 @@ impl SandboxManager {
         }
     }
 
-    /// Marks every queued action of the conversation failed with the cause's wire code and returns their routes.
+    /// Marks every queued action of the conversation failed with the cause's wire code and returns their routes. Another
+    /// task's message never goes later either, so its sender is told (GW-I-682).
     pub(super) async fn fail_actions(
         &self,
         id: &ConversationId,
@@ -677,9 +701,24 @@ impl SandboxManager {
     ) -> Result<Vec<String>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let code = failure_code(cause).as_str();
-        self.bounded(async {
-            Ok(sqlx::query_scalar!("UPDATE idempotency SET execution_status='failed',execution_error=$2,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status='queued' RETURNING route",conversation,code).fetch_all(&self.services.pool).await?)
-        }).await
+        let rows = self.bounded(async {
+            Ok(sqlx::query!("UPDATE idempotency SET execution_status='failed',execution_error=$2,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status='queued' RETURNING key,user_id,route,queued_frame", conversation, code)
+                .fetch_all(&self.services.pool).await?)
+        }).await?;
+        let why = crate::task_messages::Why::NotStarted;
+        let untold = rows
+            .iter()
+            .filter_map(|row| {
+                super::unsent::message(
+                    id,
+                    (&row.key, row.user_id),
+                    row.queued_frame.as_deref(),
+                    why,
+                )
+            })
+            .collect();
+        self.tell_senders(id, untold);
+        Ok(rows.into_iter().map(|row| row.route).collect())
     }
 
     /// Logs one WARN per failed action and tells every open stream, with a bounded, secret-free cause; then the queue,
@@ -733,10 +772,14 @@ impl SandboxManager {
     }
 }
 
-/// Why a sandbox that is gone ended, where that can be told apart: its memory, or a history no start can go on with.
+/// Why a sandbox that is gone ended, where that can be told apart: its memory, a kill from outside that the engine doesn't
+/// explain (it can miss that it was the memory; GW-I-690), or a history no start can go on with.
 pub(super) const fn known_end(ended: &tqa_sandbox::SandboxError) -> Option<tqa_types::StartCause> {
     match ended {
         tqa_sandbox::SandboxError::OutOfMemory => Some(tqa_types::StartCause::Memory),
+        tqa_sandbox::SandboxError::RuntimeExited {
+            code: tqa_sandbox::KILLED_EXIT,
+        } => Some(tqa_types::StartCause::Killed),
         tqa_sandbox::SandboxError::RuntimeExited {
             code: tqa_sandbox::HISTORY_FULL_EXIT,
         } => Some(tqa_types::StartCause::History),
@@ -748,6 +791,9 @@ pub(super) const fn known_end(ended: &tqa_sandbox::SandboxError) -> Option<tqa_t
 pub(super) const fn start_cause(cause: &GatewayError) -> Option<tqa_types::StartCause> {
     match cause {
         GatewayError::SandboxMemory => Some(tqa_types::StartCause::Memory),
+        GatewayError::RuntimeExited {
+            code: tqa_sandbox::KILLED_EXIT,
+        } => Some(tqa_types::StartCause::Killed),
         GatewayError::RuntimeExited {
             code: tqa_sandbox::HISTORY_FULL_EXIT,
         } => Some(tqa_types::StartCause::History),

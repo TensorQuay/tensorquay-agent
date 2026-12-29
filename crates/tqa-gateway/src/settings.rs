@@ -11,6 +11,7 @@ pub(crate) mod decision_engines;
 mod digest;
 pub(crate) mod egress;
 pub(crate) mod egress_presets;
+pub(crate) mod file_only;
 pub(crate) mod limit_rows;
 pub(crate) mod limits;
 pub(crate) mod route_reasons;

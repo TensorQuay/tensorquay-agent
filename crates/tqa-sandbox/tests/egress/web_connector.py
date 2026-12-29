@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import page_diff
 from .git_push import PushStack
+from .mcp_fixture import GONE_PORT
 from .stack import ROOT, compose
 
 EMAIL = "connector@example.invalid"
@@ -151,9 +152,9 @@ class ConnectorStack(PushStack):
 
 # The UX review (UI-GUIDELINES §17): one task per state. Each task's first message names its script (the scripted
 # model's prompt selection, TK-U-036), so the capture may drive them in any order.
-UX_TASKS = ["credential", "offline", "slow"]
+UX_TASKS = ["credential", "offline", "slow", "gone"]
 UX_PHRASES = {"credential": "File the crash in the tracker", "offline": "File it in the offline tracker",
-              "slow": "Wait on the slow connector"}
+              "slow": "Wait on the slow connector", "gone": "File it in the tracker that is gone"}
 # The credential task's first step is held (TK-U-035), long enough for the capture to remove the credential before the
 # call is made, so the call itself finds none (a connector that cannot start is left out of the task instead).
 UX_CREDENTIAL_WAIT_MS = 60000
@@ -162,7 +163,12 @@ UX_TURNS = {
                    "The tracker needs your credential first."],
     "offline": [("mcp__offline__create_issue", {"title": "Crash on save"}), "The offline tracker did not answer."],
     "slow": [("mcp__slow__wait", {}), "The slow connector timed out."],
+    "gone": [("mcp__gone__create_issue", {"title": "Crash on save"}), "Nobody was there to file it."],
 }
+# What the gateway stored for each refused call: its effect, not only the page's line.
+# A slow call is ended by the gateway or by the agent's own runtime, whichever counts the same three seconds down first.
+UX_CODES = {"credential": ("connector_credential_missing: ",), "offline": ("connector_answer_lost: ",),
+            "slow": ("connector_timeout: ", "timeout: "), "gone": ("connector_unavailable: ",)}
 UX_BROWSER_TIMEOUT_SECONDS = 1200
 UX_DEADLINE_SECONDS = 1800
 UX_SLOW_TIMEOUT_SECONDS = 3
@@ -171,7 +177,7 @@ UX_MISSING_IMAGE = "sha256:" + "0" * 64
 
 
 class UxStack(ConnectorStack):
-    """The connector half's stack, arranged for screenshots of each state the night's web changes show (not a gate)."""
+    """The connector half's stack, arranged for each refused state (WEB-E2E-291, WEB-E2E-292), with its screenshots."""
 
     def scenario(self):
         super().scenario()
@@ -192,11 +198,15 @@ class UxStack(ConnectorStack):
         ca = json.dumps(str(storage / "fixture-ca.pem"))
         seed = ""
         # Each starts its session normally and fails on the call itself (a connector that fails at start is left out of
-        # the task): unreachable drops the connection mid-call; timeout answers after a 3-second call bound.
+        # the task): offline drops the connection mid-call; slow answers after a 3-second call bound; gone takes no
+        # connection once it has listed its tool. It is one task's only: another's start would close it for that one.
+        gone = "https://{}:{}/mcp-gone".format(self.upstream, GONE_PORT)
         for name, url, timeout in (("offline", "https://{}:8443/mcp-down".format(self.upstream), 60),
-                                   ("slow", "https://{}:8443/mcp-slow".format(self.upstream), UX_SLOW_TIMEOUT_SECONDS)):
-            seed += ("\n[[connectors]]\nname = {}\nurl = {}\nenabled_by_default = true\n"
-                     "ca_file = {}\ncall_timeout_seconds = {}\n").format(json.dumps(name), json.dumps(url), ca, timeout)
+                                   ("slow", "https://{}:8443/mcp-slow".format(self.upstream), UX_SLOW_TIMEOUT_SECONDS),
+                                   ("gone", gone, 60)):
+            seed += ("\n[[connectors]]\nname = {}\nurl = {}\nenabled_by_default = {}\n"
+                     "ca_file = {}\ncall_timeout_seconds = {}\n").format(
+                         json.dumps(name), json.dumps(url), "false" if name == "gone" else "true", ca, timeout)
         for name, label, image, default in (("workstation", "Workstation", self.runtime, False),
                                             ("minimal", "Minimal", self.runtime, False),
                                             ("legacy", "Legacy tools", UX_MISSING_IMAGE, True)):
@@ -216,9 +226,9 @@ class UxStack(ConnectorStack):
         self.request("/api/v1/auth/login", account)
         self.tasks = {}
         for name in UX_TASKS:
-            task = self.request("/api/v1/conversations", {"title": "UX review: " + name, "model_route": "local",
-                                                          "template": "workstation"})
-            self.tasks[name] = task["id"]
+            asked = {"title": "UX review: " + name, "model_route": "local", "template": "workstation"}
+            self.tasks[name] = self.request("/api/v1/conversations", asked)["id"]
+        self.request_method("PATCH", "/api/v1/conversations/" + self.tasks["gone"], {"connectors": ["gone"]})
         self.conversation = self.tasks["credential"]
         self.path = "/api/v1/conversations/" + self.conversation
 
@@ -231,13 +241,13 @@ class UxStack(ConnectorStack):
                               text=True, timeout=UX_BROWSER_TIMEOUT_SECONDS)
         print(self.redact(done.stdout)[-OUTPUT_TAIL_CHARACTERS:], flush=True)
         assert done.returncode == 0, "The UX review capture failed"
-        # The credential case's effect, not only its line: the stored call was refused for the missing credential.
-        path = "/api/v1/conversations/{}/events?after=0&limit=1000".format(self.tasks["credential"])
-        results = [frame["event"] for frame in self.request(path)["items"]
-                   if frame.get("event", {}).get("type") == "tool.result"]
-        assert any(str(result.get("content", "")).startswith("connector_credential_missing") for result in results), \
-            "The credential case's call was not refused for its missing credential: " + self.redact(json.dumps(
-                [{key: result.get(key) for key in ("name", "status")} for result in results]))
+        for name, codes in UX_CODES.items():
+            path = "/api/v1/conversations/{}/events?after=0&limit=1000".format(self.tasks[name])
+            results = [frame["event"] for frame in self.request(path)["items"]
+                       if frame.get("event", {}).get("type") == "tool.result"]
+            assert len(results) == 1 and str(results[0].get("content", "")).startswith(codes), \
+                "The {} case must have one call, refused with {}: ".format(name, " or ".join(codes)) + self.redact(json.dumps(
+                    [{key: result.get(key) for key in ("name", "status")} for result in results]))
 
 
 # WEB-E2E-010's profile half: the person makes a profile with the connector in the browser and starts a task from it.
@@ -390,7 +400,7 @@ def check(stack, result):
     assert len(calls) == 1 and calls[0]["name"] == "create_issue", "Exactly one call must reach the remote"
     assert calls[0]["auth_valid"], "The remote must receive the person's credential"
     assert calls[0]["arguments"] == ARGUMENTS, "The remote got other arguments than the model's call"
-    assert calls[0]["peer"] == stack.gateway_address(), "The call reached the remote other than through the gateway"
+    assert calls[0]["peer"] == stack.gateway_peer(), "The call reached the remote other than through the gateway"
     if isinstance(stack, ProfileStack):
         task = stack.request(stack.path)
         profile = task.get("profile") or {}

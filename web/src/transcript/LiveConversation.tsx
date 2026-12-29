@@ -7,6 +7,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -62,11 +63,11 @@ import {
   onDesktopWords,
 } from "./desktop-words-state";
 import { FollowControl } from "./FollowControl";
-import { ModelRefusedAgain } from "./ModelRefusal";
 import { keptUnstarted, onCards, startFailure } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
+import { RefusedModel } from "./RefusedModel";
 import { isWorking, recordedRun, runEnded } from "./run-status";
 import { RunSentence } from "./RunStatus";
 import { startedTeam } from "./started-team";
@@ -211,6 +212,7 @@ export function LiveConversation({
     },
     opening,
     held.unreadable,
+    held,
   );
   // The task's model was deleted: the models are read again, and the task, whose profile no longer holds it to that one.
   const modelGone =
@@ -339,22 +341,24 @@ export function LiveConversation({
   // first turn, shows as the gateway's notice instead, with no Cancel (WEB-U-387, WEB-U-388).
   const { waiting } = held;
   // This tab's own message, once the gateway's list has it, stands there and not here too, whatever its environment does
-  // meanwhile (WEB-U-833): by its number; while the send still waits for that, one of theirs that is new since the press.
+  // meanwhile (WEB-U-833): by its number. While the send still waits for that, one of theirs with the same words that the
+  // page hadn't seen in the list at the press: another tab's message is another one, and so is an earlier one with the
+  // same words (WEB-U-835).
   const [listedBefore, setListedBefore] = useState<ReadonlySet<string> | null>(
     null,
   );
   const ownMessage = actions.prompt?.failure ? undefined : actions.prompt;
   const ownListed =
     !!ownMessage &&
-    [...waiting, ...held.held].some(({ id, author }) =>
+    [...waiting, ...held.held].some(({ id, author, text }) =>
       ownMessage.message === null
-        ? author.id === me && listedBefore?.has(id) === false
+        ? author.id === me && text === ownMessage.text && !listedBefore?.has(id)
         : id === ownMessage.message,
     );
-  const ownWaiting =
-    actions.prompt !== null &&
-    !actions.prompt.failure &&
-    actions.prompt.status !== "sending";
+  // Failed, it keeps its place in the list's words until the list says so too.
+  const ownStands =
+    actions.prompt?.message != null &&
+    waiting.some(({ id }) => id === actions.prompt?.message);
   // A message whose environment didn't start stands on its card, as the gateway lists it, and nowhere else: not in the
   // bar, not as this tab's own message, not in the box (WEB-U-637). While it is sent again, this tab's message is its
   // place.
@@ -403,12 +407,16 @@ export function LiveConversation({
     else actions.withdraw();
     setResent(null);
   };
-  // A message seen waiting that the list no longer has was cancelled, here or in another tab: this tab's own message
-  // stops waiting on screen. One listed in another state went out, and the transcript has it.
-  const seenWaiting = useRef(new Set<string>());
+  // A message of this tab's own that was cancelled, here or in another tab, stops waiting on screen (WEB-U-866): it left
+  // the list, and no run took it. One put back after a loss is listed when it goes out too, so out of the list it was
+  // cancelled; one that waited for a place was, while the task still waits. Of any other the transcript tells, once it has
+  // come as far as the list. Before the page is painted, or it would show here for a moment.
+  const lastListed = useRef(new Map<string, QueuedMessage["state"]>());
   const { withdraw } = actions;
-  const ownId = actions.prompt?.message;
-  useEffect(() => {
+  const ownId = ownMessage?.message;
+  const caughtUp =
+    held.list?.seq !== undefined && transcript.lastSeq >= held.list.seq;
+  useLayoutEffect(() => {
     if (!held.listed) return;
     // A team's wake or a member's first turn is the gateway's, never this tab's message: its going is no cancel of the
     // person's (WEB-U-387, WEB-U-388).
@@ -417,15 +425,16 @@ export function LiveConversation({
         .filter((item) => !gatewayTurn(item))
         .map((item) => [item.id, item.state]),
     );
-    for (const id of seenWaiting.current) {
-      const state = states.get(id);
-      if (state === "waiting_for_slot") continue;
-      seenWaiting.current.delete(id);
-      if (state === undefined && ownWaiting && id === ownId) withdraw();
-    }
-    for (const [id, state] of states)
-      if (state === "waiting_for_slot") seenWaiting.current.add(id);
-  }, [held.listed, ownWaiting, ownId, withdraw]);
+    for (const [id, state] of states) lastListed.current.set(id, state);
+    if (!ownId || states.has(ownId)) return;
+    const was = lastListed.current.get(ownId);
+    if (
+      was === "held" ||
+      (was === "waiting_for_slot" && slotWait) ||
+      (was && caughtUp)
+    )
+      withdraw();
+  }, [held.listed, slotWait, caughtUp, ownId, withdraw]);
   const send = async (text: string) => {
     setBarPress(null);
     resume();
@@ -622,7 +631,14 @@ export function LiveConversation({
           !actions.prompt?.failure &&
           (refusedNow instanceof ApiError &&
           refusedNow.code === "model_settings_invalid" ? (
-            <ModelRefusedAgain error={refusedNow} />
+            // Its card or its place in the bar says "Not sent".
+            <p role="alert" className="error-message type-small">
+              <RefusedModel
+                again
+                error={refusedNow}
+                words={requestFailureMessage(refusedNow, t)}
+              />
+            </p>
           ) : (
             <ErrorMessage
               error={
@@ -705,8 +721,10 @@ export function LiveConversation({
                   <OptimisticMessage
                     text={message.text}
                     status={now.sandbox === "queued" ? "queued" : "starting"}
-                    // One handed over, or put back for an environment being made, is on its way: too late (GW-I-173).
-                    {...(slotWait &&
+                    // The gateway's rule (GW-I-173): only while it waits for a place, as the environment starts with that;
+                    // one put back after a loss is held, and can be taken back while the next one starts.
+                    {...((now.sandbox === "queued" ||
+                      (slotWait && message.state === "held")) &&
                     message.state !== "sent" &&
                     canCancel(message)
                       ? { onCancel: () => void held.remove(message.id) }
@@ -737,7 +755,7 @@ export function LiveConversation({
                   onGone={arrival.request}
                 />
               ))}
-              {actions.prompt && !promptListed && !ownListed && (
+              {actions.prompt && !promptListed && !ownListed && !ownStands && (
                 <OptimisticMessage
                   text={actions.prompt.text}
                   status={actions.prompt.status}

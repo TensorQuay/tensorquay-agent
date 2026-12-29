@@ -67,7 +67,8 @@ def stack(system, folder, project):
         services[name] = item
     require(services.keys() >= {"gateway", "web", "postgres"}, "Check the installation project and start its services.")
     require(len(files) == 1 and Path(next(iter(files))).is_absolute(),
-            "Use one Compose file. See deploy/README.md, Two or more installations on one host.")
+            "This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
+            "Upgrading to a new release, with all its -f files in every command.")
     gateway = services["gateway"]
     mounts = {m["Destination"]: m["Source"] for m in gateway["Mounts"]}
     for name in ("gateway.toml", "models.toml"):

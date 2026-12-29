@@ -10,10 +10,6 @@ const style = (locator: Locator, property: string) =>
     property,
   );
 
-/** The first line the slow scenario's first test run prints. */
-const FIRST_OUTPUT =
-  "test_addition (test_arithmetic.ArithmeticTests.test_addition) ... FAIL";
-
 /**
  * A task running the slow scenario (the scripted slow model's long run, 65 ms chunks), held at the first time each
  * kind of step shows: the test checks the live run there, then lets it go on.
@@ -39,8 +35,7 @@ async function startSlowRun(page: Page, baseURL: string | undefined) {
     /**
      * Waits until the run holds at a step, and gives the live line's words there. A resume sent before the hold is
      * ignored, and the run would then stay held: the model's thinking holds once it shows (the line has become the
-     * button that opens it), its answer once its first words show (no live line then), a test run's output once its
-     * first line shows, a call once it has started.
+     * button that opens it), its answer once its first words show (no live line then), a call once it has started.
      */
     reach: async (name: string, said: string | null) => {
       if (said === null) {
@@ -55,10 +50,6 @@ async function startSlowRun(page: Page, baseURL: string | undefined) {
           ? line.getByRole("button").locator(".shimmer")
           : words;
       await expect(held).toHaveText(said);
-      if (name === "output")
-        await expect(group.getByRole("group", { name: "Result" })).toHaveText(
-          FIRST_OUTPUT,
-        );
       return held;
     },
     // The words and the time after them: the line itself, or its button when it opens the thinking.
@@ -86,7 +77,6 @@ const STEPS = [
   ["reading", "Reading arithmetic.py…"],
   ["listing", "Looking for Python files…"],
   ["tests", "Running the tests…"],
-  ["output", "Running the tests…"],
   ["searching", "Looking for “return”…"],
   ["editing", "Editing arithmetic.py…"],
 ] as const;
@@ -145,10 +135,6 @@ const LINES: Record<
     started: 6,
     running: "Running a command: python3 -B -m unittest discover -s demo -v…",
   },
-  output: {
-    started: 6,
-    running: "Running a command: python3 -B -m unittest discover -s demo -v…",
-  },
   searching: {
     started: 7,
     running: "Looking for “return” in demo/arithmetic.py…",
@@ -157,7 +143,7 @@ const LINES: Record<
 };
 
 // WEB-E2E-104: each call is its own line from the moment it starts, with a small turning mark, and settles into its
-// done line with how long it took; a running command's output grows in its open card (17.3; UI-GUIDELINES §8, §13).
+// done line with how long it took (17.3; UI-GUIDELINES §8, §13).
 for (const theme of ["light", "dark"] as const)
   test(`WEB-E2E-104 each call is its own line, then its done line ${theme}`, async ({
     page,
@@ -199,10 +185,6 @@ for (const theme of ["light", "dark"] as const)
             ),
           ).toBe("spin");
         }
-        if (name === "output")
-          await expect(
-            running.getByRole("group", { name: "Result" }),
-          ).toHaveText(FIRST_OUTPUT);
         await capture(page, `call-lines-${name}-${theme}`);
         await run.resume();
       });

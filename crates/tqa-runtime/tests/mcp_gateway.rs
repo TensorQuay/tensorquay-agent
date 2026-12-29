@@ -99,6 +99,11 @@ fn failure_cases() -> Vec<(Answerer, String)> {
     cases
 }
 
+/// A server error that nobody put a code to: the call may have been done (RT-I-127).
+fn lost(reason: &str) -> String {
+    format!("connector_answer_lost: {reason}. {}", tqa_tools::LOOK_FIRST)
+}
+
 /// The proxy's HTTP refusals: a code only from the gateway's header.
 fn http_failure_cases() -> Vec<(Answerer, String)> {
     vec![
@@ -131,7 +136,7 @@ fn http_failure_cases() -> Vec<(Answerer, String)> {
         (
             // A body naming a gateway code without the header: not the gateway's own refusal.
             Box::new(|_| json_answer(503, &json!({"error":{"code":"key_use_unrecorded"}}))),
-            "mcp_error: the gateway's MCP proxy answered 503".to_owned(),
+            lost("the gateway's MCP proxy answered 503"),
         ),
         (
             // A header that isn't a bare code counts as absent.
@@ -142,7 +147,7 @@ fn http_failure_cases() -> Vec<(Answerer, String)> {
                     .push((tqa_types::GATEWAY_ERROR_HEADER.into(), "Key Use".into()));
                 answer
             }),
-            "mcp_error: the gateway's MCP proxy answered 503".to_owned(),
+            lost("the gateway's MCP proxy answered 503"),
         ),
         (
             // The header, not the body, names the code.
@@ -163,7 +168,7 @@ fn http_failure_cases() -> Vec<(Answerer, String)> {
                 delay: Duration::ZERO,
                 split: None,
             }),
-            "mcp_error: the gateway's MCP proxy answered 502".to_owned(),
+            lost("the gateway's MCP proxy answered 502"),
         ),
     ]
 }
@@ -307,7 +312,9 @@ async fn tool_i_013_an_answer_past_the_bound_and_a_timeout_are_typed() -> TestRe
         .err()
         .ok_or("an oversized answer was accepted")?;
     assert!(
-        error.model_message().starts_with("mcp_error: "),
+        error
+            .model_message()
+            .starts_with("connector_answer_too_large: "),
         "{}",
         error.model_message()
     );

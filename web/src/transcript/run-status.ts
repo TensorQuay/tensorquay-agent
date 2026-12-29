@@ -27,6 +27,13 @@ export function isWorking(
 }
 
 /**
+ * An open run whose environment is gone with no other to come (WEB-U-869): nothing of it works, and it can still be
+ * stopped, or goes on in a new environment with the person's next message.
+ */
+export const halted = ({ run, sandbox }: Transcript) =>
+  run.status === "running" && sandbox === "failed";
+
+/**
  * The stream is replaying a run the task's record already says ended (WEB-U-414, 17.0's release candidate; a live check
  * before 17.0: a fresh page on an ended lead read "Working… · 4 min 46 s" while its replay had the run's start but not
  * yet its end). The record's last activity is the gateway's time of its last saved event, so a run that started by then
@@ -119,7 +126,10 @@ function queued(
     : t("run.freeSlot");
 }
 
-/** Whether the last failure told what to do instead of sending a message. */
+/**
+ * Whether the last failure told what to do instead of sending a message. Not where the system ended the environment: that
+ * it was the memory is a guess, and a message may well bring it back.
+ */
 const advised = ({ actionFailure }: Transcript) =>
   actionFailure?.code === "start_memory" ||
   actionFailure?.code === "start_history";
@@ -230,7 +240,7 @@ export function runActive(
   )
     return stored === "running";
   return (
-    isWorking(transcript) ||
+    (isWorking(transcript) && !halted(transcript)) ||
     (recovery?.seconds != null && run.status === "idle")
   );
 }
@@ -280,7 +290,7 @@ export function runPresentation(
   )
     return beforeReplay(stored, t);
   const record = run.id ? transcript.runs[run.id] : undefined;
-  const working = isWorking(transcript);
+  const working = isWorking(transcript) && !halted(transcript);
   // A lost environment shows even mid-run: the run stays unfinished while its environment is replaced (WEB-U-068).
   const environment =
     recovery ??
@@ -328,6 +338,8 @@ export function runPresentation(
         finished: true,
       };
     }
+    // Halted.
+    case "running":
     case "cancelled":
       return {
         ...status(t("run.stopped"), "muted", environment),

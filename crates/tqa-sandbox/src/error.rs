@@ -10,7 +10,7 @@ pub const ENVIRONMENT_FAILED_EXIT: i32 = 126;
 pub const HISTORY_FULL_EXIT: i32 = 5;
 
 /// The exit code of a process that was killed (128 and SIGKILL's 9).
-const KILLED_EXIT: i32 = 137;
+pub const KILLED_EXIT: i32 = 137;
 
 /// Stable sandbox failure categories; foreign backend details never reach formatting.
 #[derive(Clone, Eq, PartialEq, thiserror::Error)]

@@ -120,3 +120,18 @@ fn gw_u_138_a_failed_replacement_is_retried_from_the_first_failure_overruns_coll
     losses.created();
     assert_eq!(losses.create_retry(s(800)), None);
 }
+
+// TEST: GW-U-346
+/// How often the sandbox stopped is told with a replacement that didn't start, never with a later failure: one that
+/// started, or was counted as a loss itself, leaves nothing to tell.
+#[test]
+fn gw_u_346_only_a_replacement_that_didnt_start_leaves_a_count() {
+    let mut losses = Losses::default();
+    assert_eq!(losses.unstarted(), None);
+    losses.next(secs(100));
+    assert_eq!(losses.unstarted(), None, "none was begun yet");
+    losses.replaced(secs(100));
+    assert_eq!(losses.unstarted(), Some(2), "the lost one and this one");
+    losses.created();
+    assert_eq!(losses.unstarted(), None);
+}

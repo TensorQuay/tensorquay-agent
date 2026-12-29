@@ -16,6 +16,7 @@ import { useT } from "../i18n/I18nProvider";
 
 import type { MenuAction } from "./ActionMenu";
 import { Icon } from "./Icon";
+import { forInputMethod } from "./input-method";
 import { Menu } from "./Menu";
 import type { MenuChoice } from "./MenuButton";
 import { Popover } from "./Popover";
@@ -229,6 +230,7 @@ export function PickerSurface({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (forInputMethod(event.nativeEvent)) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 document

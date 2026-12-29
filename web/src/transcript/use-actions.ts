@@ -6,11 +6,13 @@ import type { Action } from "../api/action";
 import { api, ApiError } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useT } from "../i18n/I18nProvider";
+import type { QueuedMessages } from "../protocol/generated/api";
 
 import { keptUnstarted } from "./not-started";
 import type { Transcript } from "./types";
 import {
   answered,
+  deliver,
   givenUp,
   messageKey,
   unanswered,
@@ -33,6 +35,8 @@ export function useActions(
   }) => void,
   opening?: Transcript,
   unlisted = false,
+  /** The gateway's list of the task's messages, and how to ask for it again. */
+  held: { list?: QueuedMessages | null; refresh?: () => Promise<void> } = {},
 ) {
   const message = useRequest();
   const cancel = useRequest();
@@ -48,7 +52,10 @@ export function useActions(
     press: "message" | "stop" | "now";
     banner: Transcript["banner"];
   } | null>(null);
-  const prompt = usePrompt(transcript, message, initialMessage, unlisted);
+  const prompt = usePrompt(transcript, message, initialMessage, unlisted, {
+    opening,
+    ...(held.list !== undefined && { list: held.list }),
+  });
   const t = useT();
   // What says that a Stop failed loads while the line is there (left-behind.ts).
   const runs = transcript.run.status === "running";
@@ -72,12 +79,14 @@ export function useActions(
     const next = prompt.begin(text, again);
     late().catch(() => undefined);
     setLatest({ press: "message", banner: transcript.banner });
-    const attempt = async () => {
-      one.action ??= api.message(
+    const earlier = one.action;
+    const make = () =>
+      api.message(
         id,
         attachments.length ? { text, attachments: [...attachments] } : { text },
       );
-      const response = await one.action.execute();
+    const attempt = async () => {
+      const response = await deliver(one, earlier, make, message.left);
       if (response.executionStatus === "failed")
         throw new ApiError(
           503,
@@ -119,6 +128,9 @@ export function useActions(
       prompt.held(next);
       return true;
     }
+    // Sent before the page knew how far the task had come: the list says whether a run took it (WEB-U-830).
+    if (next.after === null)
+      void held.refresh?.().finally(() => prompt.asked(next));
     return prompt.accepted(next, result.value.message_id);
   }
   /**

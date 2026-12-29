@@ -770,6 +770,35 @@ class RequiredImageTests(unittest.TestCase):
         command.assert_not_called()
 
 
+class AnotherPortTests(unittest.TestCase):
+    """The race of 10 and 28 Dec 2026: another program takes the port between its choice and the gateway's start."""
+
+    TAKEN = "RootlessKit PortManager.AddPort(): listen tcp4 127.0.0.1:35084: bind: address already in use"
+
+    def moved(self, said, host="127.0.0.1", text="public_origin='http://{}:35084'\n[storage]\n"):
+        error = subprocess.CalledProcessError(1, ["docker", "compose", "up"], stderr=said)
+        with tempfile.TemporaryDirectory() as temporary, patch.object(compose, "ownership") as owner, \
+                patch.object(compose, "host_port", return_value=40000):
+            directory, env = Path(temporary), {"TQA_HTTP_PORT": "35084"}
+            (directory / "gateway.toml").write_text(text.format(host))
+            port = compose.another_port(error, directory, env, host)
+            return port, env["TQA_HTTP_PORT"], (directory / "gateway.toml").read_text(), owner.call_args_list[-1].args[2:]
+
+    def test_a_taken_port_moves_the_installation_to_another_one(self):
+        for host in ("127.0.0.1", "192.0.2.10"):
+            self.assertEqual(self.moved(self.TAKEN, host), (
+                40000, "40000", "public_origin='http://{}:40000'\n[storage]\n".format(host), ("1000:1000",)))
+
+    def test_any_other_failure_is_raised_as_it_was(self):
+        for said in ("container gateway is unhealthy", "", None):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.moved(said)
+
+    def test_an_installation_at_another_address_is_not_moved_unseen(self):
+        with self.assertRaisesRegex(ValueError, "doesn't name port 35084"):
+            self.moved(self.TAKEN, text="public_origin='https://agent.example.com'\n")
+
+
 class HostPort(unittest.TestCase):
     """GW-I-017's stack publishes the gateway on a port picked on the host, never on Docker's sequence (10 Dec 2026)."""
 

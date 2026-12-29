@@ -298,8 +298,8 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.5 (27 Dec), a small fix release: what a run changed is shown also when it wrote thousands of files, and
-a sent message stays on the page while its environment starts. 18.6.4 (27 Dec), a small fix release: a long task with a long first message no longer gets stuck
+**Done since 4 Dec 2026:** 18.6.5 (29 Dec), a fix release after every function was listed and tried: watchers' reports, connectors'
+calls, large copies, what a run changed, and typing Chinese, Japanese and Korean. 18.6.4 (27 Dec), a small fix release: a long task with a long first message no longer gets stuck
 after a summary, and the agent finds a file by its name alone. 18.6.3 (27 Dec), a fix release: a long task needs less
 memory and no longer gets stuck on a text that is too long for its model, the page says why a model or an
 environment failed, and signing out or taking access away holds on every open page. 18.6.2 (26 Dec), a fix release: a long task no longer forgets a message, and one that did gets it

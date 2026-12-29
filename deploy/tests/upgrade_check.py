@@ -1,4 +1,8 @@
-"""Real-engine checks for step 3. Use a dedicated engine with both releases already pulled."""
+"""INST-I-010, 013 and 016: an installation of one release upgraded to this checkout, on a dedicated engine.
+
+`--from` is the earlier release, whose tag this repository has; `--to` is the version this checkout's commit stands for.
+The images of both are already on the engine: TQA_*_IMAGE the earlier ones, TQA_NEW_*_IMAGE the new ones.
+"""
 import argparse
 import hashlib
 import json
@@ -13,7 +17,7 @@ import time
 import install_check as fixture
 from install_check import require, run
 
-OLD, NEW = "18.5.0", "18.5.1"
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 TASKS = "/api/v1/conversations"
 LIMITS = "/api/v1/admin/limits"
 MARKER = "The first workspace survived."
@@ -127,9 +131,9 @@ def verify(check, session, saved, pictures):
     task(session, "Start a new project")
 
 
-def publish(check, registry, fail):
+def publish(check, registry, new, fail):
     for role, variable in fixture.IMAGES.items():
-        reference = f"{registry}/tensorquay-agent-{role}:{NEW}"
+        reference = f"{registry}/tensorquay-agent-{role}:{new}"
         source = os.environ["TQA_NEW_" + variable[4:]]
         if role == "gateway" and fail:
             # The normal entrypoint accepts "check". Only the default start command uses a missing file.
@@ -175,14 +179,14 @@ def check_image(service, actual, expected):
     require(layers(actual) == layers(expected), service + " image layers mismatch")
 
 
-def exercise(check, case):
-    check.version = OLD
+def exercise(check, case, old, new):
+    check.version = old
     try:
         registry = check.mirror()
     except fixture.shell.CommandFailed as error:
         fixture.shell.command_failure(error.cmd, check.env, error, extra=check.secret_values())
         raise
-    run(["git", "clone", "--shared", "--quiet", "-b", "v" + OLD, str(fixture.ROOT), str(check.clone)])
+    run(["git", "clone", "--shared", "--quiet", "-b", "v" + old, str(fixture.ROOT), str(check.clone)])
     port = fixture.free_port()
     status, _ = check.installer(registry, port, fixture.free_pool(check.env))
     require(status == 0, "installation failed")
@@ -191,10 +195,10 @@ def exercise(check, case):
     check.say("Signed in to the earlier release")
     candidate = check.scratch / "candidate"
     run(["git", "clone", "--quiet", "--no-tags", str(fixture.ROOT), str(candidate)])
-    for version, rev in ((OLD, "v" + OLD), (NEW, "HEAD")):
+    for version, rev in ((old, "v" + old), (new, "HEAD")):
         sha = run(["git", "rev-parse", rev + "^{commit}"], cwd=fixture.ROOT).stdout.strip()
         run(["git", "tag", "v" + version, sha], cwd=candidate)
-    publish(check, registry, case == "013")
+    publish(check, registry, new, case == "013")
     saved = seed(check, session, case == "010")
     check.say("Two tasks, workspace file, provider credential and changed setting verified before upgrade")
     backup = check.scratch / "backups"
@@ -218,10 +222,10 @@ def exercise(check, case):
         require(Path(env["DUMP_SEEN"]).exists(), "dump did not reach the full device")
         require(result.returncode == 3 and "Your installation runs as before" in output, "no safe return on disk full")
         require(all(p.name.endswith(".partial") for p in backup.iterdir()), "published a failed backup")
-    running = NEW if case == "010" else OLD
+    running = new if case == "010" else old
     for service in ("gateway", "web"):
         cid = container("com.docker.compose.project=" + check.name, "com.docker.compose.service=" + service)
-        key = ("TQA_NEW_" if running == NEW else "TQA_") + service.upper() + "_IMAGE"
+        key = ("TQA_NEW_" if running == new else "TQA_") + service.upper() + "_IMAGE"
         actual = run(["docker", "inspect", "--format", "{{.Image}}", cid]).stdout.strip()
         check_image(service, actual, os.environ[key])
     verify(check, session, saved, case == "010")
@@ -242,11 +246,21 @@ def clean_scratch(check):
     shutil.rmtree(check.scratch)
 
 
+def version(text):
+    """A release's number without its v, as the images' tags have it."""
+    if not VERSION.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a version such as 18.6.4")
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--case", choices=["010", "013", "016"], required=True)
+    parser.add_argument("--from", dest="old", required=True, type=version, help="the earlier release, such as 18.6.4")
+    parser.add_argument("--to", dest="new", required=True, type=version, help="the version of this checkout's commit")
     args = parser.parse_args()
+    require(args.old != args.new, "--from and --to are the same version")
     require(os.environ.get("TQA_DOCKER_TESTS") == "1", "Docker tests require TQA_DOCKER_TESTS=1")
     require(not run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=gateway"]).stdout.strip(),
             "use a dedicated engine without an installation")
@@ -259,7 +273,7 @@ def main():
     check.install_dir = check.scratch / "test équipe"
     check.save_tags()
     try:
-        exercise(check, args.case)
+        exercise(check, args.case, args.old, args.new)
     finally:
         directories = (check.scratch / "backups").glob("*")
         prefixes = ["tqa-upgrade-" + p.name.split(".")[0].lower() + ":" for p in directories

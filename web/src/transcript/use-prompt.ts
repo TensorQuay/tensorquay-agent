@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
+import type { QueuedMessages } from "../protocol/generated/api";
 
 import {
   actionFailure,
@@ -11,6 +12,7 @@ import {
 } from "./action-failure";
 import { keptUnstarted, notStarted } from "./not-started";
 import type { Transcript } from "./types";
+import { turnPast } from "./untaken";
 
 /** A new task's first message, sent before its page opened: the gateway's number for it, and its words. */
 export type FirstMessage = { id: string; text: string };
@@ -18,14 +20,49 @@ export type FirstMessage = { id: string; text: string };
 type Prompt = {
   id: number;
   text: string;
-  users: number;
+  /** How far the task's journal was known to go as it was sent; null: nothing was known yet. */
+  after: number | null;
   /** The gateway's number for it, once accepted. */
   message: string | null;
+  /** The gateway's list was asked for again since it was accepted. */
+  asked: boolean;
   failure: number;
   accepted: boolean;
   /** Sent again from its card, which stays its place: never put back in the box (WEB-U-637). */
   again: boolean;
 };
+
+/** What the page knows of the task besides its transcript, whose history may still load. */
+export type Known = {
+  opening?: Transcript | undefined;
+  /** The gateway's list of its messages; null: not read yet. */
+  list?: QueuedMessages | null;
+};
+
+/**
+ * Whether a run took the message: by the journal's own order, never by a count of turns, which an old task's history
+ * raises while it loads (WEB-U-830), nor by its words. A person's turn past the point the journal had come to took it; the
+ * gateway's list, which knows it by its number, says how far that is while nothing has taken it.
+ */
+function taken(
+  { after, message, asked }: Prompt,
+  { items, lastSeq }: Transcript,
+  list: QueuedMessages | null,
+  /** The list can't be read now. */
+  unlisted: boolean,
+): boolean {
+  const mine =
+    message === null ? undefined : list?.items.find(({ id }) => id === message);
+  const waits = mine && (mine.state !== "sent" || mine.taken === false);
+  if (waits && list?.seq !== undefined) after = Math.max(after ?? 0, list.seq);
+  // Sent before the page knew anything of the task. A list asked for since, without it, counts the turn that took it; one
+  // that can't be read, or an older gateway's, doesn't say how far the journal goes, and any turn has to do.
+  if (after === null && list?.seq !== undefined)
+    return asked && lastSeq >= list.seq;
+  if (after === null && !list && !unlisted) return false;
+  const past = after ?? 0;
+  return items.some((item) => turnPast(item, past));
+}
 
 /** Tracks an unconfirmed prompt through HTTP acceptance, stream acknowledgement and definitive failure. */
 export function usePrompt(
@@ -34,20 +71,18 @@ export function usePrompt(
   initial: FirstMessage | null,
   /** The gateway's list of messages can't be read, so it can't show one whose environment didn't start. */
   unlisted = false,
+  { opening, list }: Known = {},
 ) {
-  // The gateway's wake is a turn, but not the person's: it never confirms a message they sent (revision 13).
-  const users = transcript.items.filter(
-    (item) =>
-      item.kind === "user" && !item.wake && !item.channelWake && !item.origin,
-  ).length;
   const [draft, setDraft] = useState("");
   const [prompt, setPrompt] = useState<Prompt | null>(() =>
     initial
       ? {
           id: 1,
           text: initial.text,
-          users: 0,
+          // The task began with it.
+          after: 0,
           message: initial.id,
+          asked: false,
           failure: 0,
           accepted: true,
           again: false,
@@ -57,10 +92,16 @@ export function usePrompt(
   const [restored, setRestored] = useState<number | null>(null);
   const t = useT();
   const latest = useRef(transcript);
+  // The furthest the journal was ever said to go: the opening's word is replaced by the task's record, which has none.
+  const known = useRef<number | null>(null);
   useLayoutEffect(() => {
     latest.current = transcript;
-  }, [transcript]);
-  const unconfirmed = prompt && users <= prompt.users;
+    const said = [opening?.lastSeq, transcript.lastSeq || undefined, list?.seq];
+    for (const seq of said)
+      if (seq !== undefined) known.current = Math.max(known.current ?? 0, seq);
+  }, [transcript, opening, list]);
+  const unconfirmed =
+    prompt && !taken(prompt, transcript, list ?? null, unlisted);
   const frameFailure =
     unconfirmed && (transcript.actionFailure?.generation ?? 0) > prompt.failure
       ? transcript.actionFailure
@@ -99,8 +140,10 @@ export function usePrompt(
     const next = {
       id: (prompt?.id ?? 0) + 1,
       text,
-      users,
+      // Without a list to ask, the transcript is all there is to go by.
+      after: known.current ?? (list === undefined ? 0 : null),
       message: null,
+      asked: false,
       failure: transcript.actionFailure?.generation ?? 0,
       accepted: false,
       again,
@@ -127,11 +170,16 @@ export function usePrompt(
     if (sent && !next.again) setDraft("");
     return sent || notStarted(failed?.code);
   }
+  /** The gateway's list was asked for again, after this message was accepted. */
+  function asked(next: Prompt) {
+    setPrompt((now) => (now?.id === next.id ? { ...now, asked: true } : now));
+  }
   return {
     draft,
     setDraft,
     begin,
     accepted,
+    asked,
     held,
     withdraw,
     failed: Boolean(frameFailure),

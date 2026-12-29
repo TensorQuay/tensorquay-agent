@@ -42,10 +42,10 @@ const lines = () =>
 // word, and the agent looked for another way to reach it. The run says it once, in the words a failed call has.
 describe("WEB-U-721 a connector the agent can't use", () => {
   it.each([
-    ["connector_credential_missing", "Add your credential for ledger", true],
+    ["connector_credential_missing", "Add your key for ledger", true],
     [
       "connector_credential_rejected",
-      "ledger refused your credential: check it or replace it",
+      "ledger refused your key: check it or replace it",
       true,
     ],
     [
@@ -152,7 +152,7 @@ describe("WEB-U-721 a connector the agent can't use", () => {
       out("ledger", "connector_timeout"),
     );
     expect(lines()).toEqual([
-      "Add your credential for crm",
+      "Add your key for crm",
       "ledger did not answer in time",
     ]);
     cleanup();

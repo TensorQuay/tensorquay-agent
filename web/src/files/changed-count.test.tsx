@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { answered, unanswered } from "../api/reach";
 import { Unreachable } from "../shell/Unreachable";
 import { conversationId, runId, transcriptFrames } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
@@ -80,6 +81,84 @@ const change = (path: string) => ({
   removed: 0,
   binary: false,
   too_large: false,
+});
+
+// A page of a long task read its 20 newest runs' changes, and drew the whole transcript again at each answer that said
+// they weren't recorded: 0.08 s more until it could be used than on 18.6.4 (found on 27 December 2026 by loading both).
+describe("WEB-U-842 what a page can't say of a run's changes isn't drawn again", () => {
+  const notRecorded = () =>
+    Response.json(
+      {
+        error: {
+          code: "changes_unavailable",
+          message: "Not recorded.",
+          retryable: false,
+        },
+      },
+      { status: 404 },
+    );
+  /** Every object the hook handed on, one for each time the transcript is drawn. */
+  function handed(answer: (run: string) => Response) {
+    vi.stubGlobal(
+      "fetch",
+      // One after another, as a gateway answers them.
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        const run =
+          /runs\/([^/]+)\/changes/.exec(
+            input instanceof Request ? input.url : input.toString(),
+          )?.[1] ?? "";
+        const place = Number(run.slice(2)) - 9;
+        await new Promise((resolve) => setTimeout(resolve, 5 * place));
+        return answer(run);
+      }),
+    );
+    const seen = new Set<ChangedFiles>();
+    const transcript = Array.from({ length: 30 }, (_, n) => `r-${n}`).reduce(
+      finish,
+      emptyTranscript(),
+    );
+    function Probe() {
+      seen.add(useChangedFiles(conversationId, transcript));
+      return null;
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <Probe />
+      </QueryClientProvider>,
+    );
+    return seen;
+  }
+  const settled = async (asked: number) => {
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(asked));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  };
+
+  it("20 answers that nothing was recorded change nothing", async () => {
+    const seen = handed(notRecorded);
+    await settled(20);
+    expect(seen.size).toBe(1);
+  });
+
+  it("one that has files is told, once", async () => {
+    const seen = handed((run) =>
+      run === "r-29"
+        ? Response.json({
+            run_id: run,
+            live: false,
+            running: false,
+            truncated: false,
+            files: [change("report.md")],
+          })
+        : notRecorded(),
+    );
+    await settled(20);
+    expect(seen.size).toBe(2);
+    expect([...seen].at(-1)?.["r-29"]).toEqual(["report.md"]);
+  });
 });
 
 // The turn summary counts the files the run changed, shell writes included, once they were recorded.
@@ -152,8 +231,8 @@ describe("WEB-U-024 files changed in the turn summary", () => {
       </QueryClientProvider>,
     );
     expect([seen[0]?.["run-1"], seen[0]?.["run-2"]]).toEqual([
-      "unrecorded",
-      "waiting",
+      "unknown",
+      "unknown",
     ]);
   });
 });
@@ -315,12 +394,28 @@ describe("WEB-U-824 a run whose changes can't be read never says how many files 
  */
 function manyUnread(count: number, readable: readonly string[] = []) {
   let well = false;
+  /** What a run is answered with instead, once the test says so. */
+  const refused = new Map<string, Response>();
+  let silent = false;
+  let [slow, reading, most] = [0, 0, 0];
   const asked: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>((input) => {
     const run = /\/runs\/([^/]+)\/changes$/.exec(input as string)?.[1];
     if (run) asked.push(run);
+    if (run && silent) return new Promise(() => undefined);
+    if (run && slow) {
+      reading += 1;
+      most = Math.max(most, reading);
+      return new Promise((settle) => {
+        setTimeout(() => {
+          reading -= 1;
+          settle(readable.includes(run) ? changed("a", "b") : failure());
+        }, slow);
+      });
+    }
     return Promise.resolve(
-      well || readable.includes(run ?? "") ? changed("a", "b") : failure(),
+      refused.get(run ?? "")?.clone() ??
+        (well || readable.includes(run ?? "") ? changed("a", "b") : failure()),
     );
   });
   vi.stubGlobal("fetch", fetch);
@@ -348,6 +443,16 @@ function manyUnread(count: number, readable: readonly string[] = []) {
   const { rerender } = render(page(transcript));
   return {
     asked: () => asked.length,
+    /** From now on it takes the question and says nothing yet. */
+    silence: () => {
+      silent = true;
+    },
+    refuse: (run: string, answer: Response) => refused.set(run, answer),
+    /** From now on each reading takes this long, and then fails; how many went on at once at most. */
+    slowly: (ms: number) => {
+      slow = ms;
+    },
+    atOnce: () => most,
     /** The run's state changes, so the panel reads again what it has. */
     runChanges: () => {
       changes += 1;
@@ -469,5 +574,87 @@ describe("WEB-U-825 a task's changes that can't be read are asked for as one", (
     await passes(30 * MINUTE);
     expect(unread()).toBe(9);
     expect(asked()).toBeLessThanOrEqual(10 + 16 + 9 + 14);
+  });
+
+  it("while one is being asked for, none of the others is", async () => {
+    const { asked, silence } = manyUnread(10);
+    await passes(0);
+    silence();
+    const before = asked();
+    await passes(10_000);
+    expect(asked()).toBe(before + 1);
+  });
+
+  // WEB-U-867 (found by a reading on 28 Dec 2026): the run that was asked for them all was refused for good, and nobody
+  // asked for the others any more.
+  it.each([
+    [404, "changes_unavailable"],
+    [403, "forbidden"],
+    [500, "internal"],
+  ])(
+    "one refused for good (%i %s) doesn't end the asking for the others",
+    async (status, code) => {
+      const readable: string[] = [];
+      const { asked, refuse } = manyUnread(10, readable);
+      await passes(0);
+      // Whichever comes first: every one but the last is refused now.
+      for (let run = 1; run < 10; run += 1)
+        refuse(
+          `run-${String(run)}`,
+          Response.json(
+            { error: { code, message: "x", retryable: false } },
+            { status },
+          ),
+        );
+      const before = asked();
+      await passes(30 * MINUTE);
+      // Each was asked for in its turn, none in one rush, and the last goes on being asked for.
+      expect(asked() - before).toBeGreaterThan(9);
+      expect(asked() - before).toBeLessThanOrEqual(9 + 16);
+      readable.push("run-10");
+      const last = asked();
+      await passes(4 * MINUTE);
+      expect(asked()).toBe(last + 1);
+    },
+  );
+});
+
+// WEB-U-875 (asked by a review on 28 Dec 2026): each reading asks the task's one environment for every file.
+describe("WEB-U-875 a task's changes are asked for again one run at a time", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("while one is still being read, the server's return asks for no other beside it", async () => {
+    const { asked, slowly, atOnce } = manyUnread(10);
+    await passes(0);
+    slowly(20_000);
+    const before = asked();
+    // Every 3 s the network is cut and comes back, as another request's answer tells.
+    for (let turn = 0; turn < 200; turn += 1) {
+      unanswered();
+      answered();
+      await passes(3_000);
+    }
+    expect(asked() - before).toBeGreaterThan(3);
+    expect(atOnce()).toBe(1);
+  });
+
+  it("one that is there, read again by the page, holds the others up only until it has come", async () => {
+    const { asked, slowly, atOnce, runChanges } = manyUnread(10, ["run-1"]);
+    await passes(0);
+    slowly(20_000);
+    runChanges();
+    await passes(0);
+    const before = asked();
+    await passes(19_000);
+    expect(asked()).toBe(before);
+    await passes(5 * MINUTE);
+    expect(asked()).toBeGreaterThan(before);
+    expect(atOnce()).toBe(1);
   });
 });

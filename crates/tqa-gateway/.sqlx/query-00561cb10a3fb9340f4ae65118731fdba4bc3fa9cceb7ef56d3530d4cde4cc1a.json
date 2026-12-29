@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status='queued',updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status='failed' AND execution_error IS NULL AND held",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00561cb10a3fb9340f4ae65118731fdba4bc3fa9cceb7ef56d3530d4cde4cc1a"
+}

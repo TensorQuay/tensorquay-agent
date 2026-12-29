@@ -69,9 +69,18 @@ function Limits({ api }: { api: LimitsApi }) {
         onRetry={() => void list.refetch()}
       />
     );
-  const changed = (copy: string) => {
+  const changed = (item: Limit, copy: string) => {
     setDialog(null);
     setNotice(copy);
+    // The answer is the limit as it now is: Edit pressed before the list is read again shows it too (WEB-U-861).
+    cache.setQueryData<typeof list.data>(
+      KEY,
+      (was) =>
+        was && {
+          ...was,
+          items: was.items.map((old) => (old.key === item.key ? item : old)),
+        },
+    );
     void cache.invalidateQueries({ queryKey: KEY });
   };
   const open = (next: Open) => {
@@ -129,6 +138,7 @@ function Limits({ api }: { api: LimitsApi }) {
       {dialog && "edit" in dialog && (
         <LimitForm
           item={dialog.edit}
+          all={list.data.items}
           note={helperNote(dialog.edit, list.data.items, t)}
           api={api}
           onClose={() => setDialog(null)}
@@ -140,6 +150,7 @@ function Limits({ api }: { api: LimitsApi }) {
           }
           onSaved={(item) =>
             changed(
+              item,
               t("limits.saved", {
                 name: t(NAMES[item.key]),
                 value: display(t, item.unit, item.value),
@@ -151,10 +162,12 @@ function Limits({ api }: { api: LimitsApi }) {
       {dialog && "reset" in dialog && (
         <ResetLimit
           item={dialog.reset}
+          all={list.data.items}
           api={api}
           onClose={() => setDialog(null)}
           onReset={(item) =>
             changed(
+              item,
               t("limits.resetDone", {
                 name: t(NAMES[item.key]),
                 value: display(t, item.unit, item.value),
@@ -376,11 +389,13 @@ function Helpers({
 /** Asks once, naming the limit and the default it restores, then resets with the version read. */
 function ResetLimit({
   item,
+  all,
   api,
   onReset,
   onClose,
 }: {
   item: Limit;
+  all: readonly Limit[];
   api: LimitsApi;
   onReset: (item: Limit) => void;
   onClose: () => void;
@@ -408,7 +423,7 @@ function ResetLimit({
       confirm={t("limits.resetConfirm")}
       pending={pending}
       error={error}
-      errorCopy={(refused) => t(refusal(refused, item.key))}
+      errorCopy={(refused) => t(refusal(refused, item.key, item.default, all))}
       onConfirm={() => void reset()}
       onClose={onClose}
     >

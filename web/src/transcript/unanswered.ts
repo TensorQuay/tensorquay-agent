@@ -25,6 +25,26 @@ export const unclear = (error: unknown) =>
   (error.status < 400 || error.status >= 500);
 
 /**
+ * Sends it with its key. An `earlier` press's message may have arrived without a clear answer and been cancelled since:
+ * that key is used up, and only gets the cancelled one's answer. Pressed again, its person wants it sent, so it goes out
+ * once more as a message of its own (WEB-U-873). Once they `left` the page nothing new is sent: the words go back.
+ */
+export async function deliver(
+  one: Unanswered,
+  earlier: Unanswered["action"],
+  make: () => Action<MessageResult>,
+  left: () => boolean,
+): Promise<MessageResult> {
+  const action = (one.action ??= make());
+  const response = await action.execute();
+  if (response.executionStatus !== "cancelled" || action !== earlier)
+    return response;
+  if (left()) throw new ApiError(409, "cancelled", "It was cancelled."); // copy-lint: not user copy
+  one.action = make();
+  return one.action.execute();
+}
+
+/**
  * The task took it. With it go the task's older ones that nobody asks for any more: the same words sent later answer
  * something else, and with the old key the gateway would take them for the old message (WEB-U-626).
  */

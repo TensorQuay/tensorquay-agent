@@ -1,0 +1,11 @@
+# WEB-E2E-316 to 320: a task from the person's side, stopped, moved, restarted, deleted and waiting, with a scripted
+# model that answers by the phrase in a task's first message (deploy/tests/demo_tasks.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/tasks.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/tasks.json
+        target: /scenarios/tasks.json
+        read_only: true
+        bind: {create_host_path: false}

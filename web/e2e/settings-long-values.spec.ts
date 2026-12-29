@@ -5,9 +5,8 @@ import { expect, test } from "./test";
 
 // WEB-U-466 (17.4.1 fix): a long machine value on a Settings page wraps inside its column at 390 px and 768 px (a phone's
 // 358 px column, and a 448 px one beside the Settings menu) and stays whole: every character shown, none cut, one value
-// to copy. An image's resolved digest is always 71 characters; an image may be 512 and an environment's name 64.
+// to copy. An image's resolved digest is always 71 characters; an environment's name may be 64.
 const DIGEST = `sha256:${"a".repeat(64)}`;
-const IMAGE = `registry.example.invalid/${"x".repeat(479)}:latest`;
 const NAME = `a${"b".repeat(63)}`;
 
 /** Replaces a GET answer's JSON with what `change` makes of it. */
@@ -80,30 +79,6 @@ test("WEB-U-466 a healthy environment's resolved image wraps whole inside its co
   const digest = page.locator("code", { hasText: DIGEST });
   await wrapsWhole(page, "/settings/environments/workstation", digest);
   await expect(digest).toHaveText(DIGEST);
-});
-
-test("WEB-U-466 the command that builds a missing VM disk image wraps whole inside its column", async ({
-  page,
-}) => {
-  await answer(page, "/api/v1/admin/templates", (body) => {
-    const item = (body.items as Record<string, unknown>[]).find(
-      (entry) => entry.name === "minimal",
-    )!;
-    Object.assign(item, {
-      image: IMAGE,
-      image_id: null,
-      check: {
-        state: "refused",
-        reason: "rootfs_missing",
-        checked_version: item.version,
-        secret_files: null,
-        scan_limit: null,
-      },
-    });
-  });
-  const command = page.locator("code", { hasText: IMAGE });
-  await wrapsWhole(page, "/settings/environments/minimal", command);
-  await expect(command).toContainText(` --image ${IMAGE} `);
 });
 
 test("WEB-U-466 the default environment's name on Status wraps whole inside its column", async ({

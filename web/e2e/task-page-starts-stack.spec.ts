@@ -128,19 +128,19 @@ test("WEB-E2E-278 a message stays on the page through three failed starts and a 
   const task = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   await ask("fill-wanted", task);
   await marker("filled", scaled(60_000));
-  await page.reload();
-  await expect(status).toHaveText(/^Done/, { timeout: scaled(60_000) });
-  // The header says Done from the task's record, before its history is in. A message sent before that can leave the page
-  // for a moment (a known issue of 18.6.5); this case is about the failed starts, so it waits for the history.
-  await expect(
-    page.getByRole("region", { name: "Transcript" }).getByText(FIRST_ANSWER),
-  ).toBeVisible({ timeout: scaled(60_000) });
-
   await ask("starve-wanted", task);
   await marker("starve-watching", scaled(30_000));
-  // Its environment is frozen and still linked: the gateway hands it the message, and only then it ends.
+  // Its environment is frozen and still linked: the gateway hands it the message, and only then it ends. The message
+  // goes the moment the task opens: the header says Done from the task's record, before its long history is in.
+  await page.reload();
+  await expect(status).toHaveText(/^Done/, { timeout: scaled(60_000) });
   await input.fill(MESSAGE);
   await input.press("Enter");
+  const there = await page
+    .getByRole("region", { name: "Transcript" })
+    .getByText(FIRST_ANSWER)
+    .count();
+  console.log(`WEB-E2E-278 sent with the history on the page: ${there > 0}`);
   await expect(input).toHaveValue("");
   await ask("starve-sent", task);
   // A second tab, opened in the middle of it.

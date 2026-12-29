@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::{GatewayError, app::State, conversations::idempotent::Keyed};
 
 mod sentence;
+pub(crate) use sentence::{ids_from, outside};
 
 /// The longest attachment path, as a workspace path may be.
 const MAX_PATH_BYTES: usize = 1024;
@@ -156,13 +157,17 @@ pub(crate) async fn send(
     // The turn's own key comes from the call's, so a call retried after its turn was stored stores it once. A turn
     // stored already is the first try's, its files placed: placing them again would put copies beside it and give a
     // turn the stored one doesn't match (review of #270, F7).
-    let key = format!("task-message:{}", keyed.key());
+    let key = format!("{MESSAGE}{}", keyed.key());
     if !stored(&state, person.id, &key).await? {
+        let text = sentence::from_task(&me.title, &conversation_id(sender)?, &request.text);
+        if text.len() > MAX_USER_MESSAGE_BYTES {
+            return Err(GatewayError::BodyTooLarge);
+        }
         // Before any file is placed: the person may have lost the target's workspace (GW-I-461), or the target can't take
         // a message now (GW-I-632).
         crate::actions::would_take(&state, &to_id).await?;
         let attachments = carry(&state, (sender, target), &request.attachments).await?;
-        let turn = turn(&me, sender, &request.text, attachments, hop)?;
+        let turn = turn(&me, sender, text, attachments, hop)?;
         crate::actions::send_message(&state, &person, &to_id, (&key, turn)).await?;
     }
     let body = serde_json::to_value(TaskMessageSent {
@@ -265,7 +270,7 @@ async fn carry(
                 limits.per_file,
             )
             .await
-            .map_err(|error| error.for_file(path))?;
+            .map_err(|error| error.for_file_up_to(path, limits.per_file))?;
             total = total.saturating_add(size);
             if total > limits.per_workspace {
                 return Err(GatewayError::Conflict("uploads_full").for_file(path));
@@ -278,7 +283,7 @@ async fn carry(
             placed.push(
                 handed::place_in_task(state, target, name, &stored)
                     .await
-                    .map_err(|error| error.for_file(path))?,
+                    .map_err(|error| error.for_file_up_to(path, limits.per_file))?,
             );
         }
         Ok(placed)
@@ -320,6 +325,9 @@ async fn admit(
     Ok((to, hop))
 }
 
+/// The key prefix of another task's message.
+const MESSAGE: &str = "task-message:";
+
 /// The key prefix of a notice that a task message wasn't delivered: such a notice, withdrawn in turn, is never said
 /// back again, so two tasks the gateway can't reach never pass notices to and fro.
 const UNDELIVERED: &str = "task-undelivered:";
@@ -329,8 +337,28 @@ pub(crate) fn is_undelivered(key: &str) -> bool {
     key.starts_with(UNDELIVERED)
 }
 
-/// A task message withdrawn because its target's runtime can't read it, for its sender to be told.
+/// Something no runtime tells a sender: it is told in a turn from the task it asked.
 #[derive(Debug)]
+pub(crate) enum Untold {
+    /// Its message never reached the task.
+    Message(Undelivered),
+    /// The gateway ended a run of this task itself, which may have had a question to answer.
+    RunEnded(ConversationId),
+}
+
+/// Why a task message never reached its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// Its target's runtime can't read it.
+    TooOld,
+    /// Its target's environment was given up on.
+    NotStarted,
+    /// A person cancelled it while it waited.
+    Cancelled,
+}
+
+/// A task message that ended before its target read it, for its sender to be told.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Undelivered {
     /// The withdrawn turn's key; the notice's key comes from it, so the notice is stored once.
     pub key: String,
@@ -342,24 +370,132 @@ pub(crate) struct Undelivered {
     pub hop: u16,
     /// The withdrawn turn's text, as the target would have read it.
     pub text: String,
+    pub why: Why,
+}
+
+/// Tells a withdrawn message's sender, in the background: whoever withdrew it doesn't wait for that.
+pub(crate) fn withdrawn(state: &Arc<State>, message: Undelivered) {
+    let owned = state.clone();
+    state
+        .tasks
+        .spawn(async move { say(&owned, Untold::Message(message)).await });
 }
 
 /// Tells each withdrawn task message's sender, in a turn from its target, until the gateway stops.
 pub(crate) async fn tell_undelivered(
     state: Arc<State>,
-    mut queue: tokio::sync::mpsc::UnboundedReceiver<Undelivered>,
+    mut queue: tokio::sync::mpsc::UnboundedReceiver<Untold>,
 ) {
     loop {
         let next = tokio::select! {
             () = state.cancel.cancelled() => return,
             next = queue.recv() => next,
         };
-        let Some(undelivered) = next else { return };
-        if let Err(error) = tell(&state, &undelivered).await {
-            tracing::warn!(conversation_id = %undelivered.sender, code = error.code(),
-                "an undelivered task message's sender wasn't told");
-        }
+        let Some(untold) = next else { return };
+        say(&state, untold).await;
     }
+}
+
+async fn say(state: &Arc<State>, untold: Untold) {
+    match untold {
+        Untold::Message(undelivered) => {
+            if let Err(error) = tell(state, &undelivered).await {
+                tracing::warn!(conversation_id = %undelivered.sender, code = error.code(),
+                    "an undelivered task message's sender wasn't told");
+            }
+        }
+        Untold::RunEnded(task) => run_ended(Arc::clone(state), task, None).await,
+    }
+}
+
+/// How far back a run's end is still told: well inside the shortest time a turn's key is kept (an hour, `[limits]
+/// idempotency_hours`), so an end whose notice was sent and its key purged is never told again.
+const TOLD_WITHIN_SECS: f64 = 1800.0;
+
+/// `task`'s run that `ended` at that place, else its last one, failed or was stopped: whoever asked what it was answering is
+/// told that no answer comes, unless the answer went (GW-I-682). Asked at the run's end, and again at the runtime's next
+/// registration, for a gateway that stopped between the two; the notice's key has it told once.
+pub(crate) async fn run_ended(state: Arc<State>, task: ConversationId, ended: Option<i64>) {
+    if let Err(error) = tell_run_ended(&state, &task, ended).await {
+        tracing::warn!(conversation_id = %task, code = error.code(),
+            "a task wasn't told that the run with its question ended");
+    }
+}
+
+async fn tell_run_ended(
+    state: &Arc<State>,
+    id: &ConversationId,
+    ended: Option<i64>,
+) -> Result<(), GatewayError> {
+    let answering = Uuid::parse_str(id.as_str()).map_err(|_| GatewayError::Io)?;
+    let turn = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        crate::events::cut_short(
+            &mut connection,
+            &state.storage,
+            answering,
+            (ended, TOLD_WITHIN_SECS),
+        )
+        .await
+    })
+    .await?;
+    let Some(turn) = turn.filter(|turn| sentence::is_message(&turn.text)) else {
+        return Ok(());
+    };
+    let Some(TurnOrigin::Task {
+        task: from, hop, ..
+    }) = turn.origin.map(|origin| *origin)
+    else {
+        return Ok(());
+    };
+    let Some(me) = task(state, answering).await? else {
+        return Ok(());
+    };
+    if sent_since(state, id, (&from, turn.at)).await? {
+        return Ok(());
+    }
+    let question = Answering {
+        from,
+        seq: turn.seq,
+        hop,
+        text: turn.text,
+    };
+    let why = if turn.failed {
+        sentence::NoAnswer::RunFailed
+    } else {
+        sentence::NoAnswer::RunStopped
+    };
+    no_answer(state, (answering, &me), &question, why).await
+}
+
+/// Whether `asker` has a message of `sender`'s stored `since` it asked: its answer. The turn itself is looked for, never the
+/// call that sent it, which is recorded only after the turn: a run that ended between the two would have the asker told
+/// both the answer and that none comes.
+async fn sent_since(
+    state: &State,
+    sender: &ConversationId,
+    (asker, since): (&ConversationId, time::OffsetDateTime),
+) -> Result<bool, GatewayError> {
+    let asker = Uuid::parse_str(asker.as_str()).map_err(|_| GatewayError::Io)?;
+    let turns = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        Ok(sqlx::query_scalar!(
+            "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND created_at >= $2 \
+             AND starts_with(key, $3)",
+            asker,
+            since,
+            MESSAGE
+        )
+        .fetch_all(&state.pool)
+        .await?)
+    })
+    .await?;
+    Ok(turns.iter().flatten().any(|frame| {
+        matches!(
+            ClientFrame::parse(frame),
+            Ok(ClientFrame::UserMessage { origin: Some(origin), .. })
+                if matches!(origin.as_ref(), TurnOrigin::Task { task, .. } if task == sender)
+        )
+    }))
 }
 
 /// Stores the notice as the sender's next turn, from the target, the hop after the message's. A sender or target
@@ -370,12 +506,15 @@ async fn tell(state: &Arc<State>, undelivered: &Undelivered) -> Result<(), Gatew
         return Ok(());
     };
     let person = crate::teams::first_turn::person(state, undelivered.person).await?;
+    let message = sentence::message_of(&undelivered.text);
+    let no_answer = |why| sentence::unanswered(&to.title, &undelivered.target, (why, message));
+    let text = match undelivered.why {
+        Why::TooOld => sentence::undelivered(&to.title, &undelivered.target, message),
+        Why::NotStarted => no_answer(sentence::NoAnswer::NotStarted),
+        Why::Cancelled => no_answer(sentence::NoAnswer::Cancelled),
+    };
     let turn = ClientFrame::UserMessage {
-        text: sentence::undelivered(
-            &to.title,
-            &undelivered.target,
-            sentence::message_of(&undelivered.text),
-        ),
+        text,
         attachments: Vec::new(),
         host_keys: Vec::new(),
         lead_brief: None,
@@ -411,20 +550,20 @@ async fn stored(state: &State, person: Uuid, key: &str) -> Result<bool, GatewayE
     .await
 }
 
-/// The target's turn: the message framed as another agent's, with its files' paths there and where it came from.
+/// The target's turn: `text`, the message framed as another agent's, with its files' paths there and where it came from.
 ///
 /// # Errors
 /// The sender's id as a conversation id.
 fn turn(
     me: &Task,
     sender: Uuid,
-    text: &str,
+    text: String,
     attachments: Vec<String>,
     hop: u16,
 ) -> Result<ClientFrame, GatewayError> {
     let from = conversation_id(sender)?;
     Ok(ClientFrame::UserMessage {
-        text: sentence::from_task(&me.title, &from, text),
+        text,
         attachments,
         host_keys: Vec::new(),
         lead_brief: None,
@@ -618,32 +757,49 @@ async fn tell_who_asked(
     }) else {
         return;
     };
-    let told = async {
-        let person = crate::teams::first_turn::person(state, me.owner).await?;
-        let from = conversation_id(sender)?;
-        let turn = ClientFrame::UserMessage {
-            text: sentence::unanswered(
-                &me.title,
-                &from,
-                (refused, sentence::message_of(&question.text)),
-            ),
-            attachments: Vec::new(),
-            host_keys: Vec::new(),
-            lead_brief: None,
-            team_wake: None,
-            channel_wake: None,
-            origin: Some(Box::new(TurnOrigin::Task {
-                task: from,
-                title: me.title.clone(),
-                hop: question.hop.saturating_add(1),
-            })),
-        };
-        let key = format!("{UNDELIVERED}answer:{sender}:{}", question.seq);
-        crate::actions::send_turn(state, &person, &question.from, (&key, turn), None).await
-    };
-    if let Err(error) = told.await {
+    let why = sentence::NoAnswer::Refused(refused);
+    if let Err(error) = no_answer(state, (sender, me), &question, why).await {
         tracing::warn!(conversation_id = %question.from, code = error.code(),
             "a task wasn't told that its question gets no answer");
+    }
+}
+
+/// Stores the word that `question` gets no answer as its asker's next turn, from the task that had it: once, whatever
+/// said so first. An asker deleted since is told nothing.
+async fn no_answer(
+    state: &Arc<State>,
+    (sender, me): (Uuid, &Task),
+    question: &Answering,
+    why: sentence::NoAnswer,
+) -> Result<(), GatewayError> {
+    let key = format!("{UNDELIVERED}answer:{sender}:{}", question.seq);
+    let person = crate::teams::first_turn::person(state, me.owner).await?;
+    if stored(state, person.id, &key).await? {
+        return Ok(());
+    }
+    let from = conversation_id(sender)?;
+    let turn = ClientFrame::UserMessage {
+        text: sentence::unanswered(
+            &me.title,
+            &from,
+            (why, sentence::message_of(&question.text)),
+        ),
+        attachments: Vec::new(),
+        host_keys: Vec::new(),
+        lead_brief: None,
+        team_wake: None,
+        channel_wake: None,
+        origin: Some(Box::new(TurnOrigin::Task {
+            task: from,
+            title: me.title.clone(),
+            hop: question.hop.saturating_add(1),
+        })),
+    };
+    match crate::actions::send_turn(state, &person, &question.from, (&key, turn), None).await {
+        Ok(_) | Err(GatewayError::NotFound | GatewayError::Conflict("conversation_deleted")) => {
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
 }
 

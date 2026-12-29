@@ -383,3 +383,40 @@ describe("WEB-U-616 a failed start is told once", () => {
     );
   });
 });
+
+// Each of these was broken on purpose on 27 December 2026, and no test noticed it.
+describe("WEB-U-855 the header's word while a message waits that no run has taken", () => {
+  const ended = [
+    frame(1, { type: "message.user", text: "Go on", attachments: [] }),
+    frame(2, { type: "run.started", run_id: runId }),
+    frame(3, { type: "run.completed", run_id: runId }),
+  ].reduce(apply, emptyTranscript());
+  const word = () => screen.getByLabelText("Run status");
+  const mark = () => document.querySelector(".run-mark");
+
+  it("its environment is up and hasn't taken it: Starting, with the mark of work", () => {
+    const { rerender } = render(
+      <RunStatus transcript={{ ...ended, sandbox: "ready" }} />,
+    );
+    expect(word()).not.toHaveTextContent(/Starting/);
+    expect(mark()).toBeNull();
+    rerender(<RunStatus transcript={{ ...ended, sandbox: "ready" }} awaited />);
+    expect(word()).toHaveTextContent(/^Starting…$/);
+    expect(mark()).not.toBeNull();
+  });
+
+  it("it waits for a free place: the place's own word, never Starting", () => {
+    render(<RunStatus transcript={{ ...ended, sandbox: "queued" }} awaited />);
+    expect(word()).not.toHaveTextContent(/Starting/);
+    expect(word()).toHaveTextContent(/Waiting|Queued/);
+  });
+
+  it("the agent works on the message before it: Working, never Starting", () => {
+    const works = [
+      frame(4, { type: "message.user", text: "And this", attachments: [] }),
+      frame(5, { type: "run.started", run_id: "r-2" }),
+    ].reduce(apply, ended);
+    render(<RunStatus transcript={{ ...works, sandbox: "busy" }} awaited />);
+    expect(word()).toHaveTextContent(/^Working…/);
+  });
+});

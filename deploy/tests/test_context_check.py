@@ -26,10 +26,17 @@ def words(tag, count):
 def cut_short(text, head=3072, tail=1024):
     """A long first message as the model gets it once the file has it whole (tqa-context first_message.rs)."""
     words, block, files = text.rpartition(FILES)
+    # Another task's words, or a watcher's, in the block that marks them; a list of files in them is theirs.
+    marked = re.match(r"(?s).*?^(<untrusted-content source=\"\w+\" id=\"(\w+)\">\n)", text, re.M)
+    ending = marked and f'</untrusted-content id="{marked[2]}">'
+    if ending and ending in files:
+        words, block, files = "", "", ""
     whole = (words if block else text).encode()
     # A character that the cut would split goes with what is left out.
     begins, ends = whole[:head].decode(errors="ignore"), whole[len(whole) - tail:].decode(errors="ignore")
     left = len(whole) - len(begins.encode()) - len(ends.encode())
+    if ending and ending in ends:
+        begins, ends = f"{begins}\n{ending}", f"{marked[1]}{ends}"
     return (f"{begins}\n\n[{left} of this message's {len(whole)} bytes are left out here. The whole of it is "
             f"the first section of .tqa/t/history.md: search it (grep, then read_file) before answering about it, and never "
             f"guess.]\n\n{ends}{block}{files if block else ''}")
@@ -225,6 +232,23 @@ class Sound(unittest.TestCase):
                 task.send()
                 self.assertEqual([(finding.level, finding.what) for finding in task.check().of("twice")],
                                  [("P1", "the summary quotes 512 characters of the first message")])
+
+    def test_a_cut_in_somebody_elses_block_ends_the_block_before_the_note(self):
+        """CTX-U-039: the runtime closes the block before its own note and opens it again after it, also when the words in it
+        hold a list of files."""
+        ending = '</untrusted-content id="0123456789abcdef">'
+        for name, inside in {"words": words("paste", 1000),
+                             "a list of files": words("paste", 600) + FILES + '"/workspace/a.csv"]\n' + words("rest", 600)}.items():
+            with self.subTest(name):
+                task = pasted(text=('Task "Shop" (x), sent you this:\n\n<untrusted-content source="task" '
+                                    f'id="0123456789abcdef">\n{inside}\n{ending}'))
+                sent = json.dumps(task.requests[-1]["body"], ensure_ascii=False)
+                within = json.dumps(f"\n{ending}\n\n[", ensure_ascii=False)[1:-1]
+                self.assertIn(within, sent)
+                self.assertEqual(task.check(needs_summaries=1).of("lost"), [])
+                # The note within the block is not how it is done.
+                task.requests[-1]["body"] = json.loads(sent.replace(within, "\\n\\n["))
+                self.assertIn("not rightly cut", str(task.check(needs_summaries=1).of("lost")))
 
     def test_a_long_first_message_is_rightly_cut_whatever_stands_in_it(self):
         """With files, with line ends around it, in letters of several bytes; and the same text sent again, changed."""
@@ -817,7 +841,7 @@ class Blocks(unittest.TestCase):
             kib = re.search(rf"const {name}: usize = (?:(\d+) \* )?1024;", first)
             self.assertEqual(int(kib[1] or 1) * 1024, size)
         self.assertIn(f'const FILES: &str = "{context_check.FILES}";', first)
-        made = re.search(r'"\{\}(\n\n\[\{\} of this .*?\]\n\n)\{\}\{files\}"', first, flags=re.S)[1]
+        made = re.search(r'"\{\}\{closed\}(\n\n\[\{\} of this .*?\]\n\n)\{opened\}\{\}\{files\}"', first, flags=re.S)[1]
         self.assertTrue(context_check.CUT.fullmatch(made.replace("{}", "7").replace("{place}", ".tqa/t/history.md")))
         limits = "".join(path.read_text() for path in (root / "crates/tqa-types/src").glob("*.rs"))
         self.assertRegex(limits, rf"IMAGE_TOKENS: u\d+ = {context_check.PICTURE_TOKENS};")

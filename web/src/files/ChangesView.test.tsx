@@ -306,6 +306,18 @@ describe("WEB-U-024 run changes", () => {
     expect(await screen.findByText(copy)).toBeVisible();
   });
 
+  // Found on 28 Dec 2026 on a real server with 7,000 files: the run had written one, among those not compared.
+  it("WEB-U-871 never says that nothing changed when some files weren't compared", async () => {
+    runs["run-2"] = page([], { truncated: true });
+    show();
+    expect(
+      await screen.findByText(
+        "Some files were not compared because the workspace is very large.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("This run changed no files.")).toBeNull();
+  });
+
   // A screen review before 17.0: hunk headers were printed raw ("@@ -1,2 +1 @@"). Each is a quiet separator in words,
   // and a changed line says what it is to assistive technology, not only by its tint and its + or −.
   it("WEB-U-164 says where each change is in words, never as @@", async () => {

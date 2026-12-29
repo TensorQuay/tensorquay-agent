@@ -265,6 +265,7 @@ function DefaultNotice({ item }: { item: EnvironmentItem }) {
       <p className="type-small">{t(unavailableKey(unavailableReason(item)))}</p>
       <p className="type-small">
         <a
+          className="callout-link"
           href={`#${rowId(item.name)}`}
           onClick={(event) => {
             event.preventDefault();

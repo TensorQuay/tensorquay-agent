@@ -64,9 +64,13 @@ const queued: Transcript = {
   queue: { ahead: 1 },
 };
 
-/** The stream's view of the task, which the test moves on as the gateway would. */
-function stream(transcript: Transcript) {
-  vi.mocked(useTranscript).mockReturnValue({ transcript, connection: "live" });
+/** The stream's view of the task, which the test moves on as the gateway would; `opening` while its history loads. */
+function stream(transcript: Transcript, opening?: Transcript) {
+  vi.mocked(useTranscript).mockReturnValue({
+    transcript,
+    connection: "live",
+    ...(opening && { opening }),
+  });
 }
 /** The gateway's number for a new task's first message. */
 const FIRST_ID = "7";
@@ -192,12 +196,42 @@ describe("WEB-U-167 a message waiting for a slot can be cancelled", () => {
     ).toBeNull();
   });
 
-  it("offers Cancel while the sandbox starts, and says Starting…", async () => {
-    stream({ ...queued, sandbox: "creating", queue: null });
+  // Its place is granted as its environment is made, and from then on the gateway refuses: a button that can't work.
+  it("offers no Cancel once its environment starts, and says Starting…", async () => {
     vi.spyOn(api, "queuedMessages").mockResolvedValue({ items: [waiting] });
+    const { rerender } = page();
+    await waitFor(() => expect(cancel()).toBeVisible());
+    stream({ ...queued, sandbox: "creating", queue: null });
+    rerender();
+    await waitFor(() =>
+      expect(bubbles()[0]).toHaveTextContent(`${TEXT}Starting…`),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Cancel this message" }),
+    ).toBeNull();
+  });
+
+  // Put back after its environment was lost, it is held, and the gateway takes a held one back at any time.
+  it("offers Cancel on one put back while the next environment starts", async () => {
+    stream({
+      ...queued,
+      sandbox: "creating",
+      queue: null,
+      recovery: { losses: 1, seconds: null, from: null, at: null },
+    });
+    vi.spyOn(api, "queuedMessages").mockResolvedValue({
+      items: [{ ...waiting, state: "held" }],
+      seq: 0,
+    });
+    const remove = vi
+      .spyOn(api, "cancelQueuedMessage")
+      .mockResolvedValue(undefined);
     page();
     await waitFor(() => expect(cancel()).toBeVisible());
-    expect(bubbles()[0]).toHaveTextContent("Starting…");
+    fireEvent.click(cancel());
+    await waitFor(() =>
+      expect(remove).toHaveBeenCalledWith(conversationId, "7"),
+    );
   });
 
   it("says a message that had already started did, and leaves it be", async () => {
@@ -246,6 +280,139 @@ describe("WEB-U-167 a message waiting for a slot can be cancelled", () => {
     expect(
       screen.queryByRole("button", { name: "Cancel this message" }),
     ).toBeNull();
+  });
+});
+
+// TEST: WEB-U-866
+// WEB-U-866 (found by a reading on 28 Dec 2026): cancelled after its environment was lost, the tab's own message came
+// back as "Sending…" once the next one was up, and the box took nothing more until the page was loaded again.
+describe("WEB-U-866 a cancelled message of this tab's own is over, however it waited", () => {
+  const lost = {
+    ...queued,
+    sandbox: "creating" as const,
+    queue: null,
+    recovery: { losses: 1, seconds: null, from: null, at: null },
+  };
+  const up = {
+    ...queued,
+    sandbox: "ready" as const,
+    queue: null,
+    heldVersion: 1,
+  };
+  const free = async () => {
+    await waitFor(() => expect(bubbles()).toHaveLength(0));
+    await act(() => Promise.resolve());
+    expect(screen.queryByText(/Sending…|Starting…/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeEnabled();
+  };
+
+  it.each(["here", "in another tab"])(
+    "one put back while the next environment starts, cancelled %s",
+    async (where) => {
+      stream(lost);
+      const list = vi
+        .spyOn(api, "queuedMessages")
+        .mockResolvedValue({ items: [{ ...waiting, state: "held" }], seq: 0 });
+      vi.spyOn(api, "cancelQueuedMessage").mockResolvedValue(undefined);
+      const { rerender } = page(TEXT);
+      await waitFor(() => expect(cancel()).toBeVisible());
+      list.mockResolvedValue({ items: [], seq: 0 });
+      if (where === "here") fireEvent.click(cancel());
+      stream({ ...lost, heldVersion: 1 });
+      rerender();
+      await waitFor(() => expect(bubbles()).toHaveLength(0));
+      stream(up);
+      rerender();
+      await free();
+    },
+  );
+
+  it("one put back, cancelled elsewhere, and the page hears of it once the next environment is up", async () => {
+    stream(lost);
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [{ ...waiting, state: "held" }], seq: 0 });
+    const { rerender } = page(TEXT);
+    await waitFor(() => expect(cancel()).toBeVisible());
+    list.mockResolvedValue({ items: [], seq: 0 });
+    stream(up);
+    rerender();
+    await free();
+  });
+
+  // It was handed to an environment, put back and cancelled between two readings of the list.
+  it("one the page only saw handed over", async () => {
+    stream({ ...up, heldVersion: 0, lastSeq: 4 });
+    const list = vi.spyOn(api, "queuedMessages").mockResolvedValue({
+      items: [{ ...waiting, state: "sent", taken: false }],
+      seq: 4,
+    });
+    const { rerender } = page(TEXT);
+    await waitFor(() => expect(bubbles()).toHaveLength(1));
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    // The list is ahead of the page: a turn that took it may still be on its way.
+    list.mockResolvedValue({ items: [], seq: 6 });
+    stream({ ...up, lastSeq: 4 });
+    rerender();
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await act(() => Promise.resolve());
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    // The page has come as far, and no turn took it.
+    stream({ ...up, lastSeq: 6 });
+    rerender();
+    await free();
+  });
+
+  it("one put back, while the page is still behind the list", async () => {
+    stream({ ...lost, lastSeq: 3 });
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [{ ...waiting, state: "held" }], seq: 9 });
+    const { rerender } = page(TEXT);
+    await waitFor(() => expect(cancel()).toBeVisible());
+    list.mockResolvedValue({ items: [], seq: 9 });
+    stream({ ...up, lastSeq: 3 });
+    rerender();
+    await free();
+  });
+
+  it("but one that got its place and was taken stays until its turn has come", async () => {
+    stream({ ...queued, lastSeq: 4 });
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [waiting], seq: 4 });
+    const { rerender } = page(TEXT);
+    await waitFor(() => expect(cancel()).toBeVisible());
+    list.mockResolvedValue({ items: [], seq: 6 });
+    stream({ ...up, lastSeq: 4 });
+    rerender();
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await act(() => Promise.resolve());
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+  });
+
+  it("one that waits for a place while the task's history still loads", async () => {
+    const replayed = {
+      ...emptyTranscript(),
+      sandbox: "ready" as const,
+      lastSeq: 3,
+    };
+    stream(replayed, queued);
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [waiting], seq: 9 });
+    vi.spyOn(api, "cancelQueuedMessage").mockResolvedValue(undefined);
+    const { rerender } = page(TEXT);
+    await waitFor(() => expect(cancel()).toBeVisible());
+    list.mockResolvedValue({ items: [], seq: 9 });
+    fireEvent.click(cancel());
+    // At once, and not only when the history is in.
+    await waitFor(() => expect(bubbles()).toHaveLength(0));
+    stream({ ...replayed, lastSeq: 9, heldVersion: 1 });
+    rerender();
+    await free();
   });
 });
 

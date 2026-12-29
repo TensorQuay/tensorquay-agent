@@ -1,5 +1,6 @@
 //! Keyed digests for seeded settings and request fingerprints (ADR-0028): HMAC-SHA256 (RFC 2104) under a key derived
 //! from the install key, so a stored digest of a low-entropy seed value cannot be checked offline without that key.
+use rand::TryRngCore;
 use secrecy::{ExposeSecret, SecretSlice};
 use sha2::{Digest, Sha256};
 
@@ -30,6 +31,15 @@ pub(crate) struct KeyedDigest([u8; 32]);
 impl KeyedDigest {
     pub(crate) fn new(install_key: &SecretSlice<u8>, label: &[u8]) -> Self {
         Self(hmac_sha256(install_key.expose_secret(), &[label]))
+    }
+
+    /// One that no install key stands behind and that ends with this process, where none is opened (tests).
+    pub(crate) fn of_this_process() -> Self {
+        let mut key = [0_u8; 32];
+        if rand::rngs::OsRng.try_fill_bytes(&mut key).is_err() {
+            key[..16].copy_from_slice(uuid::Uuid::now_v7().as_bytes());
+        }
+        Self(key)
     }
 
     /// The digest of one item's value; the item key is bound in, so equal values under two items differ.

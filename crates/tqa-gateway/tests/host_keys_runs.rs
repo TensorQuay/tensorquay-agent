@@ -1,6 +1,8 @@
 //! GW-I-165, the run (ADR-0037 §2, §3): the gateway delivers a turn with its sender's keys that the network list allows,
 //! each with a new placeholder that no table holds; the run binds them when it starts, they survive a gateway restart,
 //! and they go when the run ends.
+//! GW-I-685: a turn that no person sent (a watcher's, another task's, a channel's) gets the keys of the task's own person,
+//! and nobody else's.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -264,4 +266,110 @@ async fn gw_i_165_a_run_in_progress_gets_its_keys_again_when_its_runtime_registe
         Ok(())
     })
     .await
+}
+
+// TEST: GW-I-685
+/// A task that wakes by itself works with its person's keys (decided on 27 Dec 2026): never with those of another member,
+/// who has one for the same host and writes the post that wakes it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_685_a_turn_nobody_sent_gets_the_tasks_own_persons_keys(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (created, mut runtime, _) = delivered(f).await?;
+        let (owner, cookie) = f.admin_once().await?;
+        let (other, others_cookie) = f.login("b@example.invalid").await?;
+        let ends = async |runtime: &mut support::runtime::Runtime, seq: u64| -> TestResult {
+            runtime.send(&lifecycle(seq, false)?).await?;
+            runtime.send(&lifecycle(seq + 1, true)?).await?;
+            f.until_sequence(&created.id, seq + 1).await
+        };
+        ends(&mut runtime, 1).await?;
+
+        // A watcher's line.
+        let woke = Event::WatcherWoke {
+            watcher: "w1".into(),
+            lines: vec!["a line".into()],
+            left_out: 0,
+            exit: None,
+        };
+        let woke = ServerFrame::Event {
+            seq: 3.into(),
+            run_id: None,
+            step: None,
+            ts: "2026-01-01T00:00:00Z".into(),
+            event: woke,
+        };
+        runtime.send_live(&woke).await?;
+        let mut given = vec![("a watcher", names(&mut runtime).await?)];
+        ends(&mut runtime, 4).await?;
+
+        // Another task of the same person's.
+        let asking = f.conversation(owner.id).await?;
+        let _asking = f.runtime(&asking).await?;
+        let token = f.backend.token(&asking.id).ok_or("no token")?;
+        let sent = f
+            .client
+            .post(f.url(&format!("/runtime/tasks/{}/messages", created.id)))
+            .bearer_auth(secrecy::ExposeSecret::expose_secret(&token))
+            .header("Idempotency-Key", "call-1")
+            .json(&json!({"text": "Is it ready?", "attachments": []}))
+            .send()
+            .await?;
+        assert_eq!(sent.status(), 200);
+        given.push(("another task", names(&mut runtime).await?));
+        ends(&mut runtime, 6).await?;
+
+        // A channel: the other member writes the post that wakes it.
+        let body = json!({"name": "pricing", "purpose": "", "rule": "majority"});
+        let (status, channel) = call(
+            f,
+            Method::POST,
+            "/api/v1/channels",
+            &cookie,
+            (Some(body), None),
+        )
+        .await?;
+        assert_eq!(status, 201, "{channel}");
+        let path = format!("/api/v1/channels/{}", channel["id"].as_str().ok_or("id")?);
+        for (kind, id, role) in [
+            ("conversation", created.id.to_string(), "member"),
+            ("user", other.id.to_string(), "member"),
+        ] {
+            let member = format!("{path}/members/{kind}/{id}");
+            let role = Some(json!({"role": role}));
+            let (status, answer) = call(f, Method::PUT, &member, &cookie, (role, None)).await?;
+            assert_eq!(status, 200, "{answer}");
+        }
+        let post = json!({"body": {"type": "text", "text": "What should we charge?"}});
+        let (status, answer) = call(
+            f,
+            Method::POST,
+            &format!("{path}/messages"),
+            &others_cookie,
+            (Some(post), Some("post-1")),
+        )
+        .await?;
+        assert_eq!(status, 201, "{answer}");
+        f.gateway.channel_wakes_now().await?;
+        given.push(("a channel", names(&mut runtime).await?));
+
+        for (whose, names) in given {
+            assert_eq!(names, ["GITHUB_WORK"], "a turn from {whose}");
+        }
+        Ok(())
+    }))
+    .await
+}
+
+/// The names of the keys the runtime's next turn carries.
+async fn names(
+    runtime: &mut support::runtime::Runtime,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let turn = runtime
+        .try_action(std::time::Duration::from_secs(20))
+        .await?;
+    let Some(ClientFrame::UserMessage { host_keys, .. }) = turn else {
+        return Err(format!("expected a turn, got {turn:?}").into());
+    };
+    Ok(host_keys.iter().map(|key| key.env().to_owned()).collect())
 }

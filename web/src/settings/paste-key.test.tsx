@@ -195,6 +195,28 @@ describe("WEB-U-056 the route's key is always a stored secret", () => {
     ]);
   });
 
+  // An input method's Enter only takes the letters typed so far; key code 229 is what every browser gives it.
+  it("stores nothing on an input method's Enter in the name (WEB-E2E-373)", async () => {
+    const fake = fakeRoutes({ routes: [route("local")] });
+    show(fake.api);
+    await openEdit("Local model");
+    fireEvent.click(within(page()).getByRole("button", { name: "Paste key" }));
+    const panel = within(page()).getByRole("group", { name: "Paste a key" });
+    fireEvent.change(
+      within(panel).getByLabelText("Key", { selector: "input" }),
+      { target: { value: KEY } },
+    );
+    const name = within(panel).getByLabelText("Secret name");
+    fireEvent.change(name, { target: { value: "openai" } });
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
+    expect(
+      within(panel).getByRole("button", { name: "Store key" }),
+    ).toBeEnabled();
+    expect(fake.secretWrites).toEqual([]);
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+    await waitFor(() => expect(fake.secretWrites).toHaveLength(1));
+  });
+
   it("refuses a reserved name without sending anything", async () => {
     const fake = fakeRoutes({ routes: [route("local")] });
     show(fake.api);

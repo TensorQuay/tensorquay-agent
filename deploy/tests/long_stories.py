@@ -23,7 +23,7 @@ def as_text(made):
     """A reply with its calls written as text."""
     said = [event["text"] if event["type"] == "text" else "```tqa_call\n{}\n```".format(
         json.dumps({"name": event["name"], "arguments": event["arguments"]})) for event in made["events"]]
-    return reply([{"type": "text", "text": "\n".join(said)}])
+    return {**{key: made[key] for key in ("when",) if key in made}, **reply([{"type": "text", "text": "\n".join(said)}])}
 
 
 def answer(text):
@@ -61,6 +61,8 @@ class Story:
     places: int = 1
     # A Desktop, and a model that sees and, where its protocol can carry sound, hears.
     desktop: bool = False
+    # How the scripted model picks its reply: in the order the requests arrive, or by the replies the history already has.
+    select: str = "arrival"
     # Findings that the story itself plants.
     planted: tuple = ()
 
@@ -71,9 +73,9 @@ class Story:
         if text:
             # The scripted model gives its summary to every request without tools, which on such a route are all; so a
             # summary's request gets the next reply, which is none, and the runtime's own summary stands in.
-            return {"model": "fixture", "select": "arrival", "responses": [as_text(reply) for reply in self.text_replies or self.replies],
+            return {"model": "fixture", "select": self.select, "responses": [as_text(reply) for reply in self.text_replies or self.replies],
                     "by_model": self.by_model}
-        return {"model": "fixture", "select": "arrival", "responses": self.replies,
+        return {"model": "fixture", "select": self.select, "responses": self.replies,
                 "by_model": self.by_model, "summary": answer(json.dumps(SUMMARY))}
 
 
@@ -132,9 +134,11 @@ def l4(text):
         done = (stack.workspace_file(conversation, "filed.txt") or "").count("filed")
         said = [f"it was done {done} times"] if done != 1 else []
         return said + ([f"{runs} runs for 2 messages"] if runs != 2 else [])
-    return Story(window=64_000, max_output=4096, summaries=0, after=after,
-                 replies=[answer("Ready."), file_it, filed, file_it, filed],
-                 messages=["Hello. A list comes next.", killed])
+    # By the history, not by arrival: a microVM may ask before it dies, and the next one asks the same again.
+    hello = "Hello. A list comes next."
+    return Story(window=64_000, max_output=4096, summaries=0, after=after, select="prompt",
+                 replies=[{**one, "when": hello} for one in (answer("Ready."), file_it, filed)],
+                 messages=[hello, killed])
 
 
 # What the person tells on the way: (what, first word, last word or None). The first message of a task is never summed

@@ -70,7 +70,7 @@
     "screen.takeOver": "Take over",
     "screen.takeOverStops": "Taking over stops the agent. After you hand back, send a message to let it carry on.",
     "screen.handBack": "Hand back",
-    "screen.controlHelp": "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. You can paste in; nothing is copied out.",
+    "screen.controlHelp": "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. Nothing is copied between your computer and the desktop.",
     "screen.controlSignIn": "A sign-in here lasts while this desktop keeps running, until someone clears its sign-ins.",
     "tool.computerClickOn": "{kind, select, double_click {Double-clicked} other {Clicked}} {element}",
     "tool.computerTypeInto": "Typed {count, plural, one {# character} other {# characters}} into {element}",

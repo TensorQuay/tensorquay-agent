@@ -143,10 +143,10 @@ class DemoTests(unittest.TestCase):
             command.assert_not_called()
 
     def test_an_unknown_browser_is_refused_before_anything_starts(self):
-        with patch.dict(demo.os.environ, {"TQA_DOCKER_TESTS": "1", "TQA_STACK_BROWSER": "firefox"}), \
+        with patch.dict(demo.os.environ, {"TQA_DOCKER_TESTS": "1", "TQA_STACK_BROWSER": "opera"}), \
                 patch.object(demo.sys, "argv", ["demo.py", "--suite", "previews"]), \
                 patch.object(compose, "preflight") as preflight:
-            with self.assertRaisesRegex(SystemExit, "TQA_STACK_BROWSER must be one of chromium, webkit"):
+            with self.assertRaisesRegex(SystemExit, "TQA_STACK_BROWSER must be one of chromium, firefox, webkit"):
                 demo.main()
         preflight.assert_not_called()
 

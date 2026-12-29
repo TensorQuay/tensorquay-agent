@@ -32,8 +32,9 @@ or newer. Set `umask 077` on Linux and macOS. `--help` needs no engine. Keep the
 standard library and `shell.py`'s `Refused`, `StepFailed` and `redact`. Leave `install.py` alone. Discovery reuses `default_install_dir` and
 the installer’s command runner with its own environment policy.
 
-The first implementation supports [the read-only checks](../../deploy/upgrade.sh) and the preview.
-For a newer release, a request to make changes exits 2 until the upgrade step is available.
+Since 21 Dec 2026 [the command](../../deploy/upgrade.sh) upgrades and goes back; the read-only checks and the preview
+came first. The install guide doesn't name it until all of its trials on real installations (INST-I-010 to INST-I-017)
+have passed.
 
 - `deploy/upgrade.sh [--install-dir DIR] --check` inspects and reports. With no mode, upgrade to the release at HEAD.
   `--dry-run` prints all the planned steps, including conditional recovery, without executing a changing step.

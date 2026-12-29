@@ -166,25 +166,46 @@ pub(crate) fn start(state: &Arc<State>) {
     });
 }
 
-/// At start-up no fork copy is still running: one the gateway was copying when it stopped has failed, and its
-/// partial copy is removed.
+/// At start-up no fork copy is still running: one the gateway was copying when it stopped has failed. Its partial copy is
+/// removed in the background, however long that takes: the start neither waits for it nor fails with it (GW-I-697).
 ///
 /// # Errors
-/// A store or storage failure.
-pub(crate) async fn recover(pool: &PgPool, storage: &Storage) -> Result<(), GatewayError> {
+/// A store failure.
+pub(crate) async fn recover(
+    pool: &PgPool,
+    storage: &Storage,
+    tasks: &tokio_util::task::TaskTracker,
+) -> Result<(), GatewayError> {
     let failed = sqlx::query!(
         "UPDATE workspaces SET state='failed', updated_at=CURRENT_TIMESTAMP WHERE state='forking' RETURNING id, backend"
     )
     .fetch_all(pool)
     .await?;
-    for row in failed {
-        let workspace = row.id;
-        storage.remove_workspace_tree(workspace).await?;
-        // A failed Docker fork keeps its empty directory for a later delete; a microVM fork never had one.
-        if row.backend.as_deref() != Some("firecracker") {
-            storage.workspace(workspace).await?;
+    for row in &failed {
+        super::line::note_cut(row.id, super::line::Cut::Restart);
+        tracing::warn!(workspace_id = %row.id, "interrupted workspace fork marked failed");
+    }
+    let storage = storage.clone();
+    tasks.spawn(async move {
+        for row in failed {
+            let directory = row.backend.as_deref() != Some("firecracker");
+            if let Err(error) = remove_partial(&storage, row.id, directory).await {
+                tracing::warn!(workspace_id = %row.id, code = error.code(), "what an interrupted workspace fork left wasn't removed");
+            }
         }
-        tracing::warn!(workspace_id = %workspace, "interrupted workspace fork marked failed");
+    });
+    Ok(())
+}
+
+/// A failed Docker fork keeps its empty directory for a later delete; a microVM fork never had one.
+async fn remove_partial(
+    storage: &Storage,
+    fork: Uuid,
+    directory: bool,
+) -> Result<(), GatewayError> {
+    storage.remove_workspace_tree(fork).await?;
+    if directory {
+        storage.workspace(fork).await?;
     }
     Ok(())
 }

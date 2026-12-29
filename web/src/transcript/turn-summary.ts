@@ -59,8 +59,8 @@ export function turnSummary(
   t: Translate = english,
   /**
    * The paths of the run's recorded changes, when there are any: they include files written by shell commands, and
-   * leave out a file new under uploads/, which they take for the person's own upload (GW-I-048). "waiting",
-   * "unread" and "unrecorded" are no count: "No files changed" would be a guess (WEB-U-824).
+   * leave out a file new under uploads/, which they take for the person's own upload (GW-I-048). "unread"
+   * and "unknown" are no count: "No files changed" would be a guess (WEB-U-824).
    */
   recordedChanges?: ChangedFiles[string],
 ) {

@@ -118,6 +118,8 @@ describe("WEB-U-815 a text too long to send", () => {
 describe("WEB-U-816 a message the gateway found too long", () => {
   it.each([
     ["body_too_large", 413, 0],
+    // WEB-U-845: where only microVMs run, the same Desktop is refused again.
+    ["desktop_needs_docker", 409, 0],
     ["store_unavailable", 503, 1],
   ])("%s: Retry only where it can help", (code, status, retries) => {
     render(

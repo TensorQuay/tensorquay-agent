@@ -5,7 +5,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "../api/client";
 import { passingDelay, retryPassing } from "../api/retry";
@@ -114,8 +114,26 @@ export function useHeldMessages(
   const [stood, setStood] = useState<(Standing & { task: string }) | null>(
     null,
   );
-  const list = query.data ?? null;
-  const before = stood?.task === conversationId ? stood : null;
+  // Cancelled on this page: gone at once and for good, whatever a list read meanwhile still says, and never taken by an
+  // event that is still on its way (WEB-U-868). By task, as each counts its messages anew.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+  const isGone = useCallback(
+    ({ id }: QueuedMessage) => gone.has(`${conversationId}/${id}`),
+    [gone, conversationId],
+  );
+  const list = useMemo(() => {
+    const read = query.data ?? null;
+    return read?.items.some(isGone)
+      ? { ...read, items: read.items.filter((message) => !isGone(message)) }
+      : read;
+  }, [query.data, isGone]);
+  const before =
+    stood?.task === conversationId
+      ? {
+          ...stood,
+          messages: stood.messages.filter((message) => !isGone(message)),
+        }
+      : null;
   const now = standing(list, transcript, before);
   if (now.seq !== before?.seq || !same(now.messages, before?.messages ?? []))
     setStood({ task: conversationId, ...now });
@@ -149,7 +167,10 @@ export function useHeldMessages(
         return "failed";
       }
     }
-    // One that went out is still the gateway's, as sent: out of the list it would be a cancelled one (WEB-U-167).
+    if (!sent) setGone((ids) => new Set(ids).add(`${conversationId}/${id}`));
+    // One that went out is still the gateway's, as sent: out of the list it would be a cancelled one (WEB-U-167). No run
+    // is known to have taken it, so it keeps its place until the list or its turn says so (WEB-U-835); an older gateway's
+    // list doesn't say how far the journal goes, so nothing would tell its turn apart.
     client.setQueryData<QueuedMessages>(
       ["held", conversationId],
       (list) =>
@@ -157,7 +178,13 @@ export function useHeldMessages(
           ...list,
           items: sent
             ? list.items.map((item) =>
-                item.id === id ? { ...item, state: "sent" } : item,
+                item.id === id
+                  ? {
+                      ...item,
+                      state: "sent",
+                      ...(list.seq !== undefined && { taken: false }),
+                    }
+                  : item,
               )
             : list.items.filter((item) => item.id !== id),
         },
@@ -168,6 +195,7 @@ export function useHeldMessages(
   return {
     /** The gateway's list once read (null before): one gone from it was cancelled, here or in another tab. */
     listed: list?.items ?? null,
+    list,
     // A turn no person typed (a watcher's, another task's: ADR-0042) is never shown as the person's waiting bubble.
     waiting,
     /** Whether the gateway's wake of this team reader waits for a slot or its sandbox (WEB-U-387). */

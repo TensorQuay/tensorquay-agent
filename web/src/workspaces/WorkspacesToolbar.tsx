@@ -3,6 +3,7 @@
 import "./catalogue";
 import { useT } from "../i18n/I18nProvider";
 import { Button } from "../ui/Button";
+import { forInputMethod } from "../ui/input-method";
 import { MenuButton } from "../ui/MenuButton";
 
 import type { WorkspaceFilter, WorkspaceSort } from "./use-workspaces";
@@ -49,7 +50,11 @@ export function WorkspacesToolbar({
         value={search}
         onChange={(event) => onSearch(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && search) {
+          if (
+            event.key === "Escape" &&
+            search &&
+            !forInputMethod(event.nativeEvent)
+          ) {
             event.preventDefault();
             onSearch("");
           }

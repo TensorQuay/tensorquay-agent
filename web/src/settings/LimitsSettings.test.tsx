@@ -358,6 +358,80 @@ describe("WEB-U-041 limits", () => {
   });
 });
 
+// TEST: WEB-U-858
+// WEB-U-858: fewer places than one person or the Desktops may take are refused, and the page names the limit that stands
+// in the way, on a save and on a reset.
+// Found by the browser suite on 28 Dec 2026: Edit pressed before the list was read again showed the value before the save.
+describe("WEB-U-861 a limit opened again right after its save", () => {
+  it.each([
+    ["saved", "25", "Reset to the configuration file's value"],
+    ["reset", null, null],
+  ])("shows it as %s while the list is still read", async (_, typed, reset) => {
+    const { api } = fakeLimits();
+    let reads = 0;
+    show({
+      ...api,
+      // The first read answers; the one after the change never does.
+      limits: () => (reads++ ? new Promise(() => undefined) : api.limits()),
+    });
+    await screen.findByRole("table", { name: "Limits" });
+    edit("Sleep after idle");
+    if (typed) {
+      enter(typed);
+      save();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: /^Reset to/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Reset limit" }));
+    }
+    await screen.findByText(/^(Saved|Reset) Sleep after idle/);
+    expect(reads).toBe(2);
+    edit("Sleep after idle");
+    expect(within(dialog()).getByRole("spinbutton")).toHaveValue(
+      typed ? Number(typed) : 20,
+    );
+    expect(
+      within(dialog())
+        .queryAllByRole("button", { name: /^Reset/ })
+        .map((button) => button.textContent),
+    ).toEqual(reset ? [reset] : []);
+  });
+});
+
+describe("WEB-U-858 lowering Tasks running at once", () => {
+  const PER_PERSON =
+    "Running tasks per person must not be more than tasks running at once.";
+  const DESKTOPS =
+    "Desktop environments at once can't be more than Tasks running at once.";
+  const listed = (perUser: number, desktops: number) => [
+    limit("admission.slots", { value: 4, default: 1, last_set_by: "admin" }),
+    limit("admission.per_user", { value: perUser, default: perUser }),
+    limit("desktop.max_sessions", { value: desktops, default: desktops }),
+  ];
+  it.each([
+    ["the Desktops", 1, 2, DESKTOPS, PER_PERSON],
+    ["one person's tasks", 2, 1, PER_PERSON, DESKTOPS],
+    // Both: the first the gateway checks; the other is named once this one is lowered.
+    ["both", 2, 2, PER_PERSON, DESKTOPS],
+  ] as const)("names %s", async (_, perUser, desktops, said, other) => {
+    show(fakeLimits({ limits: listed(perUser, desktops) }).api);
+    await screen.findByRole("table", { name: "Limits" });
+    edit("Tasks running at once");
+    enter("1");
+    save();
+    expect(await within(dialog()).findByText(said)).toBeVisible();
+    expect(within(dialog()).queryByText(other)).toBeNull();
+    // The configuration file's value is 1 as well.
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: /^Reset to the/ }),
+    );
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: "Reset limit" }),
+    );
+    expect(await within(dialog()).findByText(said)).toBeVisible();
+    expect(within(dialog()).queryByText(other)).toBeNull();
+  });
+});
+
 // ADR-0034 S6: the helper limits are runtime rows like the others, in their own section; the gateway lists them only
 // while agent teams are on, so with teams off the page has no trace of them (WEB-U-228).
 describe("WEB-U-227 the helper limits", () => {

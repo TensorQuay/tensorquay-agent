@@ -276,3 +276,114 @@ describe("WEB-U-470 a web page is previewed with its folder's files", () => {
     );
   });
 });
+
+// TEST: WEB-U-860
+// WEB-U-860 (found on the real stack on 28 Dec 2026, WEB-E2E-326): the server forgets a preview's address at a restart
+// and after 15 unused minutes. A link pressed in the preview then showed the server's error as text, and Reload opened
+// the same address again.
+describe("WEB-U-860 a preview whose address the server has forgotten takes a new one", () => {
+  const at = (name: string) =>
+    `/api/v1/conversations/${conversationId}/site/${name}/shop/index.html`;
+  const frame = () =>
+    screen.getByTitle<HTMLIFrameElement>("Preview of index.html");
+  let live: string[];
+  let minted: number;
+  beforeEach(() => {
+    live = [];
+    minted = 0;
+    files["shop/index.html"] = page("shop/index.html", "<h1>Our shop</h1>");
+    const others = fetch.getMockImplementation();
+    fetch.mockImplementation((input, init?: RequestInit) => {
+      const { pathname } = new URL(input as string, "http://localhost");
+      if (pathname.endsWith("/site")) {
+        const name = `pass-${String(++minted)}`;
+        live.push(name);
+        const url = at(name).replace("index.html", "");
+        return Promise.resolve(
+          Response.json(
+            { ...(pass.body as SitePass), pass: name, folder: "shop", url },
+            { status: 201 },
+          ),
+        );
+      }
+      if (init?.method === "HEAD")
+        return Promise.resolve(
+          new Response(null, {
+            status: live.some((name) => pathname === at(name)) ? 200 : 404,
+          }),
+        );
+      return others?.(input, init) as Promise<Response>;
+    });
+  });
+  async function opened() {
+    show("shop/index.html");
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(at("pass-1")));
+    fireEvent.load(frame());
+    await settled();
+  }
+  /** Lets what a load or a press asked for be answered. */
+  const settled = () =>
+    act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+  it("after a link in it, and shows the chosen page again", async () => {
+    await opened();
+    live = [];
+    fireEvent.load(frame());
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(at("pass-2")));
+    // The new one answers: nothing more is asked for.
+    fireEvent.load(frame());
+    await settled();
+    expect(minted).toBe(2);
+  });
+
+  it("at Reload, and only then: a task has eight at most", async () => {
+    await opened();
+    for (let press = 0; press < 3; press++) {
+      const before = frame();
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      await waitFor(() => expect(frame()).not.toBe(before));
+    }
+    expect(minted).toBe(1);
+    live = [];
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(at("pass-2")));
+    expect(minted).toBe(2);
+  });
+
+  it("once, when the page itself is gone and no address answers", async () => {
+    await opened();
+    live = [];
+    const others = fetch.getMockImplementation();
+    fetch.mockImplementation((input, init?: RequestInit) =>
+      init?.method === "HEAD"
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : (others?.(input, init) as Promise<Response>),
+    );
+    for (let load = 0; load < 4; load++) {
+      fireEvent.load(frame());
+      await settled();
+    }
+    expect(minted).toBe(2);
+  });
+
+  it("not when the server can't be reached or answers something else", async () => {
+    await opened();
+    const others = fetch.getMockImplementation();
+    for (const answer of [
+      () => Promise.reject(new TypeError("offline")),
+      () => Promise.resolve(new Response(null, { status: 503 })),
+    ]) {
+      fetch.mockImplementation((input, init?: RequestInit) =>
+        init?.method === "HEAD"
+          ? answer()
+          : (others?.(input, init) as Promise<Response>),
+      );
+      fireEvent.load(frame());
+      await settled();
+      const before = frame();
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      await waitFor(() => expect(frame()).not.toBe(before));
+    }
+    expect(minted).toBe(1);
+  });
+});

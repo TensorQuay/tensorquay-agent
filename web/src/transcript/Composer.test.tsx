@@ -34,6 +34,8 @@ describe("WEB-U-001 composer states", () => {
     fireEvent.change(input, { target: { value: "Inspect the workspace" } });
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // Safari tells of an input method's Enter once its composition has ended: only the key code says so (WEB-E2E-373).
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.keyDown(input, { key: "Enter" });

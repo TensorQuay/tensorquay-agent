@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tqa_tools::{Tool, ToolContext, ToolError, ToolName, ToolOutput, ToolSpec};
+use tqa_tools::{LOOK_FIRST, Tool, ToolContext, ToolError, ToolName, ToolOutput, ToolSpec};
 use tqa_types::{McpServer, McpToolFilter};
 
 use super::{CallOutput, GatewayServer, ListedTool, McpCallError, StdioServer};
@@ -101,11 +101,21 @@ impl McpTool {
 /// A stdio call's failure for the model; a protocol error's detail carries the server's own message, so it's marked.
 fn stdio_error(server: &str, tool: &str, error: McpCallError) -> ToolError {
     match error {
-        McpCallError::Timeout => ToolError::Timeout,
+        McpCallError::Timeout => ToolError::mcp(
+            "timeout",
+            &format!("MCP server {server} gave no answer in time. {LOOK_FIRST}"),
+        ),
         McpCallError::Cancelled => ToolError::Cancelled,
-        McpCallError::Crashed => ToolError::mcp(
+        McpCallError::Gone => ToolError::mcp(
             "mcp_server_exited",
             &format!("MCP server {server} exited; it is restarted once at the next run"),
+        ),
+        // Not `mcp_server_exited`, which the page reads as never reached: this one got the call.
+        McpCallError::Crashed => ToolError::mcp(
+            super::gateway::ANSWER_LOST,
+            &format!(
+                "MCP server {server} exited during the call; it is restarted once at the next run. {LOOK_FIRST}"
+            ),
         ),
         McpCallError::Protocol(detail) => ToolError::mcp(
             "mcp_error",

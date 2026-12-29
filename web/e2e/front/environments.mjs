@@ -15,7 +15,7 @@ const rejected = (status, code) => ({
 /** Mirrors keyed synchronous switching; only a subsequent run emits the changed event. */
 export function switchEnvironment(conversation, input, key, metadata) {
   if (typeof key !== "string" || !/^[!-~]{1,128}$/.test(key))
-    return rejected(400, "bad_request");
+    return rejected(400, "invalid_request");
   const fingerprint = JSON.stringify({ environment: input });
   const previous = conversation.updates.get(key);
   if (previous)

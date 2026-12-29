@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 // Shared by the UX review specs (UI-GUIDELINES §17): each state in light and dark at 1280 and 1024, and a
-// keyboard-only walkthrough note. They capture; they do not gate.
+// keyboard-only walkthrough note. The captures judge nothing; the specs' own expectations do.
 const VARIANTS = [
   [1280, "light"],
   [1280, "dark"],

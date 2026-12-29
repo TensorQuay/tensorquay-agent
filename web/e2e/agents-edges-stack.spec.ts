@@ -6,13 +6,16 @@ import {
   edgeLead,
   type EdgeHelper,
   events,
+  fileText,
   helperStates,
   leadRow,
+  limit,
   stopIfRunning,
   stopStarted,
   team,
   writing,
 } from "./agents-stack-api";
+import { MICROVM } from "./everyday";
 import { recordTexts } from "./header-texts";
 import { afterStart, budget } from "./stack-start";
 import { bootstrap } from "./ux/flow";
@@ -30,38 +33,6 @@ test.skip(
 test.afterEach(async ({ page, baseURL }) => {
   await stopStarted(page, baseURL);
 });
-
-/** Sets an administrator's limit for the test and returns how to put it back (a reset names the version it read). */
-async function limit(page: Page, baseURL: string, key: string, value: number) {
-  const listed = await page.request.get("/api/v1/admin/limits");
-  expect(listed.ok()).toBe(true);
-  const found = (
-    (await listed.json()) as { items: { key: string; version: number }[] }
-  ).items.find((item) => item.key === key);
-  if (!found) throw new Error(`The gateway lists no ${key}`);
-  const set = await page.request.put(`/api/v1/admin/limits/${key}`, {
-    headers: writing(baseURL),
-    data: { value, version: found.version },
-  });
-  expect(set.ok(), `set ${key} to ${value}`).toBe(true);
-  const { version } = (await set.json()) as { version: number };
-  return async () => {
-    const reset = await page.request.delete(
-      `/api/v1/admin/limits/${key}?version=${version}`,
-      { headers: writing(baseURL) },
-    );
-    expect(reset.ok(), `reset ${key}`).toBe(true);
-  };
-}
-
-/** A file in `task`'s workspace, as the Files panel reads it. */
-async function fileText(page: Page, task: string, path: string) {
-  const response = await page.request.get(
-    `/api/v1/conversations/${task}/files/content?path=${encodeURIComponent(path)}`,
-  );
-  expect(response.status(), path).toBe(200);
-  return ((await response.json()) as { text: string | null }).text;
-}
 
 /** A catalogue key shown as text, such as "budget.output_tokens": the page must say words, never its keys. */
 const RAW_KEY = /\b(?:team|budget|run|activity|notice|limits)\.[a-z]\w*\b/;
@@ -822,12 +793,21 @@ test("E2E-AGENTS-035 a helper stopped before it reported is handed back by the g
     .toEqual({ "scribe-o": "waiting_lead" });
   await stopIfRunning(page, baseURL, leadId);
   await page.goto(`/c/${encodeURIComponent(leadId)}`);
+  // In a microVM the copy is a disk image that the gateway doesn't open: it says so, and the file is in the helper's task.
+  const handed = MICROVM
+    ? "Its files couldn't be read here: they are in its own task."
+    : "Attached: 1 file it changed in its own copy; take it with take_files. Files it deleted aren't listed. · 1 file";
   await expect(
     page.getByText(
-      "The gateway hands back scribe-o's work: scribe-o stopped before it reported (the team was stopped). Attached: 1 file it changed in its own copy; take it with take_files. Files it deleted aren't listed. · 1 file",
+      `The gateway hands back scribe-o's work: scribe-o stopped before it reported (the team was stopped). ${handed}`,
     ),
   ).toBeVisible({ timeout: afterStart(30_000) });
   await expect(page.getByText(/scribe-o reported/)).toHaveCount(0);
-  await expect(page.getByText("notes.md").first()).toBeVisible();
+  if (MICROVM) {
+    const scribe = (await team(page, leadId))?.helpers[0]?.conversation ?? "";
+    expect(await fileText(page, scribe, "notes.md")).toBe("Day 1: temples.");
+  } else {
+    await expect(page.getByText("notes.md").first()).toBeVisible();
+  }
   await expect(page.locator("body")).not.toContainText(RAW_KEY);
 });

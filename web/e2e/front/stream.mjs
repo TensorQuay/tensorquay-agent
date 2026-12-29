@@ -356,7 +356,17 @@ function beginRun(conversation, text, message = null) {
     for (const response of conversation.streams)
       write(response, conversation.failure);
     // As the gateway (GW-I-322): the message is kept, with its files, and listed as not sent.
-    if (message) {
+    const waited = conversation.held?.find(
+      (m) => m.state === "sent" && m.text === text,
+    );
+    if (waited) {
+      conversation.running = false;
+      Object.assign(waited, {
+        state: "dropped",
+        reason: conversation.failure.code,
+      });
+      publishHeld(conversation);
+    } else if (message) {
       (conversation.held ??= []).push({
         ...message,
         text,

@@ -46,14 +46,6 @@ export const CHECK_REASONS: Readonly<Record<string, MessageKey>> = {
   rootfs_ambiguous: "environments.reasonRootfsAmbiguous",
 };
 
-/**
- * The image an environment's microVM disk image is built from (deploy/firecracker/README.md §3, one rootfs per
- * template): its resolved ID once checked, else its reference. The command itself is copy
- * (`environments.rootfsBuildCommand`).
- */
-export const rootfsImage = (item: EnvironmentItem): string =>
-  item.image_id ?? item.image;
-
 export const reasonKey = (reason: string | null): MessageKey =>
   reason !== null && Object.hasOwn(CHECK_REASONS, reason)
     ? (CHECK_REASONS[reason] ?? "environments.reasonUnknown")

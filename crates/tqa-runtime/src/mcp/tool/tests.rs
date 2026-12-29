@@ -46,9 +46,9 @@ fn sec_040_a_stdio_protocol_error_marks_the_server_detail_and_keeps_the_code_out
         format!("mcp_error: MCP server files: {}", marked(INJECTION))
     );
     // The runtime's own failures carry no server text and stay plain.
-    let crashed = stdio_error("files", "read", McpCallError::Crashed);
+    let gone = stdio_error("files", "read", McpCallError::Gone);
     assert_eq!(
-        crashed.model_message(),
+        gone.model_message(),
         "mcp_server_exited: MCP server files exited; it is restarted once at the next run"
     );
 }

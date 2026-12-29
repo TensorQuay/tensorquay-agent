@@ -1,0 +1,34 @@
+# WEB-E2E-340 to 342: every model of this installation answers through a server that has bad moments, over each protocol
+# (deploy/tests/faulty_model.py, in the runtime's own image: standard-library Python, the scripts bound in read-only).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/protocols.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/protocols.json
+        target: /scenarios/protocols.json
+        read_only: true
+        bind: {create_host_path: false}
+  faults:
+    image: ${TQA_RUNTIME_IMAGE:?Set the runtime image under test}
+    entrypoint: ["python3", "-B", "/faults/faulty_model.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      fake-model:
+        condition: service_healthy
+    networks: [control]
+    volumes:
+      - type: bind
+        source: ../tests/faulty_model.py
+        target: /faults/faulty_model.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../tests/buffering_proxy.py
+        target: /faults/buffering_proxy.py
+        read_only: true
+        bind: {create_host_path: false}
+    mem_limit: 128m

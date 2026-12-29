@@ -2187,6 +2187,37 @@
       "when": "ROUNDS-A count the regions over two rounds",
       "events": [
         {
+          "type": "text",
+          "text": "I wait for the count."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "ROUNDS-A count the regions over two rounds",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 30,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "ROUNDS-A count the regions over two rounds",
+      "events": [
+        {
           "type": "tool_call",
           "name": "start_member",
           "arguments": {
@@ -2201,6 +2232,19 @@
             }
           },
           "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "ROUNDS-A count the regions over two rounds",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for the check."
         }
       ],
       "usage": {
@@ -2286,49 +2330,8 @@
       "when": "ROUNDS-A count the regions over two rounds",
       "events": [
         {
-          "type": "tool_call",
-          "name": "read_reports",
-          "arguments": {
-            "wait": 30,
-            "limit": null
-          },
-          "split_into": 1
-        }
-      ],
-      "usage": {
-        "prompt_tokens": 40,
-        "completion_tokens": 20
-      }
-    },
-    {
-      "when": "ROUNDS-A count the regions over two rounds",
-      "events": [
-        {
-          "type": "tool_call",
-          "name": "read_reports",
-          "arguments": {
-            "wait": 30,
-            "limit": null
-          },
-          "split_into": 1
-        }
-      ],
-      "usage": {
-        "prompt_tokens": 40,
-        "completion_tokens": 20
-      }
-    },
-    {
-      "when": "ROUNDS-A count the regions over two rounds",
-      "events": [
-        {
-          "type": "tool_call",
-          "name": "read_reports",
-          "arguments": {
-            "wait": 30,
-            "limit": null
-          },
-          "split_into": 1
+          "type": "text",
+          "text": "I wait for the second count."
         }
       ],
       "usage": {
@@ -2389,6 +2392,23 @@
       "events": [
         {
           "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo four > tally.txt && cat tally.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "tallier, a helper",
+      "events": [
+        {
+          "type": "tool_call",
           "name": "send_to_lead",
           "arguments": {
             "type": "report",
@@ -2410,6 +2430,23 @@
         {
           "type": "text",
           "text": "I reported the count."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "tallier, a helper",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo \"kept: $(cat tally.txt)\""
+          },
+          "split_into": 1
         }
       ],
       "usage": {
@@ -2481,6 +2518,2009 @@
       "usage": {
         "prompt_tokens": 40,
         "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'the lead begins' > story.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "turn-one",
+            "workspace": "my_files",
+            "profile": null,
+            "brief": {
+              "objective": "Add your two lines to story.txt.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "turn-two",
+            "workspace": "my_files",
+            "profile": null,
+            "brief": {
+              "objective": "Add your two lines to story.txt after what is there.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Both write into my files, one after the other."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 0,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "One has reported."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 0,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-A two helpers write into my files in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Both have reported."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-one",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat story.txt; echo 'one begins' >> story.txt; sleep 6; echo 'one ends' >> story.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-one",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "Turn one is written.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-one",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wrote my lines."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-two",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat story.txt; echo 'two begins' >> story.txt; sleep 6; echo 'two ends' >> story.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-two",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "Turn two is written.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are turn-two",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wrote my lines."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'the first plan' > plan.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "redo",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Work from plan.txt.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for redo's report."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "take_files",
+          "arguments": {
+            "report_seq": {
+              "seq_of": {
+                "type": "report",
+                "from": "redo"
+              }
+            },
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "done",
+          "arguments": {
+            "summary": "The first round is over."
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "The first round is over."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'the second plan' > plan.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "redo",
+            "workspace": "own_copy",
+            "profile": null,
+            "files": "fresh_copy",
+            "brief": {
+              "objective": "Work from plan.txt as it is now.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for redo's second report."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "done",
+          "arguments": {
+            "summary": "The second round is over."
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-B a helper starts again from a fresh copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "The second round is over."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat plan.txt; echo unreported > draft.txt; echo reported > result.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "result.txt is ready; draft.txt is only mine.",
+            "question_seq": null,
+            "files": [
+              "result.txt"
+            ]
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "text",
+          "text": "I reported result.txt."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat plan.txt uploads/redo-result.txt; if [ -e draft.txt ] || [ -e result.txt ]; then echo 'my old files are here'; else echo 'my old files are gone'; fi"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "I started again from your files.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are redo",
+      "events": [
+        {
+          "type": "text",
+          "text": "I reported again."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo mine > own.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "giver",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Write list.txt and hand it back.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for giver's list."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "take_files",
+          "arguments": {
+            "report_seq": {
+              "seq_of": {
+                "type": "report",
+                "from": "giver"
+              }
+            },
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-C take a helper's list and keep it",
+      "events": [
+        {
+          "type": "text",
+          "text": "I took giver's list."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are giver",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'oak, ash' > list.txt; echo private > notes.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are giver",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "list.txt is the list.",
+            "question_seq": null,
+            "files": [
+              "list.txt"
+            ]
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are giver",
+      "events": [
+        {
+          "type": "text",
+          "text": "I handed back the list."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "mkdir -p uploads && echo 'the lead has this name already' > uploads/packer-big-03"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "packer",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Make the pictures and the film, and hand them back.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for packer."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "take_files",
+          "arguments": {
+            "report_seq": {
+              "seq_of": {
+                "type": "report",
+                "from": "packer"
+              }
+            },
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cd uploads && tar xzf packer-many.tar.gz && (cd many && sha256sum -c --quiet ../many.sums) && echo \"$(ls many | wc -l) files whole\"; cat packer-big-00 packer-big-01 packer-big-02 packer-big-03-2 packer-big-04 packer-big-05 packer-big-06 packer-big-07 packer-big-08 > big.bin && sha256sum -c packer-big.sums; stat -c %s big.bin; cat packer-big-03; rm big.bin"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "done",
+          "arguments": {
+            "summary": "Everything packer made is here, whole."
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-D take 300 files and one of 200 MB",
+      "events": [
+        {
+          "type": "text",
+          "text": "Everything packer made is here."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "mkdir many && seq 300 | split -l 1 -a 3 -d - many/f- && head -c 209715200 /dev/urandom > big.bin && (cd many && sha256sum f-*) > many.sums && sha256sum big.bin > big.sums && ls many | wc -l"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The first 33 of 300.",
+            "question_seq": null,
+            "files": [
+              "many/f-000",
+              "many/f-001",
+              "many/f-002",
+              "many/f-003",
+              "many/f-004",
+              "many/f-005",
+              "many/f-006",
+              "many/f-007",
+              "many/f-008",
+              "many/f-009",
+              "many/f-010",
+              "many/f-011",
+              "many/f-012",
+              "many/f-013",
+              "many/f-014",
+              "many/f-015",
+              "many/f-016",
+              "many/f-017",
+              "many/f-018",
+              "many/f-019",
+              "many/f-020",
+              "many/f-021",
+              "many/f-022",
+              "many/f-023",
+              "many/f-024",
+              "many/f-025",
+              "many/f-026",
+              "many/f-027",
+              "many/f-028",
+              "many/f-029",
+              "many/f-030",
+              "many/f-031",
+              "many/f-032"
+            ]
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The film.",
+            "question_seq": null,
+            "files": [
+              "big.bin"
+            ]
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "tar czf many.tar.gz many many.sums && split -b 24M -a 2 -d big.bin big- && rm big.bin && ls big-* | wc -l"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The pictures in one archive, the film in nine parts.",
+            "question_seq": null,
+            "files": [
+              "many.tar.gz",
+              "big.sums",
+              "big-00",
+              "big-01",
+              "big-02",
+              "big-03",
+              "big-04",
+              "big-05",
+              "big-06",
+              "big-07",
+              "big-08"
+            ]
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are packer",
+      "events": [
+        {
+          "type": "text",
+          "text": "I handed everything back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "mkdir many && seq 40000 | split -l 1 -a 5 -d - many/f- && head -c 400000000 /dev/urandom > big.bin && sha256sum big.bin > sums && echo ready"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "copier-one",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "copier-two",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "sleep 60"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 30,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 30,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "copier-three",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "copier-four",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "text",
+          "text": "I started them again."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "text",
+          "text": "One more is back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-E copy my files while the server restarts",
+      "events": [
+        {
+          "type": "text",
+          "text": "The others are back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are copier",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "sha256sum -c sums && ls many | wc -l"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are copier",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The files are whole.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are copier",
+      "events": [
+        {
+          "type": "text",
+          "text": "I checked the files."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "mkdir many && head -c 500000000 /dev/urandom | split -b 100000 -a 4 -d - many/f- && head -c 1500000000 /dev/urandom > big.bin && sha256sum big.bin many/* > sums && echo ready"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "carrier-one",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "carrier-two",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "carrier-three",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Check the files.",
+              "output": "One line to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "text",
+          "text": "I started three."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "text",
+          "text": "One more is back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "text",
+          "text": "Another is back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "read_reports",
+          "arguments": {
+            "wait": 15,
+            "limit": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "FILES-F give three helpers a copy each of 2 GB",
+      "events": [
+        {
+          "type": "text",
+          "text": "The last is back."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are carrier",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "sha256sum -c --quiet sums && echo whole && ls many | wc -l && stat -c %s big.bin"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are carrier",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "My copy is whole.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "You are carrier",
+      "events": [
+        {
+          "type": "text",
+          "text": "I checked my copy."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 40,
+        "completion_tokens": 20
+      }
+    },
+    {
+      "when": "EDGE-V a helper that breaks off and is written to",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "mender",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Mend the list.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit the lead's files."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-V a helper that breaks off and is written to",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for mender."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-V a helper that breaks off and is written to",
+      "events": [
+        {
+          "type": "text",
+          "text": "I know how mender stands."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are mender",
+      "once": true,
+      "finish": "length",
+      "events": [
+        {
+          "type": "text",
+          "text": "I begin with the long list, and then"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are mender",
+      "once": true,
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The short list is mended.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are mender",
+      "events": [
+        {
+          "type": "text",
+          "text": "I mended the short list."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-W a helper from my profile",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "clause-reader",
+            "workspace": "own_copy",
+            "profile": "legal-reviewer",
+            "brief": {
+              "objective": "Read the contract.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit the lead's files."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-W a helper from my profile",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for the reviewer."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are clause-reader",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "I read the contract.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are clause-reader",
+      "events": [
+        {
+          "type": "text",
+          "text": "I reported to the lead."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-X a helper that doesn't move",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "holder-still",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Keep working until you are stopped.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit the lead's files."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-X a helper that doesn't move",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for my helper."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Y a team whose time is up",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "holder-late",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Keep working until you are stopped.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit the lead's files."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Y a team whose time is up",
+      "events": [
+        {
+          "type": "text",
+          "text": "I wait for my helper."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Z a lead that watches while helpers work",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "tqa-watch sh -c 'while :; do sleep 5; done'"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Z a lead that watches while helpers work",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "indoor",
+            "workspace": "my_files",
+            "profile": null,
+            "brief": {
+              "objective": "Add a line to notes.md in the lead's files.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Z a lead that watches while helpers work",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "start_member",
+          "arguments": {
+            "role": "outdoor",
+            "workspace": "own_copy",
+            "profile": null,
+            "brief": {
+              "objective": "Write a line in your own copy.",
+              "output": "A short note to the lead when done.",
+              "sources": null,
+              "boundaries": "Don't edit anything else."
+            }
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "EDGE-Z a lead that watches while helpers work",
+      "events": [
+        {
+          "type": "text",
+          "text": "I watch, and my helpers work."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are indoor",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo indoor >> notes.md"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are indoor",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The line is in your files.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are indoor",
+      "events": [
+        {
+          "type": "text",
+          "text": "I reported."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are outdoor",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo outdoor >> notes.md"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are outdoor",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "send_to_lead",
+          "arguments": {
+            "type": "report",
+            "text": "The line is in my copy.",
+            "question_seq": null,
+            "files": null
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "You are outdoor",
+      "events": [
+        {
+          "type": "text",
+          "text": "I reported."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
       }
     }
   ]

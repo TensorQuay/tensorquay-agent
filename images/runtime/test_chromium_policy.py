@@ -56,6 +56,9 @@ class ChromiumPolicy(unittest.TestCase):
             "COPY images/runtime/chromium-policy.json /etc/chromium/policies/managed/tqa-quiet.json",
             dockerfile,
         )
+        # The install CA's policy is the runtime's to write (RT-I-130): the link leads to its state directory.
+        self.assertIn("RUN ln -s /run/tqa/state/browser-policy.json /etc/chromium/policies/managed/tqa-install-ca.json",
+                      dockerfile)
         # Sorted after Debian's own files (default-flags, extensions), so it sees and edits what they set.
         self.assertIn("COPY --chmod=0644 images/runtime/chromium-quiet-flags.sh /etc/chromium.d/tqa-quiet", dockerfile)
         self.assertGreater("tqa-quiet", "extensions")

@@ -236,7 +236,9 @@ describe("WEB-U-607 unsent text", () => {
     expect(stored()).toContain("oak chairs");
   });
 
-  it("keeps a text up to the box's limit and nothing of a longer one", () => {
+  // Far over what one message takes: a paste is kept until its person shortened it (WEB-U-850). Nobody types a million.
+  it("keeps a text up to a million characters and nothing of a longer one", () => {
+    expect(UNSENT_MAX).toBe(1_000_000);
     render(<Box />);
     write("a".repeat(UNSENT_MAX + 1));
     keepUnsent("me");
@@ -286,6 +288,69 @@ const textOf = (name = "task:1") =>
 
 // WEB-U-623: what is written stays in its box while this tab is open, until it is sent.
 describe("WEB-U-623 a text stays until it is sent", () => {
+  // The guide: "Text you haven't sent stays in its message box while this browser tab is open". A long paste can't be sent
+  // as it is, and its person shortens it or makes a file of it (WEB-U-850, found by reading on 27 Dec 2026: it was gone
+  // after a reload, without a word).
+  it("WEB-U-850 keeps a text that is too long to send, whole", async () => {
+    const paste = "Order 12 oak chairs.\n".repeat(10_000);
+    expect(paste.length).toBeGreaterThan(3 * 64 * 1024);
+    const page = render(<Box />);
+    write(paste);
+    await settled();
+    reload();
+    expect(textOf()).toBe(paste);
+    page.unmount();
+    await settled();
+    render(<Box />);
+    await waitFor(() => expect(box().value === paste).toBe(true));
+  });
+
+  it("WEB-U-850 a storage that is full gives up the longest text, never the one just written", async () => {
+    // A browser's limit for a tab, here a small one: it refuses the whole value and keeps the last.
+    const set = Reflect.get(Storage.prototype, "setItem");
+    const full = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key, value) {
+        if (value.length > 300_000) throw new DOMException("", "QuotaExceeded");
+        set.call(this, key, value);
+      });
+    for (const [name, text] of [
+      ["task:1", "a".repeat(200_000)],
+      ["task:2", "b".repeat(150_000)],
+      ["task:3", TEXT],
+    ] as const) {
+      const page = render(<Box name={name} />);
+      write(text);
+      await settled();
+      page.unmount();
+      await settled();
+    }
+    full.mockRestore();
+    expect(textOf("task:3")).toBe(TEXT);
+    expect(textOf("task:2")).toHaveLength(150_000);
+    expect(textOf("task:1")).toBeUndefined();
+  });
+
+  it("WEB-U-850 a storage that takes nothing any more keeps what it has", async () => {
+    const first = render(<Box />);
+    write(TEXT);
+    await settled();
+    first.unmount();
+    await settled();
+    const full = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("", "QuotaExceeded");
+      });
+    const second = render(<Box name="task:2" />);
+    write("Another text.");
+    await settled();
+    second.unmount();
+    await settled();
+    full.mockRestore();
+    expect(textOf("task:1")).toBe(TEXT);
+  });
+
   it("is back after another page and in its own box only", async () => {
     const page = render(<Box />);
     write(TEXT);
@@ -505,14 +570,11 @@ describe("WEB-U-623 a text stays until it is sent", () => {
     await waitFor(() => expect(box()).toHaveValue(TEXT));
   });
 
-  it("isn't kept after Sign out, for nobody, over the limit, or for a deleted task", async () => {
+  it("isn't kept after Sign out, for nobody, or for a deleted task", async () => {
     const page = render(<Box />);
     write(TEXT);
     await settled();
     forgetUnsent();
-    reload();
-    expect(stored()).toBeNull();
-    write("x".repeat(UNSENT_MAX + 1));
     reload();
     expect(stored()).toBeNull();
     write("Gone with its task.");

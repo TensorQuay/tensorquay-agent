@@ -1,0 +1,322 @@
+{
+  "model": "fixture",
+  "select": "prompt",
+  "responses": [
+    {
+      "when": "Build loudly until I stop you",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "child() { trap '' TERM; while :; do echo x >> beat-$1; sleep 0.2; done; }\nchild one & child two & (child three &)\ni=0; while :; do i=$((i+1)); echo \"line $i of a loud build, long enough that a megabyte is soon full\"; [ $((i % 200)) -ne 0 ] || sleep 0.1; done"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Build loudly until I stop you",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "a=$(cat beat-one beat-two beat-three | wc -l); sleep 3; b=$(cat beat-one beat-two beat-three | wc -l)\nif [ \"$a\" -gt 3 ] && [ \"$a\" = \"$b\" ]; then echo \"all three children are dead\"; else echo \"STILL ALIVE: $a, then $b\"; fi"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Build loudly until I stop you",
+      "events": [
+        {
+          "type": "text",
+          "text": "I looked for what was left."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'Sofa 900' > note.txt; tqa-watch sh -c 'while :; do echo x >> beat; sleep 0.2; done'\nsleep 1; [ -s beat ] && echo \"the program runs\""
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "text",
+          "text": "The note is written and the program runs."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "text",
+          "text": "The first model answered, not the second."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat note.txt; a=$(wc -l < beat); sleep 2; b=$(wc -l < beat)\nif [ \"$a\" -gt 3 ] && [ \"$a\" = \"$b\" ]; then echo \"the program is over\"; else echo \"STILL RUNNING: $a, then $b\"; fi"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "text",
+          "text": "The note came along to the desktop."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'Lamp 40' >> note.txt; cat note.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Start a program and write a note",
+      "events": [
+        {
+          "type": "text",
+          "text": "The note came back as well."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Answer after everything restarted",
+      "wait_ms": 30000,
+      "events": [
+        {
+          "type": "text",
+          "text": "The answer came after the restart."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Answer after everything restarted",
+      "events": [
+        {
+          "type": "text",
+          "text": "The text you were writing arrived whole."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Write the plan for the shop",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo 'Order 12 oak chairs' > plan.txt; cat plan.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Write the plan for the shop",
+      "events": [
+        {
+          "type": "text",
+          "text": "The plan is written."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Read the plan in the copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat plan.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Read the plan in the copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "The copy has the plan."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Read the plan in the copy",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "cat plan.txt && echo 'and 2 lamps' >> plan.txt && cat plan.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Read the plan in the copy",
+      "events": [
+        {
+          "type": "text",
+          "text": "The copy still has the plan."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Work until I delete you",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo busy > busy.txt; sleep 600"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Work until I delete you",
+      "events": [
+        {
+          "type": "text",
+          "text": "This answer must never come."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Hold the place until I stop you",
+      "wait_ms": 600000,
+      "events": [
+        {
+          "type": "text",
+          "text": "Held until you press Stop."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    }
+  ],
+  "by_model": {
+    "second": {
+      "text": "The second model answered."
+    }
+  }
+}

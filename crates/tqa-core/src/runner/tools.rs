@@ -369,7 +369,17 @@ impl Execution<'_> {
             evidence: beside.evidence,
         })
         .await?;
+        self.notices().await?;
         self.repeated_failure()
+    }
+
+    /// Writes what waits for the journal into the run's own sequence; one that isn't written stays with the sink.
+    async fn notices(&mut self) -> Result<(), Stop> {
+        while let Some(event) = self.runner.sink.notice() {
+            self.emit(event.clone()).await?;
+            self.runner.sink.noticed(&event);
+        }
+        Ok(())
     }
 
     /// Stops the run when one call has failed too often: three times with no change between, or six times in all

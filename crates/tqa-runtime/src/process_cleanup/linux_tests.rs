@@ -1,6 +1,6 @@
 //! RT-I-054: the reaper's reading of a process's parent and start, and of the system's uptime, and which orphans are
 //! too young to decide (ADR-0039 section 10's grace).
-use super::{GRACE, open_stat, parent_and_start, read_stat, uptime_ticks, young};
+use super::{GRACE, Hand, open_stat, parent_and_start, read_stat, uptime_ticks, young};
 
 // TEST: RT-I-054
 #[test]
@@ -62,5 +62,34 @@ fn rt_i_064_a_process_that_ends_between_listing_and_reading_is_skipped_not_a_fai
         read_stat(directory).is_err(),
         "a directory's read is no gone process"
     );
+    Ok(())
+}
+
+// TEST: RT-I-126
+#[tokio::test]
+async fn rt_i_126_the_cleanups_thread_never_begins_what_nobody_waits_for_and_outlives_a_panic()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+    let hand = Hand::start()?;
+    let (free, held) = mpsc::channel::<()>();
+    let first = hand.does(move || held.recv().is_ok());
+    // Given up while the first still goes, as after the clean-up's bound.
+    let begun = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&begun);
+    drop(hand.does(move || seen.store(true, Ordering::SeqCst)));
+    let broken = hand.does(|| std::panic::resume_unwind(Box::new("on purpose")));
+    let last = hand.does(|| std::thread::current().name().map(str::to_owned));
+    free.send(())?;
+    assert!(first.await?);
+    assert!(
+        broken.await.is_err(),
+        "work that panicked has no answer: {begun:?}"
+    );
+    assert_eq!(last.await?.as_deref(), Some("tqa-cleanup"));
+    assert!(!begun.load(Ordering::SeqCst), "it came too late to begin");
     Ok(())
 }

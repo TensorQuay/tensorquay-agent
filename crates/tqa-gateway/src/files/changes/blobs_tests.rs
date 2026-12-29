@@ -1,5 +1,5 @@
 //! GW-U-330: a snapshot's copies are stored many at once, each written, flushed and only then named.
-use super::{AT_ONCE, Aside, Blobs, Copies, HELD, Places, STORING};
+use super::{AT_ONCE, Aside, Blobs, Copies, HELD, HELD_BYTES, Places, STORING};
 use std::{
     collections::HashSet,
     fs,
@@ -48,6 +48,42 @@ fn gw_u_330_every_copy_is_stored_whole_and_nothing_is_left_aside() -> Result {
     for file in 0..400 {
         let hash = hex(&Sha256::digest(content(file)));
         assert_eq!(blobs.get(&hash)?, content(file));
+    }
+    Ok(())
+}
+
+// Broken on purpose on 27 December 2026 (the bound by bytes gone), and no test noticed it.
+// TEST: GW-U-345
+#[test]
+fn gw_u_345_a_snapshot_never_holds_more_than_a_batch_in_memory() -> Result {
+    let temporary = tempfile::tempdir()?;
+    let mut copies = Blobs::new(temporary.path().to_path_buf()).copies();
+    // As large as a text file that is copied may be: sixty-four of these would be 64 MiB for one look.
+    for file in 0..10_u8 {
+        copies.add(vec![file; 1 << 20])?;
+        assert!(copies.bytes < HELD_BYTES, "{} bytes held", copies.bytes);
+        let held: usize = copies.held.iter().map(|(_, bytes)| bytes.len()).sum();
+        assert_eq!(held, copies.bytes);
+    }
+    copies.finish()?;
+    assert_eq!(names(temporary.path())?, (10, 0));
+    Ok(())
+}
+
+// Broken on purpose on 27 December 2026 (a helper thread's failure left out), and no test noticed it.
+// TEST: GW-U-345
+#[test]
+fn gw_u_345_one_copy_that_cannot_be_stored_fails_the_snapshot_whichever_thread_had_it() -> Result {
+    // The copies go to the threads as they come, so one round could give the bad one to the snapshot's own.
+    for round in 0..20 {
+        let temporary = tempfile::tempdir()?;
+        // A folder stands where its copy belongs: it is written aside, and can't be named.
+        fs::create_dir(temporary.path().join(hex(&Sha256::digest(content(7)))))?;
+        let mut copies = Blobs::new(temporary.path().to_path_buf()).copies();
+        let stored = (0..HELD)
+            .try_for_each(|file| copies.add(content(file)))
+            .and_then(|()| copies.finish());
+        assert!(stored.is_err(), "round {round}");
     }
     Ok(())
 }

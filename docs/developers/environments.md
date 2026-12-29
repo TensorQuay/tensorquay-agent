@@ -20,8 +20,7 @@ page itself ([Environments](../admin-guide/settings-environments.md#environments
   from a short TOML file ([Build one from a recipe](../admin-guide/settings-environments.md#build-one-from-a-recipe)).
 - **Capabilities are declared, not detected.** You tick what the image offers. The known capabilities are `shell`,
   `python`, `node`, `build`, `browser`, `data` and `desktop`; there is none for a GPU.
-- **On a microVM installation** each image also needs a root filesystem built by an operator (below), which the
-  gateway does not build.
+- **For tasks in microVMs** each image also needs a root filesystem, which the gateway builds from it (below).
 - **A new build of the base does not rebuild your image.** Rebuild it yourself to take the base's updates; until then
   it keeps the base it was built from.
 
@@ -81,7 +80,7 @@ stop at the first failure, which the Environments page names with what to do:
    in the earlier layer, and anyone with the image can extract it. Tasks get credentials from the gateway's secret
    store, never from the image
    ([Credential files in an image](../admin-guide/settings-environments.md#credential-files-in-an-image)).
-7. **On microVM installations:** a root filesystem built for this image ID (below).
+7. **For tasks in microVMs:** a root filesystem built for this image ID (below).
 
 ## Register it
 
@@ -109,8 +108,9 @@ it started with.
 
 ## On a microVM installation
 
-Tasks in microVMs (`backend = "firecracker"`) boot a root filesystem built from the image, an operator step on the
-host. It needs the VM host image (`tqa-vmm`) built once:
+Tasks in microVMs boot a root filesystem built from the image. Where tasks run in microVMs the gateway builds it by itself,
+one environment at a time: when it starts, and when an environment is added or changed. To build one by hand on the host instead, with the VM host image
+(`tqa-vmm`) built once:
 
 ```sh
 # Not yet run on a real install.

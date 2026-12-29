@@ -37,7 +37,7 @@ async fn core_u_021_interrupted_shell_is_reported_before_the_model_retries_it() 
     assert_eq!(
         interrupted.content,
         vec![tqa_llm::ContentPart::Text(
-            "the sandbox stopped while this tool ran; it may be retried".into()
+            "the sandbox stopped while this command ran; it may have run in part: check before you run it again".into()
         )]
     );
     assert_eq!(tool.calls(), vec![serde_json::json!({"path":"action"})]);
@@ -47,7 +47,7 @@ async fn core_u_021_interrupted_shell_is_reported_before_the_model_retries_it() 
             (
                 "original".into(),
                 ToolStatus::Interrupted,
-                "the sandbox stopped while this tool ran; it may be retried".into()
+                "the sandbox stopped while this command ran; it may have run in part: check before you run it again".into()
             ),
             (
                 "retry".into(),

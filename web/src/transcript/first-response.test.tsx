@@ -63,3 +63,23 @@ describe("WEB-U-099 waiting for the model's first answer", () => {
     expect(screen.getByText(WAITING)).toBeVisible();
   });
 });
+
+// WEB-U-869 (28 Dec 2026): the environment was gone for good, and the turn read "Working… Waiting for the model to start
+// answering… · 41 s", rising.
+describe("WEB-U-869 a turn whose environment is gone for good", () => {
+  it("reads Stopped, and nothing in it counts on", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(after(3, 40));
+    const open = start.reduce(apply, emptyTranscript());
+    const { rerender } = render(<TranscriptView transcript={open} />);
+    expect(screen.getByText(WAITING, { exact: false })).toBeVisible();
+    rerender(<TranscriptView transcript={{ ...open, sandbox: "failed" }} />);
+    expect(screen.getByText("Stopped")).toBeVisible();
+    expect(screen.queryByText("Working…")).toBeNull();
+    expect(screen.queryByText(WAITING, { exact: false })).toBeNull();
+    expect(screen.queryByText(/\d s$/)).toBeNull();
+    // Its person's next message brings an environment, and the run goes on in it.
+    rerender(<TranscriptView transcript={{ ...open, sandbox: "busy" }} />);
+    expect(screen.getByText("Working…")).toBeVisible();
+  });
+});

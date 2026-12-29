@@ -1,4 +1,5 @@
-//! GW-I-652: a message no run has taken yet is in the task's list for as long as the gateway has it.
+//! GW-I-652: a message no run has taken yet is in the task's list for as long as the gateway has it. GW-I-694: when it can
+//! be taken back.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -257,6 +258,65 @@ async fn gw_i_652_one_taken_at_once_leaves_the_list(pool: PgPool) -> TestResult 
             f.until_sequence(&task.id, seq).await?;
             assert_eq!(listed(f, &cookie, &task.id).await?, [], "event {seq}");
         }
+        Ok(())
+    })
+    .await
+}
+
+/// The answer to Cancel on the task's one listed message.
+async fn cancelled(f: &Fixture, cookie: &str, id: &ConversationId) -> Result<reqwest::StatusCode> {
+    let path = format!("/api/v1/conversations/{id}/messages/queued");
+    let body: serde_json::Value = f.get(&path, cookie).await?.json().await?;
+    let message = body["items"][0]["id"].as_str().ok_or("no message")?;
+    Ok(f.client
+        .delete(f.url(&format!("{path}/{message}")))
+        .header("origin", f.origin())
+        .header("cookie", cookie)
+        .header("idempotency-key", Uuid::now_v7().to_string())
+        .send()
+        .await?
+        .status())
+}
+
+// TEST: GW-I-694
+/// While its first environment starts it can't be taken back. Put back after that one was lost, it can while the next
+/// starts, as the page offers: that environment never hears of it, and takes what the person writes next.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_694_one_put_back_can_be_cancelled_while_the_next_environment_starts(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &config(30), async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let id = &task.id;
+        posted(f, &cookie, id).await?;
+        until("its environment was made", liveness(), || {
+            f.backend.creates.load(Ordering::SeqCst) == 1
+        })
+        .await?;
+        assert_eq!(cancelled(f, &cookie, id).await?, 409, "its first start");
+        let mut runtime = replacement(f, id, 1).await?;
+        f.clock.freeze();
+        f.clock.observed().await?;
+        let turn = support::runtime::expected_turn(&mut runtime).await;
+        assert_eq!(turn.as_deref(), Some(TEXT));
+        until_delivered(f, id).await?;
+        let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+        f.backend.lose(&lost).await?;
+        drop(runtime);
+        by_seconds(f, "the lost sandbox was replaced", || {
+            f.backend.creates.load(Ordering::SeqCst) == 2
+        })
+        .await?;
+        assert_eq!(listed(f, &cookie, id).await?, one("held", true));
+        assert_eq!(cancelled(f, &cookie, id).await?, 204, "put back");
+        assert_eq!(listed(f, &cookie, id).await?, []);
+        assert_eq!(record(f, id).await?.0, "cancelled");
+        let mut runtime = replacement(f, id, 2).await?;
+        says(f, &cookie, id, "Then this instead.").await?;
+        let turn = support::runtime::expected_turn(&mut runtime).await;
+        assert_eq!(turn.as_deref(), Some("Then this instead."));
         Ok(())
     })
     .await

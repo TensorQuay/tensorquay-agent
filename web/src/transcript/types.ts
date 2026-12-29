@@ -145,12 +145,11 @@ export type ContextReport = Pick<
   "instructions" | "skills" | "skipped"
 >;
 /**
- * The files each run changed, by run, from its recorded changes. "waiting": they are being read for the first time;
- * "unread": they couldn't be read; "unrecorded": they aren't there to be read. Nobody knows then how many there are
- * (WEB-U-824).
+ * The files each run changed, by run, from its recorded changes. "unread": they couldn't be read; "unknown": they are
+ * being read for the first time, or aren't there to be read. Nobody knows then how many there are (WEB-U-824).
  */
 export type ChangedFiles = Readonly<
-  Record<string, readonly string[] | "waiting" | "unread" | "unrecorded">
+  Record<string, readonly string[] | "unread" | "unknown">
 >;
 export type Transcript = {
   lastSeq: number;
@@ -158,6 +157,8 @@ export type Transcript = {
   heldVersion: number;
   items: Item[];
   sandbox: SandboxState;
+  /** Whether the task's environment is a microVM, which gets no skills yet (WEB-U-838). */
+  microVm: boolean;
   queue: QueuePosition | null;
   /**
    * An environment that keeps stopping (the gateway's SandboxSummary.recovery, WEB-U-068): its losses in 10 minutes,

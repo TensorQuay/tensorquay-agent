@@ -17,6 +17,7 @@ use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
+    fmt::Write as _,
     net::SocketAddr,
     sync::{Arc, Mutex},
     time::Duration,
@@ -212,6 +213,8 @@ async fn mcp(
     let mut request = f
         .client
         .post(f.url(&format!("/mcp/{connector}")))
+        // Longer than the proxy itself waits for a connection.
+        .timeout(support::liveness() + Duration::from_secs(10))
         .json(body);
     if let Some(token) = token {
         request = request.bearer_auth(token);
@@ -707,6 +710,209 @@ async fn gw_i_071_the_owners_call_rate_is_enforced_and_an_override_applies_witho
         );
         let metrics = metrics(f).await?;
         assert!(metrics.contains("outcome=\"rate_limited\""), "{metrics}");
+        Ok(())
+    })
+    .await
+}
+
+/// A server that takes every request whole, writes `words` and hangs up.
+async fn says_and_hangs_up(words: &'static [u8]) -> Result<SocketAddr> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = listener.local_addr()?;
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut taken = [0_u8; 8192];
+            let _ = socket.read(&mut taken).await;
+            let _ = socket.write_all(words).await;
+        }
+    });
+    Ok(address)
+}
+
+/// A server so full that it takes no connection: the kernel lets the callers' first packets fall. Its connections, which
+/// fill it, end with what is returned.
+async fn full() -> Result<(
+    SocketAddr,
+    tokio::net::TcpListener,
+    Vec<tokio::task::JoinHandle<()>>,
+)> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(([127, 0, 0, 1], 0).into())?;
+    let listener = socket.listen(1)?;
+    let address = listener.local_addr()?;
+    let mut fillers = Vec::new();
+    for _ in 0..8 {
+        fillers.push(tokio::spawn(async move {
+            let held = tokio::net::TcpStream::connect(address).await;
+            std::future::pending::<()>().await;
+            drop(held);
+        }));
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let refused = tokio::time::timeout(
+        Duration::from_millis(500),
+        tokio::net::TcpStream::connect(address),
+    )
+    .await;
+    assert!(refused.is_err(), "control: it still takes connections");
+    Ok((address, listener, fillers))
+}
+
+/// An address where nothing listens.
+async fn nobody() -> Result<SocketAddr> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    Ok(listener.local_addr()?)
+}
+
+// TEST: GW-I-686
+/// A tool's call that reached the remote may have been done even when no usable answer came: it has a code of its own,
+/// apart from a remote that was never reached.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_686_a_call_that_was_sent_and_not_answered_is_told_from_one_that_never_went(
+    pool: PgPool,
+) -> TestResult {
+    let (remote, address) = remote().await?;
+    let mut config = seed(address);
+    let (busy, _listener, _fillers) = full().await?;
+    for (name, address) in [
+        ("cut", says_and_hangs_up(b"").await?),
+        (
+            "broken",
+            says_and_hangs_up(
+                b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 500\r\n\r\n{\"jsonrpc\":\"2.0\",",
+            )
+            .await?,
+        ),
+        (
+            "packed",
+            says_and_hangs_up(
+                b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-encoding: gzip\r\ncontent-length: 10\r\n\r\n\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03",
+            )
+            .await?,
+        ),
+        ("away", nobody().await?),
+        ("full", busy),
+    ] {
+        writeln!(
+            config,
+            "[[connectors]]\nname='{name}'\nurl='http://{address}/mcp'\ninsecure_http=true"
+        )?;
+    }
+    support::run_configured(pool, None, &config, async |f| {
+        let set = [
+            "tracker",
+            "cut",
+            "broken",
+            "packed",
+            "away",
+            "full",
+            "private_ca",
+        ];
+        let (_, _, token) = runtime(f, &set).await?;
+        let mut wrong = Vec::new();
+        for (what, connector, mode, body, code) in [
+            (
+                "an error of its own",
+                "tracker",
+                Some(Mode::ServerError),
+                tool("search"),
+                "connector_answer_lost",
+            ),
+            (
+                "an unreadable answer",
+                "tracker",
+                Some(Mode::Garbage),
+                tool("search"),
+                "connector_answer_lost",
+            ),
+            (
+                "a line that breaks",
+                "cut",
+                None,
+                tool("search"),
+                "connector_answer_lost",
+            ),
+            (
+                "an answer that breaks off",
+                "broken",
+                None,
+                tool("search"),
+                "connector_answer_lost",
+            ),
+            (
+                "an answer packed in a way nobody asked for",
+                "packed",
+                None,
+                tool("search"),
+                "connector_answer_lost",
+            ),
+            // The guards. These two say it already.
+            (
+                "too late",
+                "tracker",
+                Some(Mode::Slow),
+                tool("search"),
+                "connector_timeout",
+            ),
+            (
+                "too large",
+                "tracker",
+                Some(Mode::Huge),
+                tool("search"),
+                "connector_answer_too_large",
+            ),
+            // Never sent.
+            (
+                "nobody there",
+                "away",
+                None,
+                tool("search"),
+                "connector_unavailable",
+            ),
+            // Its time ran out, but on the way there.
+            (
+                "nobody takes the connection",
+                "full",
+                None,
+                tool("search"),
+                "connector_unavailable",
+            ),
+            // Refused by the service, whatever its words: nothing was done (GW-I-069).
+            (
+                "a refusal nobody can read",
+                "tracker",
+                Some(Mode::Unauthorized),
+                tool("search"),
+                "connector_unavailable",
+            ),
+            (
+                "no authority to trust",
+                "private_ca",
+                None,
+                tool("search"),
+                "connector_unavailable",
+            ),
+            // Nothing is done by asking for the list.
+            (
+                "a list",
+                "tracker",
+                Some(Mode::ServerError),
+                list(),
+                "connector_unavailable",
+            ),
+        ] {
+            *remote.mode.lock().map_err(|_| "mode")? = mode;
+            let (status, _, answer) = mcp(f, Some(&token), connector, &body).await?;
+            if answer["error"]["code"] != code {
+                wrong.push(format!(
+                    "{what}: {status} {} instead of {code}",
+                    answer["error"]["code"]
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
         Ok(())
     })
     .await

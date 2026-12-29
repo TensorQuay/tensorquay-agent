@@ -136,6 +136,9 @@ gateway 256 in all (`429 connector_busy`).
 
 The task's tool result names the gateway's code first, such as `connector_timeout: …`. The codes are
 `connector_not_allowed`, `connector_credential_missing`, `connector_credential_rejected`, `connector_busy`,
-`rate_limited`, `connector_unavailable`, `connector_redirect`, `connector_answer_too_large` and `connector_timeout`.
+`rate_limited`, `connector_unavailable`, `connector_redirect`, `connector_answer_lost`, `connector_answer_too_large` and
+`connector_timeout`. After the last three your server may have done what was asked: it got the call, but no usable answer
+came back. The agent is told so, and told to look before it asks again; nothing sends the call a second time by itself.
+`connector_unavailable` means that the call never reached your server, or that your server refused it.
 An error your server returns is passed on as it is, marked `mcp_error`. Administrators find a WARN line in the
 gateway's log for each failure, with the connector, the method and the reason, never the credential.

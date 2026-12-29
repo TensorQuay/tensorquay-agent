@@ -80,14 +80,15 @@ async fn sandbox_state(
 }
 
 /// A failure is derived, not stored as state: the conversation's latest accepted action failed, with this code.
-/// A later action has a higher ordinal and clears it.
+/// A later action has a higher ordinal and clears it. One that waits for room (`actions::no_room`) is stored `failed` too, but
+/// nothing failed: it neither tells of a failure nor clears one (GW-I-700).
 async fn latest_action_failure(
     state: &app::State,
     id: uuid::Uuid,
 ) -> Result<Option<Ended>, GatewayError> {
     let latest = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!(
-            "SELECT execution_status,execution_error FROM idempotency WHERE conversation_id=$1 ORDER BY ordinal DESC LIMIT 1",
+            "SELECT execution_status,execution_error FROM idempotency WHERE conversation_id=$1 AND NOT (execution_status='failed' AND execution_error IS NULL AND held) ORDER BY ordinal DESC LIMIT 1",
             id
         )
         .fetch_optional(&state.pool)
@@ -146,6 +147,10 @@ pub(super) fn failed_action_notice(failed: Failed) -> ServerFrame {
     let (why, next) = match (cause, code) {
         (Some(StartCause::Memory), _) => (
             "it ran out of memory",
+            "Start a new task in the same workspace, or give this environment more memory.",
+        ),
+        (Some(StartCause::Killed), _) => (
+            "the system ended it, most likely because it ran out of memory",
             "Start a new task in the same workspace, or give this environment more memory.",
         ),
         (Some(StartCause::History), _) => (

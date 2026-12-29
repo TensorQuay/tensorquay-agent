@@ -22,6 +22,8 @@ const plans = new Map([
   ["Wait for a free slot", stages],
   ["Wait for the workspace", workspaceStages],
   ["Wait for the environment", environmentStages],
+  // Its environment fails once it has waited (stream.mjs, beginRun).
+  ["Fail before starting, after a wait", stages],
 ]);
 
 /** The fake scheduler advances only under test control; no wall-clock race changes the position. */

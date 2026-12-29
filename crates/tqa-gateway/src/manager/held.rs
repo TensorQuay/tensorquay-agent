@@ -1,7 +1,7 @@
 //! The worker's side of "send after this" (GW-I-129/130, GW-U-078): messages wait while the task's run is in progress
-//! and go out as one turn when it ends; a run that fails or is stopped drops them. A turn the runtime refuses as busy
-//! (it journals a run's end just before its run task has finished, or a message arrives before the run it started is
-//! journaled) is put back and waits for the run's end and a short backoff, never retried in a tight loop.
+//! and go out as one turn when it ends; a run that fails or is stopped drops those a person typed (`stops`). A turn the
+//! runtime refuses as busy (it journals a run's end just before its run task has finished, or a message arrives before
+//! the run it started is journaled) is put back and waits for the run's end and a short backoff, never retried in a loop.
 mod linked;
 mod servers;
 mod stops;
@@ -230,9 +230,11 @@ impl SandboxManager {
             return Ok(now.gone);
         }
         let latest = self.latest_lifecycle(conversation).await?;
-        if let Some(latest) = &latest {
-            self.drop_after(id, conversation, &messages, latest).await?;
-        }
+        // What a person wrote after they pressed Stop goes before what waited already.
+        let words_after = match &latest {
+            Some(latest) => self.drop_after(id, conversation, &messages, latest).await?,
+            None => None,
+        };
         let mut hold = latest
             .as_ref()
             .is_some_and(|latest| matches!(latest.kind.as_str(), "run.started" | "run.resumed"))
@@ -287,7 +289,7 @@ impl SandboxManager {
             if queued.route == messages {
                 let lifecycle = latest.as_ref().map_or(0, |latest| latest.seq);
                 // Boxed: minting the turn's host keys enlarges its future (clippy::large_futures).
-                Box::pin(self.deliver_turn(id, slot, lifecycle)).await?;
+                Box::pin(self.deliver_turn(id, slot, (lifecycle, words_after))).await?;
                 hold = true;
             } else {
                 let bytes = queued.queued_frame.ok_or(GatewayError::StoreUnavailable)?;
@@ -407,10 +409,9 @@ impl SandboxManager {
             target: id.clone(),
             hop: *hop,
             text,
+            why: crate::task_messages::Why::TooOld,
         };
-        if self.services.undelivered.send(undelivered).is_err() {
-            tracing::warn!(conversation_id = %id, "an undelivered task message's sender couldn't be told");
-        }
+        self.tell_senders(id, vec![undelivered]);
         tracing::info!(conversation_id = %id,
             "a task message was withdrawn: the task's replaced sandbox still runs a runtime too old to read it");
         true
@@ -505,10 +506,10 @@ impl SandboxManager {
         &self,
         id: &ConversationId,
         slot: &Slot,
-        lifecycle: i64,
+        (lifecycle, words_after): (i64, Option<i64>),
     ) -> Result<(), GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
-        let Some((rows, frame)) = self.claim_turn(id).await? else {
+        let Some((rows, frame)) = self.claim_turn(id, words_after).await? else {
             return Ok(());
         };
         let keys: Vec<String> = rows.iter().map(|row| row.key.clone()).collect();
@@ -734,9 +735,11 @@ impl SandboxManager {
     /// Claims the waiting messages that fit one turn (locking them against a concurrent cancel) and builds the turn. A
     /// watcher's wakes still waiting when its stop by the agent or the person was journaled are withdrawn first, as a
     /// cancel would (GW-I-423): its output is no longer wanted. A later watcher under the same id wakes the task again.
+    /// With `words_after`, the first press of the last run's Stop, what a person wrote after it comes first.
     async fn claim_turn(
         &self,
         id: &ConversationId,
+        words_after: Option<i64>,
     ) -> Result<Option<(Vec<Claimed>, ClientFrame)>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
         let messages = held::route(id);
@@ -778,7 +781,11 @@ impl SandboxManager {
                     !row.key.starts_with(crate::watchers::ENDED_KEY) && stopped_watcher(part, row.created_at, &stops)
                 });
             let withdrawn: (Vec<String>, Vec<uuid::Uuid>) = gone.into_iter().map(|(row, _)| (row.key, row.user_id)).unzip();
-            let (kept, parts): (Vec<_>, Vec<_>) = stay.into_iter().unzip();
+            let (mut first, later): (Vec<_>, Vec<_>) = stay.into_iter().partition(|(row, part)| {
+                !part.alone() && words_after.is_some_and(|stop| row.ordinal > stop)
+            });
+            first.extend(later);
+            let (kept, parts): (Vec<_>, Vec<_>) = first.into_iter().unzip();
             if !withdrawn.0.is_empty() {
                 sqlx::query!("UPDATE idempotency SET execution_status='cancelled',execution_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))", &withdrawn.0, &withdrawn.1)
                     .execute(&mut *transaction).await?;
@@ -810,7 +817,7 @@ impl SandboxManager {
     }
 
     /// Messages that wait are held ones, whenever they arrived (a message right after another, before its run is
-    /// journaled, waits too): listed, told, and dropped with a run that fails.
+    /// journaled, waits too): listed and told, and a person's are dropped with a run that fails.
     async fn mark_waiting(
         &self,
         id: &ConversationId,

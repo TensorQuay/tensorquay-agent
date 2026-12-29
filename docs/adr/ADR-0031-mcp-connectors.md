@@ -134,7 +134,7 @@ Two facts shape the design:
        stays set.
      - A tool with no record is classed as if both hints were set.
    - **Admin API:** `/api/v1/admin/connectors` offers `GET`, and `PUT` and `DELETE` on `/{name}` with a `version` and an
-     Idempotency-Key. File-only fields are refused.
+     Idempotency-Key. File-only fields are refused. A replacement keeps the ones the file gave (GW-I-699).
    - **User API:** `GET /api/v1/connectors` lists the connectors with `auth.required` and `has_credential`.
 
 8. **A conversation's connectors and delivery.**
@@ -152,10 +152,16 @@ Two facts shape the design:
      - `connector_not_allowed` 403;
      - `connector_credential_missing` and `connector_credential_rejected` 424;
      - `connector_busy` and `rate_limited` 429;
-     - `connector_unavailable`, `connector_redirect` and `connector_answer_too_large` 502;
+     - `connector_unavailable`, `connector_redirect`, `connector_answer_lost` and `connector_answer_too_large` 502;
      - `connector_timeout` 504;
      - `store_unavailable` and `secret_store_unavailable` 503;
      - `payload_too_large` 413.
+
+     A `tools/call` that was sent and got no usable answer (the line broke, a server error, an answer that breaks off or
+     can't be read) is `connector_answer_lost`; one that never went out, or that the remote refused, stays
+     `connector_unavailable` (amended 28 Dec 2026; GW-I-686). After `connector_answer_lost`, `connector_answer_too_large`
+     and `connector_timeout` the remote may have done what was asked: none of them is retryable, and the runtime adds that
+     sentence for the model (RT-I-127). Opening a session, listing the tools and ending the session never are in doubt.
 
      The runtime client reports a failure in `tool.result` as `<code>: <sentence>`. The proxy sends its code in the
      `X-TQA-Gateway-Error` header as well as the body (GW-I-148); the client takes the code from the header only, and a

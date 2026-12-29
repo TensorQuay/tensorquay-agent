@@ -581,6 +581,25 @@ def host_port(host="127.0.0.1"):
         return probe.getsockname()[1]
 
 
+def another_port(error, directory, env, host="127.0.0.1"):
+    """After a first start that failed with `error`: if another program took the port between its choice and its use, the
+    installation is moved to another one, which this answers; its caller starts it once more. Any other failure is raised
+    again. The race turned whole suites red (10 and 28 Dec 2026), and nothing of the product had run by then."""
+    if "address already in use" not in (getattr(error, "stderr", None) or ""):
+        raise error
+    old, new = env["TQA_HTTP_PORT"], str(host_port(host))
+    ownership(directory, env)
+    config = directory / "gateway.toml"
+    text = config.read_text()
+    if "{}:{}'".format(host, old) not in text:
+        raise ValueError("the installation's gateway.toml doesn't name port {} of {}".format(old, host)) from error
+    write(config, text.replace("{}:{}".format(host, old), "{}:{}".format(host, new)))
+    ownership(directory, env, "1000:1000")
+    env["TQA_HTTP_PORT"] = new
+    print("Port {} was taken before the gateway had it; once more on {}".format(old, new), flush=True)
+    return int(new)
+
+
 def main():
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
         raise SystemExit("Docker tests require TQA_DOCKER_TESTS=1")

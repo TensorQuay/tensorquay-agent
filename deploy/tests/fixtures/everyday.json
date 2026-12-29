@@ -1,0 +1,31 @@
+{
+  "model": "fixture",
+  "select": "prompt",
+  "responses": [
+    {"when": "Work while I write more", "wait_ms": 25000, "events": [{"type": "text", "text": "The first answer is ready."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Work while I write more", "events": [{"type": "text", "text": "Both waiting messages reached the agent."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Break off while I write more", "once": true, "wait_ms": 25000, "finish": "length", "events": [{"type": "text", "text": "Here is the first half, and then"}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Break off while I write more", "events": [{"type": "text", "text": "The message sent again reached the agent."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Hold the only place", "wait_ms": 600000, "events": [{"type": "text", "text": "Held until you press Stop."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Take this one back", "events": [{"type": "text", "text": "This answer must never come."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer me when I have gone", "events": [{"type": "text", "text": "You had gone, and here is the answer."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Hold until I leave", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "sleep 300"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 5}},
+    {"when": "Hold until I leave", "events": [{"type": "text", "text": "What you sent as you left reached the agent."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Look at my three files", "events": [{"type": "text", "text": "All three files are here."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep what I write", "events": [{"type": "text", "text": "Your first message arrived."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep what I write", "events": [{"type": "text", "text": "The text you kept arrived too."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Go on after five stops", "wait_ms": 20000, "events": [{"type": "text", "text": "The run went on after five stops."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Go on after five stops", "events": [{"type": "text", "text": "Your message after the five stops arrived too."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Go on after two quick stops", "wait_ms": 20000, "events": [{"type": "text", "text": "The run went on after two quick stops."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the workspace past its quota", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "head -c 400000000 /dev/zero > big.bin; sleep 300"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the workspace past its quota", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "rm big.bin"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the workspace past its quota", "events": [{"type": "text", "text": "I deleted big.bin. There is room again."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the workspace past its quota", "events": [{"type": "text", "text": "We went on after making room."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the microVM's disk", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "head -c 400000000 /dev/zero > big.bin"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the microVM's disk", "events": [{"type": "text", "text": "The disk is full. May I delete big.bin?"}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the microVM's disk", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "rm big.bin"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the microVM's disk", "events": [{"type": "text", "text": "I deleted big.bin. There is room again."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Fill the microVM's disk", "events": [{"type": "text", "text": "We went on after making room."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer though a model is down", "events": [{"type": "text", "text": "The second model answered."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}}
+  ]
+}

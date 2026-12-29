@@ -34,6 +34,7 @@ export function emptyTranscript(): Transcript {
     heldVersion: 0,
     items: [],
     sandbox: "destroyed",
+    microVm: false,
     queue: null,
     recovery: null,
     run: { id: null, status: "idle" },
@@ -105,6 +106,7 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
           frame.sandbox.state === "parked"
             ? state.sandbox
             : frame.sandbox.state,
+        microVm: frame.sandbox.backend === "firecracker",
         queue: frame.sandbox.state === "queued" ? (frame.queue ?? null) : null,
         recovery: frame.sandbox.recovery
           ? {

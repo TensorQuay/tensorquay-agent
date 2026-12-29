@@ -2,6 +2,7 @@
 
 mod endpoints;
 pub(crate) mod held;
+pub(crate) mod no_room;
 mod retention;
 mod store;
 pub(crate) use retention::start as start_retention;
