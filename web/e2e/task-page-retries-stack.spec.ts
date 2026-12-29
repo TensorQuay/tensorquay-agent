@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { allowKey } from "./route-keys";
 import { afterStart, budget } from "./stack-start";
-import { bootstrap } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 // WEB-E2E-063: a done step's retry reasons are a line in the step, read with its toggle (backs WEB-U-304), on the
 // task-page suite's stack. A route on the text protocol (native_tools off) gets, under the phrase "Read a reply on the
@@ -91,7 +91,7 @@ test("WEB-E2E-063 a done step's retry reasons are a line in the step, its toggle
 }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   test.setTimeout(budget(2, 240_000));
-  await bootstrap(page);
+  await signedIn(page);
   const name = `text-${RUN}`;
   const remove = await textRoute(page, baseURL, name);
   try {
@@ -154,7 +154,7 @@ test("WEB-E2E-092 a call block without a name is retried naming it, and the step
 }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   test.setTimeout(budget(2, 240_000));
-  await bootstrap(page);
+  await signedIn(page);
   const name = `noname-${RUN}`;
   const remove = await textRoute(page, baseURL, name);
   try {

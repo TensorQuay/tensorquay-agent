@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import { afterStart, budget } from "./stack-start";
-import { bootstrap } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 // WEB-E2E-065: a step that keeps failing stops the run with "several times" (backs WEB-U-016's repeated_failure case;
 // CORE-E-041's guard), on the task-page suite's stack. Under the phrase "Fail the same step again and again" in
@@ -22,7 +22,7 @@ test("WEB-E2E-065 the same step failing again and again stops the run, said as s
 }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   test.setTimeout(budget(2, 240_000));
-  await bootstrap(page);
+  await signedIn(page);
   const created = await page.request.post("/api/v1/conversations", {
     headers: { "Idempotency-Key": randomUUID(), Origin: baseURL },
     data: { title: `Repeated ${RUN}`, model_route: "local" },
