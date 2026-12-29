@@ -320,6 +320,12 @@ def next_pass(admin, after, seconds=60):
     return wait(newer, seconds, "a sweep after {}".format(after), every=1)
 
 
+def pass_begun_now(admin):
+    """The first sweep that began after this call. The latest may have ended long ago, and the next to end may have begun
+    before: neither says anything of what was just done."""
+    return next_pass(admin, next_pass(admin, detail(admin)["swept_at"] or "")["swept_at"])
+
+
 def verdict_case(stack):
     """GW-I-328: a planted stray container and network are swept and counted, green; a container carrying this
     installation's labels that the listing can't read (its conversation label is no task id) can never be checked
@@ -377,7 +383,7 @@ def verdict_case(stack):
             survivor["remove"], survivor["age_seconds"]), flush=True)
         # Removed by hand with the listed command: the next pass is green and lists nothing.
         stack.command(survivor["remove"].split())
-        third = next_pass(admin, second["swept_at"])
+        third = pass_begun_now(admin)
         agree(stack, third)
         assert third["left_behind"]["containers"] == 0 and third["unowned"]["containers"] == 0, third
         assert listing(admin)["left_behind"] == [], "nothing listed once it is gone"
@@ -493,7 +499,7 @@ def page_case(stack):
         print("E2E-OPS-001: Status amber, and the page lists {} with its command".format(planted[:12]), flush=True)
         # The command as the page shows it, run on the engine host.
         stack.command(command.split())
-        green = next_pass(admin, amber["swept_at"])
+        green = pass_begun_now(admin)
         assert green["left_behind"]["containers"] == 0, green
         status = browse(admin, out, "read", path="/settings/status", name="6-status-green")
         left = browse(admin, out, "read", path=PAGE, name="7-page-green")
