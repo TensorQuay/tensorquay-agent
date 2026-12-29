@@ -1,5 +1,8 @@
 """TK-U-045: PERF-012's microVM driver without KVM or Docker: the scripted guest rounds, the host side's container, the
-guest's answers read back, the run count waited for, and the verdict at the block image's 70 % target."""
+guest's answers read back, the run count waited for, and the verdict: the middle one of three runs at the block image's 70 % target, a large
+file recorded beside it."""
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -210,6 +213,48 @@ class Verdict(unittest.TestCase):
         self.assertEqual(summary["seq_write_ratio"], 0.7)
         self.assertEqual(vm.verdict(summary), "pass")
         self.assertEqual(vm.verdict(vm.summarize(self.rounds(0.69))), "fail")
+
+    def play(self, shares, *arguments):
+        """main() with each installation's rounds given: the sizes and targets it asked for, and how it ended."""
+        asked, given = [], iter(shares)
+
+        def write(_identity, _environment, config, _samples, _summary, target, result):
+            asked.append((config["run"], config["size_mib"], config["random_ops"], target["every_ratio_at_least"], result))
+            return "result.json"
+
+        def measure(_demo, _options, _sizes):
+            return RUNTIME, Path("/"), self.rounds(next(given))
+
+        demo = type("Demo", (), {"env": {"TQA_VMM_IMAGE": "tqa-vmm:test"}})()
+        with patch.object(vm.stack, "run", lambda _case, _script, check: check(demo)), \
+                patch.object(vm, "measure", measure), patch.object(vm.perf_common, "write", write), \
+                patch.object(vm.perf_common, "environment", lambda env, images: {}), \
+                redirect_stdout(io.StringIO()) as said:
+            try:
+                vm.main(list(arguments))
+                ended = "pass"
+            except SystemExit as error:
+                ended = str(error)
+        return asked, ended, said.getvalue()
+
+    def test_the_middle_one_of_three_runs_is_judged_and_the_large_file_only_recorded(self):
+        asked, ended, said = self.play([0.61, 0.74, 0.72, 0.40])
+        self.assertEqual(asked, [("run 1 of 3", 64, 4096, 0.7, "fail"), ("run 2 of 3", 64, 4096, 0.7, "pass"),
+                                 ("run 3 of 3", 64, 4096, 0.7, "pass"),
+                                 ("large file, recorded only", 256, 32768, None, "recorded")])
+        self.assertEqual(ended, "pass", "one low run of three, and a slow large file, don't fail it")
+        self.assertIn("pass {'seq_write_ratio': 0.72", said)
+        self.assertIn("large file, recorded only", said)
+
+    def test_two_low_runs_of_three_fail_once_the_large_file_is_recorded(self):
+        asked, ended, _ = self.play([0.61, 0.95, 0.69, 0.40])
+        self.assertEqual(len(asked), 4, "the large file is recorded on a red verdict too")
+        self.assertIn("ratio below 0.7: {'seq_write_ratio': 0.69", ended)
+
+    def test_one_run_without_the_large_file_can_be_asked_for(self):
+        asked, ended, _ = self.play([0.69], "--runs", "1", "--no-large-file")
+        self.assertEqual([run[0] for run in asked], ["run 1 of 1"])
+        self.assertIn("ratio below 0.7", ended)
 
     def test_both_sides_must_run_the_same_interpreter(self):
         rounds = self.rounds(1.0)
