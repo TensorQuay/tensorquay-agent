@@ -5,6 +5,12 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
+### Fixed
+
+- **A fetched page can't hide terminal commands in a link's address (TOOL-U-194, RUSTSEC-2026-0736).** The library that turns a web
+  page into text (html2text, now 0.17.5) passed control characters in a link's address on. They went to the agent's model and the
+  task's page, neither of which is a terminal. They are now percent-coded; ordinary addresses are listed as before.
+
 ## 18.6.6 (30 December 2026)
 
 A small fix release with one fix, for everyone on 18.6.5 whose tasks run in microVMs. A task in a microVM could be switched to a
