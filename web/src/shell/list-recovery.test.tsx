@@ -48,7 +48,8 @@ const fetched = vi.fn((input: string, init?: RequestInit) => {
 /** A list as the pages read theirs: one request, no retry of its own, and what it shows. */
 function List({ name }: { name: string }) {
   const list = useQuery({
-    queryKey: ["test-list", name],
+    // A run's changes are known by their key's first word.
+    queryKey: [name === "changes" ? "changes" : "test-list", name],
     queryFn: ({ signal }) =>
       api.request(
         { name: "list", method: "GET", path: `/list/${name}` },
@@ -203,4 +204,24 @@ it("WEB-U-743 a refusal and a server's error are never asked again by themselves
   open("refused", "gone", "broken", "away");
   await passes(60_000);
   expect([asked("refused"), asked("gone"), asked("broken")]).toEqual([1, 1, 1]);
+});
+
+it("WEB-U-825 a run's changes that can't be read are asked for ever more rarely, up to 4 minutes apart", async () => {
+  does.set("/list/changes", 502);
+  open("changes");
+  // At 0, 1, 3, 7, 15, 31, 63, 127, 255 s, then every 240 s; every 10 s would be 360 times.
+  await passes(3_600_000);
+  expect(asked("changes")).toBeGreaterThanOrEqual(20);
+  expect(asked("changes")).toBeLessThanOrEqual(24);
+  const before = asked("changes");
+  await passes(230_000);
+  expect(asked("changes") - before).toBeLessThanOrEqual(1);
+  // Cut each time instead, it is no quicker.
+  does.set("/list/changes", "cut");
+  const cuts = asked("changes");
+  await passes(3_600_000);
+  expect(asked("changes") - cuts).toBeLessThanOrEqual(17);
+  does.clear();
+  await passes(240_000);
+  expect(shows("changes")).toBe("rows");
 });

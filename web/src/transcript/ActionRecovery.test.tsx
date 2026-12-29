@@ -90,6 +90,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The gateway's number for a new task's first message. */
+const FIRST_ID = "7";
 function page(initialMessage: string | null = null) {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -120,7 +122,11 @@ function page(initialMessage: string | null = null) {
     <QueryClientProvider client={cache}>
       <LiveConversation
         conversation={conversation}
-        initialMessage={initialMessage}
+        initialMessage={
+          initialMessage === null
+            ? null
+            : { id: FIRST_ID, text: initialMessage }
+        }
       />
     </QueryClientProvider>
   );

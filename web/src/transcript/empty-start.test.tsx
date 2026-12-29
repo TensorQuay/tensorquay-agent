@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { ApiError } from "../api/error";
-import type { Conversation, FilePage } from "../protocol/generated/api";
+import type {
+  Conversation,
+  FilePage,
+  QueuedMessage,
+} from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
 import { templates } from "../test/templates";
 import { shellData } from "../test/workspaces";
@@ -14,10 +18,11 @@ import { emptyTranscript } from "./reducer";
 import { useTranscript } from "./use-transcript";
 
 vi.mock("./use-transcript", () => ({ useTranscript: vi.fn() }));
+let waiting: QueuedMessage[] = [];
 vi.mock("./use-held", () => ({
   useHeldMessages: () => ({
     held: [],
-    waiting: [],
+    waiting,
     listed: null,
     dropped: [],
     notice: null,
@@ -75,7 +80,10 @@ beforeEach(() => {
     connection: "live",
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  waiting = [];
+  vi.restoreAllMocks();
+});
 
 // A screen review before 17.0: a task opened on a workspace with files said "Your workspace starts empty." beside a
 // Files panel listing them. The line says so only when the workspace's top folder is empty.
@@ -88,6 +96,25 @@ describe("WEB-U-152 a new task's first line is true to its workspace", () => {
         "Send a message to begin. Your workspace starts empty.",
       ),
     ).toBeVisible();
+  });
+
+  // Broken on purpose on 27 December 2026, and no test noticed it.
+  it("says nothing of a beginning over a message that waits (WEB-U-855)", async () => {
+    waiting = [
+      {
+        id: "1",
+        text: "Are you there?",
+        attachments: [],
+        author: { id: conversationId, email: "me@example.invalid" },
+        created_at: "2026-01-01T00:00:00Z",
+        state: "sent",
+        taken: false,
+      },
+    ];
+    vi.spyOn(api, "files").mockResolvedValue(root([]));
+    page();
+    expect(await screen.findByText("Are you there?")).toBeVisible();
+    expect(screen.queryByText(/Send a message to begin/)).toBeNull();
   });
 
   it("says only how to begin when the workspace has files", async () => {

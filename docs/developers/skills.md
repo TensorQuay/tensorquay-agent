@@ -75,8 +75,8 @@ installation allows. Do not put keys or passwords in a skill: the agent can read
 
 | Tier | Folder on the host | In the sandbox | Who sees it |
 |---|---|---|---|
-| The installation's (`install`) | the folder `[skills] root` names in `gateway.toml` | `/skills/install/<name>` | Every task |
-| A person's own (`user`) | `skills/users/<the person's id>/` under the storage root, created empty on first use | `/skills/user/<name>` | That person's tasks only |
+| The installation's (`install`) | the folder `[skills] root` names in `gateway.toml` | `/skills/install/<name>` | Every task on Docker |
+| A person's own (`user`) | `skills/users/<the person's id>/` under the storage root, created empty on first use | `/skills/user/<name>` | That person's tasks on Docker only |
 
 When both tiers have a skill of the same name, the person's own is used and the installation's is reported as
 shadowed. A run takes at most 64 skills, by name order; the rest are reported as over the limit. A person's id is the
@@ -118,8 +118,8 @@ that were left out. An administrator also sees each one's reason
 
 ## A worked example
 
-> **Not yet run on a real install.** This skill is written from the rules above and has not been used by an agent on
-> an installation yet. Its helper was run on a sample CSV outside the product.
+> **Run on a real installation** on 28 December 2026 (E2E-OPS-004): a task loaded this skill from the installation's folder
+> and ran its helper on a small CSV. The model was a scripted one, so how well a real model follows it wasn't tried.
 
 A skill that turns a sales CSV (columns `date`, `region` and `amount`) into totals per region and month. Its folder,
 `quarter-report/`, holds two files.

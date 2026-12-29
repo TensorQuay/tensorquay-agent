@@ -384,7 +384,7 @@ test("WEB-E2E-072 Take over and Hand back: control, Expand, the keyboard, a relo
   });
   await expect(
     panel(page).getByText(
-      "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. You can paste in; nothing is copied out.",
+      "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. Nothing is copied between your computer and the desktop.",
     ),
   ).toBeVisible();
   await expect(
@@ -704,11 +704,17 @@ test("WEB-E2E-159 an agent's own browser on the desktop's profile holds up no me
   measured("the next message", await reached(2, since));
 
   // The held run: a message sent meanwhile waits, and Send now stops the run and sends it.
-  const runs = (await journal(page, id)).flatMap((item) =>
-    item.event?.type === "run.started" ? [item.event.run_id ?? ""] : [],
-  );
+  // Its run is recorded after the message itself, in a step of its own: a single look right after the message may be early.
+  let runs: string[] = [];
+  await expect
+    .poll(async () => {
+      runs = (await journal(page, id)).flatMap((item) =>
+        item.event?.type === "run.started" ? [item.event.run_id ?? ""] : [],
+      );
+      return runs.length;
+    })
+    .toBe(2);
   const held = runs.at(-1) ?? "";
-  expect(runs).toHaveLength(2);
   await send("Check the browsers.");
   await expect
     .poll(async () => {

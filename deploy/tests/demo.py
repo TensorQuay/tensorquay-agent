@@ -15,17 +15,25 @@ import uuid
 
 import compose
 import demo_agents
+import demo_attachments
 import demo_decision_engines
 import demo_desktop
 import demo_files
 import demo_key_use
 import demo_pdf
+import demo_people
+import demo_hands
+import demo_watching
 import demo_previews
+import demo_protocols
 import demo_egress
 import demo_environments
+import demo_everyday
 import demo_queue
 import demo_task_page
 import demo_run_ids
+import demo_status
+import demo_tasks
 import demo_titles
 import demo_ux
 import demo_workspaces
@@ -169,7 +177,9 @@ def verify_settings(env):
 
 
 # The browsers the stack suites run in (web/playwright.stack.config.ts); WebKit stands in for Safari.
-BROWSERS = ("chromium", "webkit")
+BROWSERS = ("chromium", "firefox", "webkit")
+# The suites that can run their tasks in microVMs: they need only a shell, which is all that installation offers.
+MICROVM_SUITES = ("previews", "files", "everyday", "agents", "tasks", "attachments", "watching")
 
 def verify_task_page(env, restarter):
     """The suite's own result; then the restarter stops (T13's spec asserts its restart itself, through the markers)."""
@@ -185,13 +195,16 @@ def browser(env):
         args += ["--grep", env["TQA_STACK_GREP"]]
     try:
         result = compose.command(args, env, capture=True, cwd="web",
-                                 # Two agent-team runs, each with several task starts and a gateway restart; or seven
-                                 # Desktop cases, each starting a Desktop sandbox, one with a restart.
-                                 timeout=1800 if env.get("TQA_STACK_SUITE") in ("agents", "desktop") else
+                                 # Thirty-three agent-team cases, each with several task starts, one with a team's whole time
+                                 # (17 min on microVMs for 27 of them); or seven Desktop cases, each starting a Desktop
+                                 # sandbox, one with a restart; or everyday life's twelve cases, one with five stops and
+                                 # their waits.
+                                 timeout=3000 if env.get("TQA_STACK_SUITE") == "agents" else
+                                 1800 if env.get("TQA_STACK_SUITE") in ("desktop", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols") else
                                  600 if env.get("TQA_STACK_SUITE") in ("ux", "environment", "queue", "egress", "accounts", "files",
                                                                         "workspaces", "channel-members", "models-people", "settings",
                                                                         "task-page", "reply-cut", "key-use", "previews",
-                                                                        "titles", "password-reset", "basic") else 90)
+                                                                        "titles", "password-reset", "status", "basic") else 90)
         print(compose.redact(result.stdout, env), end="", flush=True)
     except subprocess.SubprocessError as error:
         output = error.output or ""
@@ -248,14 +261,14 @@ def main():
     parser.add_argument("--suite", choices=("basic", "agents", "ux", "environment", "queue", "egress", "accounts", "files",
                                                  "workspaces", "channel-members", "models-people", "settings", "task-page",
                                                  "reply-cut", "key-use", "previews", "titles", "desktop", "catch-up", "pdf",
-                                                 "password-reset"),
+                                                 "password-reset", "everyday", "people", "status", "tasks", "attachments", "watching", "hands", "protocols"),
                         default="basic",
                         help="Select the full-stack contract")
     parser.add_argument("--backend", choices=("docker", "firecracker"), default="docker",
-                        help="previews only: firecracker needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR")
+                        help="firecracker (previews, files, everyday, agents, tasks, attachments and watching) needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR")
     args = parser.parse_args()
-    if args.backend == "firecracker" and args.suite != "previews":
-        raise SystemExit("--backend firecracker is for the previews suite")
+    if args.backend == "firecracker" and args.suite not in MICROVM_SUITES:
+        raise SystemExit("--backend firecracker is for these suites: " + ", ".join(MICROVM_SUITES))
     if os.environ.get("TQA_STACK_BROWSER", "chromium") not in BROWSERS:
         raise SystemExit("TQA_STACK_BROWSER must be one of " + ", ".join(BROWSERS))
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
@@ -264,14 +277,14 @@ def main():
     env.pop("COMPOSE_PROJECT_NAME", None)
     host = "127.0.0.1" if args.suite == "basic" else demo_ux.lan_host(env)
     configuration = COMPOSE + (["-f", "deploy/compose/{}.yml".format(args.suite)] if args.suite in ("agents", "environment", "queue", "egress", "files", "workspaces", "task-page", "previews",
-                                                                                                                "titles", "desktop", "catch-up", "pdf")
+                                                                                                                "titles", "desktop", "catch-up", "pdf", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols")
                              else [])
     if args.backend == "firecracker":
         # First, so that tearing down after any failure can still interpolate the overlay.
         configuration = demo_previews.microvm_overlay(configuration, env)
     witness = demo_previews.Witness(host).start() if args.suite == "previews" else None
     restarter = pictures = None
-    env.update(TQA_STACK_SUITE=args.suite, TQA_DEMO_HOST=host,
+    env.update(TQA_STACK_SUITE=args.suite, TQA_STACK_BACKEND=args.backend, TQA_DEMO_HOST=host,
                TQA_DEMO_SCENARIO={"ux": "demo-long.json", "reply-cut": "reply-cut.json"}.get(args.suite, "demo.json"))
     compose.preflight(env)
     temporary = tempfile.TemporaryDirectory(prefix="tqa-demo-")
@@ -287,7 +300,7 @@ def main():
             # that doesn't name it).
             images = {"minimal": minimal, "workstation": compose.builtin_pins(env, minimal, stand=False)["workstation"]}
             compose.prepare(directory, env, runtime=images["minimal"], port=port, host=host,
-                            max_live=12 if args.suite == "ux" else 4)
+                            max_live=12 if args.suite in ("ux", "everyday", "people", "tasks", "attachments", "watching", "hands") else 4)
             if args.backend == "firecracker":
                 demo_previews.to_microvm(directory, env, images["minimal"])
             else:
@@ -310,6 +323,20 @@ def main():
                 demo_desktop.configure(directory, env)
             elif args.suite == "pdf":
                 demo_pdf.configure(directory, env)
+            elif args.suite == "everyday":
+                demo_everyday.configure(directory, env)
+            elif args.suite == "people":
+                demo_people.configure(directory, env)
+            elif args.suite == "tasks":
+                demo_tasks.configure(directory, env)
+            elif args.suite == "attachments":
+                demo_attachments.configure(directory, env)
+            elif args.suite == "protocols":
+                demo_protocols.configure(directory, env)
+            elif args.suite == "status":
+                demo_status.configure(directory, env, images["minimal"])
+            elif args.suite == "watching":
+                demo_watching.configure(directory, env)
         env.update(TQA_STACK_URL="http://{}:{}".format(host, port),
                    TQA_STACK_PASSWORD="synthetic-demo-" + secrets.token_hex(16),
                    TQA_STACK_RESULT=str(root / "browser.json"))
@@ -335,14 +362,34 @@ def main():
             demo_desktop.verify_overlay(env, configuration)
         elif args.suite == "pdf":
             demo_pdf.verify_overlay(env, configuration)
-        compose.command(configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout",
-                                         "120" if args.backend == "firecracker" else "60"], env, timeout=180)
+        elif args.suite == "everyday":
+            demo_everyday.verify_overlay(env, configuration)
+        elif args.suite == "people":
+            demo_people.verify_overlay(env, configuration)
+        elif args.suite == "tasks":
+            demo_tasks.verify_overlay(env, configuration)
+        elif args.suite == "attachments":
+            demo_attachments.verify_overlay(env, configuration)
+        elif args.suite == "protocols":
+            demo_protocols.verify_overlay(env, configuration)
+        elif args.suite == "watching":
+            demo_watching.verify_overlay(env, configuration)
+        elif args.suite == "hands":
+            demo_hands.verify_overlay(env, configuration)
+        start = configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout",
+                                 "120" if args.backend == "firecracker" else "60"]
+        try:
+            compose.command(start, env, timeout=180)
+        except subprocess.CalledProcessError as error:
+            env["TQA_STACK_URL"] = "http://{}:{}".format(host, compose.another_port(error, directory, env, host))
+            compose.command(start, env, timeout=180)
         print("Gateway URL: " + env["TQA_STACK_URL"], flush=True)
         if args.suite == "key-use":
             demo_key_use.break_audit(configuration, env)
         if args.suite == "agents":
             env["TQA_AGENTS_MARKERS"] = str(root / "markers")
             restarter = demo_agents.Restarter(env["TQA_AGENTS_MARKERS"], configuration, env).start()
+            demo_agents.GatewayWatch(env["TQA_AGENTS_MARKERS"], configuration, env).start()  # E2E-AGENTS-047
         elif args.suite == "task-page":
             # The same restarter, for task-page-c15-stack.spec.ts's restart mid-step (the c15 feature matrix, T13).
             env["TQA_TASK_PAGE_MARKERS"] = str(root / "markers")
@@ -353,11 +400,31 @@ def main():
             restarter = demo_agents.Restarter(env["TQA_DESKTOP_MARKERS"], configuration, env).start()
             # WEB-E2E-071's pictures, checked on disk while its task exists (the afterEach deletes every task).
             pictures = demo_desktop.PictureWatch(env["TQA_DESKTOP_MARKERS"], env).start()
+        elif args.suite == "everyday":
+            demo_everyday.start(env)  # WEB-E2E-299's five stops, on the spec's markers
+        elif args.suite == "people":
+            demo_people.start(configuration, env)  # WEB-E2E-303's and 304's channels, named to the scripted model
+        elif args.suite == "tasks":
+            demo_tasks.start(configuration, env)  # WEB-E2E-318's restart and WEB-E2E-319's looks at the disk
+        elif args.suite == "attachments":
+            demo_attachments.start(configuration, env)  # WEB-E2E-326's restart
+        elif args.suite == "status":
+            demo_status.start(configuration, env)
+        elif args.suite == "watching":
+            demo_watching.start(env)  # WEB-E2E-339's lost environment, on the spec's markers
+        elif args.suite == "hands":
+            demo_hands.start(configuration, env)  # WEB-E2E-368's hanging server, on the spec's markers
         keep(root, env) if args.keep else browser(env)
         if args.suite == "basic" and not args.keep:
             demo_run_ids.record(configuration, env)
         if args.suite == "task-page" and not args.keep and not env.get("TQA_STACK_GREP"):
             demo_task_page.record(configuration, env)
+        if args.suite == "everyday" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_everyday.record(configuration, env)
+        if args.suite == "people" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_people.record(configuration, env)
+        if args.suite == "protocols" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_protocols.record(configuration, env)
     except KeyboardInterrupt as error:
         print("Stopping the owned demo stack", flush=True)
         if not args.keep:
@@ -372,6 +439,7 @@ def main():
         except Exception as error:
             report(error, env)
             failure = failure or error
+        demo_hands.stop()
         kept = keep_logs(env, failure, configuration)
         if kept and args.suite == "agents":
             demo_agents.save_team_state(env, kept[0].parent, configuration)
@@ -399,6 +467,11 @@ def main():
                           "agents": lambda env: demo_agents.verify_result(env, restarter),
                           "desktop": lambda env: demo_desktop.verify_result(env, restarter, pictures),
                           "pdf": demo_pdf.verify_result,
+                          "everyday": demo_everyday.verify_result,
+                          "people": demo_people.verify_result, "status": demo_status.verify_result,
+                          "tasks": demo_tasks.verify_result, "attachments": demo_attachments.verify_result,
+                          "protocols": demo_protocols.verify_result,
+                          "watching": demo_watching.verify_result, "hands": demo_hands.verify_result,
                           "basic": lambda env: (verify_workspace(env), demo_run_ids.verify(env))}
                 failure = verify(args.suite, checks[args.suite], env)
             if failure is not None:
@@ -406,6 +479,7 @@ def main():
                 kept or keep_logs(env, failure, configuration)
         if witness is not None:
             witness.stop()
+        demo_status.stop()
         compose.cleanup(directory, env, temporary, failure, compose=configuration)
 
 

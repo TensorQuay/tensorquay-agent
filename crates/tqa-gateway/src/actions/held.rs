@@ -1,6 +1,7 @@
 //! "Send after this" (GW-I-129..131): a message sent while the task's run is in progress waits on the gateway, as a
 //! queued action marked `held`, and goes out when the run ends. Every message held meanwhile goes out as one user
-//! turn, in order, the way people add "also…" follow-ups. A run that fails or is stopped drops them. Their author or
+//! turn, in order, the way people add "also…" follow-ups. A run that fails or is stopped drops them, but never a
+//! watcher's report or another task's message (ADR-0042 section 7). Their author or
 //! the task's owner may cancel one before it goes out. Clients learn of every change through an unsequenced
 //! `message.queue` frame; the list endpoint is the durable view.
 use crate::{
@@ -64,8 +65,8 @@ pub(crate) struct Part {
 }
 
 impl Part {
-    /// Whether this part is a turn of its own: a brief, a wake or another task's message.
-    const fn alone(&self) -> bool {
+    /// Whether this part is a turn of its own: a brief, a wake or another task's message, all that no person typed.
+    pub(crate) const fn alone(&self) -> bool {
         self.lead_brief.is_some()
             || self.team_wake.is_some()
             || self.channel_wake.is_some()
@@ -206,8 +207,8 @@ pub(crate) async fn publish(
 ) -> Result<(), GatewayError> {
     let conversation = conversations::uuid(id)?;
     let rows = sqlx::query!(
-        "SELECT ordinal AS \"ordinal!\", execution_status FROM idempotency WHERE conversation_id=$1 AND route=$2 \
-         AND ((held AND (execution_status='queued' OR (execution_status='failed' AND execution_error IN ('run_failed','run_cancelled')))) \
+        "SELECT ordinal AS \"ordinal!\", execution_status='queued' OR execution_error IS NULL AS \"waits!\" FROM idempotency WHERE conversation_id=$1 AND route=$2 \
+         AND ((held AND (execution_status='queued' OR (execution_status='failed' AND (execution_error IS NULL OR execution_error IN ('run_failed','run_cancelled'))))) \
               OR (execution_status='failed' AND execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) \
          ORDER BY ordinal LIMIT $3",
         conversation,
@@ -218,7 +219,7 @@ pub(crate) async fn publish(
     .await?;
     let (mut held, mut dropped) = (Vec::new(), Vec::new());
     for row in rows {
-        if row.execution_status == "queued" {
+        if row.waits {
             held.push(row.ordinal.to_string());
         } else {
             dropped.push(row.ordinal.to_string());
@@ -240,6 +241,15 @@ pub(crate) struct Author {
     email: String,
 }
 
+/// Why a message wasn't sent, or what it waits for.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Cause {
+    Start(tqa_types::StartCause),
+    /// It waits for room in its full workspace (GW-I-691).
+    Room(&'static str),
+}
+
 #[derive(Serialize)]
 pub(crate) struct Item {
     id: String,
@@ -254,12 +264,15 @@ pub(crate) struct Item {
     /// Why its environment didn't start, beside the reason, when that is known (GW-I-643). A field of its own: an older page
     /// refuses the whole list at a reason it doesn't know.
     #[serde(skip_serializing_if = "Option::is_none")]
-    cause: Option<tqa_types::StartCause>,
+    cause: Option<Cause>,
     #[serde(
         with = "time::serde::rfc3339::option",
         skip_serializing_if = "Option::is_none"
     )]
     sent_at: Option<time::OffsetDateTime>,
+    /// `false` on a sent message no run has taken yet; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    taken: Option<bool>,
     /// The gateway's wake of a team reader (GW-I-298): a client shows its notice, never the person's message.
     #[serde(skip_serializing_if = "Option::is_none")]
     team_wake: Option<tqa_types::TeamWake>,
@@ -278,13 +291,132 @@ pub(crate) struct Item {
 #[derive(Serialize)]
 pub(crate) struct Items {
     items: Vec<Item>,
+    /// How far the task's journal went when the list was read, in one snapshot with it: a page whose transcript is
+    /// behind keeps what it shows until it has caught up, and a person's turn past it took what waited (GW-I-652).
+    seq: i64,
+}
+
+/// A message as the list reads it.
+struct Listed {
+    ordinal: i64,
+    user_id: uuid::Uuid,
+    email: String,
+    created_at: time::OffsetDateTime,
+    updated_at: time::OffsetDateTime,
+    execution_status: String,
+    execution_error: Option<String>,
+    queued_frame: Option<Vec<u8>>,
+    held: bool,
+    /// Handed to a sandbox, and no run started since.
+    handed: bool,
+}
+
+/// The task's messages, when the persons' turns in the journal that nothing answered yet were written (read only when a
+/// message was handed over), and how far the journal went: all in one snapshot.
+async fn read(
+    state: &State,
+    id: &ConversationId,
+    conversation: uuid::Uuid,
+) -> Result<(Vec<Listed>, Vec<time::OffsetDateTime>, i64), GatewayError> {
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *transaction)
+        .await?;
+    // Handed over as the settling after a lost sandbox has it (`manager::settle`): no run started since.
+    let rows = sqlx::query_as!(
+        Listed,
+                "WITH latest AS (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 \
+                 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), \
+                 mine AS (SELECT i.*, i.team_copy_seq IS NULL AND (i.execution_status='sending' OR (i.execution_status='delivered' \
+                 AND i.updated_at>COALESCE((SELECT created_at FROM latest),'-infinity'::timestamptz) \
+                 AND COALESCE((SELECT lifecycle FROM latest),'') NOT IN ('run.started','run.resumed'))) AS handed \
+                 FROM idempotency i WHERE i.conversation_id=$1 AND i.route=$2) \
+                 SELECT i.ordinal AS \"ordinal!\", i.user_id AS \"user_id!\", u.email::text AS \"email!\", i.created_at AS \"created_at!\", \
+                 i.updated_at AS \"updated_at!\", i.execution_status AS \"execution_status!\", i.execution_error, i.queued_frame, \
+                 i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id \
+                 WHERE (i.held OR i.handed OR i.execution_status='queued' \
+                     OR (i.execution_status='failed' AND i.execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) \
+                 AND i.execution_status<>'cancelled' \
+                 ORDER BY i.ordinal LIMIT $3",
+                conversation,
+                route(id),
+                MAX_LISTED
+            )
+            .fetch_all(&mut *transaction)
+            .await?;
+    let answered = if rows.iter().any(|row| row.handed) {
+        crate::events::unanswered(&mut transaction, &state.storage, conversation).await?
+    } else {
+        Vec::new()
+    };
+    let seq = sqlx::query_scalar!(
+        "SELECT COALESCE(MAX(seq),0) AS \"seq!\" FROM events WHERE conversation_id=$1",
+        conversation
+    )
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok((rows, answered, seq))
+}
+
+/// One message for the client, or `None` for a frame that is no message.
+fn item(row: Listed, untaken: bool, known: Option<tqa_types::StartCause>) -> Option<Item> {
+    let Ok(ClientFrame::UserMessage {
+        text,
+        attachments,
+        team_wake,
+        channel_wake,
+        lead_brief,
+        origin,
+        ..
+    }) = ClientFrame::parse(row.queued_frame.as_deref()?)
+    else {
+        return None;
+    };
+    let no_room = row.execution_status == "failed" && row.held && row.execution_error.is_none();
+    let (state, sent_at) = match row.execution_status.as_str() {
+        "failed" if no_room => ("held", None),
+        "queued" if row.held => ("held", None),
+        "queued" => ("waiting_for_slot", None),
+        "sending" | "delivered" => ("sent", Some(row.updated_at)),
+        _ => ("dropped", None),
+    };
+    Some(Item {
+        id: row.ordinal.to_string(),
+        text,
+        attachments,
+        author: Author {
+            id: row.user_id,
+            email: row.email,
+        },
+        created_at: row.created_at,
+        state,
+        cause: if no_room {
+            Some(Cause::Room(super::no_room::REASON))
+        } else {
+            cause(row.execution_error.as_deref(), known)
+                .filter(|_| state == "dropped")
+                .map(Cause::Start)
+        },
+        reason: (state == "dropped")
+            .then_some(row.execution_error)
+            .flatten(),
+        sent_at,
+        taken: untaken.then_some(false),
+        team_wake,
+        channel_wake,
+        lead_brief: lead_brief.is_some(),
+        origin,
+    })
 }
 
 /// `GET /api/v1/conversations/{id}/messages/queued`: the messages that waited behind a run, oldest first: `held`
 /// (still waiting), `dropped` (the run failed or was stopped, or the task's environment never started for the
 /// message: GW-I-322) and `sent`, the last two kept for the idempotency retention; and `waiting_for_slot`, a message
 /// not behind a run that has not gone out yet (the task waits for a
-/// slot or its sandbox is starting), so every viewer can cancel it (GW-I-173). The gateway's wake of a team reader says
+/// slot or its sandbox is starting), so every viewer can cancel it (GW-I-173). One that was handed to a sandbox and that
+/// no run has taken is `sent` with `taken: false`, held or not, also when that sandbox was lost and the next one is not
+/// there yet (GW-I-652). The gateway's wake of a team reader says
 /// so (`team_wake`, GW-I-298), and a member's first turn too (`lead_brief`, GW-I-300), so a client shows its notice
 /// rather than the person's message.
 ///
@@ -297,67 +429,25 @@ pub(crate) async fn list(
 ) -> Result<Json<Items>, GatewayError> {
     conversations::authorize(&state, &user, &id, false).await?;
     let conversation = conversations::uuid(&id)?;
-    let rows = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        Ok(sqlx::query!(
-            "SELECT i.ordinal AS \"ordinal!\", i.user_id, u.email::text AS \"email!\", i.created_at, i.updated_at, \
-             i.execution_status, i.execution_error, i.queued_frame, i.held FROM idempotency i JOIN users u ON u.id=i.user_id \
-             WHERE i.conversation_id=$1 AND i.route=$2 AND (i.held OR i.execution_status='queued' \
-                 OR (i.execution_status='failed' AND i.execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) \
-             AND i.execution_status<>'cancelled' \
-             ORDER BY i.ordinal LIMIT $3",
-            conversation,
-            route(&id),
-            MAX_LISTED
-        )
-        .fetch_all(&state.pool)
-        .await?)
-    })
+    let (rows, answered, seq) = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        read(&state, &id, conversation),
+    )
     .await?;
     let known = state.manager.unsent_cause(conversation);
     let items = rows
         .into_iter()
         .filter_map(|row| {
-            let Ok(ClientFrame::UserMessage {
-                text,
-                attachments,
-                team_wake,
-                channel_wake,
-                lead_brief,
-                origin,
-                ..
-            }) = ClientFrame::parse(row.queued_frame.as_deref()?)
-            else {
+            // In the journal, it is the transcript's, whether its run has started or not.
+            let untaken = row.handed && !answered.iter().any(|at| *at >= row.created_at);
+            if row.handed && !untaken && !row.held {
                 return None;
-            };
-            let (state, sent_at) = match row.execution_status.as_str() {
-                "queued" if row.held => ("held", None),
-                "queued" => ("waiting_for_slot", None),
-                "sending" | "delivered" => ("sent", Some(row.updated_at)),
-                _ => ("dropped", None),
-            };
-            Some(Item {
-                id: row.ordinal.to_string(),
-                text,
-                attachments,
-                author: Author {
-                    id: row.user_id,
-                    email: row.email,
-                },
-                created_at: row.created_at,
-                state,
-                cause: cause(row.execution_error.as_deref(), known).filter(|_| state == "dropped"),
-                reason: (state == "dropped")
-                    .then_some(row.execution_error)
-                    .flatten(),
-                sent_at,
-                team_wake,
-                channel_wake,
-                lead_brief: lead_brief.is_some(),
-                origin,
-            })
+            }
+            item(row, untaken, known)
         })
         .collect();
-    Ok(Json(Items { items }))
+    Ok(Json(Items { items, seq }))
 }
 
 /// `DELETE /api/v1/conversations/{id}/messages/queued/{message_id}`: cancels a held message or one waiting for a
@@ -377,7 +467,11 @@ pub(crate) async fn cancel(
     conversations::authorize(&state, &user, &id, false).await?;
     let conversation = conversations::uuid(&id)?;
     let ordinal: i64 = message.parse().map_err(|_| GatewayError::NotFound)?;
-    let waited_for_slot = cancel_row(&state, &user, &id, conversation, ordinal).await?;
+    let (waited_for_slot, message) = cancel_row(&state, &user, &id, conversation, ordinal).await?;
+    // Another task's message: whoever sent it would wait for good (GW-I-682).
+    if let Some(message) = message {
+        crate::task_messages::withdrawn(&state, message);
+    }
     // Cancelled before it was granted a slot: the task leaves the slot queue (GW-I-173).
     if waited_for_slot && let Err(error) = state.manager.withdrawn(&id).await {
         tracing::warn!(conversation_id = %id, code = error.code(), "slot queue notice not delivered");
@@ -394,7 +488,7 @@ async fn cancel_row(
     id: &ConversationId,
     conversation: uuid::Uuid,
     ordinal: i64,
-) -> Result<bool, GatewayError> {
+) -> Result<(bool, Option<crate::task_messages::Undelivered>), GatewayError> {
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
         // The admission lock, then the message's row: the admission's own order (admit_waiting_work takes the task's
@@ -442,7 +536,13 @@ async fn cancel_row(
         .await?;
         transaction.commit().await?;
         tracing::info!(conversation_id = %id, user_id = %user.id, held = row.held, "waiting message cancelled");
-        Ok(!row.held)
+        let message = (row.execution_status == "queued")
+            .then(|| {
+                let why = crate::task_messages::Why::Cancelled;
+                crate::manager::unsent::message(id, (&row.key, row.user_id), row.queued_frame.as_deref(), why)
+            })
+            .flatten();
+        Ok((!row.held, message))
     })
     .await
 }

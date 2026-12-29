@@ -129,6 +129,9 @@ async fn rt_i_037_every_command_trusts_the_install_ca_through_one_bundle() -> Te
     for name in tqa_tools::builtin::CA_BUNDLE_VARIABLES {
         assert_eq!(variables.get(name), Some(bundle), "{name}");
     }
+    // wget reads its settings, which name the same bundle (RT-I-130).
+    let settings = variables.get("SYSTEM_WGETRC").ok_or("no SYSTEM_WGETRC")?;
+    assert!(settings.ends_with("/state/wgetrc"), "{settings}");
     // The bundle ends with the install CA, after the image's own roots.
     assert!(output.trim_end().ends_with(CA.trim_end()), "{output}");
 

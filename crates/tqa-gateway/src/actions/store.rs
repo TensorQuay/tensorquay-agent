@@ -97,7 +97,8 @@ async fn brain_ready(
 
 /// Refuses a message to a task whose workspace isn't ready, or whose model or decision engine can't run it: nothing is
 /// queued. One past its quota refuses only what no `person` sent: theirs goes, or nobody could ask the agent to make room
-/// (GW-I-473), and the live check bounds what its run may add.
+/// (GW-I-473), and the live check bounds what its run may add. In a microVM the size refuses nothing: it is what the
+/// disk's image ever took, which freeing files never lowers, and the image is its own hard limit.
 ///
 /// # Errors
 /// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, those of [`brain_ready`].
@@ -120,10 +121,25 @@ async fn run_ready(
             .size_bytes
             .and_then(|size| u64::try_from(size).ok())
             .is_some_and(|size| size > quota)
+        && !in_microvm(transaction, conversation).await?
     {
         return Err(GatewayError::Conflict("workspace_quota"));
     }
     brain_ready(state, transaction, conversation, wake).await
+}
+
+/// Whether the task's workspace is a microVM's image.
+async fn in_microvm(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    let task = sqlx::query!(
+        "SELECT workspace_id, backend FROM conversations WHERE id=$1",
+        conversation
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+    Ok(task.backend == "firecracker")
 }
 
 /// Whether the task would take another task's message now, asked before that message's files are placed in its workspace
@@ -197,7 +213,15 @@ async fn stored(
         if attachments {
             // A new run needs a ready workspace within its quota: refused, nothing is queued. The gateway sends its own turns
             // through `send_turn`, which always waits; a person's come by the route.
-            run_ready(state, &mut transaction, conversation, action.wake, !action.always_wait).await?;
+            match run_ready(state, &mut transaction, conversation, action.wake, !action.always_wait).await {
+                // Told once, so it waits for room instead (GW-I-691): no sandbox is asked for, nothing else counts it.
+                Err(GatewayError::Conflict(super::no_room::REASON))
+                    if super::no_room::told_once(action.wake, &action.frame) =>
+                {
+                    return no_room(state, transaction, (user, id, conversation), action).await.map(Some);
+                }
+                ready => ready?,
+            }
         }
         // Pressed again while the first press waits, a Stop is that Stop: one answer and no second row (GW-I-631).
         if !attachments && same_stop_waits(&mut transaction, conversation, &action.route).await? {
@@ -227,15 +251,56 @@ async fn stored(
         if held && let Err(error) = super::held::publish(&state.pool, &state.events, id, None).await {
             tracing::warn!(conversation_id = %id, code = error.code(), "held messages notice not delivered");
         }
-        match admission {
-            // The message is stored: never a 429 for work the gateway kept (PERF-020 on c16).
-            crate::manager::Admission::Admitted => state.manager.schedule_admitted(id)?,
-            // Queued behind other work: the admission task starts it and streams its position.
-            crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => state.manager.nudge_admission(),
-            crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id)?,
-        }
+        begin(state, id, &admission)?;
         self::response(StatusCode::ACCEPTED,response,"queued").map(Some)
     }).await
+}
+
+/// Starts what a committed turn waits for, as its admission says.
+///
+/// # Errors
+/// A slot table that can't take it.
+pub(super) fn begin(
+    state: &State,
+    id: &ConversationId,
+    admission: &crate::manager::Admission,
+) -> Result<(), GatewayError> {
+    match admission {
+        // The message is stored: never a 429 for work the gateway kept (PERF-020 on c16).
+        crate::manager::Admission::Admitted => state.manager.schedule_admitted(id),
+        // Queued behind other work: the admission task starts it and streams its position.
+        crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => {
+            state.manager.nudge_admission();
+            Ok(())
+        }
+        crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id),
+    }
+}
+
+/// Stores `action`'s turn as one that waits for room, and commits: its answer.
+async fn no_room(
+    state: &State,
+    mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
+    (user, id, conversation): (&User, &ConversationId, uuid::Uuid),
+    action: &Action,
+) -> Result<Response, GatewayError> {
+    let most = state.config.limits.action_capacity;
+    super::no_room::space(&mut transaction, conversation, most).await?;
+    let (answer, _) = record(&mut transaction, user, id, conversation, action).await?;
+    sqlx::query!(
+        "UPDATE idempotency SET execution_status='failed',held=true WHERE key=$1 AND user_id=$2",
+        action.key,
+        user.id
+    )
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    tracing::info!(conversation_id = %id, "a turn waits for room in its full workspace");
+    state.no_room.waits(conversation);
+    if let Err(error) = super::held::publish(&state.pool, &state.events, id, None).await {
+        tracing::warn!(conversation_id = %id, code = error.code(), "held messages notice not delivered");
+    }
+    response(StatusCode::ACCEPTED, answer, "queued")
 }
 
 /// An action's answer: the task took it.

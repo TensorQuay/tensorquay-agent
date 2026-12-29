@@ -99,7 +99,11 @@ export function JoinForm({ token }: { token: string }) {
       {invalid ? (
         <div className="stack">
           <p>{t("join.invalid")}</p>
-          <Link href="/login">{t("join.signIn")}</Link>
+          <p>
+            <Link href="/login" className="callout-link">
+              {t("join.signIn")}
+            </Link>
+          </p>
         </div>
       ) : invitee.isError ? (
         <ErrorMessage error={invitee.error} />

@@ -22,6 +22,7 @@
     "context.reasonUnreadable": "The folder could not be read.",
     "context.reasonUnknown": "This skill was not loaded.",
     "context.none": "The instruction files and skills the agent loads appear here when a run starts.",
-    "context.nothing": "This run loaded no instruction files or skills."
+    "context.nothing": "This run loaded no instruction files or skills.",
+    "context.noSkillsInMicroVm": "Skills aren’t available in a microVM yet, so the agent works here without them."
   }
 }

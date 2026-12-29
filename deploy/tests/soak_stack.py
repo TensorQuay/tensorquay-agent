@@ -278,7 +278,13 @@ class Stack:
             rendered = json.loads(self.command(self.configuration + ["config", "--format", "json"]))
             compose.write(overlay, json.dumps(no_swap(json.loads(overlay.read_text()), rendered)))
         wait = "60" if self.backend == "docker" else "120"
-        self.start_services(wait)
+        try:
+            self.start_services(wait)
+        except subprocess.CalledProcessError as error:
+            if "TQA_STACK_PORT" in self.env:  # a port of one's own stays
+                raise
+            self.origin = "http://127.0.0.1:" + str(compose.another_port(error, self.directory, self.env))
+            self.start_services(wait)
         self.gateway = self.service("gateway")
         self.database = self.service("postgres")
         self.model = self.service("fake-model")

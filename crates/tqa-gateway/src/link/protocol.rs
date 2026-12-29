@@ -88,10 +88,12 @@ pub(crate) enum Received {
     Accepted,
     /// A supervisor heartbeat: liveness only, never stored.
     Heartbeat(RunId),
-    /// A journaled run lifecycle event moved the client-facing sandbox state; `completed` for a `run.completed`.
+    /// A journaled run lifecycle event moved the client-facing sandbox state; `completed` for a `run.completed`,
+    /// `cut`, its place in the journal, for a `run.failed` or `run.cancelled`.
     Transition {
         sandbox: SandboxState,
         completed: bool,
+        cut: Option<i64>,
     },
     /// A part of a workspace reply (ADR-0030): it belongs to the gateway's request, never to clients or the journal.
     Workspace(Box<tqa_types::WorkspaceReply>),
@@ -206,6 +208,14 @@ pub(crate) async fn receive(
                 ..
             }
         );
+        let cut = match &frame {
+            ServerFrame::Event {
+                seq,
+                event: tqa_types::Event::RunFailed { .. } | tqa_types::Event::RunCancelled { .. },
+                ..
+            } => Some(wire::db_sequence(*seq)?),
+            _ => None,
+        };
         append(store, conversation, std::slice::from_ref(&frame), bounds).await?;
         if matches!(
             &frame,
@@ -219,7 +229,11 @@ pub(crate) async fn receive(
             crate::screen::run_ended(conversation);
         }
         if let Some(sandbox) = transition {
-            return Ok(Received::Transition { sandbox, completed });
+            return Ok(Received::Transition {
+                sandbox,
+                completed,
+                cut,
+            });
         }
         if let ServerFrame::Event {
             seq,

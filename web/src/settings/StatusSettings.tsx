@@ -82,10 +82,16 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
     );
   const { checks, sandbox, templates } = status.data;
   const microVm = sandbox.backend === "firecracker";
-  const failed = CHECKS.filter(({ key }) => checks[key] !== true);
+  // A check that couldn't be asked is no problem of its own (WEB-U-843): what kept it from being asked is.
+  const notAsked = CHECKS.filter(({ key }) => checks[`${key}_asked`] === false);
+  const failed = CHECKS.filter(
+    (check) => checks[check.key] !== true && !notAsked.includes(check),
+  );
   const passed = CHECKS.filter(({ key }) => checks[key] === true);
-  // A check this page doesn't name still counts: "can start" only when the gateway says ready.
-  const ready = status.data.ready;
+  // A check this page doesn't name still counts: "can start" only when the gateway says ready, and never from a read
+  // that is over: the gateway or its database may be away since (WEB-U-843).
+  const unread = status.isError;
+  const ready = status.data.ready && !unread;
   const checkedAt = new Intl.DateTimeFormat(t.locale, {
     timeStyle: "short",
   }).format(new Date(status.dataUpdatedAt));
@@ -100,17 +106,19 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
         <p
           role="status"
           className="type-body status-verdict-line"
-          data-tone={ready ? "ok" : "danger"}
+          data-tone={unread ? "warn" : ready ? "ok" : "danger"}
         >
-          {ready
-            ? t("health.canStart")
-            : t("health.cannotStart", { count: Math.max(failed.length, 1) })}
+          {unread
+            ? t("health.unread")
+            : ready
+              ? t("health.canStart")
+              : t("health.cannotStart", { count: Math.max(failed.length, 1) })}
         </p>
         <p className="muted">{t("health.checkedAt", { time: checkedAt })}</p>
         {/* Always there and live, empty while reads succeed, so a failed read is heard when it happens. */}
-        {/* Quiet: an older read is shown, nothing is wrong with the installation (WEB-U-361). */}
+        {/* Quiet: it only says that an older read is shown (WEB-U-361); the line above says what that may mean. */}
         <p role="status" className="muted">
-          {status.isError ? t("health.readFailed") : null}
+          {unread ? t("health.readFailed") : null}
         </p>
       </div>
       {/* Only a failing check is explained, with what to do. */}
@@ -130,6 +138,13 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
           </p>
         </section>
       ))}
+      {notAsked.length > 0 && failed.length > 0 && (
+        <p className="muted">
+          {t("health.notAsked", {
+            checks: notAsked.map(({ label }) => t(label)).join(", "),
+          })}
+        </p>
+      )}
       {passed.length > 0 && (
         <p className="muted">
           {t("health.passing", {
@@ -150,7 +165,11 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
       )}
       <KeptGitCredentials kept={status.data.git_credentials_kept} />
       <ActiveRuns active={status.data.runs_active} />
-      <SandboxesLine sandboxes={status.data.sandboxes} />
+      <SandboxesLine
+        sandboxes={status.data.sandboxes}
+        // The engine didn't answer about its image, nor would it about what runs there (WEB-U-843).
+        known={checks.image_present_asked !== false}
+      />
       <div>
         <Button
           variant="secondary"
@@ -204,16 +223,23 @@ function age(seconds: number, t: ReturnType<typeof useT>): string {
 /**
  * The leak verdict (the Sandboxes page design note, §3.6): how many sandboxes run, and whether the sweeps left
  * anything unowned behind. Green names nothing; amber names what, why, the five-minute retry and the page where each
- * survivor is listed with its remove command. The gateway always reports it (the answer requires it).
+ * survivor is listed with its remove command. The gateway always reports it (the answer requires it): while its engine
+ * is away these are its records and an older sweep, so the line says that it isn't known.
  */
-function SandboxesLine({ sandboxes }: { sandboxes: ReadyDetail["sandboxes"] }) {
+function SandboxesLine({
+  sandboxes,
+  known,
+}: {
+  sandboxes: ReadyDetail["sandboxes"];
+  known: boolean;
+}) {
   const t = useT();
   const heading = useId();
   const left = sandboxes.left_behind;
   const kinds = (["containers", "networks", "volumes"] as const).filter(
     (kind) => (left[kind] ?? 0) > 0,
   );
-  const amber = kinds.length > 0;
+  const amber = known && kinds.length > 0;
   const oldest = age(sandboxes.oldest_seconds, t);
   return (
     <section className="stack" aria-labelledby={heading}>
@@ -224,27 +250,32 @@ function SandboxesLine({ sandboxes }: { sandboxes: ReadyDetail["sandboxes"] }) {
       <p
         role="status"
         className="status-sandboxes-line"
-        data-tone={amber ? "warn" : "ok"}
+        data-tone={amber ? "warn" : known ? "ok" : undefined}
       >
-        {amber
-          ? t("health.sandboxesAmber", {
-              running: sandboxes.running,
-              oldest,
-              what: kinds
-                .map((kind) =>
-                  t("health.sandboxesWhat", { count: left[kind] ?? 0, kind }),
-                )
-                .join(", "),
-              reason: reasonWords(left.reason, t),
-            })
-          : t("health.sandboxesGreen", { running: sandboxes.running, oldest })}
+        {!known
+          ? t("health.sandboxesUnknown")
+          : amber
+            ? t("health.sandboxesAmber", {
+                running: sandboxes.running,
+                oldest,
+                what: kinds
+                  .map((kind) =>
+                    t("health.sandboxesWhat", { count: left[kind] ?? 0, kind }),
+                  )
+                  .join(", "),
+                reason: reasonWords(left.reason, t),
+              })
+            : t("health.sandboxesGreen", {
+                running: sandboxes.running,
+                oldest,
+              })}
       </p>
-      {sandboxes.unowned.volumes === undefined && (
+      {known && sandboxes.unowned.volumes === undefined && (
         <p className="type-small muted">{t("health.sandboxesNoVolumes")}</p>
       )}
       {amber && (
         <p className="type-small">
-          <Link href="/settings/sandboxes#left-behind">
+          <Link href="/settings/sandboxes#left-behind" className="callout-link">
             {t("health.openSandboxes")}
           </Link>
         </p>
@@ -336,7 +367,7 @@ function DefaultEnvironment({
         <>
           <p>{t(unavailableKey(reason))}</p>
           <p>
-            <Link href="/settings/environments">
+            <Link href="/settings/environments" className="callout-link">
               {t("health.openEnvironments")}
             </Link>
           </p>

@@ -25,6 +25,14 @@ def wait_for(path, seconds=30):
     return path.read_text()
 
 
+def ask(path, text):
+    """Writes a marker whole or not at all, as the specs do: a harness reads it the moment it exists, and between a file's
+    creation and its text it is empty."""
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(text)
+    os.replace(partial, path)
+
+
 class Clock:
     """A fake clock for wait_for: every look at the time is one second later, and a sleep takes none."""
 
@@ -83,7 +91,7 @@ class KillerTests(unittest.TestCase):
         markers = Path(tempfile.mkdtemp()) / "markers"
         with patch.object(recovery.compose, "command", side_effect=docker):
             killer = recovery.Killer(markers, ENV).start()
-            (markers / recovery.WANTED).write_text(request)
+            ask(markers / recovery.WANTED, request)
             yield markers, killer
             killer.finish()
 

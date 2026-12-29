@@ -275,9 +275,10 @@ const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
 
 /// Words that only browsers read and that an older page shows neutrally: they need no revision (ADR-0026, note of
 /// 25 Dec 2026). A word goes here on purpose, or its revision's row names it.
-const BROWSER_WORDS: [(&str, &str); 3] = [
+const BROWSER_WORDS: [(&str, &str); 4] = [
     ("QueueReason", "own_limit"),
     ("StartCause", "memory"),
+    ("StartCause", "killed"),
     ("StartCause", "history"),
 ];
 /// The queue reasons from before the table named single words.

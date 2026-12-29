@@ -6,7 +6,7 @@
 use std::{
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -20,7 +20,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tqa_tools::ToolError;
+use tqa_tools::{LOOK_FIRST, ToolError};
 use url::Url;
 
 use super::{
@@ -43,6 +43,20 @@ pub const NOTICE_BOUND: Duration = Duration::from_secs(5);
 /// Concurrent calls per connector, matching the proxy's per-(conversation, connector) bound.
 const CONCURRENT_CALLS: usize = 4;
 
+/// A call that was sent and got no usable answer: the connector may have done it (GW-I-686).
+pub(super) const ANSWER_LOST: &str = "connector_answer_lost";
+/// The codes of a call that may have been done although it failed: these, and an answer too large to read. The gateway's
+/// own `timeout` isn't one: it says so of what it does before it sends (the connector's key, its settings), while a call
+/// it sent and that ran out of time is `connector_timeout`.
+const IN_DOUBT: [&str; 3] = [
+    ANSWER_LOST,
+    "connector_answer_too_large",
+    "connector_timeout",
+];
+/// What a gateway that is stopped in its order, as at every upgrade, answers to each request it still has, whether that
+/// has gone out to the connector or not.
+const RESTARTING: &str = "restarting";
+
 /// Why one exchange with the proxy failed.
 #[derive(Debug)]
 enum Failure {
@@ -50,6 +64,9 @@ enum Failure {
     SessionGone,
     /// A coded failure for the model.
     Coded(ToolError),
+    /// The request was sent and no usable answer came, for the reason in words. Only a call is in doubt then: nothing is
+    /// done by opening a session or asking for the tools.
+    Lost(String),
     /// The connector's own JSON-RPC error.
     Upstream {
         /// The stable code.
@@ -80,6 +97,13 @@ impl CallFailure {
     #[must_use]
     pub fn into_tool_error(self, server: &str, tool: &str) -> ToolError {
         match self {
+            Self::Coded(ToolError::Timeout) => ToolError::mcp(
+                "timeout",
+                &format!("the connector gave no answer in time. {LOOK_FIRST}"),
+            ),
+            Self::Coded(ToolError::Mcp { code, detail }) if IN_DOUBT.contains(&code.as_str()) => {
+                ToolError::mcp(&code, &format!("{detail}. {LOOK_FIRST}"))
+            }
             Self::Coded(error) => error,
             Self::Upstream { code, message } => {
                 ToolError::mcp(&code, &super::tool::mark(server, tool, &message))
@@ -180,10 +204,14 @@ impl GatewayServer {
         let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
             "params":{"name":tool,"arguments":arguments}});
         let headers = HeaderMap::new();
+        // Whether the call itself is on its way: not while a lost session is opened again.
+        let sent = AtomicBool::new(true);
         let exchange = async {
             match self.request(&request, Some(id), &headers).await {
                 Err(Failure::SessionGone) => {
-                    self.initialize().await.map_err(failed)?;
+                    sent.store(false, Ordering::SeqCst);
+                    self.initialize().await.map_err(before_the_call)?;
+                    sent.store(true, Ordering::SeqCst);
                     self.request(&request, Some(id), &headers)
                         .await
                         .map_err(failed)
@@ -199,6 +227,9 @@ impl GatewayServer {
             }
         };
         let Ok(answer) = answer else {
+            if !sent.load(Ordering::SeqCst) {
+                return Err(before_the_call(Failure::Lost(String::new())));
+            }
             self.notify_cancelled(id, "the call timed out").await;
             return Err(ToolError::Timeout.into());
         };
@@ -315,11 +346,12 @@ impl GatewayServer {
         if let Some(session) = &session {
             builder = builder.header(SESSION_HEADER, session);
         }
-        let response = builder.send().await.map_err(|_| {
-            Failure::Coded(ToolError::mcp(
-                "connector_unavailable",
-                "the gateway's MCP proxy is unreachable",
-            ))
+        let response = builder.send().await.map_err(|error| {
+            if error.is_connect() || error.is_builder() {
+                unreachable()
+            } else {
+                Failure::Lost("the gateway's MCP proxy went away before it answered".into())
+            }
         })?;
         if let Some(assigned) = response
             .headers()
@@ -334,14 +366,13 @@ impl GatewayServer {
             return Err(Failure::SessionGone);
         }
         if !status.is_success() {
-            return Err(Failure::Coded(http_failure(&response)));
+            return Err(http_failure(&response));
         }
         let Some(id) = id else { return Ok(None) };
         if status == StatusCode::ACCEPTED {
-            return Err(Failure::Coded(ToolError::mcp(
-                "mcp_error",
-                "the proxy accepted a request without answering it",
-            )));
+            return Err(Failure::Lost(
+                "the proxy accepted a request without answering it".into(),
+            ));
         }
         let event_stream = response
             .headers()
@@ -372,8 +403,9 @@ fn answered_version(answer: &Value) -> Option<HeaderValue> {
 
 /// A proxy HTTP error with its stable code; `rate_limited` names its Retry-After. The code comes only from the
 /// gateway's own [`tqa_types::GATEWAY_ERROR_HEADER`], never the body, so an answer the proxy forwards can't pose as
-/// one of the gateway's codes; without the header it is `mcp_error`.
-fn http_failure(response: &Response) -> ToolError {
+/// one of the gateway's codes; without the header it is `mcp_error`. A server error without a code comes from neither the
+/// gateway's refusals nor the connector, whose own are coded: the answer is lost.
+fn http_failure(response: &Response) -> Failure {
     let status = response.status();
     let retry_after = response
         .headers()
@@ -384,8 +416,7 @@ fn http_failure(response: &Response) -> ToolError {
         .headers()
         .get(tqa_types::GATEWAY_ERROR_HEADER)
         .and_then(|value| value.to_str().ok())
-        .and_then(tqa_types::gateway_error_code)
-        .unwrap_or("mcp_error");
+        .and_then(tqa_types::gateway_error_code);
     let detail = match retry_after {
         Some(seconds) => format!(
             "the gateway's MCP proxy answered {}; retry after {seconds} s",
@@ -393,7 +424,11 @@ fn http_failure(response: &Response) -> ToolError {
         ),
         None => format!("the gateway's MCP proxy answered {}", status.as_u16()),
     };
-    ToolError::mcp(code, &detail)
+    match code {
+        Some(code) => Failure::Coded(ToolError::mcp(code, &detail)),
+        None if status.is_server_error() => Failure::Lost(detail),
+        None => Failure::Coded(ToolError::mcp("mcp_error", &detail)),
+    }
 }
 
 /// Why the first contact with a connector failed, by the code a call would carry (RT-I-091).
@@ -402,6 +437,8 @@ fn refused(failure: Failure) -> McpFailure {
         Failure::Coded(ToolError::Mcp { code, .. }) | Failure::Upstream { code, .. } => {
             McpFailure::Refused(code)
         }
+        // Told apart from a gateway that isn't there; nothing was asked for that could have been done.
+        Failure::Lost(_) => McpFailure::Refused("mcp_error".into()),
         Failure::Coded(_) | Failure::SessionGone => McpFailure::ProtocolError,
     }
 }
@@ -466,10 +503,9 @@ async fn sse_answer(response: Response, id: u64) -> Result<Value, Failure> {
             return Err(too_large());
         }
     }
-    Err(Failure::Coded(ToolError::mcp(
-        "mcp_error",
-        "the proxy's event stream ended without an answer",
-    )))
+    Err(Failure::Lost(
+        "the proxy's event stream ended without an answer".into(),
+    ))
 }
 
 /// Feeds one SSE line: a blank line ends an event, which is returned when it answers `id`; a `data:` line adds to it.
@@ -490,24 +526,46 @@ fn sse_line(line: &str, data: &mut String, id: u64) -> Option<Value> {
     None
 }
 
+/// A session that couldn't be opened again: the call itself wasn't sent, so nothing is in doubt.
+fn before_the_call(failure: Failure) -> CallFailure {
+    match failure {
+        Failure::Lost(_) => failed(unreachable()),
+        Failure::Coded(ToolError::Mcp { code, .. })
+            if code == RESTARTING || IN_DOUBT.contains(&code.as_str()) =>
+        {
+            failed(unreachable())
+        }
+        other => failed(other),
+    }
+}
+
 fn failed(failure: Failure) -> CallFailure {
     match failure {
+        Failure::Coded(ToolError::Mcp { code, .. }) if code == RESTARTING => ToolError::mcp(
+            ANSWER_LOST,
+            "the gateway restarted before the connector's answer came",
+        )
+        .into(),
         Failure::Coded(error) => CallFailure::Coded(error),
+        Failure::Lost(detail) => ToolError::mcp(ANSWER_LOST, &detail).into(),
         Failure::Upstream { code, message } => CallFailure::Upstream { code, message },
         Failure::SessionGone => {
             ToolError::mcp("mcp_error", "the proxy session was lost again").into()
         }
     }
 }
-fn malformed() -> Failure {
+fn unreachable() -> Failure {
     Failure::Coded(ToolError::mcp(
-        "mcp_error",
-        "the proxy's answer was malformed",
+        "connector_unavailable",
+        "the gateway's MCP proxy is unreachable",
     ))
+}
+fn malformed() -> Failure {
+    Failure::Lost("the proxy's answer was malformed".into())
 }
 fn too_large() -> Failure {
     Failure::Coded(ToolError::mcp(
-        "mcp_error",
+        "connector_answer_too_large",
         "the proxy's answer passed the 1 MiB message bound",
     ))
 }

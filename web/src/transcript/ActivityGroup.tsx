@@ -51,7 +51,7 @@ export function ActivityGroup({
   );
   const id = useId();
   const t = useT();
-  const running = turn.status === "running";
+  const running = turn.status === "running" && !turn.halted;
   const now = useNow(running && turn.liveSince !== null);
   // Frame stamps on the reader's clock (WEB-U-122): a count that goes on while nothing arrives.
   const since = (stamp: string | null) =>

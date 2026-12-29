@@ -29,6 +29,7 @@ mod store;
 mod strays;
 mod teardown;
 mod unbegun;
+pub(crate) mod unsent;
 pub(crate) mod verdict;
 pub(crate) use admission::Stop;
 pub(crate) use store::Admission;
@@ -65,9 +66,9 @@ pub(crate) struct Services {
     /// The channels' hub, to publish a notice the hand-over posts (ADR-0014's amendment of 20 Nov 2026, A10).
     pub channels: Arc<crate::channels::Hub>,
     pub idle_clock: Arc<dyn IdleClock>,
-    /// Task messages withdrawn because their target can't read them, for the gateway to tell their senders (ADR-0042;
-    /// review of #270, F3): the manager has no way to store a turn of its own.
-    pub undelivered: tokio::sync::mpsc::UnboundedSender<crate::task_messages::Undelivered>,
+    /// Task messages that get no answer, for the gateway to tell their senders (ADR-0042; review of #270, F3): the
+    /// manager has no way to store a turn of its own.
+    pub undelivered: tokio::sync::mpsc::UnboundedSender<crate::task_messages::Untold>,
     /// Sandboxes that ended under running watchers without their runtime's word on them, for the gateway to tell their
     /// tasks (GW-I-428), the same way.
     pub watchers_ended: tokio::sync::mpsc::UnboundedSender<crate::watchers::Ended>,
@@ -201,6 +202,25 @@ struct Ask {
     sandbox: Option<String>,
 }
 
+impl Slot {
+    /// The sandbox that something outside killed before it was ready, when `error` is that ending.
+    fn killed(&self, error: &GatewayError) -> Result<Option<SandboxHandle>, GatewayError> {
+        if !matches!(
+            error,
+            GatewayError::RuntimeExited {
+                code: tqa_sandbox::KILLED_EXIT
+            }
+        ) {
+            return Ok(None);
+        }
+        Ok(self
+            .handle
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            .clone())
+    }
+}
+
 impl Ask {
     fn is_for(&self, sandbox: &str) -> bool {
         self.sandbox.as_deref().is_none_or(|named| named == sandbox)
@@ -228,6 +248,8 @@ struct Slot {
     // Set when the sandbox's destroy failed and it may still exist: nothing new starts for the conversation until a
     // destroy succeeds (a microVM's state image must never be used by two instances). The slot and its record are kept.
     unconfirmed: AtomicBool,
+    // How often its sandbox stopped, when its worker ends with one that didn't start for an open run: told with that failure.
+    stops: std::sync::atomic::AtomicU32,
     // Set while a background teardown retry runs (`retire_later`); it schedules what follows itself.
     retrying: AtomicBool,
     // The turn of held messages in flight and the busy backoff (GW-I-129); never held across I/O.
@@ -313,6 +335,7 @@ impl Slot {
             refused: std::sync::atomic::AtomicU8::new(0),
             usage: Mutex::new(live_quota::LiveState::default()),
             unconfirmed: AtomicBool::new(false),
+            stops: std::sync::atomic::AtomicU32::new(0),
             retrying: AtomicBool::new(false),
             turns: held::Turns::default(),
             busy: AtomicBool::new(false),
@@ -549,6 +572,11 @@ impl SandboxManager {
             .ok()
             .and_then(|slots| slots.get(id).and_then(|slot| slot.backend()))
             .unwrap_or(self.config.backend)
+    }
+
+    /// The time that the sandboxes' delays are counted in.
+    pub(crate) fn now(&self) -> std::time::Duration {
+        self.services.idle_clock.now()
     }
 
     fn slot(&self, id: &ConversationId) -> Result<Arc<Slot>, GatewayError> {

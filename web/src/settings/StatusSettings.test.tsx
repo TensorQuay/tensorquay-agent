@@ -577,7 +577,15 @@ describe("WEB-U-299 Status's sections and verdict", () => {
       expect(line).toHaveClass("muted");
       expect(line).not.toHaveClass("field-error");
       expect(screen.queryByText("The status could not be loaded.")).toBeNull();
-      expect(screen.getByText("New tasks can start.")).toBe(verdict);
+      // WEB-U-843: a read that is over never says that tasks can start; the same live line says what may be away.
+      expect(verdict).toHaveTextContent(
+        "The gateway can't be read right now: it or its database may be away.",
+      );
+      expect(verdict).toHaveAttribute("data-tone", "warn");
+      expect(screen.queryByText("New tasks can start.")).toBeNull();
+      expect(
+        screen.getByRole("region", { name: "Default environment" }),
+      ).toHaveTextContent("Ready once new tasks can start");
       expect(within(before).getByRole("status")).toBe(count);
       expect(count).toHaveTextContent(/^1 task is working on a step\./);
 
@@ -589,6 +597,99 @@ describe("WEB-U-299 Status's sections and verdict", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// Found on 27 Dec 2026 with something really broken: an engine that was away named three problems, and a missing image
+// two, of which only the first was one. Whoever reads it does what it says.
+describe("WEB-U-843 a check that couldn't be asked is no problem of its own", () => {
+  const problems = () =>
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent)
+      .filter((name) => /^(Environment engine|Agent)/.test(name ?? ""));
+
+  it("names the engine alone while it is away, and what wasn't checked", async () => {
+    fetch.mockImplementationOnce(() =>
+      json(
+        {
+          ...ready,
+          ready: false,
+          checks: {
+            ...ready.checks,
+            backend_preflight: false,
+            image_present: false,
+            runtime_revision: false,
+            image_present_asked: false,
+            runtime_revision_asked: false,
+          },
+        },
+        503,
+      ),
+    );
+    show();
+    expect(
+      await screen.findByText("New tasks can't start: 1 problem below."),
+    ).toBeVisible();
+    expect(problems()).toEqual(["Environment engine"]);
+    expect(
+      screen.getByText(
+        "Not checked because of a problem above: Agent image, Agent version.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Passing: Database, Key store.")).toBeVisible();
+    // Nor does anyone know what runs there, or was left behind: the numbers are the records' and the last sweep's.
+    const sandboxes = screen.getByRole("region", { name: "Sandboxes" });
+    expect(within(sandboxes).getByRole("status")).toHaveTextContent(
+      /^Not known until the problem above is fixed\.$/,
+    );
+    expect(
+      within(sandboxes).queryByText(/Nothing left behind|Volumes/),
+    ).toBeNull();
+  });
+
+  it("names the missing image alone, whose version nobody can read", async () => {
+    fetch.mockImplementationOnce(() =>
+      json(
+        {
+          ...ready,
+          ready: false,
+          checks: {
+            ...ready.checks,
+            image_present: false,
+            runtime_revision: false,
+            runtime_revision_asked: false,
+          },
+        },
+        503,
+      ),
+    );
+    show();
+    expect(
+      await screen.findByText("New tasks can't start: 1 problem below."),
+    ).toBeVisible();
+    expect(problems()).toEqual(["Agent image"]);
+    expect(
+      screen.getByText(
+        "Not checked because of a problem above: Agent version.",
+      ),
+    ).toBeVisible();
+    // The engine answered, so what runs there is known.
+    expect(screen.getByRole("region", { name: "Sandboxes" })).toHaveTextContent(
+      /Nothing left behind\./,
+    );
+  });
+
+  it("keeps every failing check of an earlier gateway, which doesn't say what it asked", async () => {
+    fetch.mockImplementationOnce(() =>
+      json(failing({ image_present: false, runtime_revision: false }), 503),
+    );
+    show();
+    expect(
+      await screen.findByText("New tasks can't start: 2 problems below."),
+    ).toBeVisible();
+    expect(problems()).toEqual(["Agent image", "Agent version"]);
+    expect(screen.queryByText(/^Not checked/)).toBeNull();
   });
 });
 

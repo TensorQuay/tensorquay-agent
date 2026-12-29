@@ -2,6 +2,8 @@
 //! created (a full disk fails the create) is retried while the disk stays full, and the run resumes in the
 //! replacement once space is back. It never ends with neither a retry nor a terminal event (the run hung). Only a failed
 //! create is retried: a replacement whose runtime dies at start ends the run failed, as before (candidate 14a).
+//! GW-I-702 (found on 28 Dec 2026): one that was killed from outside before it was ready is the next loss. Before, nothing
+//! started any more, and the page said that the agent was at work.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -11,6 +13,7 @@ use std::{sync::atomic::Ordering, time::Duration};
 use support::{Fixture, TestResult, call};
 use tqa_sandbox::SandboxBackend;
 use tqa_types::{ConversationId, ErrorCode, Event, SandboxState, ServerFrame};
+use uuid::Uuid;
 
 /// The next sandbox notice on the stream: its state and the recovery's countdown.
 async fn notice(
@@ -238,6 +241,230 @@ async fn gw_i_208_a_deleted_tasks_sandbox_is_never_replaced_and_its_slot_frees(
             f.backend.creates.load(Ordering::SeqCst),
             created + 1,
             "one create, the next task's: none for the deleted task"
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// The next notice that names a count: the environment's state, how often it stopped, and the seconds until the next.
+async fn counted(
+    stream: &mut support::stream::Stream,
+    state: SandboxState,
+) -> Result<(u32, Option<u32>), Box<dyn std::error::Error>> {
+    for _ in 0..64 {
+        let (seq, frame) = stream.next().await?;
+        // While another one is coming, the page counts down and is told of no failure.
+        if let ServerFrame::Error { code, .. } = &frame
+            && state == SandboxState::Destroyed
+        {
+            return Err(format!("told of a failure while it is replaced: {code}").into());
+        }
+        if let (None, ServerFrame::SessionReady { sandbox, .. }) = (seq, frame)
+            && sandbox.state == state
+            && let Some(recovery) = sandbox.recovery
+        {
+            return Ok((recovery.losses, recovery.retry_in_secs));
+        }
+    }
+    Err("no notice with a count".into())
+}
+
+/// A task at work, its page open, whose environment is lost; every replacement ends with `code` before it is ready.
+async fn lost_and_again(
+    f: &Fixture,
+    code: i32,
+) -> Result<(tqa_gateway::Conversation, support::stream::Stream), Box<dyn std::error::Error>> {
+    let (user, cookie) = f.admin().await?;
+    let task = f.conversation(user.id).await?;
+    let mut runtime = f.runtime(&task).await?;
+    let mut stream = f.stream(&task.id, &cookie, 0).await?;
+    runtime.send(&started()?).await?;
+    assert_eq!(stream.durable().await?.0, 1.into());
+    f.clock.freeze();
+    f.clock.observed().await?;
+    let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+    *f.backend.runtime_exit.lock().map_err(|_| "lock")? = Some(code);
+    *f.backend.last_end.lock().map_err(|_| "lock")? = Some((code, false));
+    f.backend.lose(&lost).await?;
+    drop(runtime);
+    f.clock.observed().await?;
+    assert_eq!(
+        counted(&mut stream, SandboxState::Destroyed).await?,
+        (1, Some(0))
+    );
+    Ok((task, stream))
+}
+
+// TEST: GW-I-702
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_702_a_replacement_killed_at_its_start_is_the_next_loss(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (task, mut stream) = lost_and_again(f, 137).await?;
+        assert_eq!(
+            counted(&mut stream, SandboxState::Destroyed).await?,
+            (2, Some(5)),
+            "counted, and its replacement comes in 5 s"
+        );
+        *f.backend.runtime_exit.lock().map_err(|_| "lock")? = None;
+        let created = f.backend.creates.load(Ordering::SeqCst);
+        tokio::time::timeout(support::liveness(), async {
+            while f.backend.creates.load(Ordering::SeqCst) <= created {
+                f.clock.advance(Duration::from_secs(5));
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .map_err(|_| "nothing was started for the open run")?;
+        f.forget_runtime(&task.id)?;
+        let runtime = f.runtime(&task).await?;
+        assert_eq!(runtime.config["last_stored_seq"], 1, "the run goes on");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-702
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_702_replacements_that_are_all_killed_end_after_five_stops(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (task, mut stream) = lost_and_again(f, 137).await?;
+        for (losses, delay) in [(2, 5), (3, 15), (4, 45)] {
+            assert_eq!(
+                counted(&mut stream, SandboxState::Destroyed).await?,
+                (losses, Some(delay))
+            );
+            f.clock.advance(Duration::from_secs(delay.into()));
+        }
+        assert_eq!(counted(&mut stream, SandboxState::Failed).await?, (5, None));
+        f.until_released(&task.id).await?;
+        let ended = f.backend.creates.load(Ordering::SeqCst);
+        advance(f, 700).await;
+        assert_eq!(
+            f.backend.creates.load(Ordering::SeqCst),
+            ended,
+            "until the person writes"
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-702
+/// One whose runtime ends by itself still ends at once (GW-I-208); the open page hears how often it stopped, or its
+/// header kept the open run's "Working".
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_702_a_replacement_that_ends_by_itself_is_told_with_its_count(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (_, mut stream) = lost_and_again(f, 2).await?;
+        assert_eq!(counted(&mut stream, SandboxState::Failed).await?, (2, None));
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-702
+/// Replacements that die in turn before they are ready and while they work share one count: neither kind starts it over.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_702_deaths_before_and_after_ready_share_one_count(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (task, mut stream) = lost_and_again(f, 137).await?;
+        // The second stop was the replacement's, before it was ready. The third dies at work, the fourth before it is ready.
+        let mut delay = 5;
+        for (losses, next, at_work) in [(2, 5, true), (3, 15, false), (4, 45, true)] {
+            assert_eq!(
+                counted(&mut stream, SandboxState::Destroyed).await?,
+                (losses, Some(next)),
+                "after a delay of {delay} s"
+            );
+            delay = next;
+            *f.backend.runtime_exit.lock().map_err(|_| "lock")? = (!at_work).then_some(137);
+            f.clock.advance(Duration::from_secs(delay.into()));
+            if at_work {
+                f.forget_runtime(&task.id)?;
+                let runtime = tokio::time::timeout(support::liveness(), async {
+                    loop {
+                        f.clock.changes();
+                        if let Ok(runtime) = f.runtime_of_sandbox(&task.id).await {
+                            return runtime;
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .map_err(|_| "the replacement never came")?;
+                f.clock.observed().await?;
+                let lost = f.backend.list().await?.pop().ok_or("sandbox missing")?;
+                f.backend.lose(&lost).await?;
+                drop(runtime);
+                f.clock.observed().await?;
+            }
+        }
+        assert_eq!(counted(&mut stream, SandboxState::Failed).await?, (5, None));
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-702
+/// It ends with a message waiting too. After the fifth stop the message still waits, so one more environment is started for
+/// it; killed as well, that start fails and the message is told as not sent. A start of that kind once counted as a stop:
+/// each worker began to count anew, and the message started five environments every 70 seconds for good (found by reading
+/// on 28 Dec 2026, before a release had it).
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_702_replacements_that_are_all_killed_end_with_a_message_waiting(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (task, mut stream) = lost_and_again(f, 137).await?;
+        let stored = sqlx::query(
+            "INSERT INTO idempotency (key,user_id,route,response_status,response_body,conversation_id,queued_frame,execution_status,held) \
+             SELECT 'waits', owner_id, '/api/v1/conversations/'||id||'/messages', 202, '{}', id, \
+             convert_to('{\"type\":\"user.message\",\"text\":\"And this one waits.\",\"attachments\":[]}','UTF8'), 'queued', true \
+             FROM conversations WHERE id=$1",
+        )
+        .bind(Uuid::parse_str(task.id.as_str())?)
+        .execute(&f.pool)
+        .await?;
+        assert_eq!(stored.rows_affected(), 1);
+        for (losses, delay) in [(2, 5), (3, 15), (4, 45)] {
+            assert_eq!(
+                counted(&mut stream, SandboxState::Destroyed).await?,
+                (losses, Some(delay))
+            );
+            f.clock.advance(Duration::from_secs(delay.into()));
+        }
+        assert_eq!(counted(&mut stream, SandboxState::Failed).await?, (5, None));
+        tokio::time::timeout(support::liveness(), async {
+            while sqlx::query_scalar::<_, String>(
+                "SELECT execution_status FROM idempotency WHERE key='waits'",
+            )
+            .fetch_one(&f.pool)
+            .await?
+                != "failed"
+            {
+                f.clock.changes();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, sqlx::Error>(())
+        })
+        .await
+        .map_err(|_| "the message waits for good")??;
+        f.until_released(&task.id).await?;
+        advance(f, 700).await;
+        assert_eq!(
+            f.backend.creates.load(Ordering::SeqCst),
+            6,
+            "the first, four replacements, and one for the message"
         );
         Ok(())
     })

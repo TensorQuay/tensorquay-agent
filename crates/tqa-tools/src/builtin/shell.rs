@@ -100,6 +100,19 @@ pub const CA_BUNDLE_VARIABLES: [&str; 6] = [
     "CURL_CA_BUNDLE",
     "GIT_SSL_CAINFO",
 ];
+/// wget knows no variable for a bundle, only one for its settings (`SYSTEM_WGETRC`): a file of this name beside the bundle
+/// names it.
+pub const WGET_SETTINGS_FILE: &str = "wgetrc";
+/// Points the programs that `command` starts at the CA `bundle`.
+fn trust(command: &mut tokio::process::Command, bundle: &std::path::Path) {
+    for name in CA_BUNDLE_VARIABLES {
+        command.env(name, bundle);
+    }
+    let settings = bundle.with_file_name(WGET_SETTINGS_FILE);
+    if settings.is_file() {
+        command.env("SYSTEM_WGETRC", settings);
+    }
+}
 impl Default for Shell {
     fn default() -> Self {
         Self::new()
@@ -172,9 +185,7 @@ impl Tool for Shell {
         // The run's keys and git's settings, the repository-safety ones first (ADR-0035 §1, ADR-0037 §7).
         command.envs(self.host_keys.variables());
         if let Some(bundle) = &self.ca_bundle {
-            for name in CA_BUNDLE_VARIABLES {
-                command.env(name, bundle);
-            }
+            trust(&mut command, bundle);
         }
         if let Some(proxy) = &self.proxy {
             proxy_variables(&mut command, proxy);

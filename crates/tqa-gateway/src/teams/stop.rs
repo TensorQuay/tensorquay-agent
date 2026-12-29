@@ -541,7 +541,7 @@ pub(crate) fn sentences(parts: &Parts<'_>, idle_minutes: u32) -> String {
 }
 
 /// A size in plain units, to one decimal, rounded, without a trailing `.0` (as the web's sizes read: 2 KB, 1.2 KB).
-pub(super) fn bytes(size: u64) -> String {
+pub(crate) fn bytes(size: u64) -> String {
     let tenths = |unit: u64| size.saturating_mul(10).saturating_add(unit / 2) / unit;
     let (tenths, unit) = match size {
         0..1024 => return format!("{size} bytes"),

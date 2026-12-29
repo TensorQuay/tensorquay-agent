@@ -250,7 +250,11 @@ export function FilesPanel({
   useEffect(() => {
     void cache.invalidateQueries({ queryKey: ["files", conversationId] });
     void cache.invalidateQueries({ queryKey: ["file", conversationId] });
-    void cache.invalidateQueries({ queryKey: ["changes", conversationId] });
+    // What couldn't be read waits for its turn, and a new run asks by itself (WEB-U-825).
+    void cache.invalidateQueries({
+      queryKey: ["changes", conversationId],
+      predicate: ({ state }) => state.status !== "error",
+    });
     void cache.invalidateQueries({ queryKey: ["diff", conversationId] });
   }, [cache, conversationId, version]);
   const open = (path: string) => {
@@ -353,7 +357,11 @@ export function FilesPanel({
           </Suspense>
         ) : current === "context" ? (
           <Suspense fallback={<Skeleton label={t("context.loading")} />}>
-            <ContextView state={context} showReasons={admin} />
+            <ContextView
+              state={context}
+              showReasons={admin}
+              microVm={transcript?.microVm ?? false}
+            />
           </Suspense>
         ) : current === "changes" ? (
           <Suspense fallback={<Skeleton label={t("changes.loading")} />}>

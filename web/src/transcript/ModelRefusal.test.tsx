@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/error";
@@ -10,7 +10,7 @@ import { OptimisticMessage } from "./OptimisticMessage";
 const WHY =
   "Not sent. This model's settings aren't valid, so no task can start with it.";
 
-function refused(
+async function refused(
   role: "admin" | "member",
   field: string,
   items: { name: string; model: string; display_name: string | null }[] = [],
@@ -35,13 +35,17 @@ function refused(
       />
     </QueryClientProvider>,
   );
+  // Its code comes with a message's failure (WEB-U-877).
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).not.toBeEmptyDOMElement();
+  });
   return screen.getByRole("alert");
 }
 
 // WEB-U-759 (GW-I-600): a message to a model that no task can start with says so, and what this person can do about it.
 describe("WEB-U-759 a model no task can start with", () => {
-  it("tells a member to choose another model or to ask", () => {
-    const alert = refused("member", "local.reasoning");
+  it("tells a member to choose another model or to ask", async () => {
+    const alert = await refused("member", "local.reasoning");
     expect(alert).toHaveTextContent(
       `${WHY} Choose another model, or ask an administrator to check it.`,
     );
@@ -54,8 +58,8 @@ describe("WEB-U-759 a model no task can start with", () => {
     ["a b.name", "a b", "Check its settings."],
   ])(
     "tells an administrator which setting, with the way there (%s)",
-    (field, model, next) => {
-      const alert = refused("admin", field);
+    async (field, model, next) => {
+      const alert = await refused("admin", field);
       expect(alert).toHaveTextContent(`${WHY} ${next} Open ${model}`);
       expect(alert).not.toHaveTextContent("ask an administrator");
       expect(
@@ -73,8 +77,8 @@ describe("WEB-U-803 the link to the model at fault", () => {
   it.each([
     ["My Qwen", "Open My Qwen"],
     [null, "Open Qwen3 8b"],
-  ])("says its name as the pickers do (%s)", (display_name, name) => {
-    refused("admin", "local.reasoning", [
+  ])("says its name as the pickers do (%s)", async (display_name, name) => {
+    await refused("admin", "local.reasoning", [
       { name: "local", model: "qwen3-8b", display_name },
       { name: "other", model: "other", display_name: "Other" },
     ]);

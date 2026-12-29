@@ -41,6 +41,7 @@ impl BuiltinSecretStore {
             files::load_key(&paths.install_key),
         )
         .await?;
+        crate::task_messages::ids_from(KeyedDigest::new(&key, b"tqa untrusted block id v1"));
         let store = Self {
             pool,
             cipher: Cipher::new(&key)?,

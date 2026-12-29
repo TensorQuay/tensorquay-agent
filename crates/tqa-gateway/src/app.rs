@@ -200,8 +200,7 @@ impl Gateway {
         ))
     }
 
-    /// The event store; with agent teams on, it starts with the reads still outstanding before a restart, a named
-    /// start-up step.
+    /// The event store, a named start-up step; with agent teams on it starts with the reads outstanding before a restart.
     async fn events_for(
         config: &GatewayConfig,
         pool: &PgPool,
@@ -366,6 +365,8 @@ impl Gateway {
         ))
         .await?;
         let state = Arc::new(State {
+            no_room: crate::actions::no_room::Tasks::default(),
+            copies: crate::workspaces::line::Line::default(),
             login_rate: LoginRate::new(config.limits.login_addresses),
             forwarders: crate::auth::Forwarders::default(),
             looking: Arc::default(),
@@ -930,6 +931,7 @@ async fn step<T>(
 
 fn start_sweeps(state: &Arc<State>) {
     crate::actions::start_retention(state);
+    crate::actions::no_room::start(state);
     crate::telemetry::start_upkeep(state.telemetry.clone(), state.cancel.clone(), &state.tasks);
     state.events.start_hub_sweep(&state.tasks);
     crate::settings::follow(state);
@@ -984,7 +986,7 @@ async fn build_manager(
         crate::io::bounded(
             config.io_timeout(),
             &services.cancel,
-            crate::workspaces::recover(&services.pool, &services.storage),
+            crate::workspaces::recover(&services.pool, &services.storage, &services.tasks),
         ),
     )
     .await?;

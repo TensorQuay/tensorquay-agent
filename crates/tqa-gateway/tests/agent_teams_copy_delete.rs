@@ -373,7 +373,7 @@ async fn bring_back(f: &Fixture, t: &Team, key: &str, files: &str) -> Result<(u1
 
 /// The lead's files over the fresh copy's quota (its source's own, 1 MiB), so a copy of them fails: a folder's, or a
 /// microVM's image.
-async fn over_quota(f: &Fixture, lead_files: Uuid, image: bool) -> TestResult {
+async fn over_quota(f: &Fixture, lead_files: Uuid) -> TestResult {
     sqlx::query("UPDATE workspaces SET quota_bytes = 1048576 WHERE id = $1")
         .bind(lead_files)
         .execute(&f.pool)
@@ -381,13 +381,20 @@ async fn over_quota(f: &Fixture, lead_files: Uuid, image: bool) -> TestResult {
     let workspaces = f.config_storage_root().join("workspaces");
     std::fs::create_dir_all(&workspaces)?;
     let big = vec![0_u8; 2 * 1024 * 1024];
-    if image {
-        std::fs::write(workspaces.join(format!("{lead_files}.ext4")), big)?;
-    } else {
-        let files = workspaces.join(lead_files.to_string());
-        std::fs::create_dir_all(&files)?;
-        std::fs::write(files.join("big.bin"), big)?;
-    }
+    let files = workspaces.join(lead_files.to_string());
+    std::fs::create_dir_all(&files)?;
+    std::fs::write(files.join("big.bin"), big)?;
+    Ok(())
+}
+
+/// The lead's files are an image that can't be copied: a link, which is never followed (GW-I-064). Its size refuses no copy
+/// (GW-I-689).
+fn image_is_a_link(f: &Fixture, lead_files: Uuid) -> TestResult {
+    let workspaces = f.config_storage_root().join("workspaces");
+    std::fs::create_dir_all(&workspaces)?;
+    let elsewhere = workspaces.join("elsewhere.img");
+    std::fs::write(&elsewhere, "an image")?;
+    std::os::unix::fs::symlink(elsewhere, workspaces.join(format!("{lead_files}.ext4")))?;
     Ok(())
 }
 
@@ -464,7 +471,7 @@ async fn gw_i_553_b_a_failed_fresh_copy_gives_the_helper_its_old_copy_back(
             .join(old.to_string());
         std::fs::create_dir_all(&mine)?;
         std::fs::write(mine.join("round-one.md"), "The first round's table.")?;
-        over_quota(f, workspace_of(f, &t.lead.0).await?, false).await?;
+        over_quota(f, workspace_of(f, &t.lead.0).await?).await?;
         let brought = bring_back(f, &t, "r-5:c-1", "fresh_copy").await?;
         assert_eq!(brought.0, 201, "the bring-back: {}", brought.1);
         let fresh = workspace_of(f, &t.researcher.0).await?;
@@ -645,8 +652,8 @@ async fn gw_i_553_d_a_restart_while_the_fresh_copy_is_made_keeps_the_old_one(
 }
 
 // TEST: GW-I-553
-/// e: a microVM workspace's fresh copy (an image copy) ends through the same outcome: failed over its quota, the helper
-/// is on its old copy again, which was never purgeable.
+/// e: a microVM workspace's fresh copy (an image copy) ends through the same outcome: failed, as its source is a
+/// link, the helper is on its old copy again, which was never purgeable.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_553_e_a_microvm_image_copy_ends_through_the_same_outcome(pool: PgPool) -> TestResult {
@@ -659,7 +666,7 @@ async fn gw_i_553_e_a_microvm_image_copy_ends_through_the_same_outcome(pool: PgP
             .bind(lead_files)
             .execute(&f.pool)
             .await?;
-        over_quota(f, lead_files, true).await?;
+        image_is_a_link(f, lead_files)?;
         let brought = bring_back(f, &t, "r-5:c-1", "fresh_copy").await?;
         assert_eq!(brought.0, 201, "the bring-back: {}", brought.1);
         let fresh = workspace_of(f, &t.researcher.0).await?;

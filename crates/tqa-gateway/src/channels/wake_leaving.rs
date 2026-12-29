@@ -3,7 +3,7 @@
 use super::KEY;
 use crate::{GatewayError, app::State};
 use sqlx::PgConnection;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tqa_types::{ChannelWake, ConversationId};
 use uuid::Uuid;
 
@@ -36,42 +36,61 @@ pub(crate) async fn withdraw(
     .await?)
 }
 
-/// The channels `agent` may still be woken from: open ones it is a member of and doesn't only read.
-async fn here(connection: &mut PgConnection, agent: Uuid) -> Result<Vec<Uuid>, GatewayError> {
-    Ok(sqlx::query_scalar!(
-        "SELECT m.channel_id FROM channel_members m JOIN channels c ON c.id = m.channel_id \
-         WHERE m.conversation_id = $1 AND c.state = 'open' AND m.role <> 'observer'",
-        agent
+/// The channels each of `agents` may still be woken from, as (agent, channel): open ones it is a member of and doesn't only
+/// read.
+async fn here(
+    connection: &mut PgConnection,
+    agents: &[Uuid],
+) -> Result<HashSet<(Uuid, Uuid)>, GatewayError> {
+    Ok(sqlx::query!(
+        "SELECT m.conversation_id AS \"agent!\", m.channel_id FROM channel_members m \
+         JOIN channels c ON c.id = m.channel_id \
+         WHERE m.conversation_id = ANY($1) AND c.state = 'open' AND m.role <> 'observer'",
+        agents
     )
     .fetch_all(&mut *connection)
-    .await?)
+    .await?
+    .into_iter()
+    .map(|row| (row.agent, row.channel_id))
+    .collect())
 }
 
-/// For each of `agent`'s waiting turns, whether it is the wake of a channel that the agent isn't in any more or only reads
-/// now, or that has ended: one stored while the agent was being taken out, or put back to the queue after it. Nothing is asked when
-/// no turn is a wake.
+/// For each waiting turn, an agent's and the channel whose wake it is, if it is one: whether that agent isn't in the channel
+/// any more or only reads now, or it has ended. So with one stored while the agent was being taken out, or put back to the
+/// queue after it. One read for them all; none when no turn is a wake.
 ///
 /// # Errors
 /// Storage failure.
 pub(crate) async fn gone(
     connection: &mut PgConnection,
-    agent: Uuid,
-    wakes: &[Option<&ChannelWake>],
+    turns: &[(Uuid, Option<Uuid>)],
 ) -> Result<Vec<bool>, GatewayError> {
-    if wakes.iter().all(Option::is_none) {
-        return Ok(vec![false; wakes.len()]);
-    }
-    let here: Vec<String> = here(connection, agent)
-        .await?
+    let mut agents: Vec<Uuid> = turns
         .iter()
-        .map(Uuid::to_string)
+        .filter_map(|(agent, channel)| channel.map(|_| *agent))
         .collect();
-    Ok(wakes
+    agents.sort_unstable();
+    agents.dedup();
+    if agents.is_empty() {
+        return Ok(vec![false; turns.len()]);
+    }
+    let here = here(connection, &agents).await?;
+    Ok(turns
         .iter()
-        .map(|wake| {
-            wake.is_some_and(|wake| !here.iter().any(|channel| channel == wake.channel.as_str()))
-        })
+        .map(|(agent, channel)| channel.is_some_and(|channel| !here.contains(&(*agent, channel))))
         .collect())
+}
+
+/// The channel that a wake names in its frame.
+pub(crate) fn channel_of(wake: &ChannelWake) -> Uuid {
+    // Never one that exists when it can't be read, so such a wake is gone.
+    Uuid::parse_str(wake.channel.as_str()).unwrap_or_default()
+}
+
+/// The channel that a wake's key names ([`super::key`]).
+pub(crate) fn channel_in(key: &str) -> Option<Uuid> {
+    let channel = key.strip_prefix(KEY)?.split(':').next()?;
+    Uuid::parse_str(channel).ok()
 }
 
 /// After the commit of [`withdraw`]: each task that waited leaves the queue on its open pages, as a cancel does. In the

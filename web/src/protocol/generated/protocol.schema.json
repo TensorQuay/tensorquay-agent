@@ -3478,6 +3478,10 @@
           "type": "string"
         },
         {
+          "const": "killed",
+          "type": "string"
+        },
+        {
           "const": "history",
           "type": "string"
         }

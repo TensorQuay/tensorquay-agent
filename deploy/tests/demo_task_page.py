@@ -7,6 +7,7 @@ import uuid
 
 import compose
 import demo_task_page_recovery
+import demo_task_page_starts
 
 # This file's fixtures, found from its own location so the suite passes from any working directory.
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -22,6 +23,7 @@ def verify_overlay(env, configuration):
     assert mount.get("target") == "/scenarios/task-page.json", "Unexpected scenario target"
     assert mount.get("source") == str((FIXTURES / "task-page.json").resolve()), "Unexpected scenario source"
     demo_task_page_recovery.start(env)  # WEB-E2E-042's sandbox killer, on the spec's markers
+    demo_task_page_starts.start(env, configuration)  # WEB-E2E-278's failed starts, likewise
 
 
 # How far a journalled time may stand from the gateway's own clock at the moment it stored that event (WEB-E2E-201).
@@ -58,6 +60,7 @@ def verify_clocks(env):
 def verify_result(env):
     """The page stopped the held run (the gateway says cancelled) and followed the long answer to its end."""
     demo_task_page_recovery.verify_result()  # WEB-E2E-042: two kills, each replaced
+    demo_task_page_starts.verify_result()  # WEB-E2E-278: three starts out of memory
     result = Path(env["TQA_STACK_RESULT"])
     assert result.stat().st_size <= 4096, "Task-page result exceeded its bound"
     record = json.loads(result.read_text())

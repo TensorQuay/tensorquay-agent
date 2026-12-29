@@ -37,9 +37,26 @@ TOOL = {
     },
 }
 # The UX review's connectors without a credential: /mcp-slow's one tool answers after longer than the connector's call
-# timeout (the timeout sentence); /mcp-down lists create_issue, then drops the connection on the call (unreachable).
+# timeout (the timeout sentence); /mcp-down lists create_issue, then drops the connection on the call (its answer is
+# lost); /mcp-gone, on a port of its own, lists create_issue once its port takes no connection any more (unreachable).
+GONE_PORT = 9443
 SLOW_TOOL = {"name": "wait", "description": "Answer after a long pause.", "inputSchema": {"type": "object", "properties": {}}}
 SLOW_SECONDS = 20
+# The desk of web_connector_life.py: a tool that files at once, one that files and then takes as long as it is told to answer,
+# in pieces (server-sent events with progress), and one that says nothing at all until then. FILED holds each call in order: what was filed, and whether its
+# answer went out ("answered"), nobody was there for it ("left") or it is still to come ("filed"). What was filed stays filed.
+DESK_TOOLS = [
+    {"name": "file", "description": "File something at the desk.", "inputSchema": {
+        "type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}},
+    {"name": "file_slowly", "description": "File something at the desk; the answer takes its time.", "inputSchema": {
+        "type": "object", "properties": {"title": {"type": "string"}, "seconds": {"type": "integer"}},
+        "required": ["title", "seconds"]}},
+]
+DESK_TOOLS.append(dict(DESK_TOOLS[1], name="file_quietly", description="File something at the desk; silent until it answers."))
+PIECE_SECONDS = 2
+FILED = []
+CANCELLED = []
+PATHS = ("/mcp", "/mcp-slow", "/mcp-down", "/mcp-gone", "/mcp-desk")
 CALLS = []
 REQUESTS = []
 LOCK = threading.Lock()
@@ -47,10 +64,11 @@ LOCK = threading.Lock()
 
 class Server(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path not in ("/mcp", "/mcp-slow", "/mcp-down"):
+        if self.path not in PATHS:
             return self.answer(404, None)
         slow, down = self.path == "/mcp-slow", self.path == "/mcp-down"
-        valid = slow or down or hmac.compare_digest(self.headers.get("X-Api-Key", "").encode(), self.server.token)
+        gone, desk = self.path == "/mcp-gone", self.path == "/mcp-desk"
+        valid = slow or down or gone or desk or hmac.compare_digest(self.headers.get("X-Api-Key", "").encode(), self.server.token)
         if not valid:
             return self.answer(401, {"error": "unauthorized"})
         length = int(self.headers.get("Content-Length", "0"))
@@ -66,9 +84,12 @@ class Server(http.server.BaseHTTPRequestHandler):
         method, ident = message.get("method"), message.get("id")
         # The call headers the runtime sends the proxy; the proxy must not forward them (ADR-0031).
         tqa = any(name.lower().startswith("tqa-") for name in self.headers.keys())
-        if not (slow or down):
+        if not (slow or down or gone or desk):
             with LOCK:
                 REQUESTS.append({"method": method, "tqa_headers": tqa})
+        if desk and method == "notifications/cancelled":
+            with LOCK:
+                CANCELLED.append(message.get("params", {}).get("reason"))
         if ident is None:
             return self.answer(202, None)
         if method == "initialize":
@@ -79,9 +100,16 @@ class Server(http.server.BaseHTTPRequestHandler):
         if method == "ping":
             return self.answer(200, {"jsonrpc": "2.0", "id": ident, "result": {}})
         if method == "tools/list":
-            return self.answer(200, {"jsonrpc": "2.0", "id": ident, "result": {"tools": [SLOW_TOOL if slow else TOOL]}})
+            if gone:
+                # Closed before the answer goes, so the call that follows it finds nobody.
+                self.server.shutdown()
+                self.server.socket.close()
+            tools = DESK_TOOLS if desk else [SLOW_TOOL if slow else TOOL]
+            return self.answer(200, {"jsonrpc": "2.0", "id": ident, "result": {"tools": tools}})
+        if method == "tools/call" and desk:
+            return self.file(ident, message.get("params", {}))
         if method == "tools/call" and down:
-            # The UX review's unreachable connector: a remote that goes away mid-call (the session started fine).
+            # A remote that goes away mid-call (the session started fine).
             self.close_connection = True
             return None
         if method == "tools/call" and slow:
@@ -98,9 +126,44 @@ class Server(http.server.BaseHTTPRequestHandler):
         error = {"code": -32601, "message": "Method not found"}
         return self.answer(200, {"jsonrpc": "2.0", "id": ident, "error": error})
 
+    def file(self, ident, params):
+        """Files at once, whoever is still there when the answer goes."""
+        arguments = params.get("arguments", {})
+        entry = {"tool": params.get("name"), "title": arguments.get("title"), "state": "filed"}
+        with LOCK:
+            FILED.append(entry)
+        result = {"jsonrpc": "2.0", "id": ident, "result": {
+            "content": [{"type": "text", "text": "Filed: " + str(entry["title"])}], "isError": False}}
+        try:
+            if entry["tool"] in ("file", "file_quietly"):
+                time.sleep(int(arguments.get("seconds", 0)))
+                self.answer(200, result)
+            else:
+                self.pieces(params, int(arguments.get("seconds", 0)), result)
+            entry["state"] = "answered"
+        except OSError:
+            entry["state"] = "left"
+            self.close_connection = True
+
+    def pieces(self, params, seconds, result):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        token = params.get("_meta", {}).get("progressToken")
+        end = time.monotonic() + seconds
+        while (rest := end - time.monotonic()) > 0:
+            time.sleep(min(rest, PIECE_SECONDS))
+            note = {"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": token, "progress": 1}}
+            self.wfile.write((": still filing\n\n" if token is None else "data: " + json.dumps(note) + "\n\n").encode())
+            self.wfile.flush()
+        self.wfile.write(("data: " + json.dumps(result) + "\n\n").encode())
+        self.wfile.flush()
+
     def do_DELETE(self):
         # The client may end its session; the fixture keeps no session state.
-        return self.answer(200 if self.path in ("/mcp", "/mcp-slow", "/mcp-down") else 404, None)
+        return self.answer(200 if self.path in PATHS else 404, None)
 
     def answer(self, status, body, headers=None):
         payload = b"" if body is None else json.dumps(body).encode()
@@ -125,7 +188,7 @@ class Record(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         with LOCK:
-            payload = json.dumps({"requests": REQUESTS, "calls": CALLS}).encode()
+            payload = json.dumps({"requests": REQUESTS, "calls": CALLS, "filed": FILED, "cancelled": CANCELLED}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -153,12 +216,13 @@ def main():
         time.sleep(0.05)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(fixture / "fixture-chain.pem", fixture / "fixture-key.pem")
-    remote = http.server.ThreadingHTTPServer(("0.0.0.0", 8443), Server)
-    remote.token = (fixture / "connector-token").read_text().strip().encode()
-    remote.session = secrets.token_hex(16)
-    remote.socket = context.wrap_socket(remote.socket, server_side=True)
+    remotes = [http.server.ThreadingHTTPServer(("0.0.0.0", port), Server) for port in (8443, GONE_PORT)]
+    for remote in remotes:
+        remote.token = (fixture / "connector-token").read_text().strip().encode()
+        remote.session = secrets.token_hex(16)
+        remote.socket = context.wrap_socket(remote.socket, server_side=True)
     record = http.server.ThreadingHTTPServer(("0.0.0.0", 8081), Record)
-    threads = [threading.Thread(target=server.serve_forever) for server in (remote, record)]
+    threads = [threading.Thread(target=server.serve_forever) for server in (*remotes, record)]
     for thread in threads:
         thread.start()
     for thread in threads:

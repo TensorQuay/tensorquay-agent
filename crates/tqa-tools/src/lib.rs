@@ -16,6 +16,7 @@ mod repository;
 mod search_status;
 mod sound;
 mod tool;
+mod unanswered;
 pub mod untrusted;
 mod workspace;
 pub mod workspace_tree;
@@ -42,6 +43,7 @@ pub use sound::{
     sound_seconds,
 };
 pub use tool::{Artifact, Tool, ToolEvidence, ToolImage, ToolName, ToolOutput, ToolSpec};
+pub use unanswered::{LOOK_FIRST, in_doubt};
 pub use workspace::{MAX_PATH_BYTES, MAX_PATH_COMPONENTS, WorkspaceRoot};
 
 /// Returns this crate's package name.

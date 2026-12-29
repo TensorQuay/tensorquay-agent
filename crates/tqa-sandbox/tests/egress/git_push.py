@@ -158,7 +158,7 @@ class PushStack(Stack):
     def stored(self):
         return self.request(self.path + "/events?after=0&limit=1000")["items"]
 
-    def gateway_address(self):
+    def gateway_peer(self):
         gateway = self.command(self.configuration + ["ps", "-q", "gateway"])
         networks = json.loads(self.command(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", gateway]))
         return networks[self.env["TQA_SANDBOX_NETWORK"]]["IPAddress"]

@@ -138,7 +138,7 @@
     "notice.watcherStoppedByPerson": "Watcher {watcher} was stopped with Stop watchers.",
     "notice.watcherSandboxEnded": "Watcher {watcher} stopped: the task’s sandbox ended.",
     "notice.compacted": "Earlier steps summarised",
-    "notice.workspaceFull": "The workspace is full. Free some space (delete files you no longer need) and continue.",
+    "notice.workspaceFull": "The workspace is full. Ask the agent to delete what you don't need.",
     "notice.routeFallback": "Switched to {to} ({from} unavailable)",
     "notice.decisionFallback": "{reason, select, unreachable {The decision engine couldn't be reached} timeout {The decision engine took too long to answer} circuit_open {The decision engine failed several times in a row} budget_spent {The decision engine's budget is spent} invalid {The decision engine's answer couldn't be used} schema {The decision engine's answer couldn't be used} route_not_allowed {The decision engine chose a model this task can't use} tool_not_allowed {The decision engine chose a tool this task can't use} repeated_compact {The decision engine kept asking to shorten the conversation} compact_nothing {The decision engine asked to shorten a conversation with nothing to shorten} act_loop {The decision engine kept choosing the same step} other {The decision engine couldn't be used}}, so the agent is deciding on its own for this run.",
     "notice.switched": "Switched to {template}",

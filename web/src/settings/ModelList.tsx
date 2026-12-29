@@ -7,6 +7,7 @@ import { useT } from "../i18n/I18nProvider";
 import type { MessageValues } from "../i18n/message";
 import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
+import { forInputMethod } from "../ui/input-method";
 
 import type { RouteModels, RoutesApi } from "./admin/routes";
 import { failureKey } from "./probe-copy";
@@ -119,6 +120,7 @@ export function ModelList({
       (model.display_name ?? "").toLowerCase().includes(needle),
   );
   function keys(event: KeyboardEvent<HTMLInputElement>) {
+    if (forInputMethod(event.nativeEvent)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;

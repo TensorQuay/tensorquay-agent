@@ -158,9 +158,16 @@ one sandbox lifetime. Only sandboxes trust the CA, never people's browsers or th
 
 The runtime receives the CA certificate in `session.config` and writes one bundle (the image's system bundle plus the
 install CA) to its state directory. Every process gets `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`,
-`NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE` and git's `http.sslCAInfo` pointing at it; on Docker the bundle is also bound
-read-only over the system path. Clients with their own compiled-in or pinned roots fail **on keyed hosts only**, with
+`NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE` and git's `http.sslCAInfo` pointing at it. Clients with their own compiled-in or pinned roots fail **on keyed hosts only**, with
 a certificate error; the admin guide lists the settings.
+
+*Amended 28 Dec 2026 (RT-I-130; seen on the real stack: with a key for a site, `wget` and both of Chromium's ways to run
+refused that site during a run).* Two programs of the images read none of those variables, and binding the bundle over the
+system path, as first written here, was never built. The runtime writes them what they do read, before the Desktop's
+browser starts: `wget`'s settings, named by `SYSTEM_WGETRC`, and Chromium's policy `CACertificates`, which the image's
+`/etc/chromium/policies/managed/tqa-install-ca.json`, a link into the state directory, leads to. Chromium reads its policies
+as it starts, so a browser that already runs when an installation gets a new CA trusts it from its next start on. The
+policy names no hosts: the CA's private key never leaves the gateway, which answers with it for a run's keyed hosts only.
 
 **Response scrubbing.** On keyed connections the proxy replaces, in response headers and bodies, the exact value and
 its common encodings (base64 of `user:value`, URL encoding) with the placeholder, with a streaming matcher and a

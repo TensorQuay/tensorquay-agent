@@ -205,9 +205,15 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
 
 /**
  * The gateway's refusal of a write as one sentence; the reason's own sentence when it names one. The order differs by
- * limit: running tasks per person within the slots, or helpers one place below both.
+ * limit: running tasks per person within the slots, or helpers one place below both. Slots set to `value` name the limit
+ * in `all` that stands in the way, a person's first, as the gateway checks them.
  */
-export function refusal(error: unknown, key?: LimitKey): MessageKey {
+export function refusal(
+  error: unknown,
+  key: LimitKey,
+  value: number,
+  all: readonly Limit[],
+): MessageKey {
   if (!(error instanceof ApiError)) return "limits.saveFailed";
   if (error.code === "conflict") return "limits.conflict";
   const reason = error.status === 400 ? error.details[0]?.reason : undefined;
@@ -215,6 +221,12 @@ export function refusal(error: unknown, key?: LimitKey): MessageKey {
     return "limits.orderHelpers";
   if (reason === "limit_order" && key === "desktop.max_sessions")
     return "limits.orderDesktop";
+  if (reason === "limit_order" && key === "admission.slots") {
+    const above = (other: LimitKey) =>
+      all.some((item) => item.key === other && item.value > value);
+    if (above("desktop.max_sessions") && !above("admission.per_user"))
+      return "limits.orderDesktop";
+  }
   if (reason) return REASONS[reason] ?? "limits.fieldInvalid";
   return "limits.saveFailed";
 }

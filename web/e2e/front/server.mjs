@@ -40,6 +40,7 @@ import {
   beginNext,
   holdMessage,
   publishHeld,
+  rest,
   cancel,
   close,
   resume,
@@ -208,7 +209,7 @@ function signIn(response, status, member) {
 }
 function patch(response, conversation, input, key) {
   if (typeof key !== "string" || !/^[!-~]{1,128}$/.test(key)) {
-    error(response, 400, "bad_request", "An idempotency key is required.");
+    error(response, 400, "invalid_request", "An idempotency key is required.");
     return;
   }
   const fingerprint = JSON.stringify(input);
@@ -238,7 +239,7 @@ function patch(response, conversation, input, key) {
   if (input.title !== undefined) {
     const title = input.title.trim();
     if (!title || Array.from(title).length > 200) {
-      error(response, 400, "bad_request", "Invalid title.");
+      error(response, 400, "invalid_request", "Invalid title.");
       return;
     }
     conversation.title = title;
@@ -248,14 +249,14 @@ function patch(response, conversation, input, key) {
   // The keep-alive pin (FR-33), set or cleared as the gateway does.
   if (input.pinned !== undefined) {
     if (typeof input.pinned !== "boolean") {
-      error(response, 400, "bad_request", "Invalid pin.");
+      error(response, 400, "invalid_request", "Invalid pin.");
       return;
     }
     conversation.pinned = input.pinned;
   }
   if (input.route !== undefined) {
     if (!models.items.some((model) => model.name === input.route)) {
-      error(response, 400, "bad_request", "Unknown model.");
+      error(response, 400, "invalid_request", "Unknown model.");
       return;
     }
   }
@@ -338,12 +339,7 @@ async function handle(request, response) {
   if (path === "/api/v1/auth/login" && method === "POST") {
     const login = await body(request);
     if (passwordRefused(login.email, login.password)) {
-      error(
-        response,
-        401,
-        "unauthenticated",
-        "Email or password is incorrect.",
-      );
+      error(response, 401, "unauthorized", "Email or password is incorrect.");
       return;
     }
     signIn(response, 200, membership(login.email));
@@ -375,7 +371,7 @@ async function handle(request, response) {
   const conversations = sessions.get(token);
   const member = memberships.get(token);
   if (!conversations || !member) {
-    error(response, 401, "unauthenticated", "Sign in to continue.");
+    error(response, 401, "unauthorized", "Sign in to continue.");
     return;
   }
   // ADR-0034 S6: in the "agent-teams" scenario, a lead task and its helpers wait in every session.
@@ -491,7 +487,12 @@ async function handle(request, response) {
       }
       const key = request.headers["idempotency-key"];
       if (typeof key !== "string" || !/^[!-~]{1,128}$/.test(key)) {
-        error(response, 400, "bad_request", "An idempotency key is required.");
+        error(
+          response,
+          400,
+          "invalid_request",
+          "An idempotency key is required.",
+        );
         return;
       }
       const keys = creationKeys.get(conversations) ?? new Map();
@@ -687,6 +688,11 @@ async function handle(request, response) {
     json(response, 200, { claimed: true });
     return;
   }
+  if (suffix === "/_fixture/rest" && method === "POST") {
+    rest(conversation);
+    json(response, 200, { resting: true });
+    return;
+  }
   if (suffix === "/_fixture/admission" && method === "POST") {
     if (advanceAdmission(conversation)) json(response, 200, { advanced: true });
     else
@@ -781,7 +787,7 @@ async function handle(request, response) {
   if (suffix === "/key-uses" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      error(response, 400, "bad_request", "The limit is 1 to 100.");
+      error(response, 400, "invalid_request", "The limit is 1 to 100.");
       return;
     }
     // A deleted key's rows go with it; a key's name only to a sender who may still use it.
@@ -805,7 +811,11 @@ async function handle(request, response) {
   }
   // GW-I-129: the task's held, dropped and recently sent messages; cancelling a held one or dismissing a dropped one.
   if (suffix === "/messages/queued" && method === "GET") {
-    json(response, 200, { items: conversation.held ?? [] });
+    // `seq`: how far the journal went at this look (GW-I-652).
+    json(response, 200, {
+      items: conversation.held ?? [],
+      seq: conversation.history?.at(-1)?.seq ?? 0,
+    });
     return;
   }
   const queued = /^\/messages\/queued\/([^/]+)$/.exec(suffix);
@@ -836,7 +846,12 @@ async function handle(request, response) {
     const input = await body(request);
     const key = request.headers["idempotency-key"];
     if (!key) {
-      error(response, 400, "bad_request", "An idempotency key is required.");
+      error(
+        response,
+        400,
+        "invalid_request",
+        "An idempotency key is required.",
+      );
       return;
     }
     if (suffix === "/messages" && conversation.lost) {

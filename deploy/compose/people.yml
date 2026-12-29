@@ -1,0 +1,11 @@
+# WEB-E2E-303 to 309: two people on one installation. The scripted model's scenario is a copy that the driver makes of
+# deploy/tests/fixtures/people.json and completes with each channel's id once it exists (deploy/tests/demo_people.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/people.json"]
+    volumes:
+      - type: bind
+        source: ${TQA_PEOPLE_SCENARIO:-../tests/fixtures/people.json}
+        target: /scenarios/people.json
+        read_only: true
+        bind: {create_host_path: false}

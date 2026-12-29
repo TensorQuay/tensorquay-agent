@@ -152,7 +152,13 @@ fn gw_u_327_why_a_sandbox_ended_is_named_only_where_it_is_known() {
             Some(StartCause::History),
             ErrorCode::RuntimeStartFailed,
         ),
-        (137, false, None, ErrorCode::RuntimeStartFailed),
+        // Killed, and the engine doesn't say why (GW-I-690).
+        (
+            137,
+            false,
+            Some(StartCause::Killed),
+            ErrorCode::RuntimeStartFailed,
+        ),
         (1, true, None, ErrorCode::RuntimeStartFailed),
         (0, false, None, ErrorCode::RuntimeStartFailed),
         (126, false, None, ErrorCode::SandboxFailed),

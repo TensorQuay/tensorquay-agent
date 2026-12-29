@@ -14,6 +14,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { IconAction } from "../ui/IconAction";
 import { Input } from "../ui/Input";
+import { forInputMethod } from "../ui/input-method";
 import { Select } from "../ui/Select";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
@@ -373,7 +374,8 @@ export function ChannelComposer({
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // Never the Enter that ends a word of an input method (Japanese, Chinese, Korean).
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            if (event.key !== "Enter" || forInputMethod(event.nativeEvent))
+              return;
             const always = event.ctrlKey || event.metaKey;
             if (!always && (kind !== "text" || event.shiftKey)) return;
             event.preventDefault();

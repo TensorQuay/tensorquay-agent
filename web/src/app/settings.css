@@ -1179,8 +1179,9 @@ button.model-option:focus-visible {
   background: var(--muted);
 }
 /* A row's action is a link, and looks like every other link in the app: the text's colour, underlined (WEB-U-116, a
-   first-hour check), with room to hit. */
-.overview-line > a {
+   first-hour check), with room to hit. So does the way from a callout to what it is about (WEB-E2E-314). */
+.overview-line > a,
+.callout-link {
   display: inline-flex;
   align-items: center;
   min-height: var(--min-control-height);
@@ -1324,6 +1325,9 @@ button.model-option:focus-visible {
 }
 .status-verdict-line[data-tone="danger"] {
   color: var(--danger);
+}
+.status-verdict-line[data-tone="warn"] {
+  color: var(--warn);
 }
 /* The leak verdict's line (the Sandboxes page design note, §3.6): amber in the warn colour while something survived. */
 .status-sandboxes-line[data-tone="warn"] {
@@ -1506,7 +1510,8 @@ tr[data-expired] td:not(.data-cell-action) {
   content: none;
 }
 /* The owner keeps its width (a full line at most); the state takes what's left of the line, its note ("Stops in about
-   2 min", "Kept on") wrapping under the pill inside it, so the ⋯ stays at the line's end. */
+   2 min", "Kept on") wrapping under the pill inside it, so the ⋯ stays at the line's end. Where less than its words need
+   is left beside a longer address, it goes to the next line with the ⋯ (WEB-E2E-343). */
 :where(.data-table-scroll[data-cards])
   .data-table.sandboxes-table
   td:first-child {
@@ -1516,7 +1521,8 @@ tr[data-expired] td:not(.data-cell-action) {
 :where(.data-table-scroll[data-cards])
   .data-table.sandboxes-table
   td:nth-child(2) {
-  flex: 1 1 0;
+  flex: 1 1 12ch;
+  min-width: 12ch;
 }
 /* The table form's name takes the room the other columns leave (contained, 12ch at least); a card's owner is as wide as
    its address instead. */

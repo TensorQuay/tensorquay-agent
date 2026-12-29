@@ -42,7 +42,7 @@ export function readinessRoute(
   const token = /(?:^|;\s*)fixture_session=([^;]+)/.exec(cookie)?.[1];
   const member = memberships.get(token);
   if (!member) {
-    error(response, 401, "unauthenticated", "Sign in to continue.");
+    error(response, 401, "unauthorized", "Sign in to continue.");
     return true;
   }
   if (member.account.role !== "admin") {

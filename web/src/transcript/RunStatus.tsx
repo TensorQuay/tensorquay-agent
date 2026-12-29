@@ -28,6 +28,8 @@ type RunWords = {
   transcript: Transcript;
   sending?: boolean;
   failure?: string | null;
+  /** A message waits that no run has taken yet: the last run's end is no news, its environment is starting (WEB-U-820). */
+  awaited?: boolean;
   /** The task leads a team whose question to its person is open: that is its status, over "Working…" (WEB-U-224). */
   waitingForYou?: boolean;
   /** The task's run status as stored, shown until the stream replays (WEB-U-249). */
@@ -64,6 +66,7 @@ type RunWords = {
 function useRunWords({
   transcript,
   failure: unsent = null,
+  awaited = false,
   waitingForYou = false,
   stored,
   storedAt,
@@ -80,6 +83,8 @@ function useRunWords({
   // A message refused while the agent works says so on its own card; here the run stays the news, since its person asks
   // first whether it still works, and whether to press Stop (decided on 25 Dec 2026).
   const failure = working ? null : unsent;
+  // Said by the run's own words then: which place it waits for, or that it starts.
+  const placeless = ["queued", "creating"].includes(transcript.sandbox);
   // How the run ended as the header shows it, so the team's words take Done's or Failed's place on an opened page too
   // (WEB-U-404).
   const ended = runEnded(transcript, stored, storedAt);
@@ -114,6 +119,8 @@ function useRunWords({
       whole: true,
     });
   else if (waitingForYou) status = over(t("team.waitingForYou"), "warn");
+  else if (awaited && !working && !placeless)
+    status = over(t("run.starting"), "info");
   else if (!working) {
     if (leadCarriesOn && ended === "failed")
       status = over(leadCarriesOn.whole, "warn", {
@@ -154,7 +161,9 @@ export function RunStatus({
   const short = sending ? null : (status.short ?? (elapsed ? label : null));
   // The one run mark (17.3): a calm pulse before the words while the run is under way, the same as the sidebar's.
   const active =
-    !sending && !failure && runActive(transcript, stored, storedAt);
+    !sending &&
+    !failure &&
+    (words.awaited || runActive(transcript, stored, storedAt));
   return (
     <div
       className="conversation-status"

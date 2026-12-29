@@ -1,0 +1,11 @@
+# WEB-E2E-293 to 301: what people do every day and what goes wrong then, with a scripted model that holds, fails and
+# answers by the phrase in a task's first message (deploy/tests/demo_everyday.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/everyday.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/everyday.json
+        target: /scenarios/everyday.json
+        read_only: true
+        bind: {create_host_path: false}

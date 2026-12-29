@@ -94,8 +94,12 @@ async fn use_of<'e>(
 }
 
 /// The request body: every engine field except `name`, plus `version?`; validated as the seed is, without the
-/// file-only fields.
-fn body(name: &str, bytes: &[u8]) -> Result<(EngineDocument, Option<i64>), GatewayError> {
+/// file-only fields: those stay as the `stored` record has them.
+fn body(
+    name: &str,
+    bytes: &[u8],
+    stored: Option<&EngineDocument>,
+) -> Result<(EngineDocument, Option<i64>), GatewayError> {
     let body_invalid = || GatewayError::Invalid {
         field: "body",
         reason: InvalidReason::BodyInvalid,
@@ -108,11 +112,34 @@ fn body(name: &str, bytes: &[u8]) -> Result<(EngineDocument, Option<i64>), Gatew
     }
     let expected = version(fields.remove("version"))?;
     fields.insert("name".into(), Value::String(name.to_owned()));
-    let document: EngineDocument =
+    let mut document: EngineDocument =
         serde_json::from_value(Value::Object(fields)).map_err(|_| body_invalid())?;
-    validate(&document, Origin::Admin)
+    let origin = origin(&mut document, stored);
+    validate(&document, origin)
         .map_err(|(field, reason)| GatewayError::Invalid { field, reason })?;
     Ok((document, expected))
+}
+
+/// Whose rules a request's `document` is held to: with the file-only settings of the `stored` one, which a request can't bring
+/// itself, the file's.
+fn origin(document: &mut EngineDocument, stored: Option<&EngineDocument>) -> Origin {
+    match stored {
+        Some(stored) if !document.insecure_http && document.ca_file.is_none() => {
+            settings::file_only::keep(document, stored);
+            Origin::File
+        }
+        _ => Origin::Admin,
+    }
+}
+
+/// The record `name` as it is now; a write says which version it read, so one that changes meanwhile is a conflict.
+async fn stored(state: &State, name: &str) -> Result<Option<EngineDocument>, GatewayError> {
+    let all = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        settings::decision_engines::documents(&mut connection).await
+    })
+    .await?;
+    Ok(all.into_iter().find(|document| document.name == name))
 }
 
 fn path_name(name: &str) -> Result<(), GatewayError> {
@@ -173,7 +200,8 @@ pub(crate) async fn put(
 ) -> Result<Response, GatewayError> {
     require_admin(&user)?;
     path_name(&name)?;
-    let (document, expected) = body(&name, &bytes)?;
+    let stored = stored(&state, &name).await?;
+    let (document, expected) = body(&name, &bytes, stored.as_ref())?;
     super::refuse_key_shaped("key_ref", document.key_ref.as_deref())?;
     let request = serde_json::json!({"engine": document, "version": expected});
     let keyed = keyed(

@@ -339,7 +339,7 @@ def check_microvm(stack):
     remote_calls = record["calls"]
     assert len(remote_calls) == 1 and remote_calls[0]["arguments"] == ARGUMENTS, remote_calls
     assert remote_calls[0]["auth_valid"], "The gateway injected the person's credential"
-    assert remote_calls[0]["peer"] == stack.gateway_address(), "Only the gateway reaches the remote"
+    assert remote_calls[0]["peer"] == stack.gateway_peer(), "Only the gateway reaches the remote"
     assert not any(item["tqa_headers"] for item in record["requests"]), "No Tqa-* header reaches the remote"
     status, answer = isolation_checks.outside_answer(results[1]["content"])
     assert status == "403", "A connector outside the task's set is refused: " + status + " " + answer[:300]
@@ -375,7 +375,7 @@ def check(stack):
     remote_calls = record["calls"]
     assert len(remote_calls) == 1 and remote_calls[0]["arguments"] == ARGUMENTS, remote_calls
     assert remote_calls[0]["auth_valid"], "The gateway injected the person's credential"
-    assert remote_calls[0]["peer"] == stack.gateway_address(), "Only the gateway reaches the remote"
+    assert remote_calls[0]["peer"] == stack.gateway_peer(), "Only the gateway reaches the remote"
     assert not any(item["tqa_headers"] for item in record["requests"]), "No Tqa-* header reaches the remote"
     status, _, answer = stack.outside_the_set(sandbox).partition(" ")
     assert status == "403", "A connector outside the task's set is refused: " + status + " " + answer[:300]

@@ -15,6 +15,19 @@ const box = async (locator: Locator) => {
 /** The three turns, read on 18 December 2026 at noon in Singapore, the page in `language`. */
 async function open(page: Page, language: string) {
   await page.clock.setFixedTime(new Date("2026-12-18T12:00:00+08:00"));
+  // Each run's changes were recorded: a turn whose changes never were says nothing of files (WEB-U-824), and the line
+  // beside the time is what is looked at here.
+  await page.route(/\/runs\/[^/]+\/changes$/, (route) =>
+    route.fulfill({
+      json: {
+        run_id: new URL(route.request().url()).pathname.split("/").at(-2),
+        live: false,
+        running: false,
+        truncated: false,
+        files: [],
+      },
+    }),
+  );
   await signIn(page);
   const url = await createConversation(page);
   await page.goto(url);

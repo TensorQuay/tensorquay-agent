@@ -12,6 +12,8 @@ import {
   version,
 } from "pdfjs-dist";
 
+import { keepSelection } from "./pdf-selection";
+
 /** The pages a preview draws; the note says how many there are. */
 export const MAX_PAGES = 20;
 
@@ -104,6 +106,7 @@ async function draw(
     const document = await task.promise;
     const shown = Math.min(document.numPages, MAX_PAGES);
     const ratio = window.devicePixelRatio || 1;
+    const selectable = keepSelection(into.ownerDocument, signal);
     for (let number = 1; number <= shown && !signal.aborted; number++) {
       const page = await document.getPage(number);
       // The page: a group named "Page N" holding its picture, hidden from assistive technology, and its text over it.
@@ -135,12 +138,14 @@ async function draw(
       frame.append(canvas, text);
       await page.render({ canvas, viewport }).promise;
       // Its text as plain text over the picture, at the CSS scale (pdf.js applies the screen's density itself).
-      if (!signal.aborted)
+      if (!signal.aborted) {
         await new TextLayer({
           textContentSource: page.streamTextContent(),
           container: text,
           viewport: page.getViewport({ scale }),
         }).render();
+        selectable(text);
+      }
       page.cleanup();
     }
     return { pages: document.numPages, shown };

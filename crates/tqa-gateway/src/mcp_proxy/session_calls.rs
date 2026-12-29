@@ -13,7 +13,7 @@ use axum::{
 
 use super::{
     Filtering, Held, SESSION_HEADER, STREAM_IDLE, StreamMark, Upstream, admitted, failure, forward,
-    outbound_headers, respond, session_of, set_session_header, stream,
+    nothing_done, outbound_headers, respond, session_of, set_session_header, stream,
 };
 use crate::{
     ConnectorFailure, GatewayError,
@@ -100,7 +100,8 @@ pub(crate) async fn listen(
         (reqwest::Method::GET, &outbound, None),
         call.credential,
     )
-    .await?
+    .await
+    .map_err(nothing_done)?
     {
         Upstream::Stream(status, answer_headers, upstream) => stream(
             (status, &answer_headers, upstream),
@@ -150,7 +151,8 @@ pub(crate) async fn close(
         (reqwest::Method::DELETE, &outbound, None),
         call.credential,
     )
-    .await?;
+    .await
+    .map_err(nothing_done)?;
     tracing::info!(connector = %name, "connector session closed");
     let status = match answer {
         Upstream::Json(status, ..) | Upstream::Stream(status, ..) => status,

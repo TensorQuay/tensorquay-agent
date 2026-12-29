@@ -20,7 +20,7 @@ const unauthorized = () =>
   Response.json(
     {
       error: {
-        code: "unauthenticated",
+        code: "unauthorized",
         message: "Sign in required",
         retryable: false,
       },

@@ -3,6 +3,7 @@
 use super::{SandboxManager, Slot, Teardown};
 use crate::{
     GatewayError,
+    channels::wake,
     workspaces::may_run::{self, MayNot},
 };
 use sqlx::PgConnection;
@@ -61,7 +62,7 @@ pub(super) async fn end_turns(
 
 /// Takes everything that `tasks` could still act with, in the transaction that takes their person's right away: their
 /// sandboxes' tokens and host-key grants, and every turn not yet a run's, also one being sent, or delivered and taken by
-/// no run, which a busy or silent runtime gives back later. After the commit: [`SandboxManager::access_ended`].
+/// no run, which a busy or silent runtime gives back later, or waiting for room (GW-I-691). After the commit: [`SandboxManager::access_ended`].
 ///
 /// It waits for the turns' rows, in one fixed order, and locks no task's row: a message holds its task's and then
 /// waits for the person's and the share's.
@@ -85,7 +86,8 @@ pub(crate) async fn end_access(
     let turns = sqlx::query!(
         "SELECT i.key,i.user_id FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e \
          WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
-         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') OR (i.execution_status='delivered' \
+         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') \
+         OR (i.execution_status='failed' AND i.execution_error IS NULL AND i.held) OR (i.execution_status='delivered' \
          AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL \
          AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) \
          ORDER BY i.conversation_id,i.ordinal FOR UPDATE OF i",
@@ -304,6 +306,76 @@ impl SandboxManager {
                 && let Err(error) = self.end_waiting_run(task).await
             {
                 tracing::warn!(conversation_id = %task, code = error.code(), "the run of a task that may not run waits for the next pass to end it");
+            }
+        }
+        Ok(())
+    }
+
+    /// Withdraws each waiting wake of a channel that its agent isn't in any more or only reads now, or that has ended: one
+    /// stored in the same moment as that change, which its withdrawal couldn't see (GW-I-649). It would get a sandbox for
+    /// nothing, as the claim drops it by the same rule (`wake::gone`). Read without a lock: one that is claimed meanwhile
+    /// waits no more, and is left.
+    pub(super) async fn withdraw_left_wakes(&self) -> Result<(), GatewayError> {
+        let tasks = self
+            .bounded(async {
+                let mut connection = self.services.pool.acquire().await?;
+                // Every pass asks this: the key names the channel, so no frame is read for it.
+                let waiting = sqlx::query!(
+                    "SELECT key,user_id,conversation_id AS \"conversation!\" FROM idempotency \
+                     WHERE execution_status='queued' AND conversation_id IS NOT NULL AND starts_with(key,$1)",
+                    wake::KEY
+                )
+                .fetch_all(&mut *connection)
+                .await?;
+                let turns: Vec<_> = waiting
+                    .iter()
+                    .map(|turn| (turn.conversation, wake::channel_in(&turn.key)))
+                    .collect();
+                let gone = wake::gone(&mut connection, &turns).await?;
+                let left: Vec<Turn> = waiting
+                    .into_iter()
+                    .zip(gone)
+                    .filter(|(_, gone)| *gone)
+                    .map(|(turn, _)| (turn.key, turn.user_id))
+                    .collect();
+                if left.is_empty() {
+                    return Ok(Vec::new());
+                }
+                // A person's message may have a key of any words: only what is a wake by its frame is taken.
+                let (keys, users): (Vec<String>, Vec<Uuid>) = left.into_iter().unzip();
+                let (keys, users): (Vec<String>, Vec<Uuid>) = sqlx::query!(
+                    "SELECT key,user_id,queued_frame FROM idempotency WHERE execution_status='queued' \
+                     AND (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))",
+                    &keys,
+                    &users
+                )
+                .fetch_all(&mut *connection)
+                .await?
+                .into_iter()
+                .filter(|turn| {
+                    super::held::part(turn.queued_frame.as_deref())
+                        .is_ok_and(|part| part.channel_wake.is_some())
+                })
+                .map(|turn| (turn.key, turn.user_id))
+                .unzip();
+                // Deleted, never kept as cancelled, as `wake::withdraw` does.
+                Ok(sqlx::query_scalar!(
+                    "DELETE FROM idempotency WHERE execution_status='queued' \
+                     AND (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[])) \
+                     RETURNING conversation_id AS \"conversation!\"",
+                    &keys,
+                    &users
+                )
+                .fetch_all(&mut *connection)
+                .await?)
+            })
+            .await?;
+        for task in tasks {
+            let id = conversation_id(task)?;
+            self.notify_queue(&id, None).await;
+            // The wake is gone all the same, and the pass goes on for the others.
+            if let Err(error) = self.left_the_queue(&id).await {
+                tracing::warn!(conversation_id = %id, code = error.code(), "slot queue notice not delivered");
             }
         }
         Ok(())

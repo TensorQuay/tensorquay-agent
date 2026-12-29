@@ -212,6 +212,14 @@ fn gw_u_250_a_watcher_s_waiting_wakes_go_as_one_turn() -> Result<(), Box<dyn std
             host_keys: Vec::new(),
         }
     );
+    // Each block stays whole, and only the gateway's own words stand between two (GW-I-684).
+    let said = ["Anna: hi", "Your watcher w4 ended: all is done."]
+        .map(|line| crate::watchers::printed("w4", &[line.to_owned()], 0));
+    let (taken, turn) = join(&said.each_ref().map(|text| woke("w4", text)));
+    let ClientFrame::UserMessage { text, .. } = turn else {
+        return Err("a turn".into());
+    };
+    assert_eq!((taken, text), (2, said.join("\n\n")));
     // Another task's message is never joined with a watcher's wake, nor a person's words.
     let task = Part {
         origin: Some(Box::new(tqa_types::TurnOrigin::Task {

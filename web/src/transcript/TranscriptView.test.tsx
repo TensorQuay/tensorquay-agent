@@ -276,7 +276,7 @@ describe("WEB-U-044 connector refusal hints", () => {
       />,
     );
     expect(
-      screen.getByRole("link", { name: "Add your credential for tracker" }),
+      screen.getByRole("link", { name: "Add your key for tracker" }),
     ).toHaveAttribute("href", "/settings/keys");
   });
 
@@ -290,7 +290,7 @@ describe("WEB-U-044 connector refusal hints", () => {
     );
     expect(
       screen.getByRole("link", {
-        name: "tracker refused your credential: check it or replace it",
+        name: "tracker refused your key: check it or replace it",
       }),
     ).toHaveAttribute("href", "/settings/keys");
     expect(screen.queryByText(/could not be reached/)).toBeNull();
@@ -312,9 +312,7 @@ describe("WEB-U-044 connector refusal hints", () => {
     expect(
       screen.queryByText(/tracker (did not|could not|is busy)/),
     ).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: /Add your credential/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: /Add your key/ })).toBeNull();
   });
 
   it("keeps a -32602 answer as the tool's own, with no sentence of the page's", () => {
@@ -328,9 +326,7 @@ describe("WEB-U-044 connector refusal hints", () => {
     expect(
       screen.queryByText(/tracker (does not offer|did not|could not|is busy)/),
     ).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: /Add your credential/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", { name: /Add your key/ })).toBeNull();
   });
 });
 

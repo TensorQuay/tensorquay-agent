@@ -243,7 +243,7 @@ async fn core_u_038_next_step_preserves_completed_duration_and_warning() -> Test
             .iter()
             .any(|(id, status, text)| id == "b"
                 && *status == ToolStatus::Cancelled
-                && text == "stopped: budget.wall_clock")
+                && text == "stopped: the run ran out of time")
     );
     assert_closed(&h.sink.frames())?;
     Ok(())

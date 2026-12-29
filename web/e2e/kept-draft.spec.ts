@@ -54,6 +54,23 @@ for (const width of [320, 1280])
       expect(await stored(page)).not.toContain("oak chairs");
     });
 
+    // Found by reading on 27 Dec 2026: a paste over one message's limit was gone after a reload, without a word.
+    test("WEB-E2E-315 a paste too long to send is there after a reload", async ({
+      page,
+    }) => {
+      const paste = `${TEXT}\n`.repeat(2_000);
+      expect(paste.length).toBeGreaterThan(64 * 1024);
+      await signIn(page);
+      const task = await createConversation(page);
+      await page.goto(task);
+      await message(page).fill(paste);
+      await page.reload();
+      await expect(message(page)).toBeEnabled();
+      await expect
+        .poll(async () => (await message(page).inputValue()) === paste)
+        .toBe(true);
+    });
+
     // Found on 19 Dec 2026 on the real stack: the page that started the task still held its first message as on its way,
     // so the box didn't take its text back, and never asked again.
     test("in a task started in this window: New task and Back", async ({

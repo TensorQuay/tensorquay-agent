@@ -5,7 +5,14 @@ use rustix::{
     io::Errno,
     process::{self, Pid, Signal, WaitOptions},
 };
-use std::{collections::HashMap, io::Read as _, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    io::Read as _,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+use tokio::sync::oneshot;
 use tqa_types::{Clock, Sleeper};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -27,10 +34,51 @@ struct Pass {
     done: bool,
     deferred: Vec<Child>,
 }
+type Job = Box<dyn FnOnce() + Send>;
+
+/// The clean-up's own thread, there from the start (RT-I-126): at the environment's process limit no other can be
+/// started, and work given to the runtime's pool would wait for as long as the limit holds. It ends with the last
+/// handle.
+#[derive(Clone)]
+pub(super) struct Hand {
+    jobs: mpsc::Sender<Job>,
+}
+impl Hand {
+    pub(super) fn start() -> Result<Self, RuntimeError> {
+        let (jobs, waiting) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("tqa-cleanup".into())
+            .spawn(move || waiting.into_iter().for_each(|job| job()))
+            .map_err(|_| RuntimeError::io("cleanup thread"))?;
+        Ok(Self { jobs })
+    }
+    /// Does `work` once the work before it is done. Work whose answer nobody waits for any more is never begun: late, it
+    /// could end what a newer call has just started. Work that panics gives no answer, and the thread goes on.
+    pub(super) fn does<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> oneshot::Receiver<T> {
+        let (answer, answered) = oneshot::channel();
+        let job: Job = Box::new(move || {
+            if answer.is_closed() {
+                return;
+            }
+            if let Ok(done) = catch_unwind(AssertUnwindSafe(work)) {
+                // Nobody waits any more: what was begun is done all the same.
+                let _ = answer.send(done);
+            }
+        });
+        // Not taken only when the thread is gone: the job goes with its answer, which the caller hears.
+        let _ = self.jobs.send(job);
+        answered
+    }
+}
+
 pub(super) struct Reaper {
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
     limits: RuntimeLimits,
+    hand: Hand,
     pub(super) supervised: SupervisedGroups,
 }
 impl Reaper {
@@ -45,6 +93,7 @@ impl Reaper {
             clock,
             sleeper,
             limits,
+            hand: Hand::start()?,
             supervised: SupervisedGroups::default(),
         })
     }
@@ -54,14 +103,14 @@ impl Reaper {
         loop {
             let limit = self.limits.max_children;
             let supervised = self.supervised.clone();
-            let mut pass = tokio::task::spawn_blocking(move || reap_pass(limit, &supervised));
+            let mut pass = self.hand.does(move || reap_pass(limit, &supervised));
             let remaining = self
                 .limits
                 .reap_timeout
                 .saturating_sub(self.clock.now().saturating_duration_since(started));
             let result = tokio::select! {biased;
                 result=&mut pass=>result.map_err(|_|RuntimeError::Worker)?,
-                ()=self.sleeper.sleep(remaining)=>{pass.abort();return Err(RuntimeError::Timeout);}
+                ()=self.sleeper.sleep(remaining)=>return Err(RuntimeError::Timeout),
             }?;
             let fresh: Vec<Child> = result
                 .deferred
@@ -91,10 +140,12 @@ impl Reaper {
         let sleeper = self.sleeper.clone();
         let supervised = self.supervised.clone();
         let limit = self.limits.max_children;
+        let hand = self.hand.clone();
         tokio::spawn(async move {
             sleeper.sleep(GRACE).await;
-            let decided =
-                tokio::task::spawn_blocking(move || decide(&deferred, &supervised, limit)).await;
+            let decided = hand
+                .does(move || decide(&deferred, &supervised, limit))
+                .await;
             if !matches!(decided, Ok(Ok(()))) {
                 tracing::warn!("the young orphans' later reap failed");
             }

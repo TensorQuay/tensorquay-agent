@@ -1,6 +1,6 @@
 //! Per-run prompt discovery and fixed provider/tool construction.
 use crate::{
-    IoCause, Journal, ProcessCleanup, RuntimeConfig, RuntimeError, RuntimeLimits, session::Session,
+    Journal, ProcessCleanup, RuntimeConfig, RuntimeError, RuntimeLimits, session::Session,
     time::Time,
 };
 use std::sync::{Arc, Mutex, PoisonError};
@@ -47,6 +47,17 @@ pub(crate) struct Invocation {
     pub shutdown: CancellationToken,
 }
 impl Services {
+    /// Writes what the sandbox's programs read to trust the install CA, and gives the bundle's path ([`crate::install_ca`]).
+    /// A browser reads it as it starts, so this comes before each of its starts (RT-I-130).
+    pub(crate) async fn trusted(
+        &self,
+        host_ca: Option<String>,
+        stop: &CancellationToken,
+    ) -> Result<Option<std::path::PathBuf>, RuntimeError> {
+        let state = self.config.state_dir.clone();
+        crate::install_ca::written(&self.time, (self.limits.io_timeout, stop), state, host_ca).await
+    }
+
     /// Runs the invocation to its end, and gives its history back as it was given (RT-I-117).
     pub async fn invoke(&self, input: Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
         let result = self.execute(input).await;
@@ -344,7 +355,10 @@ impl Services {
         let profile = input.session.profile.clone();
         let network = input.session.network.clone();
         let host_keys = input.host_keys.clone();
-        let host_ca = input.session.host_ca.clone();
+        // Before the browser starts, if it does here.
+        let bundle = self
+            .trusted(input.session.host_ca.clone(), &input.shutdown)
+            .await?;
         // The desktop is made here, off the blocking preparation: starting the browser is asynchronous.
         // What the route lets the computer tool offer: `screenshot` needs a route that takes images (ADR-0039 section 3).
         let view = tqa_tools::builtin::computer::View {
@@ -387,7 +401,7 @@ impl Services {
                     &network,
                     desktop,
                 ),
-                (&host_keys, host_ca.as_deref()),
+                (&host_keys, bundle),
                 &cleanup,
                 &conversation,
             )
@@ -475,7 +489,7 @@ fn prepare(
         &tqa_types::NetworkSnapshot,
         Desktop,
     ),
-    (host_keys, host_ca): (&[tqa_types::HostKeyGrant], Option<&str>),
+    (host_keys, bundle): (&[tqa_types::HostKeyGrant], Option<std::path::PathBuf>),
     cleanup: &Arc<dyn ProcessCleanup>,
     conversation: &tqa_types::ConversationId,
 ) -> Result<(WorkspaceRoot, PromptInputs, ToolRegistry), RuntimeError> {
@@ -512,10 +526,11 @@ fn prepare(
     } else {
         shell
     };
-    let shell = match ca_bundle(config, host_ca)? {
+    let shell = match bundle {
         Some(bundle) => shell.with_ca_bundle(bundle),
         None => shell,
     };
+    let person = || config.memory_person.clone();
     let mut tools = Builtins {
         registry: ToolRegistry::new(),
         allowed: profile.and_then(|profile| profile.tools.as_deref()),
@@ -527,8 +542,8 @@ fn prepare(
         ),
         (Arc::new(builtin::WriteFile::new()), None),
         (Arc::new(builtin::EditFile::new()), None),
-        (Arc::new(builtin::Glob::new()), None),
-        (Arc::new(builtin::Grep::new()), None),
+        (Arc::new(builtin::Glob::new().for_person(person())), None),
+        (Arc::new(builtin::Grep::new().for_person(person())), None),
         (Arc::new(builtin::ReadNotes::new(conversation)), None),
         (Arc::new(builtin::WriteNotes::new(conversation)), None),
         (
@@ -561,30 +576,6 @@ fn prepare(
         tools.register(Arc::new(fetch))?;
     }
     Ok((workspace, prompt, tools.registry))
-}
-
-/// The image's own CA roots, which the install CA joins.
-const SYSTEM_BUNDLE: &str = "/etc/ssl/certs/ca-certificates.crt";
-
-/// Writes the run's CA bundle, the image's roots and then the install CA, to the state directory (ADR-0037 §6). None
-/// without an install CA, or when the image has no roots to extend: a bundle of the install CA alone would break every
-/// other site, while without it only keyed hosts fail, with a certificate error.
-fn ca_bundle(
-    config: &RuntimeConfig,
-    host_ca: Option<&str>,
-) -> Result<Option<std::path::PathBuf>, RuntimeError> {
-    let Some(host_ca) = host_ca else {
-        return Ok(None);
-    };
-    let Ok(system) = std::fs::read_to_string(SYSTEM_BUNDLE) else {
-        tracing::warn!("the image has no CA roots; keyed hosts' certificates won't be trusted");
-        return Ok(None);
-    };
-    let path = config.state_dir.join("host-ca-bundle.pem");
-    let separator = if system.ends_with('\n') { "" } else { "\n" };
-    std::fs::write(&path, format!("{system}{separator}{host_ca}"))
-        .map_err(|error| RuntimeError::Io(IoCause::of("host CA bundle write", &error)))?;
-    Ok(Some(path))
 }
 
 /// The built-in tools of a run: only those a profile's allow-list names, when it has one. Another tool is never

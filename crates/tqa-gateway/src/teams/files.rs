@@ -116,7 +116,7 @@ pub(crate) async fn collect(
             limits.per_file,
         )
         .await
-        .map_err(|error| error.for_file(path))?;
+        .map_err(|error| error.for_file_up_to(path, limits.per_file))?;
         total = total.saturating_add(size);
         if total > limits.per_workspace {
             return Err(GatewayError::Conflict("uploads_full").for_file(path));
@@ -267,7 +267,7 @@ pub(crate) async fn take(
         let name = super::files_rules::placed_name(&report.name, &file.name);
         let (path, size) = handed::place(state, &workspace, &name, &from)
             .await
-            .map_err(|error| error.for_file(&file.name))?;
+            .map_err(|error| error.for_file_up_to(&file.name, handed::limits(state).per_file))?;
         placed.push(PlacedFile {
             name: file.name.clone(),
             path,

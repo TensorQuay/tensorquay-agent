@@ -5,6 +5,8 @@
 //! run must go on to its next step and complete, its frames contiguous, the notice journaled too, and the watcher still
 //! running. Real processes, a fake gateway. (A notice journaled just before a run starts is drained into the history
 //! that run is given; that race isn't made to happen here.)
+//! RT-I-129: the run itself says, in its own sequence, that a watcher started or was stopped in it (27 Dec 2026: an
+//! environment lost during that run took the watcher with it, and nobody could tell the agent).
 //! RT-I-105: a lead that watches reads, in the very run that started the watcher, that a helper on its files waits.
 #[path = "support/fixture.rs"]
 mod support;
@@ -178,7 +180,7 @@ async fn answered(f: &Fixture, count: usize) {
 
 // TEST: RT-I-105
 // F193: a watching task keeps its files past its turn's end (GW-I-606), so a helper on them waited unnoticed. The gateway
-// can't say so in time: it hears of a watcher that starts or stops in a run only at that run's end (RT-I-079).
+// doesn't say so: the runtime, which runs the watcher, does.
 #[tokio::test(flavor = "multi_thread")]
 async fn rt_i_105_a_lead_reads_in_the_same_run_that_its_watcher_keeps_a_helper_waiting()
 -> TestResult {
@@ -237,13 +239,113 @@ async fn rt_i_105_a_lead_reads_in_the_same_run_that_its_watcher_keeps_a_helper_w
     // It stopped the watcher: its turn's end is enough now.
     assert!(!said[6].contains(waits), "{said:?}");
     assert!(said[6].contains("end your turn now so it can"), "{said:?}");
-    // All that before the gateway heard of the watcher.
-    let names = journaled(&f);
-    let place = |wanted: &str| names.iter().position(|(_, name)| name == wanted);
     reached(&f, "watcher.ended", &task).await?;
+    stop(shutdown, task).await
+}
+
+/// Every stored event's sequence follows the last one's.
+fn whole(names: &[(tqa_types::Seq, String)]) {
     assert!(
-        place("watcher.started").is_none_or(|heard| Some(heard) > place("run.completed")),
+        names
+            .windows(2)
+            .all(|pair| pair[0].0.next() == Some(pair[1].0)),
+        "contiguous: {names:?}"
+    );
+}
+
+/// Where each event named `wanted` stands.
+fn places(names: &[(tqa_types::Seq, String)], wanted: &str) -> Vec<usize> {
+    (0..names.len())
+        .filter(|at| names[*at].1 == wanted)
+        .collect()
+}
+
+/// A runtime whose run is in its first call, which waits for the file `watching`, with a watcher started meanwhile.
+async fn watching_in_a_run(
+    scripts: Vec<Script>,
+    name: &str,
+) -> Result<(Fixture, support::RuntimeTask), Box<dyn std::error::Error>> {
+    let f = Fixture::new(scripts).await?;
+    f.gateway.set_bound(true);
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.to_owned());
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    f.gateway.send(user()).await?;
+    reached(&f, "tool.start", &task).await?;
+    let command = "sleep 600".into();
+    let started = ask(name, Request::Start { command }).await?;
+    assert_eq!(started.id.as_deref(), Some("w1"), "{started:?}");
+    Ok((f, (shutdown, task)))
+}
+
+// TEST: RT-I-129
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_129_a_run_says_itself_that_a_watcher_started_and_was_stopped_in_it() -> TestResult {
+    let until = |file: &str| shell(&format!("while [ ! -e {file} ]; do sleep 0.1; done"));
+    let name = format!("tqa-watch-rt-i-129-{}", std::process::id());
+    let scripts = vec![until("watching"), until("stopped"), until("go"), answer()];
+    let (f, (shutdown, task)) = watching_in_a_run(scripts, &name).await?;
+    let workspace = f.directory.path().join("workspace");
+    std::fs::write(workspace.join("watching"), "")?;
+    // The run's second call waits for a file that isn't there: whatever comes now comes during the run.
+    reached(&f, "watcher.started", &task).await?;
+    let names = journaled(&f);
+    let at = places(&names, "watcher.started");
+    assert_eq!(at.len(), 1, "{names:?}");
+    assert_eq!(names[at[0] - 1].1, "tool.result", "{names:?}");
+    // It is the run's own frame.
+    assert!(
+        f.gateway.stored().iter().any(|frame| matches!(
+            frame,
+            ServerFrame::Event {
+                run_id: Some(_),
+                event: Event::WatcherStarted { watcher, command },
+                ..
+            } if watcher == "w1" && command == "sleep 600"
+        )),
         "{names:?}"
     );
+    let stopped = ask(&name, Request::Stop { id: "w1".into() }).await?;
+    assert_eq!(stopped.error, None, "{stopped:?}");
+    std::fs::write(workspace.join("stopped"), "")?;
+    reached(&f, "watcher.ended", &task).await?;
+    assert_eq!(places(&journaled(&f), "run.completed"), Vec::<usize>::new());
+    std::fs::write(workspace.join("go"), "")?;
+    reached(&f, "run.completed", &task).await?;
+    let names = journaled(&f);
+    whole(&names);
+    assert_eq!(places(&names, "watcher.started").len(), 1, "{names:?}");
+    assert_eq!(places(&names, "watcher.ended").len(), 1, "{names:?}");
+    stop(shutdown, task).await
+}
+
+// TEST: RT-I-129
+/// Stop comes while the call that started the watcher still works: its result is the stopped run's own, and the start is
+/// told once, after the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_129_a_start_a_stopped_run_did_not_tell_is_told_after_it() -> TestResult {
+    let name = format!("tqa-watch-rt-i-129-stop-{}", std::process::id());
+    let (f, (shutdown, task)) =
+        watching_in_a_run(vec![shell("sleep 600"), answer()], &name).await?;
+    let stored = f.gateway.stored();
+    let run_id = stored.iter().find_map(|frame| match frame {
+        ServerFrame::Event {
+            event: Event::RunStarted { run_id },
+            ..
+        } => Some(run_id.clone()),
+        _ => None,
+    });
+    let run_id = run_id.ok_or("no run started")?;
+    f.gateway
+        .send(tqa_types::ClientFrame::RunCancel { run_id })
+        .await?;
+    reached(&f, "run.cancelled", &task).await?;
+    reached(&f, "watcher.started", &task).await?;
+    let names = journaled(&f);
+    whole(&names);
+    let at = places(&names, "watcher.started");
+    assert_eq!(at.len(), 1, "{names:?}");
+    assert!(at[0] > places(&names, "run.cancelled")[0], "{names:?}");
     stop(shutdown, task).await
 }

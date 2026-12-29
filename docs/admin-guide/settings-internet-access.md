@@ -10,7 +10,25 @@ an administrator it comes with **Allow sites**, which opens this page; members a
 allow sites.
 
 A change applies to each environment's next connection, including environments that are already running. A connection
-that is already open is not cut; it ends at its usual idle and lifetime bounds.
+that is already open is not cut. It ends when nothing has moved on it, either way, for 5 minutes, so a service that thinks
+longer than that before its first byte, such as one that writes a big report, is cut off, and the program says that the
+connection was closed. `idle_seconds` under `[egress]` in `gateway.toml` sets another time, from 1 to 86400 seconds; it
+needs a restart.
+
+### Many connections at once
+<!-- Read in the code on 28 December 2026: crates/tqa-gateway/src/egress.rs. -->
+All tasks together hold at most 256 connections to the internet at once. One more isn't refused: it waits, without a
+word in the task or on this page, until another ends. A single task that opens hundreds, such as a crawler or a download
+in many pieces, can so keep the others waiting. If programs hang at sites that are allowed, ask for that work to open
+fewer at once, or raise `connections` under `[egress]` in `gateway.toml`, up to 4096; it needs a restart.
+
+### Programs that can't use the list
+<!-- Read in the code on 27 December 2026: the proxy is the only way out of a task's environment. -->
+A task has one way out: the installation's HTTP proxy, which checks the list. `curl`, Git over `https://`, package
+managers and browsers use it by themselves. Programs that speak another protocol, such as a database client (`psql`,
+`mysql`), a mail program or `ssh`, don't: they can't find the host, also when a rule allows it with the right port, and
+**Recently refused** stays empty, because they never reach the proxy. Give a task such a service through a web address
+(`https://`) or a [connector](settings-environments.md#connectors).
 
 If the page says "Egress is turned off in the gateway configuration", the installation is set up so that environments
 are internal-only. No rule applies, and the list cannot be changed on the page; this is a setting in `gateway.toml`.

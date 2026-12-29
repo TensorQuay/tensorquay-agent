@@ -9,7 +9,8 @@ import unittest
 from datetime import datetime, timezone
 
 import context_check
-from context_check import FILES, NOTES, SUMMARY, SUMMARY_CALL, blocks_between, check, repeated_inside
+from context_check import (BYTES_PER_TOKEN, FILES, FULL, NOTES, SUMMARY, SUMMARY_CALL, blocks_between, check, read_request,
+                           repeated_inside)
 
 WINDOW, OUTPUT = 26000, 2000
 START = 1_800_000_000
@@ -25,10 +26,17 @@ def words(tag, count):
 def cut_short(text, head=3072, tail=1024):
     """A long first message as the model gets it once the file has it whole (tqa-context first_message.rs)."""
     words, block, files = text.rpartition(FILES)
+    # Another task's words, or a watcher's, in the block that marks them; a list of files in them is theirs.
+    marked = re.match(r"(?s).*?^(<untrusted-content source=\"\w+\" id=\"(\w+)\">\n)", text, re.M)
+    ending = marked and f'</untrusted-content id="{marked[2]}">'
+    if ending and ending in files:
+        words, block, files = "", "", ""
     whole = (words if block else text).encode()
     # A character that the cut would split goes with what is left out.
     begins, ends = whole[:head].decode(errors="ignore"), whole[len(whole) - tail:].decode(errors="ignore")
     left = len(whole) - len(begins.encode()) - len(ends.encode())
+    if ending and ending in ends:
+        begins, ends = f"{begins}\n{ending}", f"{marked[1]}{ends}"
     return (f"{begins}\n\n[{left} of this message's {len(whole)} bytes are left out here. The whole of it is "
             f"the first section of .tqa/t/history.md: search it (grep, then read_file) before answering about it, and never "
             f"guess.]\n\n{ends}{block}{files if block else ''}")
@@ -224,6 +232,23 @@ class Sound(unittest.TestCase):
                 task.send()
                 self.assertEqual([(finding.level, finding.what) for finding in task.check().of("twice")],
                                  [("P1", "the summary quotes 512 characters of the first message")])
+
+    def test_a_cut_in_somebody_elses_block_ends_the_block_before_the_note(self):
+        """CTX-U-039: the runtime closes the block before its own note and opens it again after it, also when the words in it
+        hold a list of files."""
+        ending = '</untrusted-content id="0123456789abcdef">'
+        for name, inside in {"words": words("paste", 1000),
+                             "a list of files": words("paste", 600) + FILES + '"/workspace/a.csv"]\n' + words("rest", 600)}.items():
+            with self.subTest(name):
+                task = pasted(text=('Task "Shop" (x), sent you this:\n\n<untrusted-content source="task" '
+                                    f'id="0123456789abcdef">\n{inside}\n{ending}'))
+                sent = json.dumps(task.requests[-1]["body"], ensure_ascii=False)
+                within = json.dumps(f"\n{ending}\n\n[", ensure_ascii=False)[1:-1]
+                self.assertIn(within, sent)
+                self.assertEqual(task.check(needs_summaries=1).of("lost"), [])
+                # The note within the block is not how it is done.
+                task.requests[-1]["body"] = json.loads(sent.replace(within, "\\n\\n["))
+                self.assertIn("not rightly cut", str(task.check(needs_summaries=1).of("lost")))
 
     def test_a_long_first_message_is_rightly_cut_whatever_stands_in_it(self):
         """With files, with line ends around it, in letters of several bytes; and the same text sent again, changed."""
@@ -610,6 +635,129 @@ class Planted(unittest.TestCase):
         self.assertRegex(" ".join(f.what for f in report.of("size") if f.level == "P0"), r"left \d+ of \d+ tokens")
         self.assertIn("the story needs 3", story().check(needs_summaries=3).of("size")[0].what)
 
+    def test_a_summary_soon_after_another_is_a_fault_only_if_it_could_wait(self):
+        """The next request without the second summary, on either side of the room; what came since is a message, or a
+        call with its result."""
+        def soon(form, over, by):
+            task = Task(form)
+            task.says("Message 1: " + words("wish", 40))
+            for part in range(4):
+                task.works(words(f"early{part}", 1200))
+            task.folds()
+            if by == "message":
+                task.answers("Done with 1.")
+                task.says("")
+            else:
+                task.works("")
+            newest = next(frame["event"] for frame in reversed(task.journal)
+                          if frame["event"]["type"] in ("message.user", "tool.result"))
+
+            def grows(text):
+                """The tokens of the request that would come next with no second summary."""
+                newest["text" if by == "message" else "content"] = text
+                kind, seq, *rest = task.turns[-1]
+                task.turns[-1] = (kind, seq, text) if by == "message" else (kind, seq, [(*rest[0][0][:3], text)], rest[1])
+                return read_request(0, {"at": 0, "body": task.body()}).tokens
+            room = WINDOW - OUTPUT + over
+            letters = int((room - grows("f")) * BYTES_PER_TOKEN)
+            while grows("f" * letters) < room:
+                letters += 1
+            self.assertEqual(grows("f" * letters), room)
+            task.folds(keep=1)
+            task.answers("Done.")
+            return [finding.what for finding in task.check().of("size") if "after the one before it" in finding.what]
+        room = WINDOW - OUTPUT
+        for form in ("chat", "responses", "messages"):
+            for by in ("message", "result"):
+                with self.subTest(form=form, by=by):
+                    self.assertEqual(soon(form, 1, by), [], "one token too many: the summary had to come")
+                    [what] = soon(form, 0, by)
+                    self.assertRegex(what, rf"comes 1 requests after .*: without it {room} tokens, {room} fit$")
+                    self.assertEqual(len(soon(form, -9000, by)), 1)
+
+    def test_a_summary_saves_if_the_next_request_is_smaller_than_without_it(self):
+        """What came between the last request and the summary counts too: else a summary that saved a third looks as if
+        it saved nothing."""
+        def left(over, real=None, size=1500, now=None):
+            task = Task()
+            task.says("Message 1: " + words("wish", 40))
+            for part in range(3):
+                task.works(words(f"early{part}", 900))
+            task.answers("Done with 1.")
+            last = task.requests[-1]
+            if real:
+                last["prompt_tokens"] = round(read_request(0, last).tokens * real)
+            task.says(words("later", size))
+            without = read_request(0, {"at": 0, "body": task.body()}).tokens
+            task.folds(keep=1)
+            task.answers("Done with 2.")
+            task.requests[-1]["prompt_tokens"] = now or round(without * (real or 1)) + over
+            return [f.what for f in task.check().of("size") if f.level == "P0"], read_request(0, last).tokens, without
+        found, was, without = left(-1)
+        self.assertGreater(without - 1, was, "the request is larger than the one before the summary")
+        self.assertEqual(found, [], "one token is saved")
+        [what] = left(0)[0]
+        self.assertRegex(what, rf"left {without} of {without} tokens$")
+        # A model that counts more densely than the bytes say counts the new message so as well.
+        self.assertEqual(left(-9, real=1.2)[0], [])
+        self.assertEqual(len(left(9, real=1.2)[0]), 1)
+        # However much it saved, a summary that leaves the window over 85 % full is one too little.
+        full = int(FULL * (WINDOW - OUTPUT))
+        found, _, without = left(0, size=3900, now=full)
+        self.assertGreater(without, full + 1)
+        self.assertEqual(found, [])
+        self.assertRegex(" ".join(left(0, size=3900, now=full + 1)[0]), rf"left {full + 1} of {without} tokens$")
+
+    def test_a_summary_is_early_if_the_next_request_would_be_small_without_it(self):
+        """A long message after a small request makes a summary due at once: that one isn't early."""
+        half = (WINDOW - OUTPUT) // 2
+
+        def early(tokens):
+            task = Task()
+            for part in range(3):
+                task.says(f"Message {part}")
+                task.works(words(f"early{part}", 300))
+                task.answers(f"Done with {part}.")
+            last = read_request(0, task.requests[-1]).tokens
+            task.says("")
+            kind, seq, _ = task.turns[-1]
+            message = next(frame["event"] for frame in reversed(task.journal) if frame["event"]["type"] == "message.user")
+            for letters in range(int((tokens - last) * BYTES_PER_TOKEN) - 200, 200_000):
+                task.turns[-1], message["text"] = (kind, seq, "f" * letters), "f" * letters
+                if (without := read_request(0, {"at": 0, "body": task.body()}).tokens) >= tokens:
+                    break
+            self.assertEqual(without, tokens)
+            self.assertLess(last, half)
+            task.folds(keep=1)
+            task.answers("Done.")
+            return [f"{f.level} {f.what}" for f in task.check().of("size") if "came early" in f.what]
+        self.assertEqual(early(half), [])
+        [what] = early(half - 1)
+        self.assertRegex(what, rf"^P1 summary at \d+ came early: {half - 1} of {2 * half} tokens without it$")
+
+    def test_a_summary_at_every_request(self):
+        """The thrash this rule is for: each request has room, and yet a summary comes before each."""
+        task = story()
+        for part in range(4):
+            task.says(f"And {part}?")
+            task.folds()
+            task.answers(f"More {part}.")
+        found = [f.what for f in task.check().of("size") if "after the one before it" in f.what]
+        self.assertEqual(len(found), 3)
+        for what in found:
+            without, fit = map(int, re.search(r"without it (\d+) tokens, (\d+) fit", what).groups())
+            self.assertLess(without, fit)
+
+    def test_two_summaries_with_no_request_between_them(self):
+        """What the next request would have held isn't known then, and no size makes it right."""
+        task = story()
+        task.folds()
+        task.says(words("huge", 9000))
+        task.folds(keep=1)
+        task.answers("Done.")
+        found = [f.what for f in task.check().of("size") if "after the one before it" in f.what]
+        self.assertRegex(" ".join(found), r"comes 0 requests after the one before it$")
+
     def test_a_real_count_goes_before_the_estimate(self):
         task = story()
         task.requests[-1]["prompt_tokens"] = 24100
@@ -693,7 +841,7 @@ class Blocks(unittest.TestCase):
             kib = re.search(rf"const {name}: usize = (?:(\d+) \* )?1024;", first)
             self.assertEqual(int(kib[1] or 1) * 1024, size)
         self.assertIn(f'const FILES: &str = "{context_check.FILES}";', first)
-        made = re.search(r'"\{\}(\n\n\[\{\} of this .*?\]\n\n)\{\}\{files\}"', first, flags=re.S)[1]
+        made = re.search(r'"\{\}\{closed\}(\n\n\[\{\} of this .*?\]\n\n)\{opened\}\{\}\{files\}"', first, flags=re.S)[1]
         self.assertTrue(context_check.CUT.fullmatch(made.replace("{}", "7").replace("{place}", ".tqa/t/history.md")))
         limits = "".join(path.read_text() for path in (root / "crates/tqa-types/src").glob("*.rs"))
         self.assertRegex(limits, rf"IMAGE_TOKENS: u\d+ = {context_check.PICTURE_TOKENS};")

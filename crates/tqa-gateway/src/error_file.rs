@@ -10,9 +10,9 @@ pub enum FileRefusal {
     /// Missing, not in that report, or no longer stored (`not_found`).
     #[error("not found")]
     NotFound,
-    /// Over `files.upload_bytes` (`upload_too_large`).
-    #[error("larger than one file may be")]
-    UploadTooLarge,
+    /// Over `files.upload_bytes` (`upload_too_large`), with that limit where it is known.
+    #[error("larger than one file may be{}", at_most(*.0))]
+    UploadTooLarge(Option<u64>),
     /// Past `files.uploads_bytes` (`uploads_full`).
     #[error("no room left for uploads")]
     UploadsFull,
@@ -24,13 +24,20 @@ pub enum FileRefusal {
     FileChanged,
 }
 
+/// How large one file may be, for whoever has to make it smaller or in parts.
+fn at_most(most: Option<u64>) -> String {
+    most.map_or_else(String::new, |most| {
+        format!(": at most {} a file", crate::teams::stop::bytes(most))
+    })
+}
+
 impl FileRefusal {
     /// The refusal as the error it stands for.
     pub(crate) const fn error(self) -> GatewayError {
         match self {
             Self::PathInvalid => GatewayError::PathInvalid,
             Self::NotFound => GatewayError::NotFound,
-            Self::UploadTooLarge => GatewayError::UploadTooLarge,
+            Self::UploadTooLarge(_) => GatewayError::UploadTooLarge,
             Self::UploadsFull => GatewayError::Conflict("uploads_full"),
             Self::FilesUnavailable => GatewayError::FilesUnavailable,
             Self::FileChanged => GatewayError::FileChanged,
@@ -41,7 +48,7 @@ impl FileRefusal {
         match self {
             Self::PathInvalid => "path_invalid",
             Self::NotFound => "not_found",
-            Self::UploadTooLarge => "upload_too_large",
+            Self::UploadTooLarge(_) => "upload_too_large",
             Self::UploadsFull => "uploads_full",
             Self::FilesUnavailable => "files_unavailable",
             Self::FileChanged => "file_changed",
@@ -55,7 +62,7 @@ impl GatewayError {
         let refusal = match self {
             Self::PathInvalid => FileRefusal::PathInvalid,
             Self::NotFound => FileRefusal::NotFound,
-            Self::UploadTooLarge => FileRefusal::UploadTooLarge,
+            Self::UploadTooLarge => FileRefusal::UploadTooLarge(None),
             Self::Conflict("uploads_full") => FileRefusal::UploadsFull,
             Self::FilesUnavailable | Self::Conflict("sandbox_not_ready") => {
                 FileRefusal::FilesUnavailable
@@ -66,6 +73,17 @@ impl GatewayError {
         Self::ForFile {
             path: path.to_owned(),
             refusal,
+        }
+    }
+
+    /// As [`Self::for_file`], for a file held to `most` bytes: one that is too large says how large it may be.
+    pub(crate) fn for_file_up_to(self, path: &str, most: u64) -> Self {
+        match self {
+            Self::UploadTooLarge => Self::ForFile {
+                path: path.to_owned(),
+                refusal: FileRefusal::UploadTooLarge(Some(most)),
+            },
+            other => other.for_file(path),
         }
     }
 }

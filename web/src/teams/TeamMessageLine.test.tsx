@@ -248,3 +248,30 @@ describe("WEB-U-735 a helper that failed without a run's code says why", () => {
     ).toMatch(/couldn't be made/);
   });
 });
+
+// WEB-U-834: the gateway tells its lead what to do about a copy that wasn't made; the person reads why.
+describe("WEB-U-834 a helper whose copy wasn't made says why", () => {
+  it.each([
+    [
+      "the server restarted while the lead task's files were copied; start it again",
+      "archivist couldn't start: the server restarted while your files were being copied.",
+    ],
+    [
+      "the lead task's files are too large for a copy; start it on the lead's own files",
+      "archivist couldn't start: your files are too large for a copy.",
+    ],
+    [
+      "the copy of the lead task's files couldn't be made",
+      "archivist couldn't start: its copy of your files couldn't be made.",
+    ],
+  ])("because %s", (why, words) => {
+    const line = message(
+      "notice",
+      { kind: "gateway" },
+      lead,
+      `Helper archivist couldn't start: ${why}.`,
+      { notice: { kind: "member_failed", member: "archivist" } },
+    );
+    expect(teamMessageWords(line, english)).toBe(words);
+  });
+});

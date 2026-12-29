@@ -36,6 +36,8 @@ const RANGE_PROBLEMS = new Set<string>([
 
 type FormProps = {
   item: Limit;
+  /** Every limit as listed: a refusal names the one that stands in the way. */
+  all: readonly Limit[];
   api: LimitsApi;
   onSaved: (item: Limit) => void;
   onReload: () => Promise<Limit | undefined>;
@@ -50,7 +52,7 @@ type FormProps = {
  * The typed value and its save: the page's range check first, then the gateway's own reason (limit_out_of_range may
  * name a floor the page did not know), so the two can never disagree silently. A conflict asks to reload (slice 5 §5).
  */
-function useLimitSave({ item, api, onSaved, onReload }: FormProps) {
+function useLimitSave({ item, all, api, onSaved, onReload }: FormProps) {
   const { step } = INPUT[item.unit];
   const duration = item.unit === "seconds";
   const [unit, setUnit] = useState(durationUnit(item.value));
@@ -102,7 +104,7 @@ function useLimitSave({ item, api, onSaved, onReload }: FormProps) {
         await api.putLimit(current.key, value, current.version, newActionKey()),
       );
     } catch (error) {
-      setProblem(refusal(error, current.key));
+      setProblem(refusal(error, current.key, value, all));
       setStale(error instanceof ApiError && error.code === "conflict");
     } finally {
       setPending(false);

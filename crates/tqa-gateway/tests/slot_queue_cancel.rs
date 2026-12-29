@@ -2,6 +2,10 @@
 //! `waiting_for_slot` and can be cancelled by its author or the task's owner. The cancel withdraws the task from the
 //! slot queue: no sandbox starts for it, open streams re-read the list and see the task leave the queue. A cancel
 //! racing the slot grant either wins, and the message never goes out, or finds its turn claimed: `409 message_sent`.
+//! GW-I-674: the list says a message's words and files exactly as they were sent. Until its own send is answered, a page
+//! knows its message in the list by them (WEB-U-835).
+#[path = "support/files_api.rs"]
+mod files_api;
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -918,6 +922,73 @@ async fn gw_i_395_a_wake_never_waits_for_its_teams_row_and_the_next_pass_sends_i
             Some("queued"),
             "the next pass wakes the lead"
         );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-674
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_674_a_waiting_messages_words_are_listed_exactly_as_they_were_sent(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, "[admission]\nslots=1\nper_user=1", async |f| {
+        let (_, cookie) = f.admin().await?;
+        let _busy = full_host(f).await?;
+        let picture = ("picture.png", b"no picture, only its name counts".to_vec());
+        let longest = "\u{e4}".repeat(tqa_types::MAX_USER_MESSAGE_BYTES / 2);
+        for (case, text, files) in [
+            ("blanks at the ends", "  Go on, please. \t", vec![]),
+            (
+                "line breaks at the ends",
+                "\n\nGo on.\nThen stop.\n\n",
+                vec![],
+            ),
+            ("line breaks of another system", "One\r\nTwo\r\n", vec![]),
+            ("a command's look", "/clear all of it", vec![]),
+            (
+                "no text form is changed",
+                "e\u{301} \u{e9} \u{1f44d}\u{1f3fd} \u{200b}\u{0}",
+                vec![],
+            ),
+            ("markup and quotes", r#"<b>"it's"</b> & \n {{x}}"#, vec![]),
+            (
+                "files beside words",
+                "See these. ",
+                vec![picture.clone(), ("n.txt", b"n".to_vec())],
+            ),
+            (
+                "a file and the page's own words",
+                "See what I've attached.",
+                vec![picture],
+            ),
+            ("the longest there is", longest.as_str(), vec![]),
+        ] {
+            let id = files_api::task_with(f, &cookie, &files).await?;
+            let path = format!("/api/v1/conversations/{id}");
+            let paths: Vec<String> = files
+                .iter()
+                .map(|(name, _)| format!("uploads/{name}"))
+                .collect();
+            let sent = f
+                .action(
+                    &format!("{path}/messages"),
+                    &cookie,
+                    Some(&case.replace([' ', '\''], "-")),
+                    &json!({"text": text, "attachments": paths}),
+                )
+                .await?;
+            let (status, sent) = files_api::body(sent).await?;
+            assert_eq!(status, 202, "{case}: {sent}");
+            let list = f.get(&format!("{path}/messages/queued"), &cookie).await?;
+            let (_, list) = files_api::body(list).await?;
+            let item = &list["items"][0];
+            assert_eq!(item["id"], sent["message_id"], "{case}");
+            assert_eq!(item["state"], "waiting_for_slot", "{case}");
+            assert_eq!(item["text"], text, "{case}");
+            assert_eq!(item["attachments"], json!(paths), "{case}");
+        }
         Ok(())
     })
     .await

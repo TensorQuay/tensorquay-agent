@@ -577,7 +577,10 @@ thing.
   The sandbox has no route except the egress proxy, so a desktop application that ignores proxy settings gets nothing,
   rather than a way round. A desktop gets the same allow-list as any other task, with nothing added for it: full access
   (the **Open web** list) stays off unless an administrator turns it on, as for every task (answer 1, 5 Oct 2026).
-- **The clipboard: paste in during Take over, never copy out** (answer 3). The gateway forwards
+- **The clipboard: paste in during Take over, never copy out** (answer 3). *As built (28 Dec 2026): the gateway and
+  the desktop take a paste in, but the page never sends one: `Ctrl V` goes to the desktop as keys and pastes what was
+  copied there. The panel and the guide say so. Sending the person's clipboard with it needs a rule for whose copy
+  counts, theirs or the desktop's, and comes with a later version.* The gateway forwards
   `ClientCutText` only from the viewer holding Take over, so the person can paste a long address or a password from
   their own password manager, and drops it from every view-only viewer. Nothing leaves the sandbox through the person's
   clipboard, because the sandbox never produces it. x11vnc runs with `-noclipboard -noprimary -seldir recv`: it only

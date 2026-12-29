@@ -73,11 +73,12 @@ fn item(stored: &StoredConnector, refs: &[SecretRef]) -> Result<Value, GatewayEr
 }
 
 /// The request body: every connector field except `name`, plus `display_name?` and `version?`; validated as the seed
-/// is, without the file-only fields.
+/// is, without the file-only fields: those stay as the `stored` record has them.
 fn body(
     state: &State,
     name: &str,
     bytes: &[u8],
+    stored: Option<&ConnectorDocument>,
 ) -> Result<(ConnectorDocument, Option<String>, Option<i64>), GatewayError> {
     let body_invalid = || GatewayError::Invalid {
         field: "body",
@@ -92,7 +93,7 @@ fn body(
     let display_name = display_name(fields.remove("display_name"))?;
     let expected = version(fields.remove("version"))?;
     fields.insert("name".into(), Value::String(name.to_owned()));
-    let document: ConnectorDocument =
+    let mut document: ConnectorDocument =
         serde_json::from_value(Value::Object(fields)).map_err(|_| body_invalid())?;
     let stdio: Vec<String> = state
         .config
@@ -101,11 +102,34 @@ fn body(
         .iter()
         .map(|server| server.name().to_owned())
         .collect();
-    validate(&document, Origin::Admin, &stdio).map_err(|refusal| match refusal {
+    let origin = origin(&mut document, stored);
+    validate(&document, origin, &stdio).map_err(|refusal| match refusal {
         Refusal::Invalid(field, reason) => GatewayError::Invalid { field, reason },
         Refusal::NameTaken => GatewayError::Conflict("name_taken"),
     })?;
     Ok((document, display_name, expected))
+}
+
+/// Whose rules a request's `document` is held to: with the file-only settings of the `stored` one, which a request can't bring
+/// itself, the file's.
+fn origin(document: &mut ConnectorDocument, stored: Option<&ConnectorDocument>) -> Origin {
+    match stored {
+        Some(stored) if !document.insecure_http && document.ca_file.is_none() => {
+            settings::file_only::keep(document, stored);
+            Origin::File
+        }
+        _ => Origin::Admin,
+    }
+}
+
+/// The record `name` as it is now; a write says which version it read, so one that changes meanwhile is a conflict.
+async fn stored(state: &State, name: &str) -> Result<Option<ConnectorDocument>, GatewayError> {
+    let all = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        settings::connectors::documents(&mut connection).await
+    })
+    .await?;
+    Ok(all.into_iter().find(|document| document.name == name))
 }
 
 fn path_name(name: &str) -> Result<(), GatewayError> {
@@ -159,7 +183,8 @@ pub(crate) async fn put(
 ) -> Result<Response, GatewayError> {
     require_admin(&user)?;
     path_name(&name)?;
-    let (document, display_name, expected) = body(&state, &name, &bytes)?;
+    let stored = stored(&state, &name).await?;
+    let (document, display_name, expected) = body(&state, &name, &bytes, stored.as_ref())?;
     super::refuse_key_shaped("secret_ref", document.secret_ref.as_deref())?;
     let request = serde_json::json!({"connector": document, "display_name": display_name, "version": expected});
     let keyed = keyed(

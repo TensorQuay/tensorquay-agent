@@ -1,8 +1,11 @@
 // E2E-OPS-001's browser half: one step on the real stack's pages, as a signed-in person, for sandboxes_stack.py's
 // `page` case (the Sandboxes page design note). Its one argument is JSON:
 //   {"origin", "cookies": [{name, value}], "out": folder, "step": "read", "path", "name", "widths": [1280, 390]}
+//   {"origin", "cookies", "out", "step": "say", "path", "name", "text", "answer", "seconds", "sees": [words]}  (sends it, waits for the
+//    answer, opens what the task did and looks for the words)
 //   {"origin", "cookies", "out", "step": "stop", "email"}  (Sandboxes: the row's menu, Stop now, Stop sandbox)
-// It prints one JSON line: {"texts": {width: text}} for a read, {"said": text} for a stop. Screenshots go to `out`
+// It prints one JSON line: {"texts": {width: text}} for a read, {"said": text} for a stop,
+// {"texts": text, "missing": [words]} for a message. Screenshots go to `out`
 // as <name>-<width>.png. Light theme, reduced motion; a console error or a failed request fails the step.
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -56,6 +59,22 @@ try {
     const text = await said.first().innerText();
     await context.close();
     console.log(JSON.stringify({ said: text, asked, problems }));
+  } else if (input.step === "say") {
+    // The person is on the task's page while it works: what they see comes live, not from its history.
+    const { context, page } = await open(input.widths?.[0] ?? 1280, input.path);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(input.text);
+    await page.keyboard.press("Enter");
+    const missing = [];
+    // What the task did stands folded under "Worked for …" once it has answered.
+    await page.getByText(input.answer).filter({ visible: true }).first().waitFor({ timeout: input.seconds * 1000 });
+    const before = await page.locator("main").innerText();
+    await page.getByRole("button", { name: /Worked for/ }).last().click();
+    for (const words of input.sees)
+      await page.getByText(words).filter({ visible: true }).first().waitFor({ timeout: 10000 }).catch(() => missing.push(words));
+    const texts = await page.locator("main").innerText();
+    await page.screenshot({ path: join(input.out, `${input.name}.png`), fullPage: true });
+    await context.close();
+    console.log(JSON.stringify({ before, texts, missing, problems }));
   } else {
     throw new Error(`unknown step ${input.step}`);
   }

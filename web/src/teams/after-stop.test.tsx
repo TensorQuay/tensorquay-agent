@@ -484,3 +484,36 @@ describe("WEB-U-425 a helper stopped before it started reads Stopped in its head
     expect(screen.queryByText(/stopped before it started/)).toBeNull();
   });
 });
+
+// TEST: WEB-U-859
+// WEB-U-859 (found on the real stack on 28 Dec 2026, E2E-AGENTS-048 and 049): only a lead's page reads the team, and the
+// header waited for that read on a helper's page too. So for as long as the team ran, it didn't say how the helper's run
+// had ended, not even that it had failed.
+describe("WEB-U-859 a helper's page says how its run ended while its team runs", () => {
+  it.each([
+    [
+      "failed",
+      {
+        type: "run.failed",
+        run_id: runId,
+        code: "provider_error",
+        reason: "provider_error",
+      },
+      /^Failed/,
+    ],
+    ["done", { type: "run.completed", run_id: runId }, /^Done/],
+  ] as const)("%s", async (state, end, words) => {
+    vi.mocked(readTeam).mockClear();
+    await show(helperRecord({ state: "running", helper_state: state }), [
+      { ...ready, conversation_id: helperId(3) },
+      frame(1, { type: "message.user", text: "Your part", attachments: [] }),
+      frame(2, { type: "run.started", run_id: runId }),
+      frame(3, end),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Run status")).toHaveTextContent(words),
+    );
+    // From its own record: the team is a lead's page's to read.
+    expect(readTeam).not.toHaveBeenCalled();
+  });
+});

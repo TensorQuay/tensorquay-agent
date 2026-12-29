@@ -10,9 +10,20 @@ const workspaceStages = [
   { state: "queued", queue: { ahead: 0, reason: "workspace" } },
   { state: "creating" },
 ];
+/**
+ * As the gateway: the environment is up and has been given the message, and no run has taken it yet. No frame says that
+ * it was handed over; the list does, when it is read (GW-I-652).
+ */
+const environmentStages = [
+  { state: "creating" },
+  { state: "ready", handed: true },
+];
 const plans = new Map([
   ["Wait for a free slot", stages],
   ["Wait for the workspace", workspaceStages],
+  ["Wait for the environment", environmentStages],
+  // Its environment fails once it has waited (stream.mjs, beginRun).
+  ["Fail before starting, after a wait", stages],
 ]);
 
 /** The fake scheduler advances only under test control; no wall-clock race changes the position. */

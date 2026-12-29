@@ -157,4 +157,63 @@ describe("WEB-U-783 a model that was deleted", () => {
     expect(alert).not.toHaveTextContent("This task's model");
     expect(readAgain("models")).toBe(true);
   });
+
+  // Found on 28 Dec 2026 (WEB-E2E-374): asked for another model, the person had a picker that wouldn't open, as the
+  // one chosen was no longer in its list: a task whose model was deleted couldn't go on.
+  it("lets another be chosen on the task, whose own is in no list any more", async () => {
+    const change = vi.spyOn(api, "updateConversation").mockReturnValue({
+      execute: () => Promise.resolve({ ...conversation, model_route: "cloud" }),
+    } as never);
+    show(
+      <TaskChoices
+        conversation={conversation}
+        row={document.body}
+        transcript={{
+          ...emptyTranscript(),
+          sandbox: "ready",
+          run: { id: null, status: "idle" },
+        }}
+      />,
+    );
+    await openTaskChoices();
+    const model = await screen.findByRole("button", {
+      name: "Model: Model unavailable",
+    });
+    expect(model).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(model);
+    expect(
+      await screen.findAllByRole("menuitemradio", { checked: false }),
+    ).toHaveLength(2);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Cloud model/ }));
+    expect(change).toHaveBeenCalledExactlyOnceWith(conversation.id, {
+      route: "cloud",
+    });
+  });
+
+  it("lets another environment be chosen on a task whose own is no longer offered", async () => {
+    show(
+      <TaskChoices
+        conversation={{
+          ...conversation,
+          model_route: "local",
+          template: "taken-away",
+        }}
+        row={document.body}
+        transcript={{
+          ...emptyTranscript(),
+          sandbox: "ready",
+          run: { id: null, status: "idle" },
+        }}
+      />,
+    );
+    await openTaskChoices();
+    const environment = await screen.findByRole("button", {
+      name: /^Environment: /,
+    });
+    expect(environment).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(environment);
+    expect(
+      (await screen.findAllByRole("menuitemradio", { checked: false })).length,
+    ).toBeGreaterThan(0);
+  });
 });

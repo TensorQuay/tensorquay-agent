@@ -149,7 +149,13 @@ class Stack(robustness.Stack):
         compose.ownership(self.directory, self.env, "1000:1000")
         self.check_config()
         self.command(self.configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout", "60", "postgres", "fake-model"])
-        self.command(self.configuration + ["up", "-d", "--no-build", "--no-deps", "gateway"])
+        gateway = self.configuration + ["up", "-d", "--no-build", "--no-deps", "gateway"]
+        try:
+            self.command(gateway)
+        except subprocess.CalledProcessError as error:
+            # The settings' check above is over; nothing reads its own copy of them any more.
+            self.origin = "http://127.0.0.1:" + str(compose.another_port(error, self.directory, self.env))
+            self.command(gateway)
         self.ready()
 
     def to_microvm(self):

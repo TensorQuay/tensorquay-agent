@@ -32,7 +32,9 @@ export const CONNECTOR_REFUSALS: Readonly<Record<string, MessageKey>> = {
   timeout: "activity.connectorTimeout",
   connector_unavailable: "activity.connectorUnreachable",
   connector_redirect: "activity.connectorUnreachable",
-  connector_answer_too_large: "activity.connectorUnreachable",
+  // The call reached the service, which may have done it: never "could not be reached" (WEB-U-851).
+  connector_answer_lost: "activity.connectorAnswerLost",
+  connector_answer_too_large: "activity.connectorAnswerLost",
   mcp_server_exited: "activity.connectorUnreachable",
   store_unavailable: "activity.connectorUnreachable",
   unauthorized: "activity.connectorUnreachable",

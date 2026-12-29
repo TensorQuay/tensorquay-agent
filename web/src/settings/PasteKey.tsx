@@ -8,6 +8,7 @@ import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { forInputMethod } from "../ui/input-method";
 
 import type { RoutesApi } from "./admin/routes";
 import { fieldProblems, reasonCopy, secretProblems } from "./secret-copy";
@@ -122,7 +123,7 @@ export function PasteKey({
   }
   // Enter stores the key here; it never submits the route form around it.
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter" || forInputMethod(event.nativeEvent)) return;
     event.preventDefault();
     if (!pending) void store(ask);
   };

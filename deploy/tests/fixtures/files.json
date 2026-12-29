@@ -57,6 +57,8 @@
       "when": "Write a page by its full path",
       "events": [{"type": "text", "text": "I wrote /workspace/page.html."}],
       "usage": {"prompt_tokens": 40, "completion_tokens": 20}
-    }
+    },
+    {"when": "Many small files", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "mkdir -p many && cd many && python3 -c \"import random,time; s=str(time.time_ns()); r=random.Random(s); [open(f'd{n%30}-{n}.txt','w').write((f'file {n} of {s} '+' '.join(str(r.random()) for _ in range(45)))[:r.randint(200,800)]+chr(10)) for n in range(1000)]\" && ls | wc -l"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Many small files", "events": [{"type": "text", "text": "Wrote a thousand small files."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}}
   ]
 }

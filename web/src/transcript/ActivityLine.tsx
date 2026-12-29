@@ -142,7 +142,10 @@ export function ActivityLine({
         </p>
       )}
       {needsGitCredential(tool) && (
-        <Link href="/settings/keys" className="activity-next type-small">
+        <Link
+          href="/settings/keys"
+          className="activity-next activity-link type-small"
+        >
           {keySite(tool)
             ? t("activity.keyFor", { site: keySite(tool) ?? "" })
             : t("activity.keyInSettings")}
@@ -179,7 +182,10 @@ function ConnectorHint({
   if (!names || !refusal) return null;
   const text = t(refusal.key, { connector: names.connector });
   return refusal.link ? (
-    <Link href="/settings/keys" className="activity-next type-small">
+    <Link
+      href="/settings/keys"
+      className="activity-next activity-link type-small"
+    >
       {text}
     </Link>
   ) : (
@@ -209,7 +215,10 @@ export function KeyUseLine({
         {text}
       </p>
       {add && (
-        <Link href={add.href} className="activity-next type-small">
+        <Link
+          href={add.href}
+          className="activity-next activity-link type-small"
+        >
           {add.label}
         </Link>
       )}

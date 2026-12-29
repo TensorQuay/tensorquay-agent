@@ -35,4 +35,14 @@ pub trait EventSink: Send + Sync {
 
     /// Ends when there is room again, or when waiting longer is no use; the core may drop it, since nothing is appended.
     async fn room(&self) {}
+
+    /// What else belongs in the journal now, which a run writes itself after a tool's result, in its own sequence (a
+    /// watcher that started or was stopped: RT-I-129). The same one until [`EventSink::noticed`] takes it, so one that a
+    /// stopped run didn't write isn't lost.
+    fn notice(&self) -> Option<Event> {
+        None
+    }
+
+    /// `event`, the last answer of [`EventSink::notice`], stands in the journal.
+    fn noticed(&self, _event: &Event) {}
 }

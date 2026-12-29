@@ -37,6 +37,10 @@ them with a blank line, `actions/held.rs` `join`). Then:
   `attachments`, `author`, `created_at` and `state` (`held`, `waiting_for_slot`, `dropped`, `sent`), with `origin`,
   `team_wake`, `channel_wake` and `lead_brief` for turns no person typed. The page reads it again on every
   `message.queue` frame (`use-held.ts`).
+  Since 18.7.0 a message handed to an environment whose run hasn't begun is in the list too (GW-I-652), as `sent` with
+  `taken: false`: that environment may still end, and the message then goes to the next one. The answer's `seq` is the
+  task's newest event when the list was read. A journaled message carries no key, so the page tells by the order: a
+  person's turn after `seq` is the message, taken since. Both fields are absent from an older gateway.
 - `DELETE …/messages/queued/{message_id}` (`cancelQueuedMessage`): removes a held message; `409 message_sent` once it
   went out. Only the message's state changes; its files stay in the workspace's uploads.
 - Send now (`api.sendNow`, the `send_now` action, GW-I-406): stops the run; every waiting message goes out as the next
@@ -77,6 +81,9 @@ What stays as it is:
 - **A team lead's page** keeps its own wording for a held message (WEB-U-402) inside the block.
 - **Dropped messages** (the run failed or was stopped) keep today's lines with Send again and Dismiss.
 - **A message waiting for a place** (`waiting_for_slot`) stays the person's waiting bubble in the transcript.
+- **A message no run has taken yet** (`taken: false`, WEB-U-820) stands there the same way, under "Starting…", through
+  every start that fails, until its turn is in the transcript; it can't be cancelled any more. `transcript/untaken.ts`
+  has the rule.
 - **Past one turn's limits** (64 KiB of text or 32 files, `MAX_USER_MESSAGE_BYTES`, `MAX_ATTACHMENTS`) the gateway
   sends the rest as a further turn. The block then says "goes as N messages", from the same rule.
 

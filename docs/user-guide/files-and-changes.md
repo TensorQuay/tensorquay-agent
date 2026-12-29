@@ -27,7 +27,7 @@ If an upload is refused, the chip says why:
 | Message | What to do |
 |---|---|
 | Too large: up to 25 MiB per file | Attach a smaller file, or split it |
-| The workspace upload space is full | Delete files you no longer need from the workspace |
+| The workspace upload space is full | Ask the agent to delete files you no longer need from the workspace |
 | Files are not available in this environment | Switch to another environment (see [Tasks](tasks.md)) |
 | Upload failed | Remove the file and attach it again |
 
@@ -87,9 +87,9 @@ served as a small site, so all of that loads as the page expects:
   blocked.
 - The folder is served under a pass minted when the preview opens: for one folder of one task, read-only, and only for
   someone who can open the task. The pass is in the preview's address and is sent without your session, so a copied
-  address works on its own until the pass expires: don't share it. It lasts 15 minutes from its last use, the preview
-  takes a new one when it needs it, and a restart of the gateway forgets them all; a task has at most 8 live passes at a
-  time.
+  address works on its own until the pass expires: don't share it. It lasts 15 minutes from its last use, and a
+  restart of the gateway forgets them all. The preview then takes a new one by itself and shows the page you chose
+  again. A task has at most 8 live passes at a time.
 
 ### Previewing a web app
 <!-- Tests: GW-U-223, GW-U-224, GW-I-321, WEB-U-500, WEB-E2E-140. -->
@@ -150,10 +150,11 @@ what the latest run loaded into the agent's context, and the time that run start
 | Section | What it lists |
 |---|---|
 | **Instructions** | The files the agent read before it started (such as `AGENTS.md`), in order. A file marked **Shortened** was too long: only its start was given to the agent |
-| **Skills** | The skills the agent can use, each with its description; **For everyone** marks skills your administrator installed, **Yours** marks your own |
+| **Skills** | The skills the agent can use, each with its description; **For everyone** marks skills your administrator installed, **Yours** marks those put on the server for you alone |
 | **Not loaded** | Skill folders that were left out. An administrator also sees each one's reason, for example "No SKILL.md in the folder." |
 
-A skill of your own with the same name as an installed one is used instead of it. Before the first run, and after a
+You can't add a skill on a page yet: ask whoever looks after the server. A skill for you alone with the same name as an
+installed one is used instead of it. Before the first run, and after a
 run that loaded nothing, there is no **Context** tab.
 
 The file and skill names come from the workspace and are shown as plain text.

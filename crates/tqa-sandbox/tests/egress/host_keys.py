@@ -21,7 +21,9 @@ import tempfile
 import time
 import urllib.request
 
+from . import desktop
 from .git_push import PushStack
+from .host_keys_programs import OTHERS
 from .stack import Stack, compose
 
 DEADLINE_SECONDS = 900
@@ -44,6 +46,8 @@ KEYHOLDER = "keyholder"
 BORROWER = "borrower"
 SEC_055 = "Call across a gateway restart"
 SBX_C_019 = "Check each client against the keyed host"
+SBX_C_029 = "Try the other programs with the keyed host"
+SBX_C_029_DESKTOP = "Open the keyed host on the desktop"
 SEC_056_PLAIN = "Reach a private name plainly"
 SEC_056_UNSET = "Reach an internal name before configuration"
 SEC_056_NEVER = "Reach internal names that are never reached"
@@ -252,6 +256,16 @@ class HostKeyStack(PushStack):
             shell(SBX_C_019, MATRIX.replace("HOST", self.upstream).replace("NAME", OWNER_NAME)
                   .replace("UNKEYED", str(UNKEYED_PORT))),
             text(SBX_C_019, "Every client has been checked."),
+            # SBX-C-029: the image's other programs, and the shared key.
+            shell(SBX_C_029, OTHERS.replace("HOST", self.upstream).replace("NAME", OWNER_NAME)
+                  .replace("SHARED", SHARED_NAME)),
+            text(SBX_C_029, "The other programs have been tried."),
+            # The browser a person watches: the runtime's own, on the desktop's screen.
+            *[tool(SBX_C_029_DESKTOP, name, arguments) for name, arguments in (
+                desktop.WAIT_FOR_WINDOW, desktop.computer("key", keys="ctrl+l"),
+                desktop.computer("type", text=self.address + "/echo"), desktop.computer("key", keys="Return"),
+                desktop.computer("wait", ms=5000), desktop.computer("observe"))],
+            text(SBX_C_029_DESKTOP, "Looked at the page."),
             # SEC-056: named internal servers: the fixture by its service name, then loopback by name.
             shell(SEC_056_PLAIN, PROBE.format(name="upstream")),
             text(SEC_056_PLAIN, "Probed plainly."),
@@ -317,13 +331,15 @@ class HostKeyStack(PushStack):
         self.key = self.request("/api/v1/host-keys", {"name": NAME, "address": self.address, "scheme": "bearer",
                                                       "value": self.value})
 
-    def task(self, title, words, prepare=None, workspace=None):
+    def task(self, title, words, prepare=None, workspace=None, template=None):
         """A new task, its stream open, and its first message sent; returns (conversation, path, stream). `prepare`,
         if given, writes into the task's workspace first, as the base stack seeds its README; `workspace`, if given,
-        is the existing workspace the task runs on."""
+        is the existing workspace the task runs on; `template`, if given, the environment it runs in."""
         body = {"title": title, "model_route": "local"}
         if workspace:
             body["workspace_id"] = workspace
+        if template:
+            body["template"] = template
         conversation = self.request("/api/v1/conversations", body)["id"]
         path = "/api/v1/conversations/" + conversation
         if prepare:
@@ -771,6 +787,56 @@ def sbx_c_019(stack):
           "an unkeyed port showed the host's own certificate and wasn't trusted", flush=True)
 
 
+def sbx_c_029(stack):
+    """SBX-C-029: whoever has a key for a site must still be able to open that site. While a run holds one, the proxy
+    answers for the site with the install CA's certificate, whatever program asks and whether or not it uses the key.
+    Go and wget reach it with the key; the browser opens it as a page. And a shared key for web services, given to
+    chosen people, is used by a task of one of them: its own value reaches the host, and its use is counted."""
+    allow_keyed_port(stack)
+    value = "tqa-g9-shared-" + secrets.token_hex(16)
+    shared = next(key for key in stack.request("/api/v1/admin/host-keys")["items"] if key["name"] == SHARED_NAME)
+    stack.request("/api/v1/admin/host-keys/" + shared["id"], {
+        "name": SHARED_NAME, "address": stack.address, "scheme": "bearer", "value": value, "users": [stack.user],
+        "version": shared["version"]}, method="PUT")
+    before = len(stack.received())
+    conversation, path, stream = stack.task("Tries the other programs", SBX_C_029)
+    output = results(finished(stack, path, stream))[-1]["content"]
+    lines = dict(line.split(" ", 1) for line in output.strip().splitlines() if " " in line)
+    since = stack.received()[before:]
+    print("SBX-C-029 (what each said): " + json.dumps(lines), flush=True)
+    assert value not in output and stack.value not in output, "a key's value reached the task"
+    wrong = {program: lines.get(program) for program, wanted in (
+        ("go", "200"), ("wget", "200"), ("chromium", "opened"), ("shared", "200")) if lines.get(program) != wanted}
+    assert not wrong, "these can't open a site their person has a key for: {}".format(wrong)
+    assert since.count("Bearer " + stack.value) == 2, "Go's and wget's calls, each swapped"
+    assert since.count("Bearer " + value) == 1, "the shared key's own value, once"
+    rows = [row for row in stack.request("/api/v1/admin/host-keys/{}/reads?limit=100".format(shared["id"]))["items"]
+            if row["conversation_id"] == conversation]
+    assert [(row["outcome"], row["user_id"], row["count"]) for row in rows] == [("ok", stack.user, 1)], rows
+    print("SBX-C-029: Go, wget and Chromium opened the keyed host, and a shared key's own value was used once and "
+          "counted", flush=True)
+
+
+def sbx_c_029_desktop(stack):
+    """SBX-C-029 on a Desktop: the browser on its screen, which people watch and take over, opens the same site while a run
+    holds a key for it. The host answers `/echo` to it, and what the agent reads on the screen is no certificate error."""
+    if not os.environ.get("TQA_DESKTOP_TEST_IMAGE"):
+        print("SBX-C-029 (Desktop): NOT RUN, TQA_DESKTOP_TEST_IMAGE names no image", flush=True)
+        return
+    allow_keyed_port(stack)
+    before = len(stack.received())
+    _, path, stream = stack.task("Opens the site on the desktop", SBX_C_029_DESKTOP, template="desktop")
+    found = results(finished(stack, path, stream))
+    assert desktop.WINDOW_IS_UP in found[0]["content"], "the browser never showed a window: " + found[0]["content"]
+    assert all(step["status"] == "ok" for step in found), found
+    seen, asked = found[-1]["content"], len(stack.received()) - before
+    print("SBX-C-029 (Desktop, what the screen said): " + seen[:600].replace("\n", " | "), flush=True)
+    assert asked >= 1, "the browser on the desktop never asked the site its person has a key for: " + seen[:600]
+    lowered = seen.lower()
+    assert "err_cert" not in lowered and "privacy error" not in lowered and "not private" not in lowered, seen[:600]
+    print("SBX-C-029: the Desktop's own browser opened the keyed host", flush=True)
+
+
 def internal_rule(stack, host, internal):
     """The rule for `host` on 8443, an internal server's or a plain one."""
     existing = [item for item in stack.request("/api/v1/admin/egress")["items"] if item["host"] == host]
@@ -879,6 +945,14 @@ def main():
         sec_055(stack)
         sbx_c_019(stack)
         sec_056(stack)
+        # Last: they are red until the browser trusts the install CA. Both run, so that one red doesn't hide the other.
+        said = []
+        for case in (sbx_c_029, sbx_c_029_desktop):
+            try:
+                case(stack)
+            except AssertionError as error:
+                said.append("{}: {}".format(case.__name__, error))
+        assert not said, "\n".join(said)
     except BaseException as error:
         failure = error
         print("Host-keys contract failed: " + stack.redact(str(error)), flush=True)

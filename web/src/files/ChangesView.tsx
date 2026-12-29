@@ -169,7 +169,10 @@ function ChangeList({
         <p className="type-small muted">{t("changes.running")}</p>
       )}
       {files.length === 0 ? (
-        <p className="type-small muted files-state">{t("changes.none")}</p>
+        // With files left out it isn't known: the line below says so instead (WEB-U-871).
+        !truncated && (
+          <p className="type-small muted files-state">{t("changes.none")}</p>
+        )
       ) : (
         <ul className="file-list" aria-label={t("changes.list")}>
           {files.map((file) => (

@@ -1,0 +1,15 @@
+{"model": "fixture", "select": "prompt", "responses": [
+    {"when": "Write my shopping list", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "printf 'Milk\\nBread\\n' > list.md"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Write my shopping list", "events": [{"type": "text", "text": "The list is ready."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Write my shopping list", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "sleep 600"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Write my shopping list", "events": [{"type": "text", "text": "You stopped me, and I am back."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Only with the keyboard", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "printf '# Plan\\n\\nThree steps.\\n' > plan.md"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Only with the keyboard", "events": [{"type": "text", "text": "The plan is written."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Only with the keyboard", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "sleep 600"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Only with the keyboard", "events": [{"type": "text", "text": "I read both lines."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Take your time", "events": [{"type": "text", "text": "I took my time."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "wait_ms": 50000},
+    {"when": "Fail this one", "finish": "length", "events": [{"type": "text", "text": "Here is the first half, and then"}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Hold while the server hangs", "events": [{"type": "text", "text": "I answered while nobody could see it."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "wait_ms": 20000},
+    {"when": "Hold while the server hangs", "events": [{"type": "text", "text": "The half sentence arrived whole."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Be quick", "events": [{"type": "text", "text": "Done quickly."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}}
+]}

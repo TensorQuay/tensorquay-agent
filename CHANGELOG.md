@@ -3,6 +3,235 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## Unreleased
+
+## 18.6.5 (29 December 2026)
+
+A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried those that had never been
+tried on a real installation, and mended what turned up. A watcher's report no longer gets lost when the workspace is full or
+a run has failed, an agent is told when a connector's call may have been done although its answer got lost, large workspaces
+are copied without the server running out of memory, and what a run changed is shown also when it wrote thousands of files. Typing Chinese,
+Japanese or Korean no longer sends or saves half a word. No database migration, no new setting and no protocol change (revision 18, as in 18.6.4). Most of it works at once; the
+[upgrade notes](deploy/README.md) say what a task gets with its next environment.
+
+Known limits:
+
+- On a server under very heavy load, the changes of a run with thousands of files can still take longer than the 10 seconds a
+  request may. The page then says that they couldn't be read, with **Try again**. And the server compares at most 5,000 files of
+  a workspace: with more, the number of changed files can be too low; the **Changes** tab says so.
+- An environment that starts well and dies each time, while a message waits, is started again and again. **Stop**, or **Cancel** on
+  the message, ends that. 18.6.4 does the same.
+- An agent that writes a whole file doesn't notice when somebody changed it in the meantime.
+- In a microVM, many small writes spread over a large file (256 MB) reach only a fifth to a half of the computer's own speed,
+  about 19,000 to 43,000 a second on our test computer. Large reads and writes are as fast as the computer. 18.6.4 does the
+  same.
+
+### Fixed
+
+- **What others write reaches the agent marked as theirs (GW-I-683, GW-I-684, GW-U-348, GW-U-349, CTX-U-039).** A watcher's
+  lines and another task's words now stand in a block of their own that the words inside can't close, as a web page's do. It
+  makes it harder for a stranger's text to pass for yours; it can't rule that out. Give a task that reads what strangers write
+  only what it needs.
+- **A task that wakes by itself works with its own person's keys (GW-I-685).** A turn from a watcher, from another task or from a
+  channel gets the keys of the person whose task it is, never those of whoever wrote the words.
+- **The Desktop's reading of the screen uses a library without a known flaw (G-05, RUSTSEC-2026-0724).** With the version before, one
+  message from another program on the same desktop could end the connection through which the agent reads what is on
+  the screen. Published on 28 December 2026; `zbus` is 6.9.0 now.
+- **A message sent again after it was cancelled goes out (WEB-U-873, WEB-E2E-377).** When the connection broke as you sent a
+  message, it could arrive all the same and wait for its turn. If it was cancelled there and you sent the same words
+  again, the box was emptied and nothing went out. Now they go out once, as a new message. Found on 28 December 2026.
+- **Make a copy says "Copying …" while the copy is being made (WEB-U-876).** The note said that the workspace was copied when that had
+  only begun. Found on 28 December 2026.
+- **A full workspace's notice says who can make room (WEB-U-872).** It told you to delete files, which only the agent can do. Now it
+  says to ask the agent, in all ten languages, and so does the guide. Found on 28 December 2026.
+- **Changes no longer says "This run changed no files" when it can't know (WEB-U-871).** In a workspace with more than 5,000 files
+  some aren't compared. When the run had changed one of those, the panel said that it had changed none. Now it only says
+  that some files were not compared. Found on 28 December 2026.
+- **A task goes on when its environment is ended again while it is still starting (GW-I-702).** An environment that stops during a
+  run is replaced, up to four times in ten minutes. When something outside ended the replacement before it was ready, no
+  other followed, and the page said "Working…" until you sent a message. Now that counts as one more stop, and the next
+  environment goes on with the run. Found on 28 December 2026.
+- **New task says which choice was deleted meanwhile (WEB-U-865).** With an agent profile or an environment that somebody had just
+  deleted, the page said that it didn't recognise the reason. Now it names it and says to choose another, and no task starts
+  without the profile you chose. Found on 28 December 2026.
+- **A task whose model was deleted can go on with another (WEB-U-864, WEB-E2E-374).** The page said to choose another model, but
+  the picker didn't open once the deleted one was gone from its list, on a task and on New task alike; a task was stuck
+  until the model came back. The same went for an environment that is no longer offered. Found on 28 December 2026.
+- **The Desktop's panel and the guide no longer promise that you can paste into it.** The text you had copied on your own computer
+  never went along: `Ctrl V` pastes what was copied on the desktop itself. Now both say that nothing is copied between your
+  computer and the desktop. Found on 28 December 2026.
+- **Writing Chinese, Japanese or Korean: the keys of the input method stay with it (WEB-E2E-373).** In Safari, the Enter that
+  takes the characters sent the message half written. In every browser it also saved a task's or a workspace's name as
+  the letters typed so far, and opened the first match of a search. Now nothing is sent, saved, opened or closed by it.
+  Found on 28 December 2026.
+- **Text marked in a PDF is what gets copied (WEB-E2E-372).** When the mouse ended past the end of a line, the last line was
+  copied as nothing, and an earlier one brought the next along; Firefox took other lines. Found on 28 December 2026.
+- **A long name pasted into the search on Workspaces finds its workspace (WEB-U-863).** Over 100 characters the page showed an
+  error with **Try again**, which couldn't help. Found on 28 December 2026.
+- **All helpers shows each helper's true share (WEB-U-862).** From a team's second round on, the work of all rounds was
+  measured against the last one alone, so that a share of 35% could read 100%. Found on 28 December 2026.
+- **A limit opened again right after its save shows the saved value (WEB-U-861).** For a moment **Edit** still showed the old
+  one. Found on 28 December 2026.
+- **A page left open over an upgrade shows the answer its task was working on (WEB-U-744, WEB-E2E-236).** "This panel could not
+  be displayed" stood where the conversation had been, until the page was reloaded. The page now has what it needs before the
+  answer comes, and any other panel offers **Reload the page** at once, no longer only after **Try again**. It counts from
+  the next upgrade on: reload the pages still open from an older version once. Found on 28 December 2026.
+- **The guide no longer promises a command's output while the command runs (WEB-E2E-104).** It said that the open line shows
+  the latest output as it comes; the server has always sent it once the command has ended. Found on 28 December 2026.
+- **A watcher's report is no longer lost while the workspace is full (GW-I-691, WEB-U-857).** With Docker, a workspace over its
+  storage limit starts no run for a watcher, and what the watcher had printed was dropped without a word on the page. Now the
+  report waits above the message box, says that the workspace is full and what helps, can be cancelled, and goes to the agent
+  once there is room. Found on 27 December 2026.
+- **Copying large workspaces no longer gets the server killed for its memory (GW-U-332, GW-U-333, SBX-U-032, GW-I-667 to
+  GW-I-669, WEB-U-834).** On a disk slower than the copy, what wasn't written yet filled the memory the server is allowed,
+  and the system could end it. It now writes as it goes. Copies are made one at a time for each person, at most four
+  at once on the whole server. A helper is no longer given up because its copy takes longer than ten minutes, and when its copy
+  can't be made, its lead is told why: the server restarted, or the files are too large. A copy whose end couldn't be stored
+  no longer counts as being made until the next restart, and what a copy left no longer keeps the server from starting
+  (GW-I-696, GW-I-697). Found on 27 and 28 December 2026.
+- **Settings › Sandboxes reads right on a phone, whatever the owner's address (WEB-E2E-343).** Beside an address of about 18 to
+  30 letters, "Stops in about 9 min" could stand one letter to a line, with the state over the ⋯ button. Now the state goes to
+  the next line when there is no room for it. Found on 28 December 2026.
+- **An open preview goes on after a restart of the server or 15 unused minutes (WEB-U-860, WEB-E2E-326).** A link pressed in it
+  then showed the server's error as text, and **Reload** opened the same forgotten address again. Now the preview takes a new
+  address by itself and shows the page you chose. Found on 28 December 2026.
+- **A helper's own page says that it failed (WEB-U-859).** While its team was still running, the place beside the title stayed
+  empty once the helper's run had ended, also when it had failed; only the conversation below told why. Found on
+  28 December 2026.
+- **Settings › Limits names the limit that stands in the way (WEB-U-858).** Setting **Tasks running at once** below **Desktop
+  environments at once** was refused with a sentence about running tasks per person, even when that limit was low enough.
+  Now it names the Desktop limit. Found on 28 December 2026.
+- **The guides say what a microVM's workspace takes on the server's disk.** Its file grows up to the workspace's whole limit and
+  doesn't get smaller when files are removed or rewritten; deleting the workspace gives the space back. The microVM guide
+  spoke of a few tens of MiB. Found on 28 December 2026.
+- **`deploy/upgrade.sh` says how to upgrade an installation with skills (INST-U-032).** It doesn't upgrade an installation
+  that uses the skills overlay, and pointed to a part of the guide about something else. Now it names the steps to follow by
+  hand, and the guide's Skills section says what to add to them. Found on 28 December 2026.
+- **The guide says how to bring a whole installation back after a lost disk.** Until now it described only the backup before
+  an upgrade, which holds neither the workspaces' files nor the key that opens the saved keys. The deployment guide now has a
+  backup of everything and its restore, each step tried with tasks in Docker and in microVMs. Found on 27 December 2026.
+- **A task that can't reach a server of your own network is told what helps (GW-U-081).** The refusal said that only an exact
+  address could be allowed. An administrator can also allow the server by its name, as an internal server, and the refusal now
+  says so. Found on 28 December 2026.
+
+- **A message you send while a long task still loads stays where you see it (WEB-U-830, WEB-U-831).** Sent in the first moments
+  after opening a long task, it could disappear from the page for a while. It was not lost: it came back by itself, or was
+  shown as not sent, with **Send again**. Now it stays on the page all the time, and one that was refused has **Retry
+  message** beside it as well as its words in the box. Found on 27 December 2026.
+
+- **A sent message stands on the page once, also in three rare moments (WEB-U-835).** For as long as one request took, it
+  could stand there twice when the page had not read the waiting messages yet, or be missing when you sent another one from
+  a second tab at the same time, or when you pressed **Cancel** in a second tab just after its environment had taken it.
+
+- **An agent is told that a connector's call that was cut off may have been done (GW-I-686, RT-I-127, RT-I-128, CORE-U-115, WEB-U-851).**
+  When a connector, a tool server or the computer got a call and its answer never came (the line broke, the time ran
+  out, the task was stopped, its environment ended, the server was restarted for an upgrade), the agent read that the
+  call had failed or "may be retried", though the other side may have done it. An agent that asks again then books or
+  files a thing twice. Now it is told that the call may have been done, and to look first; so it is for a channel post
+  and for a helper it started. For a message it can't look up (to another task, between a lead and its helpers, a
+  question to you) it is told that the message may have been sent, and to say so if it sends it again; for a command,
+  that it may have run in part. A call that never went out still says so. The page says "reached, but its answer was
+  lost" instead of "could not be reached". The new code is `connector_answer_lost`, and `connector_timeout` no longer
+  counts as retryable. A task gets this with its next environment. Found on 27 December 2026 by reading; no such case
+  was reported.
+- **A change in the settings no longer breaks a connector or a decision engine behind your own certificate authority
+  (GW-I-699).** `ca_file` and `insecure_http` can only be set in `gateway.toml`, and the page says that they stay as they
+  are. Every save of such a connector or engine in the browser lost them, even turning it off and on, and its server
+  could not be reached from then on, after a restart either. Now a save keeps them. One that lost them gets them back at
+  the first start of this version, and what you changed in the browser stays. Found on 28 December 2026 by testing.
+
+- **An agent hears of a watcher that was lost in the run that started it (RT-I-129, CORE-U-116, GW-I-695, SBX-F-043).** A watcher
+  runs until it is stopped. When its environment was lost while the agent was still at work in the very run that had started
+  it, the watcher was gone, nobody told the agent, and the task waited for something that could no longer come. Now the
+  agent is told, as it already was for a watcher from an earlier run, and can start it again. The task's header also says
+  **Watching** as soon as that step is done, no longer only at the run's end. This needs the new sandbox images. Known limits: an
+  environment lost during the very step that starts a watcher still takes it along unsaid. And what a watcher reports while
+  the agent works waits in the environment until the run ends: if the environment is lost in that run, the agent is told of
+  the watcher, but not of those reports. The guide said that the waiting list shows them during the run; it doesn't, and
+  the guide now says so.
+
+- **A report that waited is no longer lost when a run fails or is stopped (GW-I-676 to GW-I-682, GW-I-687, GW-I-693).**
+  A watcher's report, another task's message or a channel's post that waited behind a run was dropped together with the
+  person's own waiting messages when that run failed, was stopped, or its environment ended. They stay now, and go as
+  the next turn; what you write after **Stop** goes first. A task that asked another one is told once when no answer can
+  come, and why. Found on 27 December 2026 by reading and seen on a real installation.
+
+- **A workspace in a microVM is never full for good (GW-I-689, GW-I-692, GW-I-064, SBX-F-048).** The server counts how
+  much of a microVM's disk was ever used, and removing files doesn't lower that. A workspace that was over its limit
+  once was taken for full from then on: no watcher's report, no other task, channel or team could wake its task, and it
+  couldn't be copied, although there was room again. Such a task is woken now, and its workspace can be copied. What a
+  task may write is still held to its disk's size.
+
+- **An environment that the system ended says so (GW-I-690, WEB-U-846).** When a computer ran out of memory and ended an
+  environment without the container engine's word for it, the page gave no reason. It now says what most likely
+  happened, and that a message tries again.
+
+- **An agent whose file is too large to hand on is told how large one may be (GW-U-139, GW-I-110).** A helper that reported a
+  file over the limit, or a task that sent one to another task, read only that it was too large and had to guess. Now it reads
+  the server's own limit too, 25 MB unless the administrator changed it. Found on 28 December 2026.
+
+- **Settings › Status names only what is broken (GW-U-341, WEB-U-843, WEB-E2E-310 to WEB-E2E-313).** With Docker out of
+  reach it listed three problems where there was one, and said that nothing was left behind without knowing it. With the
+  database away it went on saying that new tasks can start. What couldn't be checked is now said as such.
+
+- **Cancel stands only where it can work (GW-I-694, WEB-U-167).** While a message's environment was starting, the page
+  offered **Cancel** on it, and the server refused every press.
+
+- **Clearer words and links (WEB-U-838, WEB-U-844, WEB-U-845, WEB-U-847, WEB-U-163, WEB-E2E-302, WEB-E2E-314).** A model
+  that took over is named as in the model picker. Two refusals say what is true: a Desktop where only microVMs run, and
+  a task that belongs to somebody else. The task and the Keys page use one word, key. Links that a person has to press
+  to go on are underlined. The **Context** tab of a task in a microVM says that it gets no skills yet, and Settings ›
+  Environments no longer sends anyone to a script for a missing VM disk image, which the server builds itself.
+
+- **A command that uses up its environment's processes is cleaned up (RT-I-126, SEC-010).** At the process limit no new
+  thread could be started, so the clean-up after such a command gave up. It has a thread of its own now.
+
+- **The agent's browser opens a site you have a key for (RT-I-130, SBX-C-029).** While a task held a key from Settings › Keys
+  for a site, its own browser, on the Desktop too, answered that the connection wasn't private, and `wget` refused the site
+  as well. curl, Git, Python, Node and Go were not affected, nor was the browser while no run was going on. It takes a new
+  environment: a task gets it with its next one.
+
+- **A long paste stays in its box, and a long title finds its task (WEB-U-848 to WEB-U-850).** A text of more than 64 KiB in
+  the message box, too long to send as one message, was gone after a reload without a word. It stays now, up to a million
+  characters. Searching for a task by its whole title failed when the title had more than 100 characters. And the guide now
+  says what **Show more** does: it shows eight more.
+- **What a run changed is shown also when it wrote thousands of small files (GW-U-329, WEB-E2E-281).** In a task on a microVM, the
+  changes of a run that wrote many small files, from a few dozen on, could often not be read. The answer then said "No files
+  changed", which was wrong, and the page asked again every 10 seconds, once for each answer, for as long as it was
+  open. The files themselves were never affected. The server now takes such an answer however fast it arrives, within the
+  same bounds as before. It also stores its copies of the files many at a time (GW-U-330): one after another, thousands
+  of them could take longer than the 10 seconds a request may, on Docker too.
+
+- **The page no longer says "No files changed" when it doesn't know (WEB-U-824, WEB-U-825).** When the changes can't be read,
+  the line under the answer says "What changed couldn't be read", with **Try again**. When they were never recorded, it says
+  nothing of files. The page asks again by itself, once for the whole task and more and more rarely, up to 4 minutes
+  apart. It asks at once when a new run ends.
+
+- **A message you sent stays on the page while its environment starts (GW-I-652, WEB-U-820, WEB-E2E-278).** When an
+  environment ended just as it was loading a task, the message it had been given left the waiting list before any run had
+  begun. The page could say "Done" for up to a minute without the message. It now stays on the page, under "Starting…",
+  until its run begins, in every tab and for everyone who sees the task.
+
+- **A reply that has to be asked for again no longer ends a run after two lost connections (CORE-E-054).** A step has three attempts. When two connections were
+  lost and the third reply had to be asked for again, because its tool call couldn't be read, the run ended with an
+  internal error. Asking again no longer uses up an attempt, so the task goes on.
+
+- **A page no longer fails to load now and then after a short pause (GW-I-651).** The server could send a request over a
+  connection that the web part was just closing, about six seconds after the last one, and answered "502". It now asks
+  once more, on a new connection.
+
+- **An agent's search goes through one person's notes of past tasks at a time (TOOL-U-185).** In a workspace that several
+  people share, one search could go through everybody's notes in `.tqa/memory/tasks/` at once. Such a search is now
+  refused, and the answer names the folder to search instead. A search of the whole workspace leaves `.tqa/` out. It is no
+  lock: people who share a workspace share its files.
+
+- **An environment no longer starts for nothing when an agent leaves a channel (GW-I-649).** When an agent was removed from
+  a channel, made a reader, or its channel ended, just as a post was about to wake it, its environment could still start
+  and then do nothing. The agent never got the message. Now the wake is taken back while it waits for a place.
+
+- **A long line of waiting tasks slows the server down less (GW-I-650).** Every second, and whenever a place comes free, the
+  server looks through the tasks that wait. It asked the database twice for each of them; now it asks once for all.
+
 ## 18.6.4 (27 December 2026)
 
 A small fix release, for everyone on 18.6.3. A long task whose first message is long could stop answering for
@@ -2189,7 +2418,6 @@ upgrade notes below: channels start waking their agents at the upgrade.
   "places failed."; it now names the reason in plain words ("The model's reply was cut off at its output limit"),
   links to the helper's task, and while the helper works again says so instead of "failed". A team's
   `member_failed` notice carries the run's failure code in a new optional `code` field.
-
 
 ### Security
 

@@ -9,6 +9,7 @@ import { RelativeTime } from "../conversations/RelativeTime";
 import { taskTitle } from "../conversations/task-title";
 import { useT } from "../i18n/I18nProvider";
 import { Icon } from "../ui/Icon";
+import { forInputMethod } from "../ui/input-method";
 import { useHandOn } from "../ui/use-hand-on";
 
 import type { ChannelsApi, OwnTask } from "./contract";
@@ -88,6 +89,7 @@ export function SearchBox({
     setOpen(false);
   }
   function keys(event: KeyboardEvent<HTMLInputElement>) {
+    if (forInputMethod(event.nativeEvent)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       setOpen(true);

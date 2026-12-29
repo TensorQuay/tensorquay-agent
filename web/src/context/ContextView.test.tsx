@@ -8,7 +8,7 @@ import type {
 import protocolSchema from "../protocol/generated/protocol.schema.json";
 import { contextLoaded } from "../test/context";
 
-import type { ContextReport } from "./context-state";
+import type { ContextReport, ContextState } from "./context-state";
 import { ContextView } from "./ContextView";
 
 const report: ContextReport = {
@@ -27,6 +27,8 @@ const show = (value: ContextReport, showReasons = true) =>
       showReasons={showReasons}
     />,
   );
+const NO_SKILLS =
+  "Skills aren’t available in a microVM yet, so the agent works here without them.";
 const section = (name: RegExp) => screen.getByRole("region", { name });
 
 // What a run loaded, in plain words: instruction files, skills and the folders left out (WEB-U-046, FR-11).
@@ -128,5 +130,26 @@ describe("WEB-U-046 the context view", () => {
     ).toBeVisible();
     rerender(<ContextView state={{ kind: "loading" }} />);
     expect(screen.getByLabelText("Loading the context")).toBeVisible();
+  });
+});
+
+// A task in a microVM is given no skills: it works without the installation's rules, and nobody was told.
+describe("WEB-U-838 no skills in a microVM yet", () => {
+  const state: ContextState = {
+    kind: "report",
+    startedAt: "2026-01-01T00:00:00Z",
+    report: { ...report, skills: [], skipped: [] },
+  };
+
+  it("says so beside what the run loaded", () => {
+    render(<ContextView state={state} microVm />);
+    expect(screen.getByText(NO_SKILLS)).toBeVisible();
+    expect(section(/^Instructions · 2$/)).toBeVisible();
+  });
+
+  it("says nothing of it for a task on Docker", () => {
+    render(<ContextView state={state} />);
+    expect(section(/^Instructions · 2$/)).toBeVisible();
+    expect(screen.queryByText(NO_SKILLS)).toBeNull();
   });
 });

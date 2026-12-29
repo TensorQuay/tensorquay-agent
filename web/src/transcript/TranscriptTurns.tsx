@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment, lazy, Suspense } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
 import { useT } from "../i18n/I18nProvider";
@@ -11,11 +11,12 @@ import { Skeleton } from "../ui/Skeleton";
 import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
 import { connectorRefused } from "./connector-call";
-import { DeferredMarkdown } from "./DeferredMarkdown";
+import { DeferredMarkdown, warmMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
 import { shownText } from "./origin-text";
 import { present, type TurnView } from "./present";
 import { RecordedSummary } from "./RecordedSummary";
+import type { SwitchedModel as Switched } from "./SwitchedModel";
 import {
   type Line,
   LineRun,
@@ -45,6 +46,19 @@ const SentAttachments = lazy(() =>
   ),
 );
 
+// A model that took over, named as the picker does (WEB-U-844): few tasks have one, so it loads with the first. Where its
+// code can't load, the line keeps the names the run recorded.
+const SwitchedModel = lazy(() =>
+  import("./SwitchedModel").then(
+    ({ SwitchedModel }) => ({ default: SwitchedModel }),
+    (): { default: typeof Switched } => ({
+      default: function Recorded(names) {
+        return useT()("notice.routeFallback", names);
+      },
+    }),
+  ),
+);
+
 /** Whether a turn's outcome is a plain "Stopped.", which its end line says too, with the time (WEB-U-652). */
 const onlyStopped = (turn: TurnView, stopped: string) =>
   turn.status === "cancelled" &&
@@ -54,6 +68,30 @@ const onlyStopped = (turn: TurnView, stopped: string) =>
   !turn.outcome.provider &&
   !turn.outcome.engine &&
   !turn.outcome.code;
+
+/** Try again for a run whose changes couldn't be read, busy while they are read (WEB-U-824). */
+function ReadAgain({
+  run,
+  onRead,
+}: {
+  run: string;
+  onRead: (run: string) => Promise<void>;
+}) {
+  const t = useT();
+  const [reading, setReading] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      loading={reading}
+      onClick={() => {
+        setReading(true);
+        void onRead(run).finally(() => setReading(false));
+      }}
+    >
+      {t("common.tryAgain")}
+    </Button>
+  );
+}
 
 /** One empty list for every transcript without lines, so the memo holds. */
 const NO_LINES: readonly Line[] = [];
@@ -68,6 +106,7 @@ export function TranscriptTurns({
   templateNames = {},
   changedFiles,
   onOpenChanges,
+  onReadChanges,
   onFollowUp,
   onOpenFile,
   conversationId,
@@ -77,6 +116,8 @@ export function TranscriptTurns({
   admin = false,
 }: TranscriptViewProps) {
   const t = useT();
+  // A message stands here: its answer will need the parser.
+  useEffect(warmMarkdown, []);
   const turns = present(transcript, t, changedFiles);
   const now = useToday();
   const { before, rest } = placeLines(
@@ -267,6 +308,9 @@ export function TranscriptTurns({
                   // The tooltip's details, for screen readers: a title alone reaches few of them (WEB-U-461).
                   <p className="sr-only">{turn.summaryDetails}</p>
                 )}
+                {turn.unreadRun && onReadChanges && (
+                  <ReadAgain run={turn.unreadRun} onRead={onReadChanges} />
+                )}
                 {turn.wrote && onOpenFile ? (
                   <Button
                     variant="ghost"
@@ -366,13 +410,20 @@ function Notices({
       return last.get(out.connector) === notice ? (
         <ConnectorOut key={notice.id} {...out} />
       ) : null;
+    const models = tookOver(notice);
     return (
       <p className="transcript-notice type-small muted" key={notice.id}>
-        {notice.template
-          ? t("notice.switched", {
-              template: templateNames[notice.template] ?? notice.template,
-            })
-          : noticeText(notice.copy, t)}
+        {notice.template ? (
+          t("notice.switched", {
+            template: templateNames[notice.template] ?? notice.template,
+          })
+        ) : models ? (
+          <Suspense fallback={null}>
+            <SwitchedModel {...models} />
+          </Suspense>
+        ) : (
+          noticeText(notice.copy, t)
+        )}
         {notice.provider && (
           <ProviderWords
             text={notice.provider}
@@ -388,6 +439,12 @@ function Notices({
 const connectorOut = ({ copy }: TurnView["notices"][number]) =>
   "connector" in copy ? copy : null;
 
+/** The two models of a notice that one took over from the other, as the run recorded them; null for any other notice. */
+const tookOver = ({ copy }: TurnView["notices"][number]) =>
+  "key" in copy && copy.key === "notice.routeFallback"
+    ? { from: String(copy.values?.from), to: String(copy.values?.to) }
+    : null;
+
 /** Why the agent can't use a connector in this run, as a failed call says it; nothing for a code that isn't one's. */
 function ConnectorOut({
   connector,
@@ -402,7 +459,13 @@ function ConnectorOut({
   const text = t(refusal.key, { connector });
   return (
     <p className="transcript-notice type-small muted">
-      {refusal.link ? <Link href="/settings/keys">{text}</Link> : text}
+      {refusal.link ? (
+        <Link href="/settings/keys" className="activity-link">
+          {text}
+        </Link>
+      ) : (
+        text
+      )}
     </p>
   );
 }

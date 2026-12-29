@@ -82,7 +82,7 @@ if [[ "$kvm" == true ]]; then
     run_gate G-13-beside python3 deploy/firecracker/stack.py beside
     # Watchers and task messages in microVMs (SBX-F-042, ADR-0042).
     run_gate G-13-watchers python3 deploy/firecracker/stack_watchers.py
-    # Their limits, failures and ends on the real stack (SBX-F-043): three installations, ~15 min.
+    # Their limits, failures and ends on the real stack (SBX-F-043): four installations, ~25 min.
     run_gate G-13-edges python3 deploy/firecracker/stack_edges.py all
     # An upgrade that moves a built-in to a newer image gets its microVM root filesystem built at the start (GW-I-407).
     run_gate G-13-rootfs-after-upgrade python3 deploy/firecracker/stack.py rootfs-after-upgrade
@@ -151,6 +151,10 @@ run_gate DEPLOY-U env -u TQA_DOCKER_TESTS PYTHONPATH=deploy/tests python3 -m uni
 run_gate DEPLOY-U-e2e env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e -p 'test_*.py'
 run_gate DEPLOY-U-e2e-cmp env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/cmp -p 'test_*.py'
 run_gate DEPLOY-U-e2e-live env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/live -p 'test_*.py'
+# The two evaluations' own tests, each by its folder: discovery from tests/e2e goes only into packages, so until 27 Dec
+# 2026 these 20 files ran nowhere (their modules share names, so they can't be one run).
+run_gate DEPLOY-U-e2e-teams env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/teams_eval -p 'test_*.py'
+run_gate DEPLOY-U-e2e-grounding env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/grounding_eval -p 'test_*.py'
 run_gate DEPLOY-U-images env -u TQA_DOCKER_TESTS python3 -m unittest discover -s images/runtime -p 'test_*.py'
 run_gate DEPLOY-U-rootfs env -u TQA_DOCKER_TESTS python3 -m unittest discover -s images/rootfs -p 'test_*.py'
 run_gate DEPLOY-U-testkit env -u TQA_DOCKER_TESTS python3 -m unittest discover -s crates/tqa-testkit/scripts -p 'test_*.py'

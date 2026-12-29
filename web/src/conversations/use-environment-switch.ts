@@ -21,6 +21,9 @@ function failure(error: unknown, t: Translate): Error {
       return new Error(t("environment.setByProfile"));
     if (["unknown_template", "template_unavailable"].includes(error.code))
       return new Error(t("environment.unknown"));
+    // A Desktop runs only in Docker, and this task's files are in a microVM, or none runs here at all (GW-U-242).
+    if (error.code === "desktop_needs_docker")
+      return new Error(t("environment.desktopDocker"));
     if (["network", "timeout"].includes(error.code))
       return new Error(t("environment.uncertain"));
   }

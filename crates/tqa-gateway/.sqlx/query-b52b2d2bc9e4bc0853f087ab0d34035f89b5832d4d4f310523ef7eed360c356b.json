@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT conversation_id AS \"task!\" FROM idempotency WHERE execution_status='failed' AND execution_error IS NULL AND held AND conversation_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b52b2d2bc9e4bc0853f087ab0d34035f89b5832d4d4f310523ef7eed360c356b"
+}

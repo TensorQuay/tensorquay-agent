@@ -18,6 +18,10 @@ import { givenUp, unanswered, unclear, type Unanswered } from "./unanswered";
 
 import "../i18n/deferred-catalogue";
 
+// What else only a refused message needs (WEB-U-877). Nothing that a person's press asks the gateway for belongs here: in a
+// tab left open over an upgrade this piece can't load any more.
+export { ModelRefusal } from "./ModelRefusal";
+
 const failedWith = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status;
 /** The session is over: the sign-in page says what comes next. */

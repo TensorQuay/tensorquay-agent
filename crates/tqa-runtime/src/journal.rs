@@ -127,6 +127,8 @@ pub struct Journal {
     /// The cause of the last append the core's sink refused: the core keeps only a code, so the run's error takes the
     /// cause from here (GUARDRAILS §1.5).
     failure: Mutex<Option<RuntimeError>>,
+    /// The watchers' notices that wait: a run writes what may stand in it, the forwarder the rest (RT-I-129).
+    notices: Arc<crate::notices::Notices>,
     #[cfg(feature = "testing")]
     testing: crate::testing::TestingHooks,
 }
@@ -164,6 +166,7 @@ impl Journal {
             log,
             in_vain: AtomicU64::new(0),
             failure: Mutex::new(None),
+            notices: Arc::default(),
             #[cfg(feature = "testing")]
             testing,
         });
@@ -194,6 +197,10 @@ impl Journal {
         let (reply, receive) = oneshot::channel();
         self.request(Command::Stored { through, reply }, receive)
             .await
+    }
+    /// The watchers' notices that wait for this journal.
+    pub(crate) fn notices(&self) -> Arc<crate::notices::Notices> {
+        self.notices.clone()
     }
     /// The log's length, and when it gets shorter.
     pub(crate) fn log(&self) -> watch::Receiver<LogSize> {
@@ -313,6 +320,12 @@ impl EventSink for Journal {
             *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             SinkError { code }
         })
+    }
+    fn notice(&self) -> Option<Event> {
+        self.notices.in_run()
+    }
+    fn noticed(&self, event: &Event) {
+        self.notices.written(event);
     }
     fn nearly_full(&self) -> bool {
         let log = *self.log.borrow();

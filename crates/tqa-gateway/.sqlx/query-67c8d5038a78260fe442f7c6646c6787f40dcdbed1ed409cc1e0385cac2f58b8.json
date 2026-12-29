@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, w.state='ready' AND COALESCE(w.size_bytes,0)<=COALESCE(w.quota_bytes,$2) AS \"room!\" FROM conversations c JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=ANY($1) AND c.state='active' AND EXISTS(SELECT 1 FROM idempotency i WHERE i.conversation_id=c.id AND i.execution_status='failed' AND i.execution_error IS NULL AND i.held)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "room!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "67c8d5038a78260fe442f7c6646c6787f40dcdbed1ed409cc1e0385cac2f58b8"
+}

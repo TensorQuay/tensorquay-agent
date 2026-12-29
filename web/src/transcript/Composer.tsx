@@ -27,6 +27,7 @@ import { useTypedEarly } from "../shell/typed-early";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { IconAction } from "../ui/IconAction";
+import { forInputMethod } from "../ui/input-method";
 import { Textarea } from "../ui/Textarea";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
 import { useKeptFocus } from "../ui/use-kept-focus";
@@ -535,7 +536,7 @@ export function Composer({
                 if (
                   event.key === "Enter" &&
                   !event.shiftKey &&
-                  !event.nativeEvent.isComposing
+                  !forInputMethod(event.nativeEvent)
                 ) {
                   event.preventDefault();
                   void send();

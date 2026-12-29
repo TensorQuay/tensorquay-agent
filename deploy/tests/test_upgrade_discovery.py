@@ -150,7 +150,8 @@ class Discovery(unittest.TestCase):
                 ("project.environment_file", str(self.env) + ",other", "Check that the project uses only this folder's compose.env."),
                 ("project.environment_file", str(self.env) + ",/../compose.env", "Check that the project uses only this folder's compose.env."),
                 ("project.config_files", "one,two",
-                 "Use one Compose file. See deploy/README.md, Two or more installations on one host.")]:
+                 "This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
+                 "Upgrading to a new release, with all its -f files in every command.")]:
             with self.subTest(key=key), patch.dict(self.labels, {COMPOSE + key: value}):
                 self.refuse(why)
         for container in self.h.containers:

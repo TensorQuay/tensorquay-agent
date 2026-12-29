@@ -35,8 +35,8 @@ fn gw_u_081_each_reason_names_the_host_and_port() {
             PRIVATE,
             "HTTP/1.1 403 Blocked: api.example.com:443 resolves to a private or reserved address",
             "destination_ip_prohibited",
-            "Blocked: api.example.com:443 resolves to a private or reserved address. Only an exact address an \
-             administrator allows can be reached.\n",
+            "Blocked: api.example.com:443 resolves to a private or reserved address. If it is a server of \
+             your own network, ask an administrator to allow it as an internal server.\n",
         ),
         (
             DISABLED,

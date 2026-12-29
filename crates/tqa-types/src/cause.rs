@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 pub enum StartCause {
     /// The engine ended it for its memory. A new task in the same workspace, or more memory, helps.
     Memory,
+    /// The system ended it (a kill from outside), and the engine doesn't say why: most likely its memory. What helps for memory
+    /// helps here.
+    Killed,
     /// The task's history is over the runtime's limit, so no environment can go on with it; a new task in the same workspace
     /// can.
     History,

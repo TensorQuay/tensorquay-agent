@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Upload } from "../protocol/generated/api";
 import { conversationId } from "../test/frames";
 
-import { useAttachments } from "./use-attachments";
+import { useHeldAttachments } from "./use-held-attachments";
 
 // §3 step 1b: New task has no task yet to upload into. Its files are held, shown as chips, and uploaded to the task
 // once it exists, before the first message names them.
@@ -17,7 +17,7 @@ describe("WEB-U-020 files held until the task exists", () => {
         size: file.size,
       }),
     );
-    const { result } = renderHook(() => useAttachments(null, upload));
+    const { result } = renderHook(() => useHeldAttachments(upload));
     const a = new File(["a"], "a.csv");
     const b = new File(["bb"], "b.txt");
     act(() => result.current.add([a, b]));
@@ -52,7 +52,7 @@ describe("WEB-U-020 files held until the task exists", () => {
         }),
       )
       .mockRejectedValueOnce(new Error("lost"));
-    const { result } = renderHook(() => useAttachments(null, upload));
+    const { result } = renderHook(() => useHeldAttachments(upload));
     act(() => result.current.add([new File(["a"], "a.csv")]));
     let paths: string[] | null = [];
     await act(async () => {
@@ -75,7 +75,7 @@ describe("WEB-U-802 held files follow a message to another task", () => {
         size: file.size,
       }),
     );
-    const { result } = renderHook(() => useAttachments(null, upload));
+    const { result } = renderHook(() => useHeldAttachments(upload));
     act(() => result.current.add([new File(["a"], "a.csv")]));
     const paths: (string[] | null)[] = [];
     for (const [task, workspace] of places)

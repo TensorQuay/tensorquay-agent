@@ -13,7 +13,7 @@ import { secondsLabel } from "./numbers";
 import { duration } from "./steps";
 import { argument, fileChange } from "./tool-results";
 import { project } from "./tool-summary";
-import type { RunRecord, StepView, ToolView } from "./types";
+import type { ChangedFiles, RunRecord, StepView, ToolView } from "./types";
 import "./turns-catalogue";
 
 /** A test file by its usual names: a tests/ or spec/ folder, or a test_*, *_test, *.test.* or *.spec.* file. */
@@ -59,10 +59,15 @@ export function turnSummary(
   t: Translate = english,
   /**
    * The paths of the run's recorded changes, when there are any: they include files written by shell commands, and
-   * leave out a file new under uploads/, which they take for the person's own upload (GW-I-048).
+   * leave out a file new under uploads/, which they take for the person's own upload (GW-I-048). "unread"
+   * and "unknown" are no count: "No files changed" would be a guess (WEB-U-824).
    */
-  changedPaths?: readonly string[],
+  recordedChanges?: ChangedFiles[string],
 ) {
+  const changedPaths =
+    typeof recordedChanges === "string" ? undefined : recordedChanges;
+  const unread = recordedChanges === "unread";
+  const known = typeof recordedChanges !== "string";
   const created = new Set<string>();
   const updated = new Set<string>();
   for (const tool of tools) {
@@ -122,7 +127,7 @@ export function turnSummary(
   const counts = [
     took,
     t("summary.steps", { count: steps.length }),
-    t("summary.files", { count: files }),
+    ...(known ? [t("summary.files", { count: files })] : []),
     t("summary.commands", { count: commands }),
   ];
   if (run)
@@ -190,7 +195,8 @@ export function turnSummary(
   // before 17.0: named Open buttons only when they cover every file the run changed, and then no Open changes;
   // otherwise one Open changes and no names.
   const room = testChanged ? 1 : 2;
-  const covered = files > 1 && opens.length === files && files <= room;
+  const covered =
+    !unread && files > 1 && opens.length === files && files <= room;
   const followUps: FollowUp[] = [
     ...(covered ? opens : []),
     ...(testChanged
@@ -200,8 +206,12 @@ export function turnSummary(
   return {
     activityLabel,
     files,
+    unread,
     // The one file it wrote, named in the footer with Open, when the run's changes are just that file.
-    wrote: files === 1 && written.length === 1 ? (written[0] ?? null) : null,
+    wrote:
+      !unread && files === 1 && written.length === 1
+        ? (written[0] ?? null)
+        : null,
     // Whether that file is new or was there before, so the footer says as the step line does.
     wroteKind: created.size === 1 ? ("created" as const) : ("updated" as const),
     followUps,
@@ -211,11 +221,15 @@ export function turnSummary(
     // led the team and changed none itself: its helpers' changes are on their own runs, and the team's end note says
     // what they handed back (WEB-U-389, real-world use before 17.0: "No files changed" right above
     // "Handed back: a.txt, b.txt").
-    summary:
-      files === 0 &&
-      (run?.status === "failed" ||
-        run?.status === "cancelled" ||
-        tools.some((tool) => LEADING.has(tool.name)))
+    // While its changes are being read, or when none were recorded, it says no count either, unless its own calls made
+    // one.
+    summary: unread
+      ? t("summary.filesUnread")
+      : files === 0 &&
+          (!known ||
+            run?.status === "failed" ||
+            run?.status === "cancelled" ||
+            tools.some((tool) => LEADING.has(tool.name)))
         ? null
         : t("summary.filesChanged", { count: files }),
     details: counts.join(" · "),

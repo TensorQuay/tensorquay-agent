@@ -7,6 +7,7 @@ import type { QueuedMessage } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
 import { useOnGoneFocused } from "../ui/use-kept-focus";
 
+import { actionFailure, failureSentence } from "./action-failure";
 import type { HeldMessages } from "./Composer";
 import { notStarted } from "./not-started";
 import { shownText } from "./origin-text";
@@ -21,6 +22,9 @@ import {
 
 type Origin = NonNullable<QueuedMessage["origin"]>;
 
+/** The cause of one that waits for room in its full workspace: `cause` in the task's list. */
+const NO_ROOM = "workspace_quota";
+
 /** What a row takes of a wake's words: more than any row has room for; a wake can hold kilobytes. */
 const FIRST_WORDS = 300;
 
@@ -31,6 +35,7 @@ const FIRST_WORDS = 300;
 function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
   const rows: QueuedMessage[][] = [];
   let open: string | null = null;
+  let cause: string | undefined;
   let size = 0;
   for (const message of messages) {
     const watcher =
@@ -43,6 +48,7 @@ function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
       row &&
       watcher !== null &&
       watcher === open &&
+      message.cause === cause &&
       size + SEPARATOR_BYTES + length <= MAX_TURN_BYTES
     ) {
       row.push(message);
@@ -52,6 +58,7 @@ function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
       size = length;
     }
     open = watcher;
+    cause = message.cause;
   }
   return rows;
 }
@@ -118,7 +125,13 @@ export function WaitingOthers({
               key={first.id}
               row={row}
               origin={first.origin}
-              say={goes}
+              // Full, its workspace takes it only once there is room (GW-I-691): not when the run ends.
+              say={first.cause === NO_ROOM ? null : goes}
+              why={
+                first.cause === NO_ROOM
+                  ? failureSentence(actionFailure(NO_ROOM), t)
+                  : null
+              }
               action={t("composer.cancelReports", { count: row.length })}
               onDrop={mayDrop(row) ? () => void drop(row) : null}
               onGone={onGone}
@@ -137,6 +150,7 @@ export function WaitingOthers({
               row={row}
               origin={first.origin}
               say="composer.droppedOrigin"
+              why={null}
               action={t("composer.dismiss")}
               onDrop={mayDrop(row) ? () => void drop(row) : null}
               onGone={onGone}
@@ -173,6 +187,7 @@ function OriginRow({
   row,
   origin,
   say,
+  why,
   action,
   onDrop,
   onGone,
@@ -185,6 +200,8 @@ function OriginRow({
     | "composer.queuedOriginHandBack"
     | "composer.droppedOrigin"
     | null;
+  /** What it waits for, and what helps, where that isn't the run. */
+  why: string | null;
   action: string;
   onDrop: (() => void) | null;
   onGone: () => void;
@@ -214,6 +231,7 @@ function OriginRow({
         <span className="composer-queued-lead muted">
           {say ? t(say, { from }) : from}
         </span>
+        {why && <> {why}</>}
         {/* From outside: plain text, and signs that turn the writing direction end with it. */}
         {words && (
           <>

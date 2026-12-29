@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import compose
+from container_cgroup import Cgroup
 
 # This file's fixtures, found from its own location so the suite passes from any working directory.
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -45,6 +46,14 @@ def verify_overlay(env, configuration):
     assert mount.get("type") == "bind" and mount.get("read_only") is True, "The scenario mount must be read-only"
     assert mount.get("target") == "/scenarios/agents.json", "Unexpected scenario target"
     assert mount.get("source") == str((FIXTURES / "agents.json").resolve()), "Unexpected scenario source"
+
+
+def write_marker(markers, name, text):
+    """Writes the marker `name` whole or not at all: the spec waits for it to exist and then reads it, so a file
+    created before its text is written would read empty."""
+    partial = markers / (name + ".partial")
+    partial.write_text(text)
+    os.replace(partial, markers / name)
 
 
 class Restarter:
@@ -91,16 +100,59 @@ class Restarter:
             self.outcome = "restarted"
 
     def mark(self, name, text):
-        """Writes the marker `name` whole or not at all: the spec waits for it to exist and then reads it, so a file
-        created before its text is written would read empty."""
-        partial = self.markers / (name + ".partial")
-        partial.write_text(text)
-        os.replace(partial, self.markers / name)
+        write_marker(self.markers, name, text)
 
     def finish(self):
         self.stop.set()
         self.thread.join(timeout=30)
         return self.outcome
+
+
+class GatewayWatch:
+    """What E2E-AGENTS-047 can't see from the browser: whether the gateway stayed up, and its memory. From the spec's
+    `watch-wanted` to its `watch-over` it reads the gateway container's own counters every 0.2 s, then answers
+    `watched` with them as JSON (or `watch-failed` and why)."""
+
+    def __init__(self, markers, configuration, env):
+        self.markers = Path(markers)
+        self.configuration = configuration
+        self.env = env
+        self.thread = threading.Thread(target=self.run, name="gateway-watch", daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def container(self):
+        """The gateway's container, when it started, and the process whose cgroup holds its counters."""
+        name = compose.command(self.configuration + ["ps", "-q", "gateway"], self.env, capture=True).stdout.strip()
+        told = compose.command(["docker", "inspect", "--format", "{{.Id}} {{.State.StartedAt}} {{.State.Pid}}", name],
+                               self.env, capture=True).stdout.split()
+        return told[:2], int(told[2])
+
+    def run(self):
+        # The whole browser run is the bound, as the restarter's.
+        deadline = time.monotonic() + 1800 * scale(self.env)
+        while not (self.markers / "watch-wanted").exists():
+            if time.monotonic() > deadline:
+                return
+            time.sleep(0.2)
+        try:
+            before, pid = self.container()
+            counters = Cgroup(pid)
+            samples = [counters.sample()]
+            write_marker(self.markers, "watching", "ok")
+            while not (self.markers / "watch-over").exists() and time.monotonic() < deadline:
+                time.sleep(0.2)
+                samples.append(counters.sample())
+            after, _ = self.container()
+            write_marker(self.markers, "watched", json.dumps({
+                "same": before == after, "samples": len(samples), "oomKills": counters.stat("memory.events", "oom_kill"),
+                "limit": int(counters.read("memory.max")), "peak": int(counters.read("memory.peak")),
+                "ownAtStart": samples[0]["anon"], "ownPeak": max(each["anon"] for each in samples)}))
+        except Exception as error:  # Reported to the spec: a gateway that ended takes its counters with it.
+            write_marker(self.markers, "watch-failed", "the gateway couldn't be watched: {}: {}".format(
+                type(error).__name__, compose.redact(str(error), self.env)))
 
 
 def verify_result(env, restarter):

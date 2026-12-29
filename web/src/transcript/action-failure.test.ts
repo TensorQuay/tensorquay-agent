@@ -38,6 +38,7 @@ const refusals = [
   "invalid_request",
   "attachment_missing",
   "template_unavailable",
+  "desktop_needs_docker",
   "profile_unusable",
   "model_settings_invalid",
   "model_gone",
@@ -91,6 +92,19 @@ describe("WEB-U-236 every error a person can meet in its own words", () => {
     // One still being made passes, as before.
     expect(words("workspace_not_ready")).toBe(
       "The task's files aren't ready yet. Wait a moment, then send the message again.",
+    );
+  });
+
+  // F310 (27 Dec 2026): "ask its owner to share it with you" sent people to a sharing of tasks that isn't there, and a
+  // Desktop where none can run was a reason this page didn't recognise.
+  it("WEB-U-845 says true things of somebody else's task and of a Desktop where none runs", () => {
+    const words = (code: string) =>
+      failureSentence(actionFailure(code), english);
+    expect(words("forbidden")).toBe(
+      "This task belongs to somebody else. Tasks can't be shared; a workspace can.",
+    );
+    expect(words("desktop_needs_docker")).toBe(
+      "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
     );
   });
 

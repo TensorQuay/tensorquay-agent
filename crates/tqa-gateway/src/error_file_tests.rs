@@ -11,7 +11,7 @@ const ALL: [(FileRefusal, &str, StatusCode); 6] = [
     ),
     (FileRefusal::NotFound, "not_found", StatusCode::NOT_FOUND),
     (
-        FileRefusal::UploadTooLarge,
+        FileRefusal::UploadTooLarge(None),
         "upload_too_large",
         StatusCode::PAYLOAD_TOO_LARGE,
     ),
@@ -66,7 +66,10 @@ fn gw_u_139_a_files_outcome_names_it_and_anything_else_passes_through() {
     for (error, refusal) in [
         (GatewayError::PathInvalid, FileRefusal::PathInvalid),
         (GatewayError::NotFound, FileRefusal::NotFound),
-        (GatewayError::UploadTooLarge, FileRefusal::UploadTooLarge),
+        (
+            GatewayError::UploadTooLarge,
+            FileRefusal::UploadTooLarge(None),
+        ),
         (
             GatewayError::Conflict("uploads_full"),
             FileRefusal::UploadsFull,
@@ -101,6 +104,24 @@ fn gw_u_139_a_files_outcome_names_it_and_anything_else_passes_through() {
             "not a file's outcome"
         );
     }
+}
+
+// TEST: GW-U-139
+#[test]
+fn gw_u_139_a_file_that_is_too_large_says_how_large_one_may_be() {
+    for (most, said) in [(26_214_400, "25 MB"), (1_572_864, "1.5 MB"), (1024, "1 KB")] {
+        let refused = GatewayError::UploadTooLarge.for_file_up_to("film.mp4", most);
+        assert_eq!(
+            refused.to_string(),
+            format!("film.mp4: larger than one file may be: at most {said} a file")
+        );
+        assert_eq!(refused.code(), "upload_too_large");
+    }
+    assert_eq!(
+        GatewayError::NotFound.for_file_up_to("film.mp4", 1024),
+        GatewayError::NotFound.for_file("film.mp4"),
+        "any other outcome is as it was"
+    );
 }
 
 // TEST: GW-U-139

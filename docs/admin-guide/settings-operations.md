@@ -1,7 +1,7 @@
 # Settings: operations
 
 ## Status
-<!-- Tests: WEB-U-033, WEB-E2E-022, WEB-U-265, WEB-U-292, WEB-U-297, GW-I-229. -->
+<!-- Tests: WEB-U-033, WEB-E2E-022, WEB-U-265, WEB-U-292, WEB-U-297, GW-I-229, GW-U-341, WEB-U-843, WEB-E2E-310, WEB-E2E-311, WEB-E2E-312, WEB-E2E-313. -->
 Status answers one question first: "New tasks can start." or "New tasks can't start: … problems below.", with the
 time of the last check. **Check again** repeats the checks.
 
@@ -15,6 +15,10 @@ Only a failing check is explained, with what to do:
 | **Agent image** | The agent's image is missing on the engine host (on microVMs, or its VM disk image isn't built). Build or load it there, then check again. |
 | **Agent version** | The agent's image is older than this gateway. Rebuild it from this release, then check again. |
 
+A check that can't be made because of a problem above it is no problem of its own: while Docker is away, nobody can say
+whether the agent's image is there. The page lists such checks in one line, "Not checked because of a problem above".
+Fix what is named, then check again.
+
 Passing checks are listed in one line under the answer, followed by how environments run (as Docker containers or as
 microVMs). The **Default environment** section says whether new tasks can start in it, and why not, with
 **Open Environments**; while a check above fails, it says "Ready once the problem above is fixed" instead of
@@ -25,8 +29,12 @@ restarted now (see [Restarting the gateway](README.md#restarting-the-gateway)). 
 connected and whose run is going, and never says which tasks or whose. The page reads it again every 30 seconds
 while it's open, with **Checked at** updated. "No task is working on a step, so restarting now wouldn't start any
 step over." is the moment to restart. A screen reader announces the count when it changes, never on each read. The
-section is left out when the count can't be read. If one of those reads fails (say, while the gateway restarts), the
-page keeps the last one and says "The latest read failed, so this shows the one before."; the next read clears it.
+section is left out when the count can't be read.
+
+If one of those reads fails (say, while the gateway restarts, or because the database is away), the answer becomes "The
+gateway can't be read right now: it or its database may be away." The rest of the page still shows the last good read,
+from the time after **Checked at**, and says so. The next good read clears it. If it stays, look at the gateway and at
+its database on the host: a gateway without its database can't even tell who is asking.
 
 A **Sandboxes** section says how many sandboxes run and whether the gateway's sweeps left anything unowned behind:
 "Sandboxes: none running. Nothing left behind." is the quiet case, or with sandboxes running, how many and the
@@ -35,7 +43,8 @@ seconds) the gateway removes containers and networks of its own that no task acc
 twice in a row, or found again after removing it, is left behind, and the line turns amber, naming what and the
 engine's reason: "… Left behind: … (…). The gateway keeps trying to remove what's left." with **Open Sandboxes**,
 where each is named with the command that removes it by hand. Volumes are not counted: workspaces are folders on
-the host.
+the host. While the environment engine can't be reached, nobody can count them, and the section says "Not known until
+the problem above is fixed."
 
 A **Git credentials** section appears only while some Git credentials from an earlier release couldn't become keys.
 "N Git credentials couldn't become keys: their address isn't a web address" means a person saved one for an address

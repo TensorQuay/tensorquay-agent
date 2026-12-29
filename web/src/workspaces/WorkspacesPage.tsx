@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
+import { searchText } from "../api/search-text";
 import { useConversationStart } from "../conversations/StartProvider";
 import { useConversationList } from "../conversations/use-conversation-list";
 import { useT } from "../i18n/I18nProvider";
@@ -97,7 +98,7 @@ export function WorkspacesPage() {
   const narrow = useNarrow();
   const list = useWorkspacePage(filter, sort, query);
   useEffect(() => {
-    const value = typed.trim();
+    const value = searchText(typed);
     if (value === "") return;
     const timer = setTimeout(() => setQuery(value), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -215,9 +216,10 @@ export function WorkspacesPage() {
   async function fork(source: Workspace, name: string) {
     const copy = await api.forkWorkspace(source.id, { name });
     prepend(copy);
+    // The server has only begun it: how it ends is on the copy's own row (WEB-U-876).
     toastStore.push({
-      tone: "success",
-      message: t("workspaces.forked", { name: workspaceName(copy, t) }),
+      tone: "info",
+      message: t("workspaces.copying", { source: workspaceName(source, t) }),
       action: {
         label: t("workspaces.startInFork"),
         onClick: () => {

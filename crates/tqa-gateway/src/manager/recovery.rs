@@ -107,6 +107,9 @@ impl GivenUp {
             Self::Ended(Some(StartCause::Memory)) => {
                 " because it ran out of memory; start a new task in the same workspace, or give this environment more memory"
             }
+            Self::Ended(Some(StartCause::Killed)) => {
+                " because the system ended it, most likely because it ran out of memory; start a new task in the same workspace, or give this environment more memory"
+            }
             Self::Ended(Some(StartCause::History)) => {
                 " because the task's history is too long for it; start a new task in the same workspace"
             }
@@ -187,15 +190,7 @@ impl SandboxManager {
             self.tell_watched(watched);
             self.note_end(id, handle, idle).await;
         }
-        if lost_now && let Err(error) = self.clear_lost(slot, handle).await {
-            // A failed cleanup is never the task's failure: the removal is retried in the background while the
-            // task shows it is starting, and nothing starts beside the old instance until it is gone (GW-I-160).
-            tracing::warn!(conversation_id = %id, code = error.code(),
-                "a lost sandbox's removal failed; retrying it in the background");
-            slot.unconfirmed
-                .store(true, std::sync::atomic::Ordering::Release);
-            self.state_notice(id, SandboxState::Creating)?;
-            self.retire_later(id.clone(), slot.clone(), super::teardown::Then::Resume);
+        if lost_now && !self.cleared(id, slot, handle).await? {
             return Ok(Recovery::Stopped);
         }
         match next {
@@ -216,6 +211,56 @@ impl SandboxManager {
                 }
                 idle.losses.replaced(now);
                 self.try_replacing(id, slot, idle).await
+            }
+        }
+    }
+
+    /// Clears a lost sandbox, and says whether it is gone. A failed cleanup is never the task's failure: the removal is
+    /// retried in the background while the task shows it is starting, and nothing starts beside the old instance until it
+    /// is gone (GW-I-160).
+    async fn cleared(
+        self: &Arc<Self>,
+        id: &ConversationId,
+        slot: &Arc<Slot>,
+        handle: &SandboxHandle,
+    ) -> Result<bool, GatewayError> {
+        let Err(error) = self.clear_lost(slot, handle).await else {
+            return Ok(true);
+        };
+        tracing::warn!(conversation_id = %id, code = error.code(),
+            "a lost sandbox's removal failed; retrying it in the background");
+        slot.unconfirmed
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.state_notice(id, SandboxState::Creating)?;
+        self.retire_later(id.clone(), slot.clone(), super::teardown::Then::Resume);
+        Ok(false)
+    }
+
+    /// A replacement that something outside killed before it was ready is the next loss, with its delay: its run is still
+    /// open, and nothing else would start one for it (GW-I-702).
+    async fn lost_at_start(
+        self: &Arc<Self>,
+        id: &ConversationId,
+        slot: &Arc<Slot>,
+        dead: &SandboxHandle,
+        idle: &mut super::idle::Idle,
+    ) -> Result<Recovery, GatewayError> {
+        idle.losses.created();
+        let next = idle.losses.next(idle.now());
+        self.note_end(id, dead, idle).await;
+        if !self.cleared(id, slot, dead).await? {
+            return Ok(Recovery::Stopped);
+        }
+        match next {
+            // One due at once is made by the next pass.
+            Next::Wait(recovery) | Next::Replace(recovery) => {
+                self.recovery_notice(id, SandboxState::Destroyed, recovery)?;
+                Ok(Recovery::Waiting)
+            }
+            Next::Stop(recovery) => {
+                self.stop_replacing(id, slot, recovery, GivenUp::Ended(idle.losses.why()))
+                    .await?;
+                Ok(Recovery::Stopped)
             }
         }
     }
@@ -260,9 +305,13 @@ impl SandboxManager {
                 Ok(Recovery::Replaced(replacement))
             }
             Err(GatewayError::Cancelled) => Err(GatewayError::Cancelled),
-            // Only a create that failed (a full disk) is retried; a runtime that dies at start, a deleted task or a
-            // store failure ends the run as it did before (candidate 14a).
-            Err(error) if !create_failed(&error) => Err(error),
+            // Only a create that failed (a full disk) is retried, and one killed from outside is the next loss; a runtime that
+            // ends by itself at start, a deleted task or a store failure gives up as it did before (candidate 14a). The
+            // page then says how often the environment stopped, or an open run read as at work for good (GW-I-702).
+            Err(error) if !create_failed(&error) => match slot.killed(&error)? {
+                Some(dead) => self.lost_at_start(id, slot, &dead, idle).await,
+                None => Err(error),
+            },
             Err(error) => {
                 let retry = idle.losses.create_failed(idle.now());
                 tracing::warn!(conversation_id = %id, code = error.code(), retry = ?retry,
@@ -472,7 +521,7 @@ impl SandboxManager {
         self.recovery_notice(id, SandboxState::Failed, recovery)
     }
 
-    fn recovery_notice(
+    pub(super) fn recovery_notice(
         &self,
         id: &ConversationId,
         state: SandboxState,

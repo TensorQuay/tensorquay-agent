@@ -5,6 +5,7 @@ import { frame, runId } from "../test/frames";
 
 import { apply, emptyTranscript } from "./reducer";
 import { TranscriptView } from "./TranscriptView";
+import type { ChangedFiles } from "./types";
 
 /** A turn that writes each file at `paths` (one, several or none), then answers. */
 const turn = (
@@ -47,7 +48,7 @@ const turn = (
   );
   return frames;
 };
-function show(frames: ReturnType<typeof frame>[]) {
+function show(frames: ReturnType<typeof frame>[], changedFiles?: ChangedFiles) {
   const onOpenChanges = vi.fn();
   const onFollowUp = vi.fn();
   const onOpenFile = vi.fn();
@@ -57,6 +58,7 @@ function show(frames: ReturnType<typeof frame>[]) {
       transcript={frames
         .map((value, index) => ({ ...value, seq: index + 1 }))
         .reduce(apply, emptyTranscript())}
+      {...(changedFiles && { changedFiles })}
       onOpenChanges={onOpenChanges}
       onFollowUp={onFollowUp}
       onOpenFile={onOpenFile}
@@ -283,5 +285,20 @@ describe("WEB-U-083 files a finished task names by their absolute path", () => {
     const { onOpenFile } = show(turn(1, "/etc/motd"));
     expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
     expect(onOpenFile).not.toHaveBeenCalled();
+  });
+});
+
+// Broken on purpose on 27 December 2026, and no test noticed it.
+describe("WEB-U-855 a turn whose changes couldn't be read opens nothing", () => {
+  it.each([
+    ["two files it wrote itself", ["a.md", "b.md"]],
+    ["five", ["a.md", "b.md", "c.md", "d.md", "e.md"]],
+    ["one", ["a.md"]],
+  ])("with %s", (_, paths) => {
+    show(turn(1, paths), { [runId]: "unread" });
+    expect(document.querySelector(".turn-summary")).toHaveTextContent(
+      "What changed couldn't be read",
+    );
+    expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
   });
 });

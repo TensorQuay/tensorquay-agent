@@ -26,6 +26,19 @@ export function mintSitePass(
   );
 }
 
+/**
+ * Whether the server no longer knows a site's address: its pass ended unused, or the server was restarted (WEB-U-860).
+ * Only a 404 says so; no answer or another one says nothing about the pass. The page itself isn't sent again.
+ */
+export async function siteGone(url: string): Promise<boolean> {
+  try {
+    const answer = await fetch(url, { method: "HEAD", cache: "no-store" });
+    return answer.status === 404;
+  } catch {
+    return false;
+  }
+}
+
 export function fileContent(
   client: ApiClient,
   id: string,

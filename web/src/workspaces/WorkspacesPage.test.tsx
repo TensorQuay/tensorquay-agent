@@ -260,7 +260,9 @@ describe("WEB-U-025 workspaces page", () => {
       name: "Sales analysis (copy)",
     });
     const toast = toastStore.snapshot().at(-1);
-    expect(toast?.message).toBe("Copied into “Sales analysis (copy)”");
+    // It has only begun (WEB-U-876).
+    expect(toast?.tone).toBe("info");
+    expect(toast?.message).toBe("Copying “Sales analysis”…");
     expect(toast?.action?.label).toBe("Start a task in the copy");
     act(() => toast?.action?.onClick());
     expect(started).toBe(copy.id);
@@ -769,6 +771,36 @@ describe("WEB-U-073 finding a workspace", () => {
       "/api/v1/workspaces?limit=25&sort=recent&q=web",
       "/api/v1/workspaces?limit=25&sort=recent&q=zzz",
     ]);
+  });
+
+  // WEB-U-863: the server takes 100 characters of search text (GW-I-119); a longer paste searches with its beginning, as
+  // the task search does, and never shows an error.
+  it("searches with the first 100 characters of a longer text", async () => {
+    const long = `Quarterly report ${"北京 ".repeat(40)}`;
+    const cut = Array.from(long).slice(0, 100).join("");
+    const refused = () =>
+      Response.json(
+        { code: "bad_request", message: "q", retryable: false },
+        { status: 400 },
+      );
+    const { calls } = show(
+      Array.from({ length: 8 }, (_, index) =>
+        workspace({ name: `Other ${index + 1}` }),
+      ),
+      {
+        [`${PAGE}&${new URLSearchParams({ q: long.trim() })}`]: refused,
+        [`${PAGE}&${new URLSearchParams({ q: cut })}`]: page("Long name", 1),
+      },
+    );
+    fireEvent.change(
+      await screen.findByRole("searchbox", { name: "Search workspaces" }),
+      { target: { value: long } },
+    );
+    await vi.waitFor(() =>
+      expect(calls.some((call) => call.url.includes("q="))).toBe(true),
+    );
+    expect(await screen.findByText("Long name 1")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says when a filter has nothing and offers the way back", async () => {

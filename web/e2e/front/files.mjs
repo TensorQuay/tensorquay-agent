@@ -174,7 +174,7 @@ const SIZABLE_PDF = (() => {
 
 /**
  * A one-page PDF in Chinese, its font not embedded: STSong-Light with the UniGB-UCS2-H CMap (Adobe-GB1), which pdf.js
- * needs from the CMaps we serve to read the text (WEB-E2E-030). The text is 中文报告 ("Chinese report"), as UCS-2.
+ * needs from the CMaps we serve to read the text (WEB-E2E-030). The text is 中文報告 ("Chinese report"), as UCS-2.
  */
 function chinesePdf() {
   const content = "BT /F1 28 Tf 30 110 Td <4E2D65875831544A> Tj ET";
@@ -229,7 +229,7 @@ const SALES = {
 /** Mirrors the gateway's path rule: relative, no empty, "." or ".." segment, no NUL; ".tqa" is hidden. */
 function parse(raw) {
   if (raw === null)
-    return { error: [400, "bad_request", "A path is required."] };
+    return { error: [400, "invalid_request", "A path is required."] };
   const path = raw === "." ? "" : raw;
   if (
     path.length > 1024 ||

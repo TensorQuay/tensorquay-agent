@@ -140,7 +140,7 @@ of that forum, with every member reading the channel and the team deciding by vo
        `member_failed` notice to the lead; at start-up every member still starting gets its turn if it is due. A
        member's first turn always goes as a turn of its own, never joined with a message waiting behind it.
      - **Review of slice 2 (2 Oct 2026):** a member whose first turn isn't stored (a failed send, a restart) gets it
-       from a sweep every few seconds; one still without it ten minutes after it was started fails with a
+       from a sweep every few seconds; one still without it ten minutes after it was started (or, since 28 Dec 2026, after its own copy was there, GW-I-669) fails with a
        `member_failed` notice. An own copy taken while the lead's sandbox had its files open, as during the lead's run,
        is `consistent: false` in the answer, and the member's frame says a file the lead was changing may be partial.
        A member on the lead's files is answered `queued`: it waits for the lead's sandbox. The frame names no title.

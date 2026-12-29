@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ordinal AS \"ordinal!\", execution_status='queued' OR execution_error IS NULL AS \"waits!\" FROM idempotency WHERE conversation_id=$1 AND route=$2 AND ((held AND (execution_status='queued' OR (execution_status='failed' AND (execution_error IS NULL OR execution_error IN ('run_failed','run_cancelled'))))) OR (execution_status='failed' AND execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) ORDER BY ordinal LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ordinal!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "ordinal"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b6e59f9690bf586d1933a433a36c4b9e8777275edaae804328bfce74e598d195"
+}

@@ -420,3 +420,39 @@ async fn rt_i_063_a_note_the_agent_writes_is_in_the_next_runs_index() -> TestRes
     );
     Ok(())
 }
+
+// TEST: TOOL-U-185
+#[tokio::test]
+async fn tool_u_185_a_search_of_everyones_digests_is_told_the_runs_own_persons_folder() -> TestResult
+{
+    let person = "0190f3a2-7c1e-7d55-9b0a-3f6c2d1e4a5b";
+    let asks = |name: &str, arguments: &str| {
+        Script::new(vec![Scripted::ToolCall {
+            name: name.into(),
+            arguments_json: arguments.into(),
+            split_into: 1,
+        }])
+    };
+    let f = Fixture::in_memory(vec![
+        asks("grep", r#"{"pattern":"pay","path":".tqa/memory/tasks"}"#),
+        asks("glob", r#"{"pattern":".tqa/memory/**"}"#),
+        answer(),
+    ])
+    .await?;
+    fs::create_dir_all(
+        f.directory
+            .path()
+            .join("workspace/.tqa/memory/tasks")
+            .join(person),
+    )?;
+    f.memory.store(true, std::sync::atomic::Ordering::Relaxed);
+    *f.memory_person.lock().map_err(|_| "person")? = Some(person.to_owned());
+    let (_, bodies) = run(&f).await?;
+    let own = format!("for example your own person's, .tqa/memory/tasks/{person}");
+    for (request, tool) in [(1, "grep"), (2, "glob")] {
+        let messages = bodies[request]["messages"].as_array().ok_or("messages")?;
+        let said = messages.last().ok_or("an answer")?.to_string();
+        assert!(said.contains(&own), "{tool}: {said}");
+    }
+    Ok(())
+}

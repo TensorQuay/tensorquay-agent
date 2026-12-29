@@ -121,9 +121,13 @@ The check state is one of:
 | **Refused** | The image failed a check; the sentence under it says why and what to do |
 
 People can pick an environment only when it is enabled and either verified, or built in and not yet checked. A refused
-image reads, for example, "The image does not start from Workstation or Minimal. Build it FROM one of them." On
-installs that run tasks in microVMs, an image also needs its VM disk image, built by an operator with
-`images/rootfs/build_rootfs.py`; the refusal names it, and **Check the image now** checks again once it is built.
+image reads, for example, "The image does not start from Workstation or Minimal. Build it FROM one of them." To run in
+microVMs, an environment also needs its VM disk image. The gateway builds it by itself where new workspaces run in
+microVMs or one still does: when it starts, and when an environment is added or changed. On an installation that runs
+microVMs only, the check needs that image too: a new environment is refused at first ("No VM disk image yet"). Choose
+**Check the image now** after a minute or so. If it is refused again, the gateway's log says why the build failed; once
+that is fixed, restart the gateway, which builds it again.
+**Build them now** under [Where tasks run](#where-tasks-run) builds what is missing for environments people can pick.
 
 ### Credential files in an image
 The check also looks through the files an environment's image adds to its base for credentials left there by mistake:
@@ -175,7 +179,9 @@ the agent gets only the tools they allow. Its size may stay empty to use the ins
 workspace made for this environment gets this much space; an existing workspace keeps its size). No field may exceed
 the installation's ceiling (`[sandbox.ceiling]` in the configuration file, shown under Limits as **Largest
 environment**), which each field's hint names; a value above it is refused. On microVM installs a workspace's disk is an
-image of that size, made once: it never grows or shrinks, even when its task moves to another environment. If the
+image of that size, made once: its limit never changes, even when its task moves to another environment. On the server
+its file begins small and grows up to that size, and removing files in the workspace doesn't make it smaller, so plan the
+server's disk for the whole size of each; deleting the workspace gives the space back. If the
 configuration file later lowers the ceiling below an environment's size, the list shows what tasks get, marked ("8 CPUs,
 lowered"), the field says "Lowered to the installation's ceiling of 8 CPUs", and new tasks get the ceiling. Saving the
 environment accepts the lowered size and removes the mark, even when you changed only another field; a ceiling raised

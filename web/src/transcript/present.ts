@@ -5,11 +5,13 @@ import { unwrapAnswer } from "./answer-wrapper";
 import { failureReason } from "./failure-copy";
 import { noticeText } from "./notice-copy";
 import { retryShort } from "./retry-copy";
+import { halted } from "./run-status";
 import { NOTHING_READ, TEAM_READS } from "./team-read";
 import { toolSummary } from "./tool-summary";
 import { turnSummary } from "./turn-summary";
 import type { FollowUp } from "./turn-summary";
 import type {
+  ChangedFiles,
   Item,
   KeyUseView,
   RetryView,
@@ -114,6 +116,8 @@ export type TurnView = {
   id: string;
   prompt: Extract<Item, { kind: "user" }> | null;
   status: RunStatus;
+  /** It has not ended, and its environment is gone with no other to come (WEB-U-869). */
+  halted: boolean;
   activities: Activity[];
   work: WorkItem[];
   answer: { id: string; text: string; streaming: boolean }[];
@@ -139,6 +143,8 @@ export type TurnView = {
   summaryDetails: string | null;
   /** How many files the turn changed. */
   changed: number;
+  /** The run whose changes couldn't be read: the footer says so, with Try again (WEB-U-824). */
+  unreadRun: string | null;
   /** Whether the footer offers Open changes: files changed, and no named Open covers them. */
   openChanges: boolean;
   /** Follow-ups that clearly follow from what happened (at most two), as copy keys. */
@@ -170,7 +176,7 @@ type Turn = {
 export function present(
   transcript: Transcript,
   t: Translate = english,
-  changedFiles: Readonly<Record<string, readonly string[]>> = {},
+  changedFiles: ChangedFiles = {},
 ): TurnView[] {
   const turns: Turn[] = [];
   let hasEnvironment = false;
@@ -212,12 +218,14 @@ function presentTurn(
   turn: Turn,
   transcript: Transcript,
   t: Translate,
-  changedFiles: Readonly<Record<string, readonly string[]>>,
+  changedFiles: ChangedFiles,
 ): TurnView {
   const run = turn.runId ? transcript.runs[turn.runId] : undefined;
   const status =
     run?.status ??
     (turn.runId === transcript.run.id ? transcript.run.status : "queued");
+  // Its environment is gone with no other to come (WEB-U-869): its unfinished call broke off, and no line counts on.
+  const still = turn.runId === transcript.run.id && halted(transcript);
   const tools = turn.steps.flatMap((step) =>
     step.toolOrder.flatMap((id) => {
       const tool = step.tools[id];
@@ -225,7 +233,7 @@ function presentTurn(
       return [
         {
           id: `${step.id}-${step.attempt}-${id}`,
-          tool: terminalTool(tool, status),
+          tool: terminalTool(tool, still ? "failed" : status),
         },
       ];
     }),
@@ -250,7 +258,8 @@ function presentTurn(
       : null;
   const retries = turn.steps.flatMap((step) => step.retries);
   // The current step, while its model is still thinking (nothing written or called yet) or writing its words (17.3).
-  const open = !terminal && last && last.durationMs === null ? last : null;
+  const open =
+    !terminal && !still && last && last.durationMs === null ? last : null;
   const thinkingNow =
     open && !open.text && open.toolOrder.length === 0 ? open : null;
   const work = workItems(turn.steps, activities, answer, terminal, thinkingNow);
@@ -270,6 +279,7 @@ function presentTurn(
     id: turn.id,
     prompt: turn.prompt,
     status,
+    halted: still,
     startedAt: run?.startedAt ?? null,
     endedAt: terminal ? (run?.finishedAt ?? null) : null,
     activities,
@@ -306,7 +316,7 @@ function presentTurn(
     ),
     // Recovered retries are said on the step line ("… · the model was slow, retried twice").
     activityLabel: !terminal
-      ? t("run.working")
+      ? t(still ? "run.stopped" : "run.working")
       : status === "completed" && retries.length > 0
         ? `${summary.activityLabel} · ${t("activity.retriedShort", {
             reason: t(retryShort(retries.at(-1)?.reason ?? "")),
@@ -318,8 +328,10 @@ function presentTurn(
     summary: terminal ? summary.summary : null,
     summaryDetails: terminal ? summary.details : null,
     changed: terminal ? summary.files : 0,
+    unreadRun: terminal && summary.unread ? turn.runId : null,
     openChanges:
       terminal &&
+      !summary.unread &&
       summary.files > 0 &&
       !summary.wrote &&
       !(status === "completed" && summary.covered),

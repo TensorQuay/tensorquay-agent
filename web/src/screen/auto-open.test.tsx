@@ -137,6 +137,13 @@ describe("WEB-U-243 the Screen tab in a desktop task", () => {
     expect(actingOnDesktop(running.reduce(apply, emptyTranscript()))).toBe(
       true,
     );
+    // Its environment is gone with no other to come: nothing acts (WEB-U-874).
+    expect(
+      actingOnDesktop({
+        ...running.reduce(apply, emptyTranscript()),
+        sandbox: "failed",
+      }),
+    ).toBe(false);
     const { rerender } = render(
       <ScreenToggle open={false} acting onOpen={vi.fn()} />,
     );

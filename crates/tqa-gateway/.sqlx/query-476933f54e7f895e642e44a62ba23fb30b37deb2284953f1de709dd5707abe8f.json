@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE workspaces SET state=$2, size_bytes=COALESCE($3,size_bytes), size_measured_at=CASE WHEN $3::bigint IS NULL THEN size_measured_at ELSE CURRENT_TIMESTAMP END, updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND state='forking'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "476933f54e7f895e642e44a62ba23fb30b37deb2284953f1de709dd5707abe8f"
+}

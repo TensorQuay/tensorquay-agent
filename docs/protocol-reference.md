@@ -86,7 +86,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `run.cancelled` | The run stopped after a cancel |
 | `run.failed` | The run stopped with a classified failure. When the conversation was too long for the model, it also says how many tokens the model takes, and how many the conversation had if the server named them (`TooLong`). |
 | `run.resumed` | A journaled run resumed at a complete step |
-| `watcher.started` | A watcher started, with its id and command; journaled between runs (revision 17, ADR-0042) |
+| `watcher.started` | A watcher started, with its id and command; journaled between runs, or in the run that started it, after a tool's result (revision 17, ADR-0042) |
 | `watcher.woke` | What a watcher printed (its lines, how many were left out) or its `WatcherExit`: a wake of its task, which the gateway makes the task's next turn; journaled between runs, never shown itself (revision 17, ADR-0042) |
 | `watcher.ended` | A watcher ended, with its `WatcherEndReason`: it exited (with its status), the agent or the person stopped it, or the sandbox ended |
 | `permission.resolved` | retired: an approval's answer (ADR-0035) |
