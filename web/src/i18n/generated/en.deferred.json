@@ -32,7 +32,7 @@
     "capability.label": "Capabilities: {names}",
     "environment.runActive": "Stop the current run before changing the environment.",
     "environment.unknown": "This environment is no longer available. Choose another environment.",
-    "environment.desktopDocker": "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
+    "environment.desktopDocker": "A Desktop can't run in this task: Desktops run only in Docker, and this task doesn't. Keep this environment, or choose a Desktop in a new task with a new workspace.",
     "environment.uncertain": "The environment change could not be confirmed. Retry the switch.",
     "environment.failed": "The environment could not be changed. Try again.",
     "list.searching": "Searching tasks",

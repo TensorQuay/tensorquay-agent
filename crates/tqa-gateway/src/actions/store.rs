@@ -101,7 +101,8 @@ async fn brain_ready(
 /// disk's image ever took, which freeing files never lowers, and the image is its own hard limit.
 ///
 /// # Errors
-/// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, those of [`brain_ready`].
+/// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, `409 desktop_needs_docker`, those of
+/// [`brain_ready`].
 async fn run_ready(
     state: &State,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -125,7 +126,26 @@ async fn run_ready(
     {
         return Err(GatewayError::Conflict("workspace_quota"));
     }
+    // It was switched to a Desktop before that was refused, or its environment has become one since (GW-I-743).
+    if person && desktop_in_microvm(transaction, conversation).await? {
+        return Err(GatewayError::Conflict("desktop_needs_docker"));
+    }
     brain_ready(state, transaction, conversation, wake).await
+}
+
+/// Whether the task's next start would be a Desktop in a microVM, which none can start. One that runs, or is starting, goes
+/// on with the environment it has, also when an administrator has turned that into a Desktop since (GW-I-744).
+async fn desktop_in_microvm(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM conversations c JOIN templates t ON t.name=c.template WHERE c.id=$1 AND c.backend='firecracker' AND 'desktop'=ANY(t.capabilities) \
+         AND NOT EXISTS (SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=c.id AND s.phase IN ('starting','live'))) AS \"never!\"",
+        conversation
+    )
+    .fetch_one(&mut **transaction)
+    .await?)
 }
 
 /// Whether the task's workspace is a microVM's image.

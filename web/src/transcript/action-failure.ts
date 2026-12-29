@@ -80,10 +80,10 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.environment",
     next: "refuse.environmentNext",
   },
-  // Where only microVMs run, no environment has a screen: sending it again never helps, another environment does.
+  // The task's files are in a microVM: sending it again never helps, another environment does.
   desktop_needs_docker: {
     reason: "refuse.desktopDocker",
-    next: "refuse.environmentNext",
+    next: "refuse.desktopNext",
   },
   profile_unusable: { reason: "refuse.profile", next: "refuse.profileNext" },
   model_settings_invalid: {
@@ -93,6 +93,12 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
   model_gone: { reason: "refuse.modelGone", next: "refuse.modelGoneNext" },
   network: { reason: "refuse.network", next: "refuse.checkArrivedNext" },
   timeout: { reason: "refuse.timeout", next: "refuse.checkArrivedNext" },
+};
+
+/** A new task that asked for a Desktop where none runs: not "a Desktop in a new task", which is what was just refused. */
+export const NO_DESKTOP_HERE: Failure = {
+  reason: "refuse.desktopNone",
+  next: "refuse.environmentNext",
 };
 
 /** A code this page doesn't know: still what to do, never a bare "something went wrong". */

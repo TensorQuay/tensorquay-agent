@@ -2,6 +2,7 @@
 //! administrators' choice, else the configured backend, and keeps it; a task runs on its workspace's backend; a fork
 //! takes its source's; a Desktop task runs only in Docker (a new Desktop workspace is a Docker one, and a microVM
 //! workspace refuses it); and an upgrade gives every workspace a backend: its tasks', else the configured one.
+//! GW-I-743: a task whose files are in a microVM can't be switched to a Desktop either, and one that was says so.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -181,17 +182,147 @@ async fn gw_i_403_new_workspaces_take_the_chosen_backend_and_keep_it(pool: PgPoo
     .await
 }
 
-#[sqlx::test]
-#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult {
+/// A workstation and a Desktop, with the microVMs beside Docker.
+fn with_a_desktop() -> String {
     let image = format!("sha256:{}", "d".repeat(64));
-    let templates = format!(
+    format!(
         "[[templates]]\nname='workstation'\ndisplay_name='Workstation'\nimage='{image}'\ncapabilities=['shell']\n\
          default=true\n[[templates]]\nname='desktop'\ndisplay_name='Desktop'\nimage='{image}'\n\
          capabilities=['shell','browser','desktop']\n{}",
         beside()
-    );
-    support::run_configured(pool, None, &templates, async |f| {
+    )
+}
+
+/// What 18.6.5 did right stays (GW-I-743): an environment that an administrator turns into a Desktop while a task's microVM
+/// runs is that task's next one only, so its messages go on being taken, and choosing the environment it has is no switch.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_744_a_microvm_that_runs_goes_on_when_its_environment_becomes_a_desktop(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, &with_a_desktop(), async |f| {
+        let (_, cookie) = f.admin().await?;
+        choose(f, Some("firecracker")).await?;
+        let body = json!({"title": "vm", "model_route": "local", "template": "workstation"});
+        let (status, made) = task(f, &cookie, "vm", body).await?;
+        assert_eq!(status, 201, "{made}");
+        let vm = made["id"].as_str().ok_or("id")?.to_owned();
+        assert_eq!(task_backend(f, &vm).await?, "firecracker");
+        // The administrator's edit: the environment the task has is a Desktop from now on.
+        sqlx::query("UPDATE templates SET capabilities=array_append(capabilities,'desktop') WHERE name='workstation'")
+            .execute(&f.pool)
+            .await?;
+        let says = async |key: &str| {
+            let path = format!("/api/v1/conversations/{vm}/messages");
+            let body = json!({"text": "Go on"});
+            send(f, &cookie, Method::POST, &path, (Some(body), Some(key))).await
+        };
+        let phase = async |phase: &str| {
+            sqlx::query("DELETE FROM sandbox_instances WHERE conversation_id=$1::uuid")
+                .bind(&vm)
+                .execute(&f.pool)
+                .await?;
+            sqlx::query("INSERT INTO sandbox_instances (conversation_id,sandbox_id,phase) VALUES ($1::uuid,'vm-1',$2)")
+                .bind(&vm)
+                .bind(phase)
+                .execute(&f.pool)
+                .await
+        };
+        for running in ["live", "starting"] {
+            phase(running).await?;
+            let (_, taken) = says(running).await?;
+            assert_ne!(
+                taken["error"]["code"], "desktop_needs_docker",
+                "{running}: {taken}"
+            );
+        }
+        // The one it has already: no switch, so nothing to refuse, as before.
+        sqlx::query("DELETE FROM sandbox_instances").execute(&f.pool).await?;
+        sqlx::query("DELETE FROM idempotency").execute(&f.pool).await?;
+        let path = format!("/api/v1/conversations/{vm}/environment");
+        let same = json!({"template": "workstation"});
+        let (status, kept) =
+            send(f, &cookie, Method::PUT, &path, (Some(same), Some("same"))).await?;
+        assert_eq!((status, &kept["template"]), (200, &json!("workstation")), "{kept}");
+        // Its next start would be a Desktop: without one that runs, the message says so.
+        let (status, refused) = says("asleep").await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &json!("desktop_needs_docker"))
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-743
+/// Found on 29 Dec 2026 on an installation in use: such a task could be switched to a Desktop, and every message to it then
+/// failed as its environment started, with the advice to send it again.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_743_a_task_in_a_microvm_is_not_switched_to_a_desktop(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &with_a_desktop(), async |f| {
+        let (_, cookie) = f.admin().await?;
+        let new = async |name: &str| -> Result<String> {
+            let body = json!({"title": name, "model_route": "local", "template": "workstation"});
+            let (status, made) = task(f, &cookie, name, body).await?;
+            assert_eq!(status, 201, "{made}");
+            Ok(made["id"].as_str().ok_or("id")?.to_owned())
+        };
+        let switch = async |id: &str, to: &str, key: &str| {
+            let path = format!("/api/v1/conversations/{id}/environment");
+            let body = json!({"template": to});
+            send(f, &cookie, Method::PUT, &path, (Some(body), Some(key))).await
+        };
+        let says = async |id: &str, key: &str| {
+            let path = format!("/api/v1/conversations/{id}/messages");
+            let body = json!({"text": "Open the page"});
+            send(f, &cookie, Method::POST, &path, (Some(body), Some(key))).await
+        };
+        let docker = new("docker").await?;
+        choose(f, Some("firecracker")).await?;
+        let vm = new("vm").await?;
+        assert_eq!(task_backend(f, &vm).await?, "firecracker");
+
+        let (status, refused) = switch(&vm, "desktop", "one").await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &json!("desktop_needs_docker"))
+        );
+        let path = format!("/api/v1/conversations/{vm}");
+        let (_, record) = send(f, &cookie, Method::GET, &path, (None, None)).await?;
+        assert_eq!(record["template"], "workstation", "{record}");
+        let (status, switched) = switch(&docker, "desktop", "two").await?;
+        assert_eq!(status, 200, "control: {switched}");
+
+        // One that was switched before this version: its message is refused with the reason, and nothing of it is kept.
+        sqlx::query("UPDATE conversations SET template='desktop' WHERE id=$1::uuid")
+            .bind(&vm)
+            .execute(&f.pool)
+            .await?;
+        let (status, refused) = says(&vm, "three").await?;
+        assert_eq!(
+            (status, &refused["error"]["code"]),
+            (409, &json!("desktop_needs_docker"))
+        );
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency WHERE key='three'")
+            .fetch_one(&f.pool)
+            .await?;
+        assert_eq!(kept, 0);
+        // Back to an environment that runs there, and the task goes on.
+        let (status, back) = switch(&vm, "workstation", "four").await?;
+        assert_eq!(status, 200, "{back}");
+        let (_, taken) = says(&vm, "five").await?;
+        assert_ne!(taken["error"]["code"], "desktop_needs_docker", "{taken}");
+        Ok(())
+    })
+    .await
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_403_a_desktop_task_runs_only_in_docker(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &with_a_desktop(), async |f| {
         let (_, cookie) = f.admin().await?;
         choose(f, Some("firecracker")).await?;
 

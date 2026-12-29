@@ -26,6 +26,10 @@ pub(super) async fn switch(
     let snapshot = state.settings.current();
     let template = crate::environments::choose(&snapshot, Some(&input.template))?;
     let digest = template.environment().digest.clone();
+    let desktop = template
+        .environment()
+        .capabilities
+        .contains(&tqa_types::Capability::Desktop);
     service::authorize(state, user, id, false).await?;
     let keyed = Keyed::new(
         user.id,
@@ -40,7 +44,7 @@ pub(super) async fn switch(
             return Ok((body, false));
         }
         // The row lock orders the switch with event appends and accepted actions.
-        let row = sqlx::query!("SELECT state,template,profile->>'template' AS by_profile FROM conversations WHERE id=$1 FOR UPDATE", uuid)
+        let row = sqlx::query!("SELECT state,template,backend,profile->>'template' AS by_profile FROM conversations WHERE id=$1 FOR UPDATE", uuid)
             .fetch_one(&mut *transaction)
             .await?;
         if row.state != "active" {
@@ -49,6 +53,13 @@ pub(super) async fn switch(
         // A profile that sets a template keeps it (ADR-0012 decision 7).
         crate::profiles::set("template", Some(&input.template), row.by_profile.as_deref())?;
         let switched = row.template != input.template;
+        // A task's files keep it where it runs: in a microVM no Desktop starts, however often it is asked for (GW-I-743).
+        // The one it has already is no switch (GW-I-744).
+        if switched {
+            let backend = crate::workspaces::backend::parse(&row.backend)
+                .ok_or(GatewayError::StoreUnavailable)?;
+            crate::workspaces::backend::admits_desktop(backend, desktop)?;
+        }
         if switched && busy(&mut transaction, uuid).await? {
             return Err(GatewayError::Conflict("run_active"));
         }

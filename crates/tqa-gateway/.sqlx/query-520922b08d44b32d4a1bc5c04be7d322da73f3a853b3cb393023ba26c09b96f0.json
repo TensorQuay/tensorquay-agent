@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT state,template,profile->>'template' AS by_profile FROM conversations WHERE id=$1 FOR UPDATE",
+  "query": "SELECT state,template,backend,profile->>'template' AS by_profile FROM conversations WHERE id=$1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "backend"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "by_profile",
         "type_info": "Text",
         "origin": "Expression"
@@ -40,8 +51,9 @@
     "nullable": [
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "dcadd810eb638dbb970622ecb55cd9dde43487e063b7d3c35c2f2bcf2e5b00b0"
+  "hash": "520922b08d44b32d4a1bc5c04be7d322da73f3a853b3cb393023ba26c09b96f0"
 }

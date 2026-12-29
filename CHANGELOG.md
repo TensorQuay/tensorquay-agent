@@ -5,6 +5,23 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
+## 18.6.6 (30 December 2026)
+
+A small fix release with one fix, for everyone on 18.6.5 whose tasks run in microVMs. A task in a microVM could be switched to a
+Desktop, which no microVM can start, and then answered no message any more. Now the page refuses the switch and says why. No
+database migration, no new setting and no protocol change (revision 18, as in 18.6.5). It works at once after the upgrade; the
+[upgrade notes](deploy/README.md) say how a task that was switched goes on. The known limits are those of 18.6.5, below.
+
+### Fixed
+
+- **A task in a microVM is no longer switched to a Desktop, and the page says why (GW-I-743).** Desktops run only in Docker. A new
+  task with a Desktop was already refused in a microVM, but a task that was there could be switched to one. Every message to it
+  then failed as its environment started, and the page advised to send it again, which couldn't help. Now the switch is
+  refused and the task keeps its environment. A message to a task that was switched before is refused with the reason and with
+  what helps: another environment in this task, or a Desktop in a new task with a new workspace, which runs in Docker by
+  itself where your installation runs Docker too. A task whose microVM runs goes on as before, also when an administrator
+  turns its environment into a Desktop meanwhile (GW-I-744). The task's files and its conversation were never affected. Found on 29 December 2026 on an installation in use.
+
 ## 18.6.5 (29 December 2026)
 
 A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried many of those that
