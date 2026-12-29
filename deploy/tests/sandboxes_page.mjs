@@ -6,7 +6,7 @@
 //   {"origin", "cookies", "out", "step": "stop", "email"}  (Sandboxes: the row's menu, Stop now, Stop sandbox)
 // It prints one JSON line: {"texts": {width: text}} for a read, {"said": text} for a stop,
 // {"texts": text, "missing": [words]} for a message. Screenshots go to `out`
-// as <name>-<width>.png. Light theme, reduced motion; a console error or a failed request fails the step.
+// as <name>-<width>.png. Light theme, reduced motion; a console error or a failed request fails the step, but not one that a change of the host's network cut (`cut`).
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -15,16 +15,25 @@ const { chromium } = require("@playwright/test");
 const input = JSON.parse(process.argv[2]);
 const browser = await chromium.launch();
 const problems = [];
+// What Chromium cut because Docker changed the host's network under the page (it adds and removes a sandbox's network as
+// tasks start and stop): kept apart from the page's own errors, as web/e2e/queue-stack.ts does. The texts are read all the same.
+const CUT = "net::ERR_NETWORK_CHANGED";
+const cut = [];
 
 async function open(width, path) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: "light", reducedMotion: "reduce" });
   const { hostname } = new URL(input.origin);
   await context.addCookies(input.cookies.map((cookie) => ({ name: cookie.name, value: cookie.value, domain: hostname, path: "/" })));
   const page = await context.newPage();
-  page.on("console", (message) => { if (message.type() === "error") problems.push(`console: ${message.text()}`); });
+  page.on("console", (message) => {
+    // Its request is counted below.
+    if (message.type() === "error" && message.text() !== `Failed to load resource: ${CUT}`) problems.push(`console: ${message.text()}`);
+  });
   // A link's prefetch the page drops when it moves on, or when the context closes, is aborted, not failed.
   page.on("requestfailed", (request) => {
-    if (request.failure()?.errorText !== "net::ERR_ABORTED") problems.push(`request failed: ${request.url()} ${request.failure()?.errorText}`);
+    const why = request.failure()?.errorText;
+    if (why === CUT) cut.push(request.url());
+    else if (why !== "net::ERR_ABORTED") problems.push(`request failed: ${request.url()} ${why}`);
   });
   await page.goto(input.origin + path, { waitUntil: "networkidle" });
   return { context, page };
@@ -44,7 +53,7 @@ try {
       await page.screenshot({ path: join(input.out, `${input.name}-${width}.png`), fullPage: true });
       await context.close();
     }
-    console.log(JSON.stringify({ texts, problems }));
+    console.log(JSON.stringify({ texts, problems, cut }));
   } else if (input.step === "stop") {
     const { context, page } = await open(1280, "/settings/sandboxes");
     await page.getByRole("button", { name: `More actions for ${input.email}'s sandbox` }).click();
@@ -58,7 +67,7 @@ try {
     await said.waitFor({ timeout: 10000 });
     const text = await said.first().innerText();
     await context.close();
-    console.log(JSON.stringify({ said: text, asked, problems }));
+    console.log(JSON.stringify({ said: text, asked, problems, cut }));
   } else if (input.step === "say") {
     // The person is on the task's page while it works: what they see comes live, not from its history.
     const { context, page } = await open(input.widths?.[0] ?? 1280, input.path);
@@ -74,7 +83,7 @@ try {
     const texts = await page.locator("main").innerText();
     await page.screenshot({ path: join(input.out, `${input.name}.png`), fullPage: true });
     await context.close();
-    console.log(JSON.stringify({ before, texts, missing, problems }));
+    console.log(JSON.stringify({ before, texts, missing, problems, cut }));
   } else {
     throw new Error(`unknown step ${input.step}`);
   }
