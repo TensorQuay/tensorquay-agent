@@ -256,3 +256,151 @@ fn gw_u_053_a_deep_chain_is_walked_to_the_depth_bound_and_refused_past_it() -> R
     ));
     Ok(())
 }
+
+/// The disk as [`super::super::flushed::Disk`] has it, noted: what a folder's copy has written and not flushed at each
+/// flush, looked up in the copy itself.
+struct Noted<'a> {
+    target: &'a Path,
+    flushed: u64,
+    files: usize,
+    waits: usize,
+    longest: u64,
+    most_bytes: u64,
+    most_files: usize,
+    fails: bool,
+}
+impl<'a> Noted<'a> {
+    fn new(target: &'a Path) -> Self {
+        Self {
+            target,
+            flushed: 0,
+            files: 0,
+            waits: 0,
+            longest: 0,
+            most_bytes: 0,
+            most_files: 0,
+            fails: false,
+        }
+    }
+}
+/// The files under `root` and their bytes.
+fn written(root: &Path) -> std::io::Result<(usize, u64)> {
+    let mut found = (0, 0);
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            let (files, bytes) = written(&entry.path())?;
+            found = (found.0 + files, found.1 + bytes);
+        } else if kind.is_file() {
+            found = (found.0 + 1, found.1 + entry.metadata()?.len());
+        }
+    }
+    Ok(found)
+}
+impl Noted<'_> {
+    /// How far the copy is, at a flush.
+    fn look(&mut self) -> std::io::Result<(usize, u64)> {
+        if self.fails {
+            return Err(std::io::Error::other("the disk is gone"));
+        }
+        let (files, bytes) = written(self.target)?;
+        self.most_bytes = self.most_bytes.max(bytes - self.flushed);
+        self.most_files = self.most_files.max(files - self.files);
+        self.waits += 1;
+        Ok((files, bytes))
+    }
+}
+impl super::super::flushed::Disk for Noted<'_> {
+    fn flush(&mut self, _: &fs::File, _: u64, length: u64) -> std::io::Result<()> {
+        self.look()?;
+        self.longest = self.longest.max(length);
+        self.flushed += length;
+        Ok(())
+    }
+    fn flush_all(&mut self, _: &fs::File) -> std::io::Result<()> {
+        (self.files, self.flushed) = self.look()?;
+        Ok(())
+    }
+}
+const ROOMY: Limits = Limits {
+    bytes: 1 << 30,
+    entries: 10_000,
+};
+
+// TEST: GW-U-333
+#[test]
+fn gw_u_333_a_large_file_is_flushed_step_by_step() -> Result {
+    const STEP: u64 = super::super::flushed::STEP;
+    let (source, target) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let large = vec![7_u8; usize::try_from(STEP * 3 + 11)?];
+    std::fs::write(source.path().join("large.bin"), &large)?;
+    let mut disk = Noted::new(target.path());
+    let copied = copy_tree_to(source.path(), target.path(), ROOMY, &mut disk)?;
+    assert_eq!(copied, STEP * 3 + 11);
+    // Not both files in the message, should they differ.
+    let same = std::fs::read(target.path().join("large.bin"))? == large;
+    assert!(same, "the large file isn't the same");
+    assert!(disk.longest <= STEP, "{}", disk.longest);
+    assert!(disk.most_bytes <= STEP, "{} ahead", disk.most_bytes);
+    assert_eq!(disk.flushed, copied, "all of it, its end too");
+    Ok(())
+}
+
+// TEST: GW-U-333
+#[test]
+fn gw_u_333_many_small_files_are_flushed_together_a_step_at_a_time() -> Result {
+    const STEP: u64 = super::super::flushed::STEP;
+    // Short ones, then few but as large as a step allows, with a large one among them.
+    for (count, size) in [(323, 100), (20, usize::try_from(STEP)? / 4)] {
+        let (source, target) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        for n in 0..count {
+            let folder = source.path().join(format!("d{}", n % 7));
+            std::fs::create_dir_all(&folder)?;
+            std::fs::write(folder.join(format!("f{n}")), vec![7_u8; size])?;
+        }
+        let large = usize::try_from(STEP)? + 11;
+        std::fs::write(source.path().join("d3/large"), vec![7_u8; large])?;
+        std::fs::write(source.path().join("empty"), "")?;
+        let mut disk = Noted::new(target.path());
+        let copied = copy_tree_to(source.path(), target.path(), ROOMY, &mut disk)?;
+        assert_eq!(copied, u64::try_from(count * size + large)?);
+        assert_eq!(written(target.path())?, (count + 2, copied));
+        // The file that fills a step may go over it by itself, and is less than a step.
+        assert!(disk.most_bytes < STEP * 2, "{} ahead", disk.most_bytes);
+        assert_eq!(disk.flushed, copied, "none is left, at the end either");
+    }
+    Ok(())
+}
+
+// TEST: GW-U-333
+/// A flush for each small file took ten thousand of them from 0.2 to 20 seconds, and minutes on a busy disk (measured on 28
+/// Dec 2026, before a release had it): a project's packages are more than that.
+#[test]
+fn gw_u_333_small_files_dont_wait_for_the_disk_one_by_one() -> Result {
+    const STEP: u64 = super::super::flushed::STEP;
+    let (source, target) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    for n in 0..5000 {
+        std::fs::write(source.path().join(format!("f{n}")), "{}")?;
+    }
+    let mut disk = Noted::new(target.path());
+    copy_tree_to(source.path(), target.path(), ROOMY, &mut disk)?;
+    // Each takes a block of 4 KiB in memory, however short it is: 5,000 are not quite three steps.
+    assert_eq!(written(target.path())?.0, 5000);
+    let steps = usize::try_from(5000 * 4096 / STEP)? + 1;
+    assert_eq!(disk.waits, steps, "{} waits for 5,000 files", disk.waits);
+    assert!(disk.most_files <= 2048, "{} files", disk.most_files);
+    Ok(())
+}
+
+// TEST: GW-U-333
+#[test]
+fn gw_u_333_a_flush_that_fails_fails_the_copy() -> Result {
+    let (source, target) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    std::fs::write(source.path().join("a.txt"), "alpha")?;
+    let mut disk = Noted::new(target.path());
+    disk.fails = true;
+    let failed = copy_tree_to(source.path(), target.path(), ROOMY, &mut disk);
+    assert!(matches!(failed, Err(CopyError::Io(_))), "{failed:?}");
+    Ok(())
+}

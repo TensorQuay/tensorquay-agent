@@ -129,6 +129,11 @@ class EngineProxy:
         with self.lock:
             self.current = Stall(action=action, seconds=seconds, until=time.monotonic() + window)
 
+    def answer(self, request):
+        """What this proxy says itself to one call instead of the engine (bytes), or None to pass it on; an OSError ends
+        the caller's connection, as an engine that is away does. The soak's proxy passes everything on."""
+        return None
+
     def _accept(self):
         while self.server is not None:
             try:
@@ -155,6 +160,11 @@ class EngineProxy:
                 buffer += data
                 while (split := split_request(buffer)) is not None:
                     request, buffer = split
+                    said = self.answer(request)
+                    if said is not None:
+                        with writes:
+                            client.sendall(said)
+                        continue
                     with self.lock:
                         stall = self.current
                     action, seconds = decide(request.method, request.path, stall, time.monotonic())

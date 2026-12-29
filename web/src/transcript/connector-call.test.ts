@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { connectorName, connectorRefusal } from "./connector-call";
@@ -17,6 +19,7 @@ const CODES = [
   "connector_unavailable",
   "connector_redirect",
   "connector_answer_too_large",
+  "connector_answer_lost",
   "connector_timeout",
   "store_unavailable",
   "unauthorized",
@@ -130,5 +133,43 @@ describe("WEB-U-016 connector calls", () => {
       null,
     ])
       expect(connectorRefusal(text)).toBeNull();
+  });
+});
+
+// The service was reached and may have done what was asked: whoever reads "could not be reached" asks for it again
+// (found by reading on 27 Dec 2026).
+describe("WEB-U-851 a connector's lost answer", () => {
+  it("has a sentence of its own, for an answer too large as well", () => {
+    for (const code of ["connector_answer_lost", "connector_answer_too_large"])
+      expect(connectorRefusal(`${code}: sentence`), code).toEqual({
+        key: "activity.connectorAnswerLost",
+        link: false,
+      });
+    // Never reached, and out of time, keep theirs.
+    expect(connectorRefusal("connector_unavailable: x")?.key).toBe(
+      "activity.connectorUnreachable",
+    );
+    expect(connectorRefusal("connector_timeout: x")?.key).toBe(
+      "activity.connectorTimeout",
+    );
+  });
+
+  it("says so in every language, naming the connector", () => {
+    const folder = "src/i18n/locales";
+    const files = readdirSync(folder).filter((name) => name.endsWith(".json"));
+    expect(files).toHaveLength(10);
+    const sentences = files.map((name) => {
+      const { messages: all } = JSON.parse(
+        readFileSync(`${folder}/${name}`, "utf8"),
+      ) as { messages: Record<string, string> };
+      const sentence = all["activity.connectorAnswerLost"];
+      expect(sentence, name).toContain("{connector}");
+      expect(sentence, name).not.toBe(all["activity.connectorUnreachable"]);
+      return sentence;
+    });
+    expect(new Set(sentences).size).toBe(10);
+    expect(sentences[files.indexOf("en.json")]).toBe(
+      "{connector} was reached, but its answer was lost; it may have done what was asked",
+    );
   });
 });

@@ -10,6 +10,7 @@ mod egress;
 mod error;
 mod fake;
 pub mod firecracker;
+pub mod flushed;
 mod image;
 mod limits;
 mod readiness;
@@ -22,7 +23,7 @@ pub use backend::{
     SandboxStats, Unreadable, reconcile,
 };
 pub use egress::{EgressMode, EgressPolicy, HostRule};
-pub use error::{ENVIRONMENT_FAILED_EXIT, HISTORY_FULL_EXIT, SandboxError};
+pub use error::{ENVIRONMENT_FAILED_EXIT, HISTORY_FULL_EXIT, KILLED_EXIT, SandboxError};
 pub use fake::FakeSandboxBackend;
 pub use image::ImageRef;
 pub use limits::{ByteSize, CpuLimit};

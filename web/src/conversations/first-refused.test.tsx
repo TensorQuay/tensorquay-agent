@@ -50,7 +50,7 @@ function start(
     gateway.calls.map(
       (call) => `${call.method} ${call.url.replace("/api/v1/", "")}`,
     );
-  return { page, asked, read };
+  return { page, asked, read, cache };
 }
 const send = async (
   page: ReturnType<typeof start>["page"],
@@ -173,5 +173,82 @@ describe("WEB-U-802 a new task whose first message is refused", () => {
       [FIRST.id, FIRST.workspace_id],
       [SECOND.id, SECOND.workspace_id],
     ]);
+  });
+});
+
+// Broken on purpose on 27 December 2026, and no test noticed it: without its number the message stood on the page twice.
+describe("WEB-U-855 a new task's first message goes to its page with the gateway's number", () => {
+  it("and with its words", async () => {
+    const { page, cache } = start(taken(FIRST.id));
+    await send(page);
+    expect(push).toHaveBeenCalledWith(`/c/${FIRST.id}`, { scroll: false });
+    expect(cache.getQueryData(["first-message", FIRST.id])).toMatchObject({
+      id: "1",
+      text: "Add the new chairs",
+    });
+  });
+});
+
+// WEB-U-873 (found by a reading on 28 Dec 2026): the first message had arrived without a clear answer, waited in the new
+// task and was cancelled there. Retry only got the cancelled one's answer, and the task opened without the words.
+describe("WEB-U-873 a first message sent again after it was cancelled", () => {
+  const answer = (id: string, status: string) => () =>
+    Response.json(
+      {
+        accepted: true,
+        conversation_id: FIRST.id,
+        message_id: id,
+        held: false,
+      },
+      { status: 202, headers: { "x-tqa-execution-status": status } },
+    );
+  it("without a clear answer once more, it goes on with its new key", async () => {
+    const keys: (string | null)[] = [];
+    const answers = [
+      () => problem(502, "bad_gateway"),
+      answer("1", "cancelled"),
+      () => problem(502, "bad_gateway"),
+      answer("2", "queued"),
+    ];
+    const { page } = start(
+      () => answers.shift()?.() ?? problem(500, "asked_too_often"),
+    );
+    const { fetch } = globalThis;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (input.endsWith("/messages"))
+        keys.push(new Headers(init?.headers).get("idempotency-key"));
+      return fetch(input, init);
+    });
+    await send(page);
+    await send(page);
+    expect(push).not.toHaveBeenCalled();
+    await send(page);
+    expect(keys).toHaveLength(4);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(keys[3]).toBe(keys[2]);
+    expect(push).toHaveBeenCalledWith(`/c/${FIRST.id}`, { scroll: false });
+  });
+
+  it("goes out once, as a message of its own, with its files", async () => {
+    const answers = [
+      () => problem(502, "bad_gateway"),
+      answer("1", "cancelled"),
+      answer("2", "queued"),
+    ];
+    const { page, asked, cache } = start(
+      () => answers.shift()?.() ?? problem(500, "asked_too_often"),
+    );
+    const attach = () => Promise.resolve(["uploads/chairs.csv"]);
+    await send(page, attach);
+    expect(push).not.toHaveBeenCalled();
+    await send(page, attach);
+    const message = `POST conversations/${FIRST.id}/messages`;
+    expect(asked()).toEqual(["POST conversations", message, message, message]);
+    expect(cache.getQueryData(["first-message", FIRST.id])).toEqual({
+      id: "2",
+      text: "Add the new chairs",
+    });
+    expect(push).toHaveBeenCalledWith(`/c/${FIRST.id}`, { scroll: false });
   });
 });

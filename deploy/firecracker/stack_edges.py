@@ -1,6 +1,6 @@
 """Watchers and task messages (ADR-0042) at their edges, on the real stack through the public API (SBX-F-043): the
 limits, the failures and the ends a person meets, where the gateway, the runtime and a real sandbox act together.
-Three disposable installations of deploy/firecracker/stack.py:
+Four disposable installations of deploy/firecracker/stack.py:
 
 - `edges` (Docker beside microVMs, Docker tasks; `[tasks]` watcher_wakes_per_hour = 4, task_messages_per_hour = 3):
   three watchers and a fourth refused, then the person's Stop ends all three and nothing wakes the task after; a command
@@ -8,20 +8,26 @@ Three disposable installations of deploy/firecracker/stack.py:
   then no wake; deleting a task with a running watcher leaves no sandbox; a recreated gateway and a watcher that wakes
   the task after it; a sandbox killed under its watcher, and one gone when the gateway starts again, each telling the
   task, whose agent starts the watcher again (GW-I-428); a watched sandbox kept past the idle limit and retired after
-  Stop; a two-task exchange stopped at the fourth message
+  Stop; a sandbox killed during the very run that started its watcher, the agent told all the same (EDGE-WM); what two
+  watchers print while the run works read after it, one turn each, nothing lost (EDGE-WP); a second task on a watched
+  workspace waiting past the lease, and starting on the same files after Stop (EDGE-WS); a key of Settings, Keys in the
+  run and not in the watcher that run starts (EDGE-WH);
+  a two-task exchange stopped at the fourth message
   in a row; a file that isn't there refused by name; a message to a busy task waiting, listed as the task's, then read;
   a deleted target refused; the hourly bound on a sender.
 - `lifetime` (Docker beside microVMs, `max_lifetime_seconds` = 120): a watched sandbox outlives the lifetime limit, the
   same one, and nothing is told; after Stop it is retired a lifetime later (GW-I-605).
+- `vm-edges` (microVMs): EDGE-WP, EDGE-WS, EDGE-WH and EDGE-WM again, with a watcher in the guest.
 - `vm-target` (microVMs): a message with a file to a microVM task whose sandbox was retired starts it, and the file is
   there.
 
 Run from the repository root, as stack.py's cases (the host must pass host-setup.sh --check):
     TQA_DOCKER_TESTS=1 TQA_VMM_IMAGE=<tqa-vmm image> TQA_FC_KERNEL_DIR=<kernel dir> \\
-        python3 deploy/firecracker/stack_edges.py [edges|lifetime|vm-target|all] [edges case...]
+        python3 deploy/firecracker/stack_edges.py [edges|lifetime|vm-edges|vm-target|all] [case...]
 """
 import json
 from pathlib import Path
+import re
 import secrets
 import sys
 import time
@@ -64,6 +70,28 @@ def script(phrase, *parts):
 
 
 SLEEPER = "tqa-watch sh -c 'sleep 3600'"
+LONG_STEP = "touch long-step; sleep 100"
+# Two watchers that print while the run's next step works, the first one twice, further apart than a wake's gap (10 s).
+NEWS = ("tqa-watch sh -c 'sleep 3; echo first-news; sleep 14; echo second-news; sleep 3600'; "
+        "tqa-watch sh -c 'sleep 6; echo other-news; sleep 3600'")
+NEWS_STEP, NEWS_SECONDS = "sleep 60; echo long-step-done", 30
+# A key of Settings, Keys for an address that tasks may reach. Nothing calls it: what counts is who is given its name.
+KEY_NAME, KEY_HOST = "EDGE_STORY_KEY", "key-story.example.com"
+KEY_RULE = "\n[egress]\nlisten=\"0.0.0.0:3128\"\n[[egress.allow]]\nhost=\"" + KEY_HOST + "\"\nports=[443]\n"
+
+
+def has_stand_in(words):
+    """Whether `words` hold a run's stand-in for a key: `tqa_ph_` and 32 random bytes. The mark alone is in the case's own
+    command, which looks for one."""
+    return re.search(r"tqa_ph_[A-Za-z0-9_-]{20}", words) is not None
+
+
+def looks_for_the_key(who):
+    """Says whether `who`'s own environment has the key's name, or any run's stand-in for a key."""
+    return ("if env | grep -q -e ^" + KEY_NAME + "= -e tqa_ph_; then echo " + who + "-has-it; "
+            "else echo " + who + "-has-none; fi")
+
+
 TICKS = "i=0; while :; do i=$((i+1)); echo tick-$i; sleep 11; done"
 EDGES = {"model": "fixture", "select": "prompt", "responses": (
     script("EDGE-W3", shell("for i in 1 2 3 4; do tqa-watch sh -c 'sleep 3600'; echo \"rc=$?\"; done"),
@@ -76,6 +104,12 @@ EDGES = {"model": "fixture", "select": "prompt", "responses": (
     + script("EDGE-WG", shell("tqa-watch sh -c 'sleep 90; echo after-restart'"), text("Watching."),
              text("Woken after the restart."))
     + script("EDGE-WK", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again."))
+    + script("EDGE-WM", shell(SLEEPER), shell(LONG_STEP), text("Watching."), shell(SLEEPER), text("Watching again."))
+    + script("EDGE-WP", shell(NEWS), shell(NEWS_STEP), text("The long work is done."), text("News read."))
+    + script("EDGE-WS", shell("echo oak-chairs > shared-note.txt; " + SLEEPER), text("Watching."))
+    + script("EDGE-WT", shell("echo \"the note says: $(cat shared-note.txt)\""), text("Read the note."))
+    + script("EDGE-WH", shell(looks_for_the_key("run") + "; tqa-watch sh -c '" + looks_for_the_key("watcher")
+                              + "; sleep 3600'"), text("Watching."), text("Noted."))
     + script("EDGE-WB", shell(SLEEPER), text("Watching."), shell(SLEEPER), text("Watching again."))
     + script("EDGE-WR", shell("tqa-watch sh -c 'sleep 3600'"), text("Watching."))
     # Two tasks pass messages until the fourth in a row is refused.
@@ -135,8 +169,8 @@ def wait_for(probe, seconds, what):
     raise AssertionError("{} within {} s".format(what, seconds))
 
 
-def task(stack, title, first):
-    conversation = stack.request("/api/v1/conversations", {"title": title, "model_route": "local"})["id"]
+def task(stack, title, first, **more):
+    conversation = stack.request("/api/v1/conversations", {"title": title, "model_route": "local", **more})["id"]
     stack.request(POST.format(conversation), {"text": first, "attachments": []})
     return conversation
 
@@ -174,8 +208,8 @@ def delete(stack, conversation):
 
 
 def started(stack, conversation, phrase, count=1):
-    """Stored events once the first run ended and `count` watchers' starts are journaled (a start notice is journaled
-    once the run that started it ends, RT-I-079)."""
+    """Stored events once the first run ended and `count` watchers' starts are journaled (in the run, after the call
+    that started them, since 18.6.6: RT-I-129; before, once it had ended)."""
     runs(stack, conversation, 1)
     return wait_for(lambda: (lambda s: s if kinds(s).count("watcher.started") >= count else None)(
         events(stack, conversation)), 60, "{}: {} watcher start(s)".format(phrase, count))
@@ -283,6 +317,118 @@ def sandbox_killed(stack):
     stop(stack, w)
     say("SBX-F-043 EDGE-WK", "a killed sandbox's task was told its watcher stopped and why; its agent started it "
         "again in the new sandbox")
+
+
+def killed_in_its_own_run(stack):
+    """The run that started the watcher is still at work when its sandbox goes. Until 18.6.6 a start was journaled only
+    at the run's end, so nobody but the runtime knew of it (now in the run: RT-I-129). The agent must be told: a turn or
+    a tool's answer after the loss that names the watcher's command, which nothing else does."""
+    w = task(stack, "Edge WM", "EDGE-WM watch in a long run")
+    wait_for(lambda: kinds(events(stack, w)).count("tool.start") == 2, 120, "the step after the watcher's start")
+    time.sleep(3)
+    before = events(stack, w)
+    assert "run.completed" not in kinds(before) and len(containers(stack, w)) == 1, timeline(before)
+    compose.command(["docker", "kill"] + containers(stack, w), stack.env, timeout=60)
+    told = lambda: [frame["event"] for frame in events(stack, w)[len(before):]
+                    if frame.get("event", {}).get("type") in ("message.user", "tool.result")
+                    and "sleep 3600" in json.dumps(frame["event"])]
+    runs(stack, w, 1, seconds=300)
+    try:
+        wait_for(told, 90, "the agent told that its watcher is gone")
+    except AssertionError:
+        raise AssertionError("the agent wasn't told in 90 s that its watcher is gone; listed: {}; {}".format(
+            watchers(stack, w), timeline(events(stack, w)))) from None
+    stop(stack, w)
+    say("SBX-F-043 EDGE-WM", "a sandbox killed during the run that started its watcher: the agent was told")
+
+
+def prints_during_a_run(stack):
+    """Two watchers print while the run that started them works on. Nothing of it reaches the run; after its end
+    the task reads all of it, each watcher's lines in one turn, in their order."""
+    w = task(stack, "Edge WP", "EDGE-WP watch and work on")
+    wait_for(lambda: kinds(events(stack, w)).count("tool.start") == 2, 420, "the long step after the watchers' start")
+    time.sleep(NEWS_SECONDS)
+    during = events(stack, w)
+    # Every line is printed by now (the last one 17 s after its watcher's start), and the step still works.
+    assert "run.completed" not in kinds(during) and len(tool_results(during)) == 1, timeline(during)
+    assert not origin_turns(during, "watcher") and "-news" not in json.dumps(user_turns(during)), user_turns(during)
+    listed = watchers(stack, w)
+    assert len(listed) == 2, "both watchers are listed while their run still works: {}".format(listed)
+    waiting = stack.request(POST.format(w) + "/queued")["items"]
+    stored = runs(stack, w, 3)
+    turns = origin_turns(stored, "watcher")
+    said = [turn_text(turn) for turn in turns]
+    assert len(user_turns(stored)) == 3 and len(said) == 2, user_turns(stored)
+    assert [turn["origin"]["watcher"] for turn in turns] == [item["id"] for item in listed], (turns, listed)
+    assert 0 <= said[0].find("first-news") < said[0].find("second-news") and "other-news" not in said[0], said
+    assert "other-news" in said[1] and "first-news" not in said[1] and "second-news" not in said[1], said
+    # The run had its own work to its end, and read none of the news.
+    order = kinds(stored)
+    first_end = order.index("run.completed")
+    first_told = next(at for at, frame in enumerate(stored) if (frame.get("event", {}).get("origin") or {}).get("kind")
+                      == "watcher")
+    assert first_end < first_told, timeline(stored, len(stored))
+    assert "long-step-done" in tool_results(stored)[1].get("content", ""), tool_results(stored)
+    assert "-news" not in json.dumps(tool_results(stored)[1:]), tool_results(stored)
+    stop(stack, w)
+    say("SBX-F-043 EDGE-WP", "what two watchers printed during the run came after it, one turn each, nothing lost; "
+        "during the run the waiting list had {} of it".format(len(waiting)))
+
+
+# A workspace is kept for a task this long after its run anyway (its lease), watcher or not.
+LEASE_SECONDS = 90
+
+
+def shares_a_watched_workspace(stack):
+    """Another task on the workspace of a task that watches waits for as long as the watcher runs, past the
+    idle limit and the lease; once it is stopped, the other task starts and has the same files."""
+    workspace = stack.request("/api/v1/workspaces", {"name": "Edge shared"})["id"]
+    w = task(stack, "Edge WS", "EDGE-WS note it and watch", workspace_id=workspace)
+    started(stack, w, "EDGE-WS")
+    holder = containers(stack, w)
+    assert len(holder) == 1, holder
+    t = task(stack, "Edge WT", "EDGE-WT read the note", workspace_id=workspace)
+    deadline = time.monotonic() + LEASE_SECONDS + IDLE_SECONDS + 30
+    while time.monotonic() < deadline:
+        stored = events(stack, t)
+        assert "run.started" not in kinds(stored) and not containers(stack, t), "it started beside the watcher"
+        assert containers(stack, w) == holder and len(watchers(stack, w)) == 1, "the watcher's sandbox went"
+        time.sleep(5)
+    # What its page says for whom it waits from (WEB-U-776).
+    lease = stack.request("/api/v1/workspaces/" + workspace)["lease"] or {}
+    assert (lease.get("conversation_id"), lease.get("title"), lease.get("watching")) == (w, "Edge WS", True), lease
+    waiting = stack.request(POST.format(t) + "/queued")["items"]
+    assert [item["state"] for item in waiting] == ["waiting_for_slot"], waiting
+    stop(stack, w)
+    stored = runs(stack, t, 1, seconds=420)
+    read = " ".join(result.get("content", "") for result in tool_results(stored))
+    assert "the note says: oak-chairs" in read, tool_results(stored)
+    assert not containers(stack, w), "two sandboxes on one workspace"
+    assert len(user_turns(stored)) == 1, user_turns(stored)
+    # A person stopped the watcher: its task is told nothing.
+    assert len(user_turns(events(stack, w))) == 1, user_turns(events(stack, w))
+    say("SBX-F-043 EDGE-WS", "a second task on a watched workspace waited {} s, its page could say for whom, and it "
+        "started on the same files after Stop".format(LEASE_SECONDS + IDLE_SECONDS + 30))
+
+
+def key_not_given(stack):
+    """A person's key of Settings, Keys is in the run's environment (as a stand-in, ADR-0037) and not in that of
+    a watcher which that very run starts. The run's own answer is the proof that there was a key to give."""
+    value = "synthetic-key-" + secrets.token_hex(16)
+    stack.request("/api/v1/host-keys", {"name": KEY_NAME, "address": "https://" + KEY_HOST, "scheme": "bearer",
+                                        "value": value})
+    w = task(stack, "Edge WH", "EDGE-WH watch with a key about")
+    stored = wait_for(lambda: (lambda s: s if origin_turns(s, "watcher") else None)(events(stack, w)), 420,
+                      "the watcher's own answer")
+    read = tool_results(stored)[0].get("content", "")
+    assert "run-has-it" in read, "the run wasn't given the key, so the watcher proves nothing: " + read
+    said = " ".join(turn_text(turn) for turn in origin_turns(stored, "watcher"))
+    assert "watcher-has-none" in said and "watcher-has-it" not in said, said
+    stored = json.dumps(runs(stack, w, 2))
+    assert value not in stored, "the key is in the task's history"
+    assert not has_stand_in(stored), "a run's stand-in for a key is in the task's history"
+    stop(stack, w)
+    say("SBX-F-043 EDGE-WH", "a key of Settings, Keys was in the run's environment and not in its watcher's")
 
 
 def restarted_without_it(stack):
@@ -393,13 +539,16 @@ def sender_bound(stack):
 
 EDGE_CASES = (three_and_a_fourth, command_not_found, own_exit, hourly_bound, delete_while_watching, retired_after_stop,
               fourth_in_a_row, missing_file, busy_target, deleted_target, sender_bound, sandbox_killed,
-              gateway_recreated, restarted_without_it)
+              gateway_recreated, restarted_without_it, killed_in_its_own_run, prints_during_a_run,
+              shares_a_watched_workspace, key_not_given)
+# The same on microVMs, where the watcher runs in the guest.
+VM_EDGE_CASES = (prints_during_a_run, shares_a_watched_workspace, key_not_given, killed_in_its_own_run)
 ONLY = []
 
 
-def edges(stack):
+def edges(stack, cases=EDGE_CASES):
     stack.sign_in()
-    for case in EDGE_CASES:
+    for case in cases:
         if not ONLY or case.__name__ in ONLY:
             case(stack)
 
@@ -433,17 +582,20 @@ def vm_target(stack):
 
 
 def main(which, only=()):
-    """Runs a group, or all; `only` names `edges` cases to run alone (for example on images that predate a fix)."""
-    unknown = sorted(set(only) - {case.__name__ for case in EDGE_CASES})
+    """Runs a group, or all; `only` names `edges` or `vm-edges` cases to run alone (for example on images that predate a
+    fix)."""
+    unknown = sorted(set(only) - {case.__name__ for case in (VM_EDGE_CASES if which == "vm-edges" else EDGE_CASES)})
     if unknown:
-        raise SystemExit("no such edges case: {}".format(", ".join(unknown)))
+        raise SystemExit("no such case of {}: {}".format(which, ", ".join(unknown)))
     ONLY[:] = only
     groups = {
         "edges": lambda: run("edges", EDGES, edges, sandbox_settings="idle_seconds={}\n".format(IDLE_SECONDS),
-                             task_settings="watcher_wakes_per_hour={}\ntask_messages_per_hour={}\n".format(
-                                 WAKES_PER_HOUR, MESSAGES_PER_HOUR), beside=True),
+                             appended=KEY_RULE, task_settings="watcher_wakes_per_hour={}\ntask_messages_per_hour={}\n"
+                             .format(WAKES_PER_HOUR, MESSAGES_PER_HOUR), beside=True),
         "lifetime": lambda: run("lifetime", LIFETIME, lifetime, sandbox_settings="idle_seconds=3600\n"
                                 "max_lifetime_seconds={}\n".format(LIFETIME_SECONDS), beside=True),
+        "vm-edges": lambda: run("vm-edges", EDGES, lambda stack: edges(stack, VM_EDGE_CASES), appended=KEY_RULE,
+                                sandbox_settings="idle_seconds={}\n".format(IDLE_SECONDS)),
         "vm-target": lambda: run("vm-target", VM_TARGET, vm_target,
                                  sandbox_settings="idle_seconds={}\n".format(IDLE_SECONDS)),
     }

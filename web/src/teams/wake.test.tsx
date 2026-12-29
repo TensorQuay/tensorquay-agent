@@ -55,7 +55,10 @@ describe("WEB-U-237 the gateway's wake", () => {
       { initialProps: { state: transcript } },
     );
     act(() => {
-      result.current.accepted(result.current.begin("Check the totals again."));
+      result.current.accepted(
+        result.current.begin("Check the totals again."),
+        "7",
+      );
     });
     expect(result.current.visible?.text).toBe("Check the totals again.");
     // A wake arrives first: the person's message is still on its way.

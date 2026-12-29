@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { expect, type Page } from "@playwright/test";
 
-import { afterStart } from "./stack-start";
+import { afterStart, scaled } from "./stack-start";
 
 // What the agent-team stack specs share (agents-stack.spec.ts, agents-edges-stack.spec.ts): the team and its
 // events as the person's API reads them, the edge cases' leads, and stopping every team a test started.
@@ -64,6 +66,62 @@ export async function events(page: Page, task: string) {
     if (items.length < 1000) break;
   }
   return frames.flatMap((frame) => (frame.event ? [frame.event] : []));
+}
+
+/** A file in `task`'s workspace, as the Files panel reads it. */
+export async function fileText(page: Page, task: string, path: string) {
+  const response = await page.request.get(
+    `/api/v1/conversations/${task}/files/content?path=${encodeURIComponent(path)}`,
+  );
+  expect(response.status(), path).toBe(200);
+  return ((await response.json()) as { text: string | null }).text;
+}
+
+/** Sets an administrator's limit for the test and returns how to put it back (a reset names the version it read). */
+export async function limit(
+  page: Page,
+  baseURL: string,
+  key: string,
+  value: number,
+) {
+  const listed = await page.request.get("/api/v1/admin/limits");
+  expect(listed.ok()).toBe(true);
+  const found = (
+    (await listed.json()) as { items: { key: string; version: number }[] }
+  ).items.find((item) => item.key === key);
+  if (!found) throw new Error(`The gateway lists no ${key}`);
+  const set = await page.request.put(`/api/v1/admin/limits/${key}`, {
+    headers: writing(baseURL),
+    data: { value, version: found.version },
+  });
+  expect(set.ok(), `set ${key} to ${value}`).toBe(true);
+  const { version } = (await set.json()) as { version: number };
+  return async () => {
+    const reset = await page.request.delete(
+      `/api/v1/admin/limits/${key}?version=${version}`,
+      { headers: writing(baseURL) },
+    );
+    expect(reset.ok(), `reset ${key}`).toBe(true);
+  };
+}
+
+/** Waits for `name` among the driver's markers, bounded and scaled; a missing one fails naming it. */
+export async function marker(name: string, failed: string) {
+  const directory = process.env.TQA_AGENTS_MARKERS ?? "";
+  if (!directory) throw new Error("The driver must supply TQA_AGENTS_MARKERS");
+  const bound = scaled(240_000);
+  const started = Date.now();
+  for (;;) {
+    const failure = await readFile(join(directory, failed), "utf8").catch(
+      () => null,
+    );
+    if (failure !== null)
+      throw new Error(`The driver wrote ${failed}: ${failure}`);
+    if (await readFile(join(directory, name), "utf8").catch(() => null)) return;
+    if (Date.now() - started > bound)
+      throw new Error(`Marker ${name} missing after ${bound / 1000} s`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 // The edge cases (E2E-AGENTS-021..025, the Product Owner's acceptance bar of 7 Oct, point 2), each a lead of its own

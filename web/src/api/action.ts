@@ -5,7 +5,8 @@ import { newActionKey } from "./action-key";
 import { ApiError } from "./error";
 import type { Transport } from "./transport";
 
-type ExecutionStatus = "queued" | "delivered" | "failed" | null;
+const STATUSES = ["queued", "delivered", "failed", "cancelled"] as const;
+type ExecutionStatus = (typeof STATUSES)[number] | null;
 export type ActionResult = Accepted & { executionStatus: ExecutionStatus };
 /** A message's acceptance: its id, and whether it waits for the running run (GW-I-129). */
 export type MessageResult = MessageAccepted & {
@@ -71,9 +72,7 @@ export class Action<T = ActionResult> {
 
 function executionStatus(headers: Headers): ExecutionStatus {
   const status = headers.get("x-tqa-execution-status");
-  return status === "queued" || status === "delivered" || status === "failed"
-    ? status
-    : null;
+  return STATUSES.find((known) => known === status) ?? null;
 }
 
 /** Decodes the durable acceptance and its current execution status. */

@@ -18,7 +18,16 @@ const TAG: &str = "untrusted-content";
 /// # Errors
 /// Refuses a source or an attribute name outside `[a-z_]{1,32}`, so a caller can't add an attribute by accident.
 pub fn wrap(source: &str, attributes: &[(&str, &str)], body: &str) -> Result<String, ToolError> {
-    marked(TAG, source, attributes, body)
+    marked(TAG, source, attributes, body, &[])
+}
+
+/// As [`wrap`] without attributes, with an id that `salt` goes into, which whoever writes the body doesn't know: so they
+/// can't work the id out beforehand, however long they try.
+///
+/// # Errors
+/// As [`wrap`].
+pub fn wrap_salted(source: &str, body: &str, salt: &[u8; 16]) -> Result<String, ToolError> {
+    marked(TAG, source, &[], body, salt)
 }
 
 /// Wraps a signed-in person's words, as an agent team's `person_answer` or `person_message` reaches the lead (ADR-0034,
@@ -28,7 +37,7 @@ pub fn wrap(source: &str, attributes: &[(&str, &str)], body: &str) -> Result<Str
 /// # Errors
 /// As [`wrap`].
 pub fn person(attributes: &[(&str, &str)], body: &str) -> Result<String, ToolError> {
-    marked(PERSON_TAG, "person", attributes, body)
+    marked(PERSON_TAG, "person", attributes, body, &[])
 }
 
 /// A signed-in person's block's tag name.
@@ -39,6 +48,7 @@ fn marked(
     source: &str,
     attributes: &[(&str, &str)],
     body: &str,
+    salt: &[u8],
 ) -> Result<String, ToolError> {
     if !valid_name(source) || attributes.iter().any(|(name, _)| !valid_name(name)) {
         return Err(ToolError::invalid(
@@ -46,7 +56,7 @@ fn marked(
             "untrusted-content names are 1 to 32 lower-case letters or underscores",
         ));
     }
-    let id = block_id(source, attributes, body);
+    let id = block_id(source, attributes, body, salt);
     let mut open = format!("<{tag} source=\"{source}\"");
     for (name, value) in attributes {
         open.push(' ');
@@ -82,8 +92,8 @@ fn escape(value: &str) -> String {
     escaped
 }
 
-/// The first 16 hex digits of a hash over the length-prefixed source, attributes and body.
-fn block_id(source: &str, attributes: &[(&str, &str)], body: &str) -> String {
+/// The first 16 hex digits of a hash over the length-prefixed source, attributes, body and, where there is one, salt.
+fn block_id(source: &str, attributes: &[(&str, &str)], body: &str, salt: &[u8]) -> String {
     let mut hash = Sha256::new();
     let mut part = |bytes: &[u8]| {
         hash.update((bytes.len() as u64).to_be_bytes());
@@ -95,6 +105,9 @@ fn block_id(source: &str, attributes: &[(&str, &str)], body: &str) -> String {
         part(value.as_bytes());
     }
     part(body.as_bytes());
+    if !salt.is_empty() {
+        part(salt);
+    }
     hash.finalize()
         .iter()
         .take(8)

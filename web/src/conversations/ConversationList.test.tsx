@@ -239,6 +239,69 @@ describe("WEB-U-071 sidebar task list", () => {
     ).toBeNull();
   });
 
+  // The guide: "Show more shows eight more" (WEB-U-848; found by reading on 27 Dec 2026: the guide promised the rest of a
+  // group, and cases of ten and eleven tasks couldn't tell).
+  it("WEB-U-848 shows eight more at each press, in this group only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    show([
+      ...Array.from({ length: 30 }, (_, index) =>
+        ago(index + 1, 0.1 * (index + 1)),
+      ),
+      ...older(20),
+    ]);
+    await within(region()).findByRole("link", { name: "Task 1" });
+    for (const shown of [16, 24, 30]) {
+      fireEvent.click(
+        within(group("Today")).getByRole("button", { name: "Show more" }),
+      );
+      expect(within(group("Today")).getAllByRole("link")).toHaveLength(shown);
+    }
+    expect(
+      within(group("Today")).queryByRole("button", { name: "Show more" }),
+    ).toBeNull();
+    // The other group is as it was.
+    expect(within(group("Older")).getAllByRole("link")).toHaveLength(8);
+  });
+
+  it("WEB-U-848 goes on with the server's next page, and loses and doubles no task", async () => {
+    const rest = Array.from({ length: 12 }, (_, index) =>
+      ago(300 + index, 24 * 90 + index, { title: `Oldest task ${index + 1}` }),
+    );
+    show(older(20), {
+      "GET /api/v1/conversations": () =>
+        Response.json({ items: older(20), next_cursor: "more" }),
+      "GET /api/v1/conversations?cursor=more": () =>
+        Response.json({ items: rest, next_cursor: null }),
+    });
+    await within(region()).findByRole("link", { name: "Older task 1" });
+    for (let presses = 0; presses < 6; presses += 1) {
+      const more = within(group("Older")).queryByRole("button", {
+        name: "Show more",
+      });
+      if (!more) break;
+      await waitFor(() => expect(more).toBeEnabled());
+      const before = within(group("Older")).getAllByRole("link").length;
+      fireEvent.click(more);
+      await waitFor(() =>
+        expect(
+          within(group("Older")).getAllByRole("link").length,
+        ).toBeGreaterThan(before),
+      );
+    }
+    expect(
+      within(group("Older"))
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label")),
+    ).toEqual([
+      ...older(20).map((one) => one.title),
+      ...rest.map((one) => one.title),
+    ]);
+    expect(
+      within(group("Older")).queryByRole("button", { name: "Show more" }),
+    ).toBeNull();
+  });
+
   // The design direction (sidebar): a Search row and Ctrl/Cmd K open a search overlay; there is no permanent box.
   it("searches every task on the server in an overlay from Ctrl K, lists the matches, and closes with Escape", async () => {
     const found = ago(7, 24 * 60, { title: "Deploy the date fix" });
@@ -383,6 +446,36 @@ describe("WEB-U-071 sidebar task list", () => {
     expect(box).toHaveFocus();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(screen.queryByRole("dialog", { name: "Search tasks" })).toBeNull();
+  });
+
+  // A title has up to 200 characters and the server's search takes 100: a whole title pasted into the box finds its task
+  // (WEB-U-849, found by reading on 27 Dec 2026: the server refused it, and the box said nothing of a limit).
+  it("WEB-U-849 finds a task by its whole long title", async () => {
+    const title =
+      "Compare the delivery times of the three timber suppliers for the Singapore shop in the last quarter 和 the one before, as a table";
+    const found = ago(7, 24 * 60, { title });
+    const gateway = show(older(8));
+    const others = gateway.fetch.getMockImplementation();
+    gateway.fetch.mockImplementation((input, init) => {
+      const address = input instanceof Request ? input.url : String(input);
+      const asked = new URL(address, "http://localhost").searchParams.get("q");
+      if (asked === null) return others!(input, init);
+      // As the server has it: characters, not bytes, and the text anywhere in the title.
+      return Promise.resolve(
+        Array.from(asked).length > 100
+          ? problem(400, "value_too_long")
+          : Response.json({
+              items: title.includes(asked) ? [found] : [],
+              next_cursor: null,
+            }),
+      );
+    });
+    const dialog = await openSearch();
+    fireEvent.change(within(dialog).getByRole("searchbox"), {
+      target: { value: title },
+    });
+    expect(await within(dialog).findByText("1 task matches")).toBeVisible();
+    expect(within(dialog).getByRole("link", { name: title })).toBeVisible();
   });
 
   // Every match, however many: the first page, then Show more, and the count says there are more.

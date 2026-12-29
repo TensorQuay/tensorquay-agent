@@ -1,5 +1,5 @@
 # Watchers and task messages: a task that waits, and tasks that talk
-<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, GW-I-413 to GW-I-422, GW-I-605, GW-I-606. -->
+<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, WEB-E2E-336 to WEB-E2E-339, WEB-E2E-360 to WEB-E2E-363, GW-I-413 to GW-I-422, GW-I-605, GW-I-606. -->
 From 18.5.
 
 A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
@@ -15,13 +15,21 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
 - In the transcript, each watcher's start says **Watcher … started: …** with its number (w1, w2…) and its command; a
   wake shows as a message from **Watcher …**, never as yours. When a watcher ends, the transcript says why: it exited (and the agent was told),
   the agent stopped it, you stopped it, or the task's sandbox ended.
-- While watchers run, the task's header says **Watching: …** with how many there are and their commands. On a phone it says only how many;
-  tap the words to see the commands. **Stop watchers** stops them all. Stopped while the agent works, they stay in that list until it finishes.
-- A wake that arrives during a run waits for the run's end, like your messages; in the waiting list it says
-  **Goes to the agent when it finishes: …** with the watcher's name and the first words of what it printed, and
-  **Cancel** drops it. A watcher's wakes that wait together go to the agent as one turn, so they are one line that says how
+- While watchers run, the task's header says **Watching: …** with how many there are and their commands, as soon as
+  the step that started them is done. On a phone it says only how many;
+  tap the words to see the commands. **Stop watchers** stops them all. Stopped while the agent works, they stay in that list until its step is done.
+- What a watcher reports during a run waits in the environment until that run has ended; the page doesn't show it before.
+  Then it goes to the agent as the next turn. If it still has to wait, for example behind another watcher's report, the
+  waiting list says **Goes to the agent when it finishes: …** with the watcher's name and the first words of what it
+  printed, and **Cancel** drops it. If the environment is lost during the run, the agent is told which watchers went with
+  it, but what they had reported in that run is gone. A watcher's wakes that wait together go to the agent as one turn, so they are one line that says how
   many reports it holds, and its button drops them all. Those of a watcher that was stopped are dropped. While you have
   taken over the desktop, they wait until you hand it back, and the line says so.
+  Reports that wait still go to the agent after you press **Stop**, one after the other, once it has done what you write
+  then. **Stop watchers** ends the watchers and drops what they still have waiting; **Cancel** drops one line. If the
+  task's environment can't start, a report isn't sent, and the task says so.
+- A watcher that prints a lot doesn't flood its task: it wakes it once in 10 seconds at most, with up to 20 lines, and says
+  how many more were left out. So let it print only what matters, and keep the rest in a file.
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
   need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
   environment stops them, and an administrator can stop the sandbox.
@@ -47,6 +55,8 @@ woken. Know what that means before you say yes:
 - Use a key made for this one purpose, such as a bot's own token, never your own password. It must be one you can revoke;
   revoke it when you no longer need the watcher, or if somebody else may have seen it.
 - A key under Settings › Keys can't be used here: it goes with the requests of a run, and a watcher isn't given it.
+- The task a watcher wakes does work with your keys, as any run of yours. Give a task that answers strangers only keys
+  that may do little (see [Keys for web services](keys.md#what-a-task-shows)).
 
 ## Tasks that talk: task messages
 A task's agent can list your tasks and send one of them a message, with files from its workspace attached as your own
@@ -63,6 +73,8 @@ send them the customer's photo". The agent finds the other task's id with its ta
 - Tasks can pass 3 messages back and forth in a row; the fourth is refused until you write to one of them or a watcher
   wakes it, so two agents can't keep each other busy without you.
 - When it is an answer that is refused, the task that asked is told that none comes and why, so it can tell you what it
-  has and what is missing instead of waiting. Write to it to go on.
+  has and what is missing instead of waiting. Write to it to go on. It is told the same way when the other task can't answer:
+  its run failed or was stopped, its environment didn't start, or you cancelled the question. Otherwise a task that got
+  your question may answer later or not at all.
 - Your administrator bounds how many messages a task may send in an hour (60 by default), and can turn task messages
   off.

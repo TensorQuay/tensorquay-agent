@@ -15,6 +15,7 @@ from pathlib import Path
 
 import compose
 import perf_common
+from container_cgroup import Cgroup
 from perf_start import StartStack, event_type, stream
 from soak_audit import AuditError, require
 from soak_stack import cleanup_actions
@@ -63,24 +64,6 @@ def cpu_percent(before, after):
     seconds = after[0] - before[0]
     require(seconds > 0, "CPU readings out of order")
     return (after[1] - before[1]) / 1e6 / seconds / CPUS * 100
-
-
-class Cgroup:
-    """The gateway container's own cgroup v2 counters: exact, and without docker stats' averaging."""
-    def __init__(self, pid):
-        lines = Path("/proc/{}/cgroup".format(pid)).read_text().splitlines()
-        path = next(line.split("::", 1)[1] for line in lines if line.startswith("0::"))
-        self.root = Path("/sys/fs/cgroup") / path.lstrip("/")
-
-    def read(self, name):
-        return (self.root / name).read_text()
-
-    def stat(self, name, key):
-        return next(int(line.split()[1]) for line in self.read(name).splitlines() if line.split()[0] == key)
-
-    def sample(self):
-        return {"at": time.monotonic(), "usage_usec": self.stat("cpu.stat", "usage_usec"),
-                "memory_current": int(self.read("memory.current")), "anon": self.stat("memory.stat", "anon")}
 
 
 class Sampler(threading.Thread):

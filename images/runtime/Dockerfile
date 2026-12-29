@@ -140,6 +140,9 @@ RUN printf '%s\n' \
 # apply whatever flags the agent passes.
 COPY images/runtime/chromium-policy.json /etc/chromium/policies/managed/tqa-quiet.json
 COPY --chmod=0644 images/runtime/chromium-quiet-flags.sh /etc/chromium.d/tqa-quiet
+# The install CA answers for a host that a run holds a key for (ADR-0037 §6). Chromium learns of it from a policy, which the
+# runtime writes to its state directory before any browser starts (crates/tqa-runtime/src/install_ca.rs).
+RUN ln -s /run/tqa/state/browser-policy.json /etc/chromium/policies/managed/tqa-install-ca.json
 COPY --from=node-toolchain /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-toolchain /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 # npm-release's archives (above), mounted for this step only: unpacking npm is its whole install.

@@ -133,29 +133,44 @@ async fn tool_u_190_an_older_or_unknown_queue_reason_keeps_the_existing_words() 
 
 // TEST: TOOL-U-190
 #[tokio::test]
-async fn tool_u_190_a_desktop_wait_is_not_a_slot_wait() -> TestResult {
+async fn tool_u_190_the_lead_reads_each_known_wait() -> TestResult {
+    // Inject queued answers to exercise both formatters. An own copy normally starts as
+    // "starting"; the lead learns its actual wait later through read_helper.
     let args = json!({"role": "editor", "workspace": "own_copy", "profile": null, "files": null,
                       "brief": {"objective": "Review the draft.", "output": "Notes.",
                                 "sources": null, "boundaries": "Read only."}});
-    let queued = json!({"state": "queued", "reason": "desktop_sessions"});
-    let answer = start(
-        &json!({"member": {"name": "editor", "workspace": "own_copy",
-                                          "state": "queued", "reason": "desktop_sessions"}}),
-    );
-    let started = reads("start_member", args, answer).await?;
-    let read = reads(
-        "read_helper",
-        json!({"name": "editor", "since": null, "limit": null}),
-        json!({"now": queued, "events": [], "last_seq": 0, "more": false}),
-    )
-    .await?;
-    for text in [started, read] {
-        let words = text.to_lowercase();
-        assert!(
-            words.contains("desktop") && words.contains("wait"),
-            "{text}"
+    for (reason, sentence) in [
+        (
+            "desktop_sessions",
+            "editor is queued: waiting for a free Desktop.",
+        ),
+        ("slot", "editor is queued: waiting for a free slot."),
+        (
+            "workspace",
+            "editor is queued: waiting for its turn on your files.",
+        ),
+        (
+            "own_limit",
+            "editor is queued: waiting for one of this person's tasks to finish.",
+        ),
+        (
+            "own_sandbox",
+            "editor is starting: another idle environment of the same person closes first to make room.",
+        ),
+    ] {
+        let answer = start(
+            &json!({"member": {"name": "editor", "workspace": "own_copy",
+                                               "state": "queued", "reason": reason}}),
         );
-        assert!(!words.contains("slot"), "{text}");
+        let started = reads("start_member", args.clone(), answer).await?;
+        assert!(started.ends_with(sentence), "{started}");
+        let read = reads(
+            "read_helper",
+            json!({"name": "editor", "since": null, "limit": null}),
+            json!({"now": {"state": "queued", "reason": reason}, "events": [], "last_seq": 0, "more": false}),
+        )
+        .await?;
+        assert_eq!(read.lines().next(), Some(sentence));
     }
     Ok(())
 }

@@ -1,5 +1,8 @@
 //! GW-I-084 (unit side): which copies a snapshot asks the runtime for, and in which batches.
-use super::{BLOB_BATCH_BYTES, BLOB_BATCH_HASHES, batches, copies};
+use std::cell::Cell;
+
+use super::{BLOB_BATCH_BYTES, BLOB_BATCH_HASHES, again, batches, copies};
+use crate::GatewayError;
 use crate::files::changes::{
     blobs::Blobs,
     manifest::{Manifest, Record},
@@ -74,4 +77,32 @@ fn gw_i_084_copies_go_in_batches_bounded_by_count_and_bytes() {
         .collect();
     assert_eq!(batches(&big).len(), 3);
     assert!(batches(&[]).is_empty());
+}
+
+/// What comes of asking a runtime whose first `lost` answers end in `error`, and how often it was asked.
+async fn asked(lost: usize, error: GatewayError) -> (Result<(), GatewayError>, usize) {
+    let times = Cell::new(0);
+    let answer = again(|| {
+        times.set(times.get() + 1);
+        let answer = if times.get() > lost {
+            Ok(())
+        } else {
+            Err(error.clone())
+        };
+        std::future::ready(answer)
+    })
+    .await;
+    (answer, times.get())
+}
+
+// TEST: GW-U-329
+#[tokio::test]
+async fn gw_u_329_a_lost_batch_is_asked_for_once_more() {
+    let invalid = GatewayError::UpstreamInvalid;
+    assert_eq!(asked(0, invalid.clone()).await, (Ok(()), 1));
+    assert_eq!(asked(1, invalid.clone()).await, (Ok(()), 2));
+    assert_eq!(asked(2, invalid.clone()).await, (Err(invalid), 2));
+    // A runtime that is gone or busy isn't asked again here.
+    let busy = GatewayError::Busy;
+    assert_eq!(asked(1, busy.clone()).await, (Err(busy), 1));
 }

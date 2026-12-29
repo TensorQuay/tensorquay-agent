@@ -19,6 +19,7 @@ const REGEX_DFA_BYTES: usize = 1024 * 1024;
 /// Searches workspace text with cheap file discovery, counts or bounded content pages.
 pub struct Grep {
     spec: ToolSpec,
+    person: Option<String>,
 }
 impl Grep {
     /// Constructs the bounded search schema.
@@ -35,7 +36,15 @@ impl Grep {
                 "output_mode":{"type":["string","null"],"enum":["files_with_matches","count","content",null]},"context_lines":{"type":["integer","null"],"minimum":0,"maximum":10},"max_results":{"type":["integer","null"],"minimum":1,"maximum":4_294_967_295_u64},"cursor":{"type":["string","null"],"description":super::CURSOR}}}),
                 true,
             ),
+            person: None,
         }
+    }
+    /// The run's own person, as the folder of their finished tasks' digests is named: a search of everyone's is told to
+    /// name that one instead.
+    #[must_use]
+    pub fn for_person(mut self, person: Option<String>) -> Self {
+        self.person = person;
+        self
     }
 }
 impl Default for Grep {
@@ -68,6 +77,9 @@ struct Args {
     context_lines: Option<u8>,
     max_results: Option<u32>,
     cursor: Option<String>,
+    /// The tool's own word, never the model's: whose digests to name when a search of everyone's is refused.
+    #[serde(skip)]
+    person: Option<String>,
 }
 fn root_path() -> String {
     ".".into()
@@ -87,6 +99,7 @@ impl Tool for Grep {
         // Closed or opaque fields take a blank or null-word value as absent (TOOL-U-034).
         args.cursor = super::cursor_given(args.cursor);
         args.file_type = super::absent(args.file_type);
+        args.person.clone_from(&self.person);
         validate(&args)?;
         let matcher = matcher(&args)?;
         let page = page(&args, cx)?;

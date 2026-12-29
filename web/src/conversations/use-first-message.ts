@@ -13,11 +13,13 @@ import type { Conversation, Profile } from "../protocol/generated/api";
 import { boxHasFocus, carriedFocusKey } from "../transcript/carried-focus";
 import {
   answered,
+  deliver,
   givenUp,
   messageKey,
   unanswered,
   type Unanswered,
 } from "../transcript/unanswered";
+import type { FirstMessage } from "../transcript/use-prompt";
 import { late as keeping } from "../unsent/boxes";
 
 import { firstTitle } from "./first-title";
@@ -50,6 +52,11 @@ type Intent = {
   held?: boolean;
 };
 
+/** Whether the agent profile chosen for the task was deleted: for the gateway, a reference that names nothing. */
+export const goneProfile = (error: ApiError) =>
+  error.code === "unknown_reference" &&
+  error.details.some(({ field }) => field === "profile");
+
 /** Owns create and send separately; an explicit retry reuses every uncertain request's key. */
 export function useFirstMessage(
   route: string,
@@ -57,7 +64,7 @@ export function useFirstMessage(
   /** A chosen workspace; "" creates a new one with the task. */
   workspace = "",
   /** A chosen profile (ADR-0012); the fields it sets are not sent, since the profile sets them. */
-  profile: Profile | null = null,
+  profile: (Pick<Profile, "id"> & Partial<Profile>) | null = null,
   /** A level other than the route's default (ADR-0047); null sends none, so the task starts on the default. */
   level: string | null = null,
 ) {
@@ -87,6 +94,7 @@ export function useFirstMessage(
     const key = `new ${++sends}`; // copy-lint: not user copy
     const open: Unanswered = { going: 1 };
     unanswered.set(key, open);
+    const earlier = intent.current?.send;
     const go = async () => {
       if (
         !intent.current ||
@@ -120,9 +128,15 @@ export function useFirstMessage(
         current.conversation ??= await current.create.execute();
       } catch (error) {
         // The chosen environment or profile can't be used now: refresh its list (ADR-0032, ADR-0012).
-        if (error instanceof ApiError && error.code === "template_unavailable")
+        if (
+          error instanceof ApiError &&
+          ["template_unavailable", "unknown_template"].includes(error.code)
+        )
           void cache.invalidateQueries({ queryKey: ["templates"] });
-        if (error instanceof ApiError && error.code === "profile_unusable")
+        if (
+          error instanceof ApiError &&
+          (error.code === "profile_unusable" || goneProfile(error))
+        )
           void cache.invalidateQueries({ queryKey: ["profiles"] });
         if (error instanceof ApiError && error.code === "model_gone")
           void cache.invalidateQueries({ queryKey: ["models"] });
@@ -136,12 +150,14 @@ export function useFirstMessage(
         if (paths === null) throw new Error(t("failure.upload"));
         current.paths = paths;
       }
-      current.send ??= api.message(
-        conversation.id,
-        current.paths?.length
-          ? { text: message, attachments: current.paths }
-          : { text: message },
-      );
+      const make = () =>
+        api.message(
+          conversation.id,
+          current.paths?.length
+            ? { text: message, attachments: current.paths }
+            : { text: message },
+        );
+      current.send ??= make();
       // From here it may arrive: a tab in the background keeps it no longer (WEB-U-623).
       flushSync(() => setMaking(null));
       void keeping().then(
@@ -153,24 +169,28 @@ export function useFirstMessage(
       const one: Unanswered = { action: current.send, going: 1 };
       unanswered.delete(sent);
       if (unanswered.has(key)) unanswered.set(sent, one);
-      const response = await current.send.execute().catch((error: unknown) => {
-        givenUp(sent, one, error);
-        // Refused while its person is here, the task has nothing in it and never will: it goes, and the next press makes
-        // another (WEB-U-802). Once they left, the text is in this task's box (WEB-U-626). A refusal says nothing about
-        // an earlier press, whose message the task may hold: then it stays.
-        if (!refused(error)) current.held = true;
-        else if (!current.held && !request.left()) {
-          intent.current = null;
-          void api
-            .deleteConversation(conversation.id)
-            .catch(() => undefined)
-            .then(() => {
-              void cache.invalidateQueries({ queryKey: ["conversations"] });
-              void cache.invalidateQueries({ queryKey: ["workspaces"] });
-            });
-        }
-        throw error;
-      });
+      const response = await deliver(one, earlier, make, request.left).catch(
+        (error: unknown) => {
+          // The one that went out last is the one to ask for again.
+          if (one.action) current.send = one.action;
+          givenUp(sent, one, error);
+          // Refused while its person is here, the task has nothing in it and never will: it goes, and the next press makes
+          // another (WEB-U-802). Once they left, the text is in this task's box (WEB-U-626). A refusal says nothing about
+          // an earlier press, whose message the task may hold: then it stays.
+          if (!refused(error)) current.held = true;
+          else if (!current.held && !request.left()) {
+            intent.current = null;
+            void api
+              .deleteConversation(conversation.id)
+              .catch(() => undefined)
+              .then(() => {
+                void cache.invalidateQueries({ queryKey: ["conversations"] });
+                void cache.invalidateQueries({ queryKey: ["workspaces"] });
+              });
+          }
+          throw error;
+        },
+      );
       answered(sent, one);
       if (response.executionStatus === "failed") {
         current.held = true;
@@ -182,7 +202,10 @@ export function useFirstMessage(
         );
       }
       cache.setQueryData(["conversation", conversation.id], conversation);
-      cache.setQueryData(["first-message", conversation.id], message);
+      cache.setQueryData<FirstMessage>(["first-message", conversation.id], {
+        id: response.message_id,
+        text: message,
+      });
       void cache.invalidateQueries({ queryKey: ["conversations"] });
       void cache.invalidateQueries({ queryKey: ["workspaces"] });
       unanswered.delete(key);

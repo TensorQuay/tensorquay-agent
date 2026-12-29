@@ -1,4 +1,5 @@
 """Image checks across the fixture's private registry."""
+import argparse
 import contextlib
 import io
 import json
@@ -22,11 +23,23 @@ class RegistryRoundTrip(unittest.TestCase):
         error = io.StringIO()
         with patch.object(check.fixture, "run", refuse), contextlib.redirect_stderr(error):
             with self.assertRaises(check.fixture.shell.CommandFailed) as failed:
-                check.exercise(host, "016")
+                check.exercise(host, "016", "1.2.3", "1.2.4")
+        self.assertEqual(host.version, "1.2.3")
         self.assertEqual(failed.exception.returncode, 125)
         self.assertIn("port already allocated [REDACTED] [REDACTED]", error.getvalue())
         self.assertNotIn(host.password, error.getvalue())
         self.assertNotIn("test-only-value", error.getvalue())
+
+    def test_the_versions_are_the_callers(self):
+        self.assertEqual(check.version("18.6.4"), "18.6.4")
+        for wrong in ("v18.6.4", "18.6", "18.6.4-rc1", ""):
+            with self.subTest(wrong=wrong), self.assertRaises(argparse.ArgumentTypeError):
+                check.version(wrong)
+        given = ["upgrade_check.py", "--output", "unused", "--case", "010"]
+        for missing in (["--from", "1.2.3"], ["--to", "1.2.4"]):
+            with self.subTest(missing=missing), patch("sys.argv", given + missing):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    check.main()
 
     def compare(self, pulled, source):
         def inspect(command, check=True):

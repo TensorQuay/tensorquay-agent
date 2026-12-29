@@ -74,10 +74,17 @@ one tested version; it is not a security review.
 
 ## Skills
 A skill is a folder with a `SKILL.md` and optional helper files. The agent sees each skill's name and description, and
-reads the full skill with the `skill` tool when it needs it (ADR-0029). Skills come from two places: an installation
-tier that an administrator provides, read-only, and each person's own tier, which needs no setup. Setting up the
-installation tier is in the deployment README (`deploy/README.md`, "Skills"). A profile can narrow which skills are
-offered: **All skills**, **No skills** or **Only these skills**.
+reads the full skill with the `skill` tool when it needs it (ADR-0029). Skills are folders on the server, read-only in a
+task, and come from two places: the installation's folder, for every task, and one folder for each person, for that
+person's tasks only. Both are filled by someone with access to the server: no page adds a skill, so people can't add
+their own. Setting up the installation's folder is in the deployment README (`deploy/README.md`, "Skills"); the folder
+of a person is in [Skills](../developers/skills.md#where-skills-come-from).
+
+A task in a microVM gets no skills yet, neither the installation's nor the person's; the **Context** tab of its files
+panel says so. If its agent must follow a skill's rules, run the task on Docker, or put the rules into its agent profile's instructions
+or into the workspace's `AGENTS.md`.
+
+A profile can narrow which skills are offered: **All skills**, **No skills** or **Only these skills**.
 
 ## Decision engines
 The full guide is [Decision engines](decision-engines.md), with its [API reference](decision-engines-api.md).

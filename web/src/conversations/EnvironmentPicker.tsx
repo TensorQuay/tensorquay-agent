@@ -68,6 +68,10 @@ export function EnvironmentPicker({
       onChange={onChange}
       disabled={disabled}
       disabledReason={disabledReason}
+      // The one chosen is no longer offered: another can only be chosen here, so the picker opens (WEB-U-864).
+      {...(choices.length > 0 && !choices.some((choice) => choice.id === value)
+        ? { placeholder: t("menu.unavailable") }
+        : {})}
       {...(placement ? { placement } : {})}
       icon={Box}
       options={choices.map((choice) => ({

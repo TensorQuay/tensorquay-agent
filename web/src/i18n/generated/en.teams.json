@@ -35,6 +35,8 @@
     "team.noticeFailed": "{member} failed.",
     "team.noticeFailedWhy": "{member} failed: {reason}.",
     "team.noticeNoCopy": "{member} couldn't start: its copy of your files couldn't be made.",
+    "team.noticeCopyRestart": "{member} couldn't start: the server restarted while your files were being copied.",
+    "team.noticeCopyTooLarge": "{member} couldn't start: your files are too large for a copy.",
     "team.noticeNoBrief": "{member} couldn't start within 10 minutes.",
     "team.noticeSandboxStops": "{member} failed: its sandbox kept stopping.",
     "team.noticeFailedAgain": "{member} stopped: {reason}. It's working again.",

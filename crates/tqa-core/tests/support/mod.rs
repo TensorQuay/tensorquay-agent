@@ -31,6 +31,8 @@ pub struct MemorySink {
     pub cut: Option<(usize, CancellationToken)>,
     pub fail_at: Option<usize>,
     pub sequence_base: Seq,
+    /// What waits for the journal, as the runtime's sink offers it to a run (CORE-U-116).
+    pub notices: Mutex<Vec<Event>>,
     /// Woken on every appended frame, so a test waits for what it expects instead of counting polls.
     appended: tokio::sync::Notify,
 }
@@ -42,6 +44,7 @@ impl MemorySink {
             cut: None,
             fail_at: None,
             sequence_base: Seq::ZERO,
+            notices: Mutex::default(),
             appended: tokio::sync::Notify::new(),
         }
     }
@@ -82,6 +85,15 @@ impl EventSink for MemorySink {
             ts: "2001-01-01T00:00:00Z".into(),
             event,
         })
+    }
+    fn notice(&self) -> Option<Event> {
+        let notices = self.notices.lock().unwrap_or_else(PoisonError::into_inner);
+        notices.first().cloned()
+    }
+    fn noticed(&self, event: &Event) {
+        let mut notices = self.notices.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(notices.first(), Some(event), "only what was offered");
+        notices.remove(0);
     }
 }
 impl MemorySink {

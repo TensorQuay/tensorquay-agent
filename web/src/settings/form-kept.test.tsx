@@ -60,7 +60,7 @@ const teamLimits = () =>
   fakeLimits({
     limits: [
       limit("admission.slots", { value: 4, default: 4 }),
-      limit("admission.per_user", { value: 4, default: 4 }),
+      limit("admission.per_user", { value: 2, default: 2 }),
       ...TEAM_LIMITS,
     ],
   }).api;

@@ -283,6 +283,10 @@ impl Supervisor {
 
     /// The browser started again, blank, on the emptied profile (ADR-0039 section 6), so a Take over finds it.
     async fn reopen_browser(&self) -> bool {
+        let host_ca = self.session.as_ref().and_then(|it| it.host_ca.clone());
+        if let Err(error) = self.services.trusted(host_ca, &self.run_shutdown).await {
+            tracing::warn!(%error, "desktop: the bundle with the install CA wasn't written");
+        }
         #[cfg(feature = "testing")]
         if let Some(profile) = self
             .testing

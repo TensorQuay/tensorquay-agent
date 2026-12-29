@@ -1,4 +1,4 @@
-//! GW-I-642 to GW-I-644, GW-I-648: a task whose environment ends again and again says why, for the causes that can be told apart (it
+//! GW-I-642 to GW-I-644, GW-I-648, GW-I-690: a task whose environment ends again and again says why, for the causes that can be told apart (it
 //! ran out of memory; its history is over the runtime's limit), on the open page and on one that opens later; and the start after one that died takes the environment's current image.
 #[path = "support/fixture.rs"]
 mod support;
@@ -130,7 +130,8 @@ async fn given_up(
 }
 
 // TEST: GW-I-642
-/// Killed for its memory, and only then, is said as memory: the engine's own word and the exit code together. The history's
+/// Killed for its memory, and only then, is said as memory: the engine's own word and the exit code together. Killed without
+/// that word is said as a kill, most likely for its memory, as the engine can miss it (found on 27 December 2026). The history's
 /// limit is the runtime's own exit. Everything else keeps the general words, and none of them guesses at the storage.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
@@ -141,7 +142,7 @@ async fn gw_i_642_a_task_whose_environment_keeps_ending_says_why(pool: PgPool) -
         for (end, code, says) in [
             ((137, true), "sandbox_failed+memory", "memory"),
             ((5, false), "sandbox_failed+history", "history"),
-            ((137, false), "sandbox_failed", "send a message"),
+            ((137, false), "sandbox_failed+killed", "most likely"),
             // The engine's word is about any process: a command that was killed is not the environment's end.
             ((1, true), "sandbox_failed", "send a message"),
         ] {
@@ -231,6 +232,40 @@ async fn gw_i_643_a_message_whose_environment_ended_at_its_start_says_why(
         assert_eq!(sent.status(), 202);
         let _runtime = f.runtime(&task).await?;
         assert_eq!(told_later(f, &cookie, &task.id).await?, None);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-690
+/// An environment that something outside killed (137) and of which the engine doesn't say that it was the memory: the engine
+/// can miss that (found on 27 December 2026). The card and the notice name the kill, never that the agent didn't start:
+/// it may have been at work already, and a second try may end the same way.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_690_a_message_whose_environment_was_killed_is_told_so(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let task = f.conversation(owner.id).await?;
+        let path = format!("/api/v1/conversations/{}/messages", task.id);
+        *f.backend.last_end.lock().map_err(|_| "lock")? = Some((137, false));
+        *f.backend.runtime_exit.lock().map_err(|_| "lock")? = Some(137);
+        let sent = f
+            .action(&path, &cookie, Some("killed"), &json!({"text": "Killed"}))
+            .await?;
+        assert_eq!(sent.status(), 202);
+        f.until_released(&task.id).await?;
+        let (code, message) = told_later(f, &cookie, &task.id)
+            .await?
+            .ok_or("a page opened later is told nothing")?;
+        assert!(!message.contains("before it started"), "{message}");
+        assert!(message.contains("memory"), "the likely cause: {message}");
+        // The stored code is the one that every page knows; the cause stands beside it.
+        assert_eq!(code, "runtime_start_failed+killed", "{message}");
+        assert_eq!(
+            unsent(f, &cookie, &task.id).await?,
+            [(json!("Killed"), json!("killed"))]
+        );
         Ok(())
     })
     .await

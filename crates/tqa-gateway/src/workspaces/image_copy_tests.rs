@@ -249,3 +249,104 @@ fn gw_i_064_the_quota_is_checked_before_any_copy_and_an_exact_fit_is_allowed() -
     );
     Ok(())
 }
+
+/// The disk as [`super::super::flushed::Disk`] has it, noted: each flush, and whether anything past it was written before.
+/// The sources here have no zero in their data, so what isn't written yet reads as zero.
+#[derive(Default)]
+struct Noted {
+    flushes: Vec<(u64, u64)>,
+    ahead: Vec<u64>,
+    fails_at: Option<usize>,
+}
+impl super::super::flushed::Disk for Noted {
+    fn flush(&mut self, copy: &fs::File, offset: u64, length: u64) -> std::io::Result<()> {
+        if self.fails_at == Some(self.flushes.len()) {
+            return Err(std::io::Error::other("the disk is gone"));
+        }
+        self.flushes.push((offset, length));
+        // The copy is open for writing only; another look at it by its own descriptor.
+        let mut look = fs::File::open(format!(
+            "/proc/self/fd/{}",
+            std::os::fd::AsRawFd::as_raw_fd(copy)
+        ))?;
+        let mut next = [0];
+        look.seek(SeekFrom::Start(offset + length))?;
+        if look.read(&mut next)? == 1 && next != [0] {
+            self.ahead.push(offset + length);
+        }
+        Ok(())
+    }
+
+    fn flush_all(&mut self, _: &fs::File) -> std::io::Result<()> {
+        Err(std::io::Error::other("one file is flushed by itself"))
+    }
+}
+
+// TEST: GW-U-332
+#[test]
+fn gw_u_332_an_image_is_flushed_step_by_step_and_never_runs_ahead_of_the_disk() -> TestResult {
+    const STEP: u64 = super::super::flushed::STEP;
+    let directory = tempfile::tempdir()?;
+    let source = directory.path().join("source.ext4");
+    // Two and a half steps of data, a hole, and a little more.
+    let (first, last) = (STEP * 2 + STEP / 2, 5000);
+    let mut file = fs::File::create_new(&source)?;
+    file.set_len(STEP * 5)?;
+    file.write_all(&vec![7; usize::try_from(first)?])?;
+    file.seek(SeekFrom::Start(STEP * 4))?;
+    file.write_all(&vec![8; last])?;
+    file.sync_all()?;
+    let target = directory.path().join("fork.ext4");
+    let mut disk = Noted::default();
+    let allocated = super::copy_image_to(&source, &target, 1 << 30, &mut disk)?.ok_or("a copy")?;
+    assert!(same_bytes(&source, &target)?);
+    assert!(allocated < STEP * 3, "the hole stays a hole: {allocated}");
+    assert!(
+        disk.flushes.iter().all(|(_, length)| *length <= STEP),
+        "{:?}",
+        disk.flushes
+    );
+    assert_eq!(
+        disk.ahead,
+        Vec::<u64>::new(),
+        "written past a step that wasn't flushed yet"
+    );
+    // Every byte of the data is in one flush.
+    let mut end = 0;
+    for (offset, length) in &disk.flushes {
+        assert!(*offset >= end, "{:?}", disk.flushes);
+        end = offset + length;
+    }
+    let flushed: u64 = disk.flushes.iter().map(|(_, length)| length).sum();
+    assert!(
+        flushed >= first + u64::try_from(last)?,
+        "{:?}",
+        disk.flushes
+    );
+    Ok(())
+}
+
+// TEST: GW-U-332
+#[test]
+fn gw_u_332_a_flush_that_fails_ends_the_copy_and_leaves_nothing() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let source = directory.path().join("source.ext4");
+    fs::write(
+        &source,
+        vec![7; usize::try_from(super::super::flushed::STEP * 3)?],
+    )?;
+    for fails_at in 0..3 {
+        let mut disk = Noted {
+            fails_at: Some(fails_at),
+            ..Noted::default()
+        };
+        let target = directory.path().join("fork.ext4");
+        let failed = super::copy_image_to(&source, &target, 1 << 30, &mut disk);
+        assert!(
+            matches!(failed, Err(CopyError::Io(_))),
+            "{fails_at}: {failed:?}"
+        );
+        assert_eq!(names(directory.path())?, ["source.ext4"], "{fails_at}");
+    }
+    Ok(())
+}

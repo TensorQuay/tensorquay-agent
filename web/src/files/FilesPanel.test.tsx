@@ -14,6 +14,7 @@ import { contextLoaded } from "../test/context";
 import { conversationId } from "../test/frames";
 import { settleLazy } from "../test/lazy";
 import { LIMITS } from "../test/user";
+import { emptyTranscript } from "../transcript/reducer";
 
 import { FilesPanel } from "./FilesPanel";
 
@@ -584,6 +585,31 @@ describe("WEB-U-046 the Context tab", () => {
       "true",
     );
   });
+  it.each([true, false])(
+    "WEB-U-838: a task in a microVM (%s) says that it gets no skills yet",
+    async (microVm) => {
+      show({
+        context: {
+          kind: "report",
+          startedAt: "2026-01-01T00:00:00Z",
+          report: {
+            instructions: contextLoaded.instructions,
+            skills: [],
+            skipped: [],
+          },
+        },
+        transcript: { ...emptyTranscript(), microVm },
+        tab: "context",
+        onTab: vi.fn(),
+      });
+      const panel = screen.getByRole("tabpanel", { name: "Context" });
+      expect(await within(panel).findByText("AGENTS.md")).toBeVisible();
+      const said = within(panel).queryByText(/Skills aren’t available/);
+      if (microVm) expect(said).toBeVisible();
+      else expect(said).toBeNull();
+    },
+  );
+
   // Why a folder was left out is for an administrator, who can fix it; anyone else sees it wasn't loaded.
   it.each([
     ["admin", true],

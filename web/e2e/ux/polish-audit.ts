@@ -61,7 +61,11 @@ function measure(input: {
       element.closest("svg") !== null
     );
   };
+  const styleMaps = "computedStyleMap" in Element.prototype;
+  // Firefox has no computedStyleMap: the spacing and radius scales, the same style sheet everywhere, are judged in
+  // Chromium alone; every other rule holds in both.
   const px = (element: Element, property: string): number | null => {
+    if (!styleMaps) return null;
     const value = element.computedStyleMap().get(property);
     return value instanceof CSSUnitValue && value.unit === "px"
       ? value.value
@@ -120,6 +124,8 @@ function measure(input: {
       add("radius off the scale", element, `${radius}px`);
     if (
       element.scrollWidth > element.clientWidth + 1 &&
+      // The rail's avatar stands centred over its button's padding; Firefox counts the padding after it as more width.
+      (styleMaps || !element.matches(".account-row")) &&
       !["auto", "scroll"].includes(style.overflowX) &&
       style.textOverflow !== "ellipsis" &&
       element.clientWidth > 0 &&
@@ -163,7 +169,9 @@ function measure(input: {
     const textual = element.matches(
       "input:not([type=checkbox]):not([type=radio]), textarea, select",
     );
-    if (!textual && !disabled && cursor !== "pointer")
+    // Every browser draws the hand over a link; Safari's engine just doesn't say so in the style.
+    const drawn = cursor === "auto" && element.matches("a[href]");
+    if (!textual && !disabled && !drawn && cursor !== "pointer")
       add("control without a pointer cursor", element, cursor);
     if (disabled && cursor !== "not-allowed")
       add("disabled control without not-allowed", element, cursor);

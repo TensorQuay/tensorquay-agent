@@ -299,12 +299,25 @@ export function begin(conversation, text, attachments = [], message = null) {
 export function advanceAdmission(conversation) {
   if (!conversation.admission) return false;
   const text = advanceQueue(conversation);
+  if (admissionStatus(conversation)?.handed) {
+    claimWaiting(conversation);
+    for (const m of conversation.held ?? [])
+      if (m.state === "sent") m.taken = false;
+  }
   publishSession(conversation);
   if (text !== null) {
+    // Taken by a run, it is the transcript's: no longer listed.
+    conversation.held = conversation.held?.filter((m) => m.taken !== false);
     claimWaiting(conversation);
     beginRun(conversation, text);
   }
   return true;
+}
+
+/** Fake-only: the idle task's environment goes to rest, as after its idle time. */
+export function rest(conversation) {
+  conversation.withdrawn = true;
+  publishSession(conversation);
 }
 
 /** The waiting message goes out (GW-I-173): it is listed as sent, and a Cancel now answers 409. */
@@ -343,7 +356,17 @@ function beginRun(conversation, text, message = null) {
     for (const response of conversation.streams)
       write(response, conversation.failure);
     // As the gateway (GW-I-322): the message is kept, with its files, and listed as not sent.
-    if (message) {
+    const waited = conversation.held?.find(
+      (m) => m.state === "sent" && m.text === text,
+    );
+    if (waited) {
+      conversation.running = false;
+      Object.assign(waited, {
+        state: "dropped",
+        reason: conversation.failure.code,
+      });
+      publishHeld(conversation);
+    } else if (message) {
       (conversation.held ??= []).push({
         ...message,
         text,

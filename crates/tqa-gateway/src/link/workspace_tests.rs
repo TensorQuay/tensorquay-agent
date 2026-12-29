@@ -89,7 +89,7 @@ async fn gw_i_081_a_reply_reaches_only_its_own_links_request() -> Result<()> {
     let requests = WorkspaceRequests::new(8);
     let (own, other) = (conversation("own")?, conversation("other")?);
     let (link, stale) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
-    let (id, mut parts) = requests.open(&own, link)?;
+    let (id, mut parts) = requests.open(&own, link, bound(&manifest_op(10)?))?;
     // The same id from another conversation, or from an earlier link of this one, is dropped and counted.
     let stray = |part: u32| {
         reply(part, false, &listing()).map(|mut reply| {
@@ -117,11 +117,15 @@ async fn gw_i_081_the_pending_bound_is_per_link() -> Result<()> {
     let requests = WorkspaceRequests::new(1);
     let (one, two) = (conversation("one")?, conversation("two")?);
     let link = uuid::Uuid::now_v7();
-    let _first = requests.open(&one, link)?;
+    let small = bound(&manifest_op(1)?);
+    let _first = requests.open(&one, link, small)?;
     // Another conversation, or another link of the same one, has its own slot.
-    let _second = requests.open(&two, link)?;
-    let _third = requests.open(&one, uuid::Uuid::now_v7())?;
-    assert_eq!(requests.open(&one, link).err(), Some(GatewayError::Busy));
+    let _second = requests.open(&two, link, small)?;
+    let _third = requests.open(&one, uuid::Uuid::now_v7(), small)?;
+    assert_eq!(
+        requests.open(&one, link, small).err(),
+        Some(GatewayError::Busy)
+    );
     Ok(())
 }
 
@@ -240,5 +244,63 @@ async fn gw_i_081_a_reply_at_exactly_its_byte_budget_is_collected() -> Result<()
         .err(),
         Some(GatewayError::UpstreamInvalid)
     );
+    Ok(())
+}
+
+/// What a request has of `replies`, all routed to it before its reader runs, and how many of them were dropped.
+async fn burst(
+    op: &WorkspaceOp,
+    replies: Vec<Value>,
+) -> Result<(std::result::Result<usize, GatewayError>, u64)> {
+    let requests = WorkspaceRequests::new(1);
+    let (own, link) = (conversation("own")?, uuid::Uuid::now_v7());
+    let (id, mut parts) = requests.open(&own, link, bound(op))?;
+    let last = replies.len() - 1;
+    for (part, result) in replies.iter().enumerate() {
+        let mut reply = reply(u32::try_from(part)?, part == last, result)?;
+        reply.request_id = id;
+        requests.route(&own, link, reply);
+    }
+    let read = collect(&mut parts, bound(op)).await;
+    Ok((read.map(|replies| replies.len()), requests.dropped()))
+}
+
+fn blob(data: &str) -> Value {
+    json!({"kind": "blob_part", "hash": "a".repeat(64), "offset": 0, "data": data, "complete": true})
+}
+
+// TEST: GW-U-329
+/// Found on 27 December 2026: a microVM's runtime answers a batch of small files in one burst, and a request whose
+/// reader hadn't run yet was lost at its 17th part, so a workspace of many small files never had its changes.
+#[tokio::test]
+async fn gw_u_329_a_reply_that_arrives_before_its_reader_runs_is_whole() -> Result<()> {
+    let hashes: Vec<String> = (0..BLOB_BATCH_HASHES)
+        .map(|file| format!("{file:064x}"))
+        .collect();
+    let batch: WorkspaceOp = serde_json::from_value(json!({"op": "blobs", "hashes": hashes}))?;
+    let parts = vec![blob("YQ=="); BLOB_BATCH_HASHES];
+    assert_eq!(burst(&batch, parts).await?, (Ok(BLOB_BATCH_HASHES), 0));
+    // Every file of the largest manifest in a part of its own.
+    let manifest = manifest_op(5000)?;
+    let entry = json!({"path": "a", "size": 1, "stamp": [0, 0, 0, 0, 0], "text": true});
+    let part = json!({"kind": "manifest_part", "entries": [entry], "truncated": false});
+    assert_eq!(burst(&manifest, vec![part; 5000]).await?, (Ok(5000), 0));
+    Ok(())
+}
+
+// TEST: GW-U-329
+#[tokio::test]
+async fn gw_u_329_a_flood_ends_where_it_arrives() -> Result<()> {
+    let batch: WorkspaceOp =
+        serde_json::from_value(json!({"op": "blobs", "hashes": ["a".repeat(64)]}))?;
+    // One hash may take 33 parts: the 34th loses the request, and what comes after it has none.
+    let parts = burst(&batch, vec![blob("YQ=="); 40]).await?;
+    assert_eq!(parts, (Err(GatewayError::UpstreamInvalid), 7));
+    // By bytes: 33 parts are within their number, but 4 MiB is 32 of the largest, so the last is one too many.
+    let heavy = blob(&"A".repeat(tqa_types::WORKSPACE_CHUNK_BYTES.div_ceil(3) * 4 - 4));
+    let whole = burst(&batch, vec![heavy.clone(); 32]).await?;
+    assert_eq!(whole, (Ok(32), 0));
+    let bytes = burst(&batch, vec![heavy; 33]).await?;
+    assert_eq!(bytes, (Err(GatewayError::UpstreamInvalid), 1));
     Ok(())
 }

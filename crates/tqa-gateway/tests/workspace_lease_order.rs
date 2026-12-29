@@ -573,6 +573,62 @@ async fn gw_i_303_a_task_behind_an_older_waiter_waits_for_the_workspace_not_a_sl
     .await
 }
 
+// TEST: GW-I-650
+/// Two tasks on one workspace wait while another task has the only slot. The pass that gives it to the first looks at the leases
+/// once, before it does: the second one's open page still says all along that it waits for the workspace, never for a slot.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_650_behind_one_admitted_in_the_same_pass_it_waits_for_the_workspace(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, "[admission]\nslots=1", async |f| {
+        let (_, cookie) = f.admin().await?;
+        let (_, first, second) = shared_workspace(f, &cookie).await?;
+        // Somebody else's: a person's own limit is one here too.
+        let (_, elsewhere) = f.member("kim@example.invalid").await?;
+        let other: Value = call(f, &elsewhere, Method::POST, "/api/v1/conversations")
+            .header("idempotency-key", "other")
+            .json(&json!({"title":"Elsewhere","model_route":"local"}))
+            .send()
+            .await?
+            .json()
+            .await?;
+        let other: ConversationId = other["id"].as_str().ok_or("other id")?.parse()?;
+        assert_eq!(message(f, &elsewhere, &other, "o").await?.status(), 202);
+        let mut runtime = f.runtime_for(&other).await?;
+        runtime.action().await?;
+        let run_id: tqa_types::RunId = "busy".parse()?;
+        let started = Event::RunStarted {
+            run_id: run_id.clone(),
+        };
+        runtime.send(&lifecycle(1, started)).await?;
+        f.until_sequence(&other, 1).await?;
+        assert_eq!(message(f, &cookie, &first, "1").await?.status(), 202);
+        assert_eq!(message(f, &cookie, &second, "2").await?.status(), 202);
+        f.gateway.sandboxes().admission_pass_now().await?;
+        let mut page = f.stream(&second, &cookie, 0).await?;
+        assert_eq!(page.initial_reason, Some(QueueReason::Workspace), "control");
+
+        runtime
+            .send(&lifecycle(2, Event::RunCompleted { run_id }))
+            .await?;
+        until(f, |f| f.backend.created(&first).is_some()).await?;
+        for _ in 0..2 {
+            f.gateway.sandboxes().admission_pass_now().await?;
+        }
+        let quiet = std::time::Duration::from_millis(500);
+        while let Ok(frame) = tokio::time::timeout(quiet, page.next()).await {
+            if let (None, ServerFrame::SessionReady { queue, .. }) = frame? {
+                let reason = queue.and_then(tqa_types::QueuePosition::reason);
+                assert_eq!(reason, Some(QueueReason::Workspace), "said meanwhile");
+            }
+        }
+        assert!(f.backend.created(&second).is_none(), "no second mount");
+        Ok(())
+    })
+    .await
+}
+
 // TEST: GW-I-309
 // A live check before 17.0 (18 Oct 2026): a my_files helper's first turn reached its runtime, which journaled the
 // message; 70 ms later, before its run started, the waiting helper's admission handed its sandbox over, and the turn

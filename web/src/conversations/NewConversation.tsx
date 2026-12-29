@@ -6,11 +6,16 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ApiError } from "../api/error";
 import { useSession } from "../auth/use-session";
-import { useAttachments } from "../files/use-attachments";
+import { useHeldAttachments } from "../files/use-held-attachments";
 import { useT } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n/translate";
 import { APP_NAME } from "../lib/app";
 import { TabTitle } from "../shell/TabTitle";
-import { requestFailureMessage } from "../transcript/action-failure";
+import {
+  actionFailure,
+  failureSentence,
+  requestFailureMessage,
+} from "../transcript/action-failure";
 import { Composer } from "../transcript/Composer";
 import { OptimisticMessage } from "../transcript/OptimisticMessage";
 import { Button } from "../ui/Button";
@@ -31,12 +36,29 @@ import { defaultRoute, modelLabels } from "./model-labels";
 import { ModelPicker } from "./ModelPicker";
 import { ThinkingPicker } from "./ThinkingPicker";
 import { useNoTasksYet } from "./use-conversation-list";
-import { useFirstMessage } from "./use-first-message";
+import { goneProfile, useFirstMessage } from "./use-first-message";
 import { useModels } from "./use-models";
 import { useProfiles } from "./use-profiles";
 import { useTemplates } from "./use-templates";
 import "../i18n/deferred-catalogue";
 import "./start-catalogue";
+
+/**
+ * Why no task was made of the first message. The refusals of a send, but for what was chosen here and went meanwhile:
+ * the model; the workspace, which somebody shares no longer (a 403, WEB-U-845), never a task; the agent profile and the
+ * environment, which the gateway answers otherwise once they are deleted than while they can't be used (WEB-U-865).
+ */
+function notMade(error: Error, t: Translate): string {
+  if (error instanceof ApiError && goneProfile(error))
+    return failureSentence(actionFailure("profile_unusable"), t);
+  if (error instanceof ApiError && error.code === "unknown_template")
+    return failureSentence(actionFailure("template_unavailable"), t);
+  if (error instanceof ApiError && error.code === "model_gone")
+    return t("controls.modelGone");
+  if (error instanceof ApiError && error.code === "forbidden")
+    return failureSentence(actionFailure("workspace_edit_required"), t);
+  return requestFailureMessage(error, t);
+}
 
 /**
  * Reads models, environments and workspaces; its first send creates the conversation (on the chosen workspace, or a
@@ -92,7 +114,8 @@ export function NewConversation({
     route,
     template,
     workspace,
-    profile,
+    // One that left the list is still what the person chose: the gateway refuses it again, and no task starts without it.
+    profile ?? (selectedProfile ? { id: selectedProfile } : null),
     // Only a level the route offers: a profile can change the route under a choice made for another.
     chosenLevel && reasoning?.allowed.includes(chosenLevel)
       ? chosenLevel
@@ -131,8 +154,7 @@ export function NewConversation({
       ? (modelLabels(models.data.items, t).get(routed.name) ?? routed.name)
       : "";
   // §3 step 1b: files chosen here are held, then uploaded to the task once it exists.
-  const attachments = useAttachments(
-    null,
+  const attachments = useHeldAttachments(
     undefined,
     session.data?.limits.upload_bytes,
   );
@@ -280,15 +302,7 @@ export function NewConversation({
               failed={Boolean(action.error)}
               inBox={draft === shown}
               error={action.error}
-              message={
-                action.error
-                  ? // No task was made: the model chosen here went meanwhile.
-                    action.error instanceof ApiError &&
-                    action.error.code === "model_gone"
-                    ? t("controls.modelGone")
-                    : requestFailureMessage(action.error, t)
-                  : undefined
-              }
+              message={action.error ? notMade(action.error, t) : undefined}
               onRetry={(event) => {
                 // Pressed with the focus on it: the box takes the focus while it is sent, and carries it on (WEB-U-591).
                 const handed = document.activeElement === event?.currentTarget;

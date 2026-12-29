@@ -5,7 +5,7 @@ import { RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
-import { mintSitePass } from "../api/previews";
+import { mintSitePass, siteGone } from "../api/previews";
 import { useT } from "../i18n/I18nProvider";
 import { formatSize } from "../i18n/message";
 import { Button } from "../ui/Button";
@@ -156,15 +156,40 @@ export function PagePreview({
     served?.network && refused
       ? blockedHosts(refused.paths, served.network)
       : [];
+  const file = path
+    .slice(slash + 1)
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
   const src = served
-    ? `${served.url}${path
-        .slice(slash + 1)
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/")}`
+    ? `${served.url}${file}`
     : site.isError
       ? api.viewUrl(conversationId, path)
       : null;
+  // A pass is forgotten when it ends unused and when the server restarts: a link in the page then opens the server's
+  // error. So the address is asked for after each load and at Reload, and once it is gone a new pass is taken and the
+  // page shown from it (WEB-U-860); not at every reload, as a task has eight at most. `lost`: a new pass that didn't
+  // answer either, since the page itself is gone; no other is taken for it.
+  const lost = useRef<string | null>(null);
+  const asking = useRef<Promise<boolean> | null>(null);
+  const renew = async () => {
+    const ask = async () => {
+      if (!served) return false;
+      if (!(await siteGone(`${served.url}${file}`))) {
+        lost.current = null;
+        return false;
+      }
+      if (lost.current === served.url) return false;
+      const { data } = await site.refetch();
+      if (!data || data.url === served.url) return false;
+      if (await siteGone(`${data.url}${file}`)) lost.current = data.url;
+      return true;
+    };
+    asking.current ??= ask().finally(() => {
+      asking.current = null;
+    });
+    if (await asking.current) setLoad((was) => was + 1);
+  };
   // Watched only while a frame with scripts is shown: a page known to run none can't hold the app.
   useFreezeWatch(framed && src !== null && scripts && !scriptless, (ms) => {
     const seconds = Math.max(1, Math.round(ms / 1000));
@@ -194,7 +219,13 @@ export function PagePreview({
             </Button>
           </>
         )}
-        <Button variant="ghost" onClick={() => setLoad(load + 1)}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setLoad((was) => was + 1);
+            void renew();
+          }}
+        >
           <Icon glyph={RotateCw} size={16} />
           {t("files.reload")}
         </Button>
@@ -245,12 +276,13 @@ export function PagePreview({
           src={src}
           sandbox={scripts ? "allow-scripts" : ""}
           referrerPolicy="no-referrer"
-          onLoad={() =>
+          onLoad={() => {
             setLoads((was) => ({
               frame,
               count: was.frame === frame ? was.count + 1 : 1,
-            }))
-          }
+            }));
+            void renew();
+          }}
         />
       )}
       {/* Under the page: these come while the person looks at it, and must not push it down; the frame gives them their

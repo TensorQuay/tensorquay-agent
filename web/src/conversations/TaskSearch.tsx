@@ -4,9 +4,11 @@ import "../i18n/deferred-catalogue";
 
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { searchText } from "../api/search-text";
 import { useT } from "../i18n/I18nProvider";
 import type { Conversation } from "../protocol/generated/api";
 import { Dialog } from "../ui/Dialog";
+import { forInputMethod } from "../ui/input-method";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
@@ -65,7 +67,7 @@ export function TaskSearch({
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    const value = typed.trim();
+    const value = searchText(typed);
     if (value === "") return;
     const timer = setTimeout(() => setQuery(value), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -90,6 +92,7 @@ export function TaskSearch({
           if (event.target.value.trim() === "") setQuery("");
         }}
         onKeyDown={(event) => {
+          if (forInputMethod(event.nativeEvent)) return;
           if (event.key === "Escape") {
             event.preventDefault();
             onClose();

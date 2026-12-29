@@ -20,9 +20,11 @@ export const notStarted = (reason: string | undefined) =>
 export const startFailure = (code: string, cause?: string | null): string =>
   cause === "memory"
     ? "start_memory"
-    : cause === "history"
-      ? "start_history"
-      : code;
+    : cause === "killed"
+      ? "start_killed"
+      : cause === "history"
+        ? "start_history"
+        : code;
 
 /**
  * Whether the answer to a message says so. A 4xx refused it before anything was stored, as for a decision engine that is

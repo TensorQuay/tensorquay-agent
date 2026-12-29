@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
+import { forInputMethod } from "./input-method";
 import { lastInputWasKeyboard } from "./input-modality";
 import { useDismiss } from "./use-dismiss";
 
@@ -78,7 +79,7 @@ export function InlineEdit({
       spellCheck={false}
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key !== "Enter") return;
+        if (event.key !== "Enter" || forInputMethod(event.nativeEvent)) return;
         event.preventDefault();
         void commit();
       }}

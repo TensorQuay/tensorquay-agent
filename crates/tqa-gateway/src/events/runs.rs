@@ -159,6 +159,85 @@ pub(crate) async fn unanswered_files(
     Ok(found)
 }
 
+/// The message that a run which failed or was stopped had to answer.
+pub(crate) struct CutShort {
+    /// Its place in the journal, and when the gateway stored it.
+    pub seq: i64,
+    pub at: OffsetDateTime,
+    pub text: String,
+    pub origin: Option<Box<tqa_types::TurnOrigin>>,
+    /// Whether the run failed, rather than was stopped.
+    pub failed: bool,
+}
+
+/// The most events read between a run's start and the lifecycle event before it: a few messages, a watcher's words.
+const BEFORE_A_RUN: i64 = 200;
+
+/// The message of `task`'s run that `ended` at that place, else of its last one, if that run failed or was stopped within the
+/// last `within` seconds. A message stands
+/// right before its run's start, so only what lies between that and the lifecycle event before it is read, found through
+/// the lifecycle index: never the run's own events, which may be a hundred thousand. A message kept as a file is read as
+/// [`messages`] does; one that can't be read is passed over.
+///
+/// # Errors
+/// Fails on a storage error of the database.
+pub(crate) async fn cut_short(
+    connection: &mut PgConnection,
+    storage: &Storage,
+    task: Uuid,
+    (ended, within): (Option<i64>, f64),
+) -> Result<Option<CutShort>, GatewayError> {
+    let Some(last) = sqlx::query!(
+        "SELECT seq, lifecycle AS \"lifecycle!\", created_at > CURRENT_TIMESTAMP - make_interval(secs => $2::double precision) \
+         AS \"recent!\" FROM events WHERE conversation_id=$1 AND lifecycle IS NOT NULL AND seq<=COALESCE($3,seq) ORDER BY seq DESC LIMIT 1",
+        task,
+        within,
+        ended
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .filter(|last| last.recent && matches!(last.lifecycle.as_str(), "run.failed" | "run.cancelled"))
+    else {
+        return Ok(None);
+    };
+    let rows = sqlx::query!(
+        "WITH began AS (SELECT MAX(seq) AS seq FROM events WHERE conversation_id=$1 AND lifecycle='run.started' AND seq<$3) \
+         SELECT e.seq, e.created_at, e.frame, e.blob_key FROM began, LATERAL (SELECT q.seq, q.created_at, q.frame, q.blob_key \
+         FROM events q WHERE q.conversation_id=$1 AND q.seq<began.seq AND q.seq>COALESCE((SELECT MAX(p.seq) FROM events p \
+         WHERE p.conversation_id=$1 AND p.lifecycle IS NOT NULL AND p.seq<began.seq),0) ORDER BY q.seq DESC LIMIT $2) e \
+         WHERE e.frame->'event'->>'type'='message.user' OR e.frame IS NULL ORDER BY e.seq DESC",
+        task,
+        BEFORE_A_RUN,
+        last.seq
+    )
+    .fetch_all(connection)
+    .await?;
+    for row in rows {
+        let frame = match (row.frame, row.blob_key) {
+            (Some(frame), _) => serde_json::from_value::<ServerFrame>(frame).ok(),
+            (None, Some(key)) => match storage.read_blob(task, row.seq, &key).await {
+                Ok(bytes) => ServerFrame::parse(&bytes).ok(),
+                Err(_) => None,
+            },
+            (None, None) => None,
+        };
+        if let Some(ServerFrame::Event {
+            event: Event::MessageUser { text, origin, .. },
+            ..
+        }) = frame
+        {
+            return Ok(Some(CutShort {
+                seq: row.seq,
+                at: row.created_at,
+                text,
+                origin,
+                failed: last.lifecycle == "run.failed",
+            }));
+        }
+    }
+    Ok(None)
+}
+
 impl EventStore {
     /// Reads the latest run lifecycle event through the partial lifecycle index.
     ///

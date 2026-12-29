@@ -9,8 +9,8 @@ account on this installation and choose their **Access**:
 
 | Access | They can |
 |---|---|
-| **Can view** | Open its files and copy it |
-| **Can edit** | Open its files and start their own tasks on it |
+| **Can view** | Copy it, and open the files in the copy |
+| **Can edit** | Start their own tasks on it, open its files there, and copy it |
 
 The **Members** list shows who has access; change a person's access there, or choose **Remove** to take it away. A
 shared workspace shows **Shared** with the number of people on its card.
@@ -22,8 +22,9 @@ there any more. A file that their agent was writing at that moment may be left h
 stays as it is. Their tasks and messages stay theirs to read, but a new message is refused until you choose **Can edit**
 for them again. Then their next message works as before; nothing from before goes out by itself.
 
-With **Can view** they can still open the files. If the workspace runs in a microVM, that works only while a task of
-someone who can edit it has its sandbox running.
+With **Can view** they can still open the files in the tasks they already have on it, and copy the workspace. If the
+workspace runs in a microVM, opening the files works only while a task of someone who can edit it has its sandbox
+running.
 
 People you share with never see your tasks, and you never see theirs. They see the files, which include anything your
 tasks wrote there. Anyone with **Can edit** can change the files through their own tasks, so make a copy of the

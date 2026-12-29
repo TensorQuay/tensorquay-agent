@@ -24,6 +24,15 @@ woken from now on; "Next connector call" means the next call a task makes to a c
 old screenshots. Running environments keep the
 limits they started with.
 
+When every place is taken, a new task waits until one is free. An idle environment makes room for it, but not one
+whose task has a running watcher or **Keep environment on**: those keep their place until somebody stops them, which can
+be days. By default one person may have as many running as the whole installation, so one person's watching tasks can
+hold every place while the others wait. If several people share the installation, set **Running tasks per person** lower
+than **Tasks running at once**. The [Sandboxes](settings-operations.md#sandboxes) page shows whose environments are running.
+
+When an environment reaches its longest life, its programs that still run end, and `/tmp` is empty in the next one.
+The files in the workspace stay, and so does what the agent installed there or in its home folder. The task goes on.
+
 Below the table, **Largest environment** shows the ceiling no environment may exceed, set in the configuration file
 (`[sandbox.ceiling]`): for example, "Environments can use up to 8 CPUs, 16 GB of memory, 4096 processes and 100 GB
 of disk".
@@ -70,6 +79,9 @@ already running too. Its edit dialog says the same in full.
 #### Disk
 A helper working in its own copy has a full copy of the lead task's workspace, with the same disk limit, so
 a lead task with the most helpers can use up to that many more copies of its files on the server.
+Copies are made one at a time for each person and at most four at a time on the whole server; a helper waits for
+its own, however long that takes. A restart of the server cuts off copies that aren't finished: those helpers show
+**Failed**, and the lead is told to start them again.
 
 #### Turning helpers off
 With `enabled = false`, helpers that were still starting stay as they are until helpers are

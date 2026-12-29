@@ -9,7 +9,12 @@ import { expect, test } from "./test";
 // (found on 16 Dec 2026).
 test("WEB-E2E-183 an open task comes back by itself after a proxy answered for the gateway", async ({
   page,
+  browserName,
 }) => {
+  test.skip(
+    browserName === "webkit",
+    "Playwright doesn't answer for WebKit's event streams: proxy-restart-webkit.spec.ts",
+  );
   test.setTimeout(120_000);
   await signIn(page);
   const path = await createConversation(page);
@@ -154,6 +159,8 @@ for (const [name, answer] of [
       .getByLabel("Post to the channel")
       .getByRole("button", { name: "Send" })
       .click();
-    await expect(page.getByText("Not sent yet, and now it is")).toBeVisible();
+    await expect(
+      page.getByRole("article").getByText("Not sent yet, and now it is"),
+    ).toBeVisible();
     await expect(box).toHaveValue("");
   });

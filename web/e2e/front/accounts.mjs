@@ -177,7 +177,7 @@ export async function invitationRoute(path, method, read, reply, refuse) {
       return true;
     }
     if (typeof password !== "string" || Array.from(password).length < 12) {
-      refuse(400, "bad_request", "The password is too short.");
+      refuse(400, "invalid_request", "The password is too short.");
       return true;
     }
     const account = {

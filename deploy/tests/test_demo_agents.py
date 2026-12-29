@@ -98,6 +98,42 @@ class RestarterTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 demo_agents.verify_result(env, restarter)
 
+    def watched(self, containers):
+        """What the watch answers when the gateway's container reads as `containers`, before and after."""
+        class Counters:
+            def __init__(self, pid):
+                self.values = iter((100, 300, 200))
+            def sample(self):
+                return {"anon": next(self.values, 200)}
+            def stat(self, name, key):
+                return 0
+            def read(self, name):
+                return {"memory.max": "512\n", "memory.peak": "400\n"}[name]
+        with tempfile.TemporaryDirectory() as root, patch.object(demo_agents, "Cgroup", Counters), \
+                patch.object(demo_agents.GatewayWatch, "container", side_effect=containers):
+            markers = Path(root)
+            watch = demo_agents.GatewayWatch(markers, ["docker", "compose"], {}).start()
+            (markers / "watch-wanted").write_text("now")
+            if len(containers) > 1:
+                self.assertTrue(wait_for(markers / "watching"))
+                time.sleep(0.7)
+                (markers / "watch-over").write_text("now")
+            watch.thread.join(timeout=5)
+            answer = {name: (markers / name).read_text() for name in ("watched", "watch-failed") if (markers / name).exists()}
+        return answer
+
+    def test_the_gateways_watch_says_its_memory_and_whether_it_stayed_the_same_container(self):
+        same = json.loads(self.watched([(["id", "10:00"], 1), (["id", "10:00"], 1)])["watched"])
+        self.assertTrue(same["same"])
+        self.assertEqual((same["ownAtStart"], same["ownPeak"], same["peak"], same["limit"]), (100, 300, 400, 512))
+        again = json.loads(self.watched([(["id", "10:00"], 1), (["id", "10:05"], 2)])["watched"])
+        self.assertFalse(again["same"], "started again meanwhile")
+
+    def test_a_watch_that_cant_read_the_gateway_says_so_to_the_spec(self):
+        answer = self.watched([OSError("no such process")])
+        self.assertIn("no such process", answer["watch-failed"])
+        self.assertNotIn("watched", answer)
+
     def test_each_conversation_picks_only_its_own_script(self):
         """The fake model serves the first reply whose phrase is in a conversation's first message. A helper's first
         message is the gateway's frame ("You are <name>, a helper ...") and then its brief, so no brief may hold another
@@ -111,17 +147,22 @@ class RestarterTests(unittest.TestCase):
                   for reply in replies for call in reply["events"] if call.get("name") == "start_member"}
         # The edge cases' leads (E2E-AGENTS-021..034): each person's message holds its own EDGE- phrase, named whole
         # since two leads may share a letter (EDGE-J's two teams).
-        edges = {"lead " + when: when for when in {r["when"] for r in replies} if when.startswith(("EDGE-", "ROUNDS-"))}
+        edges = {"lead " + when: when for when in {r["when"] for r in replies} if when.startswith(("EDGE-", "FILES-", "ROUNDS-"))}
         firsts = dict(briefs, lead=ask, **edges)
         self.assertEqual(sorted(name for name in firsts if not name.startswith("lead ")),
-                         ["analyst", "checker-r", "files-one", "files-two", "fixer", "ghost", "holder-k", "holder-one",
-                          "holder-two",
-                          "late-files", "late-report", "lead", "noter", "profiled", "quiet", "reporter-l", "reporter-u",
-                          "scribe-o", "slow-files", "spender", "tallier", "writer"])
+                         ["analyst", "carrier-one", "carrier-three", "carrier-two", "checker-r", "clause-reader", "copier-four", "copier-one", "copier-three", "copier-two",
+                          "files-one", "files-two", "fixer", "ghost", "giver", "holder-k", "holder-late", "holder-one",
+                          "holder-still", "holder-two", "indoor",
+                          "late-files", "late-report", "lead", "mender", "noter", "outdoor", "packer", "profiled", "quiet", "redo", "reporter-l", "reporter-u",
+                          "scribe-o", "slow-files", "spender", "tallier", "turn-one", "turn-two",
+                          "writer"])
         # The holders share one script on purpose (held replies, for Stop, delete and restart); ghost has none, so the
         # fake model refuses it and its run fails (E2E-AGENTS-021); profiled never starts, as its profile doesn't
         # exist (E2E-AGENTS-034), so it has none either.
-        family = {"holder-one": "holder", "holder-two": "holder", "holder-k": "holder"}
+        family = {"holder-one": "holder", "holder-two": "holder", "holder-k": "holder",
+                  "holder-still": "holder", "holder-late": "holder",
+                  **{f"carrier-{n}": "carrier" for n in ("one", "two", "three")},
+                  **{f"copier-{n}": "copier" for n in ("one", "two", "three", "four")}}
         for unscripted in ("ghost", "profiled"):
             self.assertFalse([r["when"] for r in replies if r["when"] in firsts[unscripted]],
                              f"{unscripted} must have no script")
@@ -137,9 +178,10 @@ class RestarterTests(unittest.TestCase):
         replies = json.loads((tests / "fixtures/agents.json").read_text())["responses"]
         specs = [tests.parent.parent / "web/e2e" / name
                  for name in ("agents-stack.spec.ts", "agents-edges-stack.spec.ts",
+                              "agents-files-stack.spec.ts", "agents-helpers-stack.spec.ts",
                               "agents-lead-unread-stack.spec.ts", "agents-rounds-stack.spec.ts")]
-        in_spec = {phrase for spec in specs for phrase in re.findall(r'"((?:EDGE|ROUNDS)-[^"]+)"', spec.read_text())}
-        in_fixture = {reply["when"] for reply in replies if reply["when"].startswith(("EDGE-", "ROUNDS-"))}
+        in_spec = {phrase for spec in specs for phrase in re.findall(r'"((?:EDGE|FILES|ROUNDS)-[^"]+)"', spec.read_text())}
+        in_fixture = {reply["when"] for reply in replies if reply["when"].startswith(("EDGE-", "FILES-", "ROUNDS-"))}
         self.assertEqual(in_spec, in_fixture)
 
     def test_every_tool_call_names_how_it_streams(self):

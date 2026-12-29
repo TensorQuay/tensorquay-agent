@@ -127,7 +127,9 @@ async fn tool_i_013_a_json_answer_of_exactly_the_bound_is_read_across_chunks() -
         .err()
         .ok_or("one byte past the bound accepted")?;
     assert!(
-        error.model_message().starts_with("mcp_error: "),
+        error
+            .model_message()
+            .starts_with("connector_answer_too_large: "),
         "{}",
         error.model_message()
     );
@@ -179,7 +181,9 @@ async fn tool_i_013_an_event_stream_bounds_the_joined_data_of_one_event() -> Tes
         .err()
         .ok_or("joined data past the bound accepted")?;
     assert!(
-        error.model_message().starts_with("mcp_error: "),
+        error
+            .model_message()
+            .starts_with("connector_answer_too_large: "),
         "{}",
         error.model_message()
     );

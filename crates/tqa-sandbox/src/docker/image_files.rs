@@ -20,11 +20,15 @@ use futures::{StreamExt, stream::BoxStream};
 use super::io;
 use crate::{
     SandboxError,
+    flushed::{Disk, Kernel, Steps},
     template::{ImageFiles, ImageSource},
 };
 
 #[cfg(test)]
 mod tests;
+
+/// The engine's pieces that may wait for the disk: small ones, of some tens of KiB each.
+const CHUNKS_WAITING: usize = 4;
 
 /// Every check container's name starts with this, and carries [`CHECK_LABEL`], so a leftover is recognisable.
 pub const CHECK_PREFIX: &str = "tqa-template-check-";
@@ -197,16 +201,46 @@ impl DockerImageFiles {
         container: &str,
         file: &std::path::Path,
     ) -> Result<(), SandboxError> {
-        use tokio::io::AsyncWriteExt as _;
-        let failed = |_| SandboxError::Backend("the rootfs export couldn't be written".into());
-        let mut out = tokio::fs::File::create(file).await.map_err(failed)?;
-        let mut stream = self.docker.export_container(container);
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| io::map_error(&error))?;
-            out.write_all(&chunk).await.map_err(failed)?;
-        }
-        out.flush().await.map_err(failed)
+        let stream = self
+            .docker
+            .export_container(container)
+            .map(|chunk| chunk.map_err(|error| io::map_error(&error)))
+            .boxed();
+        write_to(stream, file, Kernel).await.map(|_| ())
     }
+}
+
+/// Writes `stream` into a new `file` on the blocking pool, `disk` taking each step before the next: an image's file system
+/// has up to 4 GB. Answers the disk. A stream that fails leaves the file as it is, for the caller to remove.
+async fn write_to<B, D>(
+    mut stream: impl futures::Stream<Item = Result<B, SandboxError>> + Unpin,
+    file: &std::path::Path,
+    mut disk: D,
+) -> Result<D, SandboxError>
+where
+    B: AsRef<[u8]> + Send + 'static,
+    D: Disk + Send + 'static,
+{
+    let failed = || SandboxError::Backend("the rootfs export couldn't be written".into());
+    let file = file.to_owned();
+    let (chunks, mut taken) = tokio::sync::mpsc::channel::<B>(CHUNKS_WAITING);
+    let writer = tokio::task::spawn_blocking(move || {
+        let mut out = std::fs::File::create(file)?;
+        let mut steps = Steps::default();
+        while let Some(chunk) = taken.blocking_recv() {
+            steps.write(&mut out, chunk.as_ref(), &mut disk)?;
+        }
+        steps.finish(&out, &mut disk)?;
+        Ok::<D, std::io::Error>(disk)
+    });
+    while let Some(chunk) = stream.next().await {
+        // A writer that failed takes no more: its own error is told below.
+        if chunks.send(chunk?).await.is_err() {
+            break;
+        }
+    }
+    drop(chunks);
+    writer.await.map_err(|_| failed())?.map_err(|_| failed())
 }
 
 #[async_trait]

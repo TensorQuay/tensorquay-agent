@@ -324,12 +324,16 @@ impl<'a> Keeper<'a> {
                 let root = tree::open_root(&to)?;
                 drop(tqa_tools::workspace_tree::upload::directory(root.as_fd())?);
             }
+            // Up to 1 GiB of them: flushed as they go, as the workspace's own copy is.
+            let mut disk = tqa_sandbox::flushed::Kernel;
+            let mut files = tqa_sandbox::flushed::Together::new(&mut disk);
             for (name, _) in kept {
-                std::fs::copy(
-                    from.join(DIRECTORY).join(&name),
-                    to.join(DIRECTORY).join(&name),
-                )?;
+                let mut input = std::fs::File::open(from.join(DIRECTORY).join(&name))?;
+                let output = std::fs::File::create(to.join(DIRECTORY).join(&name))?;
+                output.set_permissions(input.metadata()?.permissions())?;
+                files.copy(&mut input, output)?;
             }
+            files.finish()?;
             match std::fs::copy(from.join(LEDGER), to.join(LEDGER)) {
                 Ok(_) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

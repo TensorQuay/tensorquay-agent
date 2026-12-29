@@ -140,7 +140,7 @@ of that forum, with every member reading the channel and the team deciding by vo
        `member_failed` notice to the lead; at start-up every member still starting gets its turn if it is due. A
        member's first turn always goes as a turn of its own, never joined with a message waiting behind it.
      - **Review of slice 2 (2 Oct 2026):** a member whose first turn isn't stored (a failed send, a restart) gets it
-       from a sweep every few seconds; one still without it ten minutes after it was started fails with a
+       from a sweep every few seconds; one still without it ten minutes after it was started (or, since 28 Dec 2026, after its own copy was there, GW-I-669) fails with a
        `member_failed` notice. An own copy taken while the lead's sandbox had its files open, as during the lead's run,
        is `consistent: false` in the answer, and the member's frame says a file the lead was changing may be partial.
        A member on the lead's files is answered `queued`: it waits for the lead's sandbox. The frame names no title.
@@ -1061,8 +1061,8 @@ Amended 18 Nov 2026 (rounds, A5): the team gains `round`, `rounds` (newest last)
 | Field | Rule |
 |---|---|
 | `helpers[].state` | `working`, `waiting_lead` (also one that stopped without reporting), `queued` (with `position`: its place in the slot queue counted from 1, so 1 is next; the page says how many are ahead), `stuck`, `done`, `stopped`, `failed`, or `unknown` when the gateway can't read it (§13b: "State unknown", never a blank) |
-| `helpers[].reason` | Optional while queued, also on the transcript's `now` and on `start_member`'s `member` when known. Use the task's reason (`slot`, `workspace`, `own_sandbox`, `own_limit`, `desktop_sessions`), not the workspace mode. Missing or unknown: keep the previous wording. Only slot and per-person waits carry a slot position; a Desktop wait has none. |
-| `helpers[].workspace` | `own_copy` or `my_files`, also on the member's conversation team summary. Label the mode separately from its wait on the helper page and in All helpers. Omit the label for older summaries without a mode. |
+| `helpers[].reason` | Optional while queued, also on the transcript's `now`. Use the task's reason (`slot`, `workspace`, `own_sandbox`, `own_limit`, `desktop_sessions`), not the workspace mode. Missing or unknown: keep the previous wording. Only slot and per-person waits carry a slot position; a Desktop wait has none. `start_member` reports the expected `workspace` wait on the lead's files. An own copy answers `starting`; the lead can read its wait later with `read_helper`. |
+| `helpers[].workspace` | Required: `own_copy` or `my_files`. Optional on the member's conversation team summary. Label the mode separately from its wait on the helper page and in All helpers. Omit the label for older summaries without a mode. |
 | `helpers[].can_stop` | whether **Stop helper** would stop it now, as `stop_member` decides: `true` while the team runs for any helper but a `stopped` one or one that couldn't start (`failed` without `failed_run`); `false` once the team stops. A helper whose run failed keeps its seat until stopped, so the page offers Stop for it from this, not from `state` (GW-U-168, GW-I-260) |
 | `activity` | the helper's current step: its number; `tool`, the tool of a call started and not yet ended in that step, else `null` (the model is thinking or writing); `since`, when that call started, or when the step started while `tool` is `null`. `null` when no run is active. The page words it ("Running a command"); a tool name it doesn't know, such as a connector's `<server>__<tool>`, reads "Using a tool" |
 | `last_message` | the helper's latest message to the lead, its text cut to 300 characters at a character boundary (the page links to the full one) |

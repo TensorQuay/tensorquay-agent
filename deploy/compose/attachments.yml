@@ -1,0 +1,11 @@
+# WEB-E2E-321 to 327: files from the person's side, with a scripted model that answers by the phrase in a task's first
+# message and quotes what its request carried (deploy/tests/demo_attachments.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/attachments.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/attachments.json
+        target: /scenarios/attachments.json
+        read_only: true
+        bind: {create_host_path: false}

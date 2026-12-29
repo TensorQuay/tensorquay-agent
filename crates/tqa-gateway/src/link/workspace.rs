@@ -41,7 +41,8 @@ const OVERHEAD: usize = 64;
 
 /// How much of a reply the gateway holds before checking it: parts, and estimated bytes. Every part is buffered
 /// before its reply is checked, so both bound what a runtime can make the gateway hold: about what a legitimate reply
-/// to the request needs, never the part bound times a full frame.
+/// to the request needs, never the part bound times a full frame. Both count where a part arrives, so a reply that
+/// comes in one burst waits whole for its reader, and a flood ends before the reader runs (GW-U-329).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bound {
     pub parts: usize,
@@ -106,13 +107,25 @@ fn weight(reply: &WorkspaceReply) -> usize {
             _ => tqa_types::MAX_FRAME_BYTES,
         }
 }
-/// Parts queued for a request before its reader takes them; a runtime that floods past it loses the request.
-const PART_QUEUE: usize = 16;
 
 struct Pending {
     conversation: ConversationId,
     generation: Uuid,
+    /// Room for as many parts as the request's bound; more is a flood.
     parts: mpsc::Sender<WorkspaceReply>,
+    /// What of the bound's bytes hasn't arrived.
+    bytes: usize,
+}
+
+impl Pending {
+    /// Queues a part within the request's bound; `false` for one past it.
+    fn take(&mut self, reply: WorkspaceReply) -> bool {
+        let Some(left) = self.bytes.checked_sub(weight(&reply)) else {
+            return false;
+        };
+        self.bytes = left;
+        self.parts.try_send(reply).is_ok()
+    }
 }
 
 /// The pending workspace requests of every link.
@@ -153,6 +166,7 @@ impl WorkspaceRequests {
         &self,
         conversation: &ConversationId,
         generation: Uuid,
+        bound: Bound,
     ) -> Result<(u64, mpsc::Receiver<WorkspaceReply>), GatewayError> {
         let mut pending = self
             .pending
@@ -168,13 +182,14 @@ impl WorkspaceRequests {
             return Err(GatewayError::Busy);
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (parts, receiver) = mpsc::channel(PART_QUEUE);
+        let (parts, receiver) = mpsc::channel(bound.parts);
         pending.insert(
             id,
             Pending {
                 conversation: conversation.clone(),
                 generation,
                 parts,
+                bytes: bound.bytes,
             },
         );
         Ok((id, receiver))
@@ -197,12 +212,12 @@ impl WorkspaceRequests {
             return;
         };
         let request_id = reply.request_id;
-        let delivered = match pending.get(&request_id) {
+        let delivered = match pending.get_mut(&request_id) {
             Some(request)
                 if &request.conversation == conversation && request.generation == generation =>
             {
                 // A runtime that floods the request loses it: it ends as an invalid reply.
-                let sent = request.parts.try_send(reply).is_ok();
+                let sent = request.take(reply);
                 if !sent {
                     pending.remove(&request_id);
                 }
@@ -281,8 +296,8 @@ impl LinkRegistry {
     ) -> Result<Vec<WorkspaceReply>, GatewayError> {
         let (generation, link) = self.link(conversation)?;
         let _in_use = self.in_use(conversation);
-        let (id, mut parts) = self.workspace.open(conversation, generation)?;
         let bound = bound(&op);
+        let (id, mut parts) = self.workspace.open(conversation, generation, bound)?;
         let mut open = Open {
             links: self,
             conversation,

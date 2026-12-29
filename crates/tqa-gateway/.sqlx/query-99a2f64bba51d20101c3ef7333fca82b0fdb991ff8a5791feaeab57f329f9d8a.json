@@ -1,0 +1,128 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH latest AS (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), mine AS (SELECT i.*, i.team_copy_seq IS NULL AND (i.execution_status='sending' OR (i.execution_status='delivered' AND i.updated_at>COALESCE((SELECT created_at FROM latest),'-infinity'::timestamptz) AND COALESCE((SELECT lifecycle FROM latest),'') NOT IN ('run.started','run.resumed'))) AS handed FROM idempotency i WHERE i.conversation_id=$1 AND i.route=$2) SELECT i.ordinal AS \"ordinal!\", i.user_id AS \"user_id!\", u.email::text AS \"email!\", i.created_at AS \"created_at!\", i.updated_at AS \"updated_at!\", i.execution_status AS \"execution_status!\", i.execution_error, i.queued_frame, i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id WHERE (i.held OR i.handed OR i.execution_status='queued' OR (i.execution_status='failed' AND i.execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) AND i.execution_status<>'cancelled' ORDER BY i.ordinal LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ordinal!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "ordinal"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "execution_status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "execution_status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "execution_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "execution_error"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "queued_frame",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "queued_frame"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "held"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "handed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "99a2f64bba51d20101c3ef7333fca82b0fdb991ff8a5791feaeab57f329f9d8a"
+}

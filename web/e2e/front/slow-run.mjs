@@ -208,27 +208,19 @@ export function slowRunEvents(text, run) {
     ]);
     const finish = (call, at) => {
       const status = call.exit ? "error" : "ok";
-      // A command's output streams as it prints, a line a chunk (held after the first test run's first line); a
-      // file's comes at once.
-      const chunks = call.output
-        ? call.name === "shell"
-          ? call.output.split(/(?<=\n)/)
-          : [call.output]
-        : [];
-      chunks.forEach((data, chunk) =>
+      // The server sends a call's output once the call has ended, a command's too, never while it runs.
+      for (let tick = 0; tick < (call.ticks ?? 2); tick++) out.push(null);
+      if (call.output)
         out.push([
           {
             type: "tool.output",
             call_id: ids[at],
-            chunk,
-            last: chunk === chunks.length - 1,
-            data,
+            chunk: 0,
+            last: true,
+            data: call.output,
           },
           step,
-          chunk === 0 && call.name === "shell" && holdOnce("output"),
-        ]),
-      );
-      for (let tick = 0; tick < (call.ticks ?? 2); tick++) out.push(null);
+        ]);
       out.push([
         {
           type: "tool.end",

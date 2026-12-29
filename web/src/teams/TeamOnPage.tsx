@@ -113,7 +113,7 @@ export function LeadTeam({
         <AllHelpers
           helpers={view.helpers}
           now={now}
-          spent={view.budget.spent}
+          spent={team.tokens_all_rounds}
           budget={(endedLine(view, t) ?? budgetLine(view, now, t)).exact}
           onClose={() => setAll(false)}
           onStop={(helper) => {

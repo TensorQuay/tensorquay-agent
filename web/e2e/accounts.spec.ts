@@ -194,7 +194,7 @@ for (const width of [1024, 1440])
         inviteHeading?.y ?? -Infinity,
       );
       // WEB-U-168 (§19, a regression of WEB-U-156): counted as the text's line boxes; the element's own box, a flex item,
-      // is one rect however its text wraps.
+      // is one rect however its text wraps. Firefox gives each <wbr> an empty box of its own, which is no line.
       expect(
         await mine
           .getByText("member@example.invalid", { exact: true })
@@ -202,7 +202,9 @@ for (const width of [1024, 1440])
             const range = document.createRange();
             range.selectNodeContents(email);
             return new Set(
-              [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+              [...range.getClientRects()]
+                .filter((rect) => rect.width > 0)
+                .map((rect) => Math.round(rect.top)),
             ).size;
           }),
       ).toBe(1);
@@ -411,7 +413,9 @@ test("WEB-U-168 a long address on a narrow People wraps, and its row's action is
       const range = document.createRange();
       range.selectNodeContents(email);
       return new Set(
-        [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+        [...range.getClientRects()]
+          .filter((rect) => rect.width > 0)
+          .map((rect) => Math.round(rect.top)),
       ).size;
     }),
   ).toBeGreaterThan(1);

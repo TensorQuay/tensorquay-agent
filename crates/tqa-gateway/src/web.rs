@@ -1,6 +1,7 @@
 //! Credential-free, streaming page delivery behind the gateway's public origin.
 
 mod headers;
+mod link;
 mod socket;
 
 use crate::{GatewayError, app::State};
@@ -18,7 +19,7 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) const HMR_PATH: &str = "/_next/hmr";
 
 pub(crate) struct Web {
-    client: reqwest::Client,
+    link: link::Link,
     sockets: Arc<tokio::sync::Semaphore>,
 }
 
@@ -27,14 +28,10 @@ impl Web {
         if config.is_some_and(|web| web.dev) {
             tracing::warn!("web development hot reload is enabled");
         }
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
+        let link = link::Link::new()
             .map_err(|_| GatewayError::Configuration("web transport is unavailable"))?;
         Ok(Self {
-            client,
+            link,
             sockets: Arc::new(tokio::sync::Semaphore::new(32)),
         })
     }
@@ -83,14 +80,11 @@ pub(crate) async fn page(AppState(state): AppState<Arc<State>>, request: Request
         Err(_) => return GatewayError::BadRequest("request body timed out").into_response(),
     }
     // GET and HEAD content has no defined semantics, so page requests are forwarded without one.
-    let upstream = state
-        .web
-        .client
-        .request(parts.method, url)
-        .headers(headers::request(parts.headers, &state.config.public_origin));
+    let mut upstream = reqwest::Request::new(parts.method, url);
+    *upstream.headers_mut() = headers::request(parts.headers, &state.config.public_origin);
     let response = tokio::select! {
         () = state.cancel.cancelled() => return GatewayError::Cancelled.into_response(),
-        result = tokio::time::timeout(HEAD_TIMEOUT, upstream.send()) => match result {
+        result = tokio::time::timeout(HEAD_TIMEOUT, state.web.link.send(upstream)) => match result {
             Ok(Ok(response)) => response,
             _ => return unavailable(),
         }

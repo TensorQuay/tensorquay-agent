@@ -52,8 +52,8 @@ number again.
 A helper's page and **All helpers** say **Own copy** or **On the lead's files** when known. An independent copy
 lets helpers edit files in parallel, but each helper that needs a Desktop still needs a free Desktop session.
 
-A helper's state is one of **Working…**, **Waiting for the lead**, **Queued** (for example, waiting for a free
-Desktop, a slot or a turn on the lead's files), **Stuck**, **Done**,
+A helper's state is one of **Working…**, **Waiting for the lead**, **Waiting for …** (a slot, a free desktop,
+its turn on the lead's files or one of your own tasks), **Starting…**, **Stuck**, **Done**,
 **Stopped** or **Failed**. The lead task is told when a helper stops without reporting, gets stuck or fails, and decides
 what to do next.
 
@@ -78,13 +78,18 @@ Helpers never ask you directly: they ask their lead task, and the lead asks you 
 
 ## Files
 The lead gives each helper either its own copy of the files, so that helpers can work side by side, or the lead's own files, which they then take turns on. A helper with its own copy sends the files it made with its report,
-and the lead task puts them in its workspace, by default in a folder named after the helper, such as
-`helpers/researcher/`. Nothing in the workspace is replaced unless the lead says so.
+and the lead task takes them into its workspace: they land in `uploads/`, with the helper's name in front, such as
+`uploads/researcher-notes.md`. Nothing there is replaced: a name that is taken gets a number. The lead can then move
+them where they belong; ask it to if you want them in a certain place. One report carries at most 32 files, each no larger
+than a file you may attach yourself (25 MB, unless your administrator changed it): more files go in an archive, and a larger
+one in parts.
 
 ## Stop
-- **Stop** in a lead task's message box stops only the lead's own step: its helpers keep working, and a helper's
-  report can wake the lead again. The button says so while helpers work, and once the lead has stopped, the line
-  under its title says "Helpers are still working." with **Stop team**.
+- **Stop** in a lead task's message box stops only the lead's own step: its helpers keep working. The button says so
+  while helpers work, and once the lead has stopped, the line under its title says "Helpers are still working." with
+  **Stop team**. A report that was still waiting for the lead wakes it again; one it had just been woken for ended with
+  your **Stop**, and the line under the title then says how many messages wait unread. Write to the lead, and it reads
+  them.
 - **Stop team** in the lead task's menu (the three dots), or beside "Helpers are still working.", stops every helper
   at once, after asking you; their tasks and files stay.
 - **Stop helper** in a helper's menu (the three dots) stops that one, and the lead is told not to give its part to
@@ -95,6 +100,9 @@ and the lead task puts them in its workspace, by default in a folder named after
 
 When a team stops, the lead task's conversation gets a summary: why it stopped, each one's share of the work
 (the helpers and the lead task), their reports and the files they handed back. Every task stays: you can carry on with the lead task or with any helper, as with any task.
+
+When a helper is stopped before it has reported, the lead task gets the files that helper changed in its own copy. Where
+your administrator runs tasks in microVMs, it doesn't: a line in its conversation says so, and the files stay in the helper's own task.
 
 ## Rounds
 <!-- Tests: GW-I-330 to GW-I-338, GW-U-221, GW-U-222, SEC-067, WEB-U-497, WEB-U-505 to WEB-U-508, E2E-AGENTS-040,

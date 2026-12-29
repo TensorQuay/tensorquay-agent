@@ -175,6 +175,18 @@ describe("WEB-U-001 sequence and replay", () => {
     expect(state.actionFailure ?? null).toBeNull();
   });
 
+  it("WEB-U-838: knows a task in a microVM from its environment's notice", () => {
+    expect(emptyTranscript().microVm).toBe(false);
+    expect(apply(emptyTranscript(), ready).microVm).toBe(false);
+    const inMicroVm = apply(emptyTranscript(), {
+      ...ready,
+      sandbox: { backend: "firecracker", state: "ready" },
+    });
+    expect(inMicroVm.microVm).toBe(true);
+    // Its next notice, on another engine after a change of environment.
+    expect(apply(inMicroVm, ready).microVm).toBe(false);
+  });
+
   it("keeps a stream error's banner across a sandbox change, which is no reconnect", () => {
     // The gateway sends session.ready on every sandbox change, not only on a reconnect (the store clears on those).
     const over = apply(apply(emptyTranscript(), ready), {
@@ -716,7 +728,7 @@ describe("WEB-U-042 a full workspace", () => {
     const full = frame(2, { type: "workspace.full", call_id: "call-7" });
     const state = apply(before, full);
     expect(said(state.items.at(-1))).toBe(
-      "The workspace is full. Free some space (delete files you no longer need) and continue.",
+      "The workspace is full. Ask the agent to delete what you don't need.",
     );
     expect(state.run).toEqual(before.run);
     expect(state.banner).toBeNull();

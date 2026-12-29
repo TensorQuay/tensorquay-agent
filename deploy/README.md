@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.4 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.5 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -379,6 +379,11 @@ with only `TQA_INSTALL_DIR` set as in step 1:
 
    `compose.env` holds the database password and the bootstrap token: keep the folder as private as the original.
 
+   **This backup is for the way back on this computer.** It can't replace a lost disk or computer: it lacks `install.key`,
+   without which nobody can read the keys saved in the database, `secrets.toml` and `models.toml`, and the workspaces'
+   files in `storage/`. For that, see
+   [Backing up and restoring a whole installation](#backing-up-and-restoring-a-whole-installation).
+
    The backup holds the database, not the workspaces' files. Make it while no workspace is being copied (by a person, or
    for an agent team's helper): a copy that was still going in the backup counts as failed after a restore, and its
    files are removed, even if it finished later. To be sure, once no copy is going, stop the gateway and the web app for
@@ -505,7 +510,7 @@ release made it":
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
 its gateway doesn't start:
 
-- **From 18.6.4 to 18.6.3** there is none.
+- **From 18.6.5 to 18.6.4, or from either to 18.6.3** there is none.
 - **From 18.6.3 or later to a release before 18.6.3** it is the section `[server]` in `gateway.toml`, if you named
   a proxy there. Take the whole section out before the earlier gateway starts; with it, that gateway's log says "server:
   unknown field". Without it, everyone who comes through the proxy shares one limit for sign-ins again.
@@ -559,6 +564,128 @@ Stop on any error. If the outcome is uncertain, check the database IDs again bef
 After commit, verify that `prior` holds the original database. End this installation's task sandboxes.
 Follow steps 4 and 5 with the reserved `attempt.state` directory for the logs. Check readiness and send a
 message in an existing task. Keep the backup and the earlier database until you have checked your work.
+
+### Backing up and restoring a whole installation
+
+The backup before an upgrade brings an installation back on the same computer. For a lost disk or a new computer you need
+more: the database, the installation's own files, its key, and the storage folder with the workspaces.
+
+- **Stop the installation for it.** The database alone can be saved while people work. The storage folder can't: files
+  change while they are copied, and a microVM's disk copied while it runs may be damaged. Tasks go on afterwards; one that
+  was in the middle of a step starts that step again. Plan for the time the copy takes: the first line of the block says how
+  big the folder is.
+- **Keep the key apart.** `install.key` opens every key and password saved in the database. Whoever has both the backup and
+  that file can read them all, so the block puts it into a folder of its own: keep that one somewhere else, and don't lose it.
+  Without it the installation doesn't start again: Docker refuses to start the gateway while the file is missing, and with
+  any other key the gateway stops and its log says `secret store is unavailable`. The backup also
+  holds the database's password (`compose.env`), the keys of the first setup (`secrets.toml`) and the certificate authority
+  for web keys (`storage/host-ca`): keep it private too.
+- **What it leaves out:** the images, which the release brings again, the microVMs' root filesystems (`storage/images`),
+  which the gateway builds again, and the installation's skills, which stand in a folder of their own ([Skills](#skills)): copy
+  that one too. With skills, put `-f deploy/compose/skills.yml` after `-f deploy/compose/docker.yml` in each `compose()` line.
+
+From the checkout of the release that is installed, in a new terminal with only `TQA_INSTALL_DIR` set. The storage folder is
+the one in `compose.env` (`TQA_STORAGE_ROOT`), wherever it is. First stop everything that writes:
+
+```sh
+compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
+setting() { sed -n "s/^$1=//p" "$TQA_INSTALL_DIR/compose.env" | tr -d "\"'"; }
+storage="$(setting TQA_STORAGE_ROOT)"; sandboxes="$(setting TQA_SANDBOX_NETWORK)"; sandboxes="${sandboxes:-tqa-sandboxes}"
+runtime="$(sed -n '/^\[runtime\]/,/^\[/s/^image *= *"\(.*\)"/\1/p' "$TQA_INSTALL_DIR/gateway.toml")"
+docker run --rm --network none --user 0:0 --entrypoint du --mount "type=bind,source=$storage,target=/storage,readonly" \
+  "$runtime" -sh --exclude=/storage/images /storage
+compose stop gateway web
+for label in "$sandboxes" $(docker network ls --filter "label=tqa.instance=$sandboxes" --format '{{.Name}}'); do
+  docker ps -q --filter "label=tqa.instance=$label" | xargs -r docker stop
+done
+```
+
+Then make the backup, in the same terminal. `where` is where it goes: choose a disk with room, best another one.
+
+```sh
+where="$HOME"
+(
+  set -e; umask 077
+  backup="$where/tensorquay-full-$(date +%Y%m%d-%H%M%S)"; mkdir "$backup" "$backup-key"
+  compose exec -T postgres pg_dump -U tqa -d gateway --format=custom > "$backup/gateway.dump"
+  compose exec -T postgres pg_restore --file=/dev/null < "$backup/gateway.dump"
+  docker run --rm --network none --user 0:0 --entrypoint sh \
+    --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install,readonly" \
+    --mount "type=bind,source=$storage,target=/storage,readonly" \
+    --mount "type=bind,source=$backup,target=/backup" --mount "type=bind,source=$backup-key,target=/key" \
+    "$runtime" -c 'set -e; umask 077; cd /install
+      cat compose.env > /backup/compose.env; cat gateway.toml > /backup/gateway.toml
+      cat models.toml > /backup/models.toml; cat secrets.toml > /backup/secrets.toml; cat install.key > /key/install.key
+      tar --create --sparse --numeric-owner --exclude=./images --file=/backup/storage.tar -C /storage .
+      tar --list --file=/backup/storage.tar > /dev/null
+      chown "$(stat -c %u:%g /backup)" /backup/* /key/*'
+  git describe --tags > "$backup/release.txt"
+  (cd "$backup" && sha256sum gateway.dump compose.env gateway.toml models.toml secrets.toml storage.tar release.txt > SHA256SUMS)
+  test "$(wc -c < "$backup-key/install.key")" -eq 32
+  echo "Full backup complete: $backup, and its key: $backup-key"
+)
+```
+
+Go on only when the last line says `Full backup complete`. Then start the installation again:
+
+```sh
+compose up -d --no-build --wait
+```
+
+#### Restoring it
+
+On the new computer, install Docker as for a new installation, and check out the release that `release.txt` in the backup
+names. Get its images with `deploy/pull-images.sh` and the options the installation was made with (its `export` lines aren't
+needed); where microVMs ran beside Docker, add `--microvms`, and do the one root step of
+[the microVM guide](firecracker/README.md#2-host-setup-the-one-root-action). Set the two
+folders of the backup, and where the installation shall stand, a folder that doesn't exist yet:
+
+```sh
+backup="$HOME/tensorquay-full-<date>"
+key="$HOME/tensorquay-full-<date>-key"
+export TQA_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/tensorquay"
+(
+  set -e; umask 077
+  (cd "$backup" && sha256sum --check --quiet SHA256SUMS)
+  mkdir -p "$(dirname "$TQA_INSTALL_DIR")"; mkdir "$TQA_INSTALL_DIR" "$TQA_INSTALL_DIR/storage"
+  cp "$backup"/compose.env "$backup"/gateway.toml "$backup"/models.toml "$backup"/secrets.toml "$key/install.key" "$TQA_INSTALL_DIR/"
+  chmod 644 "$TQA_INSTALL_DIR/gateway.toml" "$TQA_INSTALL_DIR/models.toml"
+  old="$(sed -n 's/^TQA_STORAGE_ROOT=//p' "$backup/compose.env" | tr -d "\"'")"
+  sed -i -e "s|^TQA_INSTALL_DIR=.*|TQA_INSTALL_DIR=$TQA_INSTALL_DIR|" \
+    -e "s|^TQA_STORAGE_ROOT=.*|TQA_STORAGE_ROOT=$TQA_INSTALL_DIR/storage|" "$TQA_INSTALL_DIR/compose.env"
+  sed -i "s|\"$old|\"$TQA_INSTALL_DIR/storage|g" "$TQA_INSTALL_DIR/gateway.toml"
+  grep -nE '^TQA_(DOCKER_SOCKET|DOCKER_GID|HTTP_PORT)=' "$TQA_INSTALL_DIR/compose.env" || true
+  grep -nE '^(public_origin|root|image)' "$TQA_INSTALL_DIR/gateway.toml"
+  echo "Files in place: $TQA_INSTALL_DIR"
+)
+```
+
+Read the lines it prints. The Docker socket and its group are this computer's, not the old one's
+([Rootless Docker](#rootless-docker)): correct them in `compose.env` if they differ, and `public_origin` in `gateway.toml` if
+people will use another address. Then the storage folder and the database, and the start:
+
+```sh
+compose() { docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml "$@"; }
+runtime="$(sed -n '/^\[runtime\]/,/^\[/s/^image *= *"\(.*\)"/\1/p' "$TQA_INSTALL_DIR/gateway.toml")"
+docker run --rm --network none --user 0:0 --entrypoint sh \
+  --mount "type=bind,source=$TQA_INSTALL_DIR,target=/install" --mount "type=bind,source=$backup,target=/backup,readonly" \
+  "$runtime" -c 'set -e
+    tar --extract --sparse --numeric-owner --same-permissions --file=/backup/storage.tar -C /install/storage
+    chown 1000:1000 /install/storage /install/install.key /install/secrets.toml' &&
+  compose up -d --no-build --wait postgres &&
+  compose exec -T postgres dropdb -U tqa --if-exists gateway &&
+  compose exec -T postgres createdb -U tqa -O tqa gateway &&
+  compose exec -T postgres pg_restore -U tqa -d gateway --exit-on-error < "$backup/gateway.dump" &&
+  compose up -d --no-build --wait &&
+  echo "Restored"
+```
+
+Go on only when it says `Restored`. Sign in, open a task you know and write to it. Its environment starts anew, with its
+files. A task in a microVM has to wait until its environment's root filesystem is built again, up to a minute for each one;
+Settings › Environments › Where tasks run says when they are ready.
+
+This was tried on one computer, with Docker and microVMs side by side: the installation removed with its folder and its
+database, and brought back into another folder. A restore on a second computer, and one with the skills overlay, haven't been tried yet.
 
 ### Adding Desktop or Workstation to an installation
 
@@ -777,6 +904,10 @@ lives under the storage root.
   subordinate host ID, so a tree readable only by the host user appears empty inside sandboxes. Change ownership
   from a container, as for storage (replace `/srv/tqa-skills` with your path):
   `docker run --rm --network none --user 0:0 --mount type=bind,source=/srv/tqa-skills,target=/skills tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7 chown -R 1000:1000 /skills`.
+- **Upgrade by hand.** `deploy/upgrade.sh` doesn't upgrade an installation with the overlay: it says so and changes
+  nothing. Follow [Upgrading to a new release](#upgrading-to-a-new-release), and put `-f deploy/compose/skills.yml` after
+  `-f deploy/compose/docker.yml` in every command, also in the lines that define `compose()` and on the way back. Without
+  the overlay the gateway can't see the folder and doesn't start; its log says `skills.root must be an existing directory`.
 
 To stop the installation:
 
@@ -862,7 +993,8 @@ folder. Everything in it is lost: every task and workspace, the database, and th
 database first, with step 1 of [Upgrading to a new release](#upgrading-to-a-new-release), if any of it may be
 needed again. The dump alone can't bring the installation back: the keys saved in its database are encrypted with
 `install.key`, which step 4 deletes. To be able to come back, also copy install.key, secrets.toml and models.toml from
-the folder, privately; and the dump doesn't hold the workspaces' files: copy storage/ if they matter. What stays: the
+the folder, privately; and the dump doesn't hold the workspaces' files: copy storage/ if they matter, or make a
+[whole backup](#backing-up-and-restoring-a-whole-installation) first. What stays: the
 images, which other installations on this host may use ([Removing the images](#removing-the-images)), and your backups:
 keep them safe, or delete them yourself.
 
@@ -948,6 +1080,16 @@ gateway_address` set, the microVM network is one of your own and carries no labe
 3, with `docker ps -aq --filter label=tqa.instance=NETWORK | xargs -r docker rm -f` (`NETWORK` as `[firecracker]
 network` names it); the network stays yours.
 
+### Images an upgrade leaves
+
+An upgrade removes nothing: the release before keeps its images, several GB, so that you can go back to it. Remove old
+ones by hand, by their IDs (`docker image rm`), once you won't go back, and look first at what is still named: keep the
+images in `compose.env`, the ones in `gateway.toml`, and those of the environments under **Settings**, **Environments**
+(an environment's **Advanced** shows its image). Docker keeps only an image that a container uses, and an environment's
+image has none between tasks: once it is gone, the next task in that environment can't start. On an installation with
+microVMs, each environment's image also has its VM disk image, in `images` under the storage root; an old image's disk
+stays there too.
+
 ### Removing the images
 
 After the last installation on this host is removed, its images still take several GB, and `docker image prune` leaves
@@ -972,6 +1114,21 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.5: what a run changed, also with thousands of files, and much that is mended
+No migration, no new setting. If you come from a release before 18.6.4, read the notes below too.
+
+- **Load every page again that was open during the upgrade.** A page of 18.6.4 that is left open goes on
+  working, but it can say "This panel could not be displayed" when a run ends; loading it again helps.
+- **Most of it works at once,** also for tasks that are open: the lists of changed files, a waiting message that stays on the
+  page, and pages that load after a pause.
+- **Part of it is in the environment:** among it the safer library for the Desktop's reading of the screen, that a run no longer
+  ends when, after two lost connections to the model, the reply has to be asked for again, and that a search goes through one
+  person's notes at a time. A task gets this with its next environment; the note on 18.6.4 below says when that is.
+- **Changes that an earlier release couldn't record stay unknown.** The page then says nothing of files for that run, where
+  it said "No files changed". The next run's list may name that run's files too. The files themselves are all there.
+- **To go back to 18.6.4** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release).
 
 ### 18.6.4: a stuck long task goes on
 No migration, no new setting. If you come from a release before 18.6.3, read the notes below too.

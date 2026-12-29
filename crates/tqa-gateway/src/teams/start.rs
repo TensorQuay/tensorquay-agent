@@ -211,6 +211,7 @@ pub(crate) async fn start_member(
         "state": if request.workspace == tqa_types::WorkspaceMode::MyFiles { "queued" } else { "starting" },
     });
     if request.workspace == tqa_types::WorkspaceMode::MyFiles {
+        // This is the expected wait for the lead to release its files, not a queue observation.
         shown["reason"] = serde_json::json!(tqa_types::QueueReason::Workspace);
     }
     // A copy of files the lead's sandbox had open may hold half-written ones: the lead is told.

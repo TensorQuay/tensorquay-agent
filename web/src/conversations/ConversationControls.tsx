@@ -43,6 +43,7 @@ export function ConversationControls({
   panel,
   choices,
   more,
+  awaited = false,
   waitingForYou = false,
   leadWaiting = null,
   leadGaveUp = false,
@@ -64,6 +65,8 @@ export function ConversationControls({
   more?: readonly MenuAction[];
   /** The lead's question to its person is open: the status says so (WEB-U-224). */
   waitingForYou?: boolean;
+  /** A message waits that no run has taken yet (WEB-U-820). */
+  awaited?: boolean;
   /** A lead whose run is over while its team runs: the header's words in Done's place (WEB-U-398). */
   leadWaiting?: string | null;
   /** That lead won't go on by itself: the header's word is Stopped (WEB-U-638). */
@@ -198,6 +201,7 @@ export function ConversationControls({
             transcript={transcript}
             sending={sending}
             failure={failure}
+            awaited={awaited}
             waitingForYou={waitingForYou}
             leadWaiting={leadWaiting}
             leadGaveUp={leadGaveUp}

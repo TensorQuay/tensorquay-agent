@@ -9,7 +9,9 @@ it. You can watch it work, step in to take control, and replay what it did after
 ## When a task gets a desktop
 A task has a desktop when it runs on an environment with the **Desktop** tool, such as the ready-made **Desktop**
 environment. Choose it in the task's environment picker, like any other environment (see [Tasks](tasks.md)). An
-environment without a desktop starts faster and uses less memory, so most tasks don't need one. Your administrator
+environment without a desktop starts faster and uses less memory, so most tasks don't need one. A desktop always runs in
+Docker, also on an installation that runs tasks in microVMs; a task whose files are in a microVM can't switch to it, and an
+installation with microVMs alone has none. Your administrator
 sets how many desktops can run at once; when they are all in use, a task says "Waiting for a free desktop" and, with
 others waiting before it, how many ("· 2 ahead").
 
@@ -76,12 +78,12 @@ its work waits until you hand back. Once you hand back, the desktop counts as id
 of the agent's last run, so it doesn't stop just as you give it back. If it went past the installation's time limit
 while you had control, it stops soon after you hand back.
 
-You can paste into the desktop while you have control, such as an address or a password from your
-own password manager. Nothing is copied out of it: what you copy on the desktop stays there.
+Nothing is copied between your computer and the desktop: `Ctrl V` on the desktop pastes what was copied there. Type a
+password by hand, letter by letter; put longer text in a message or attach it as a file, and the agent has it in the
+task's workspace.
 
-After you paste into the desktop, LibreOffice may now and then miss a double-click, for example on a sheet's tab,
-and may be slow to close. This is a known issue in this version, and a fix is coming. If a double-click by the agent
-doesn't open what it should, the agent sees on the screen that nothing opened and can try again; if you have
+LibreOffice on the desktop may now and then miss a double-click, for example on a sheet's tab. If a double-click by the
+agent doesn't open what it should, the agent sees on the screen that nothing opened and can try again; if you have
 control, double-click again.
 
 ## Sign-ins

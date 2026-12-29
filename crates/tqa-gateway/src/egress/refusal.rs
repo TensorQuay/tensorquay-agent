@@ -34,8 +34,8 @@ pub(crate) fn denied(host: &str, port: u16, reason: &str) -> String {
         PRIVATE => (
             format!("Blocked: {target} resolves to a private or reserved address"),
             format!(
-                "Blocked: {target} resolves to a private or reserved address. Only an exact address an administrator \
-                 allows can be reached."
+                "Blocked: {target} resolves to a private or reserved address. If it is a server of your own network, \
+                 ask an administrator to allow it as an internal server."
             ),
             "destination_ip_prohibited",
         ),

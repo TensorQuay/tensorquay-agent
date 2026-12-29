@@ -6,7 +6,7 @@ import { ApiError } from "../api/error";
 import type { uploadFile } from "../api/upload";
 
 /** The uploader, loaded with the first file a person adds, off a task page's first scripts (WEB-U-473). */
-const sendFile: typeof uploadFile = async (...args) =>
+export const sendFile: typeof uploadFile = async (...args) =>
   (await import("../api/upload")).uploadFile(...args);
 
 /**
@@ -20,7 +20,7 @@ export type Attachment = {
   key: string;
   name: string;
   size: number;
-  /** "held": chosen on New task, waiting for the task to exist (uploadHeld). */
+  /** "held": chosen on New task, waiting for the task to exist (use-held-attachments.ts). */
   status: "held" | "uploading" | "done" | "failed";
   loaded: number;
   path: string | null;
@@ -54,7 +54,7 @@ export type Attachments = ReturnType<typeof useAttachments>;
  * uploads.
  */
 export function useAttachments(
-  /** The task to upload into; null on New task, where files are held until uploadHeld names the new task. */
+  /** The task to upload into; null on New task, where files are held until there is one. */
   conversationId: string | null,
   upload: typeof uploadFile = sendFile,
   /** The installation's per-file limit, from the signed-in account (`limits.upload_bytes`). */
@@ -72,8 +72,6 @@ export function useAttachments(
   const queue = useRef<{ key: string; file: File }[]>([]);
   /** The files themselves, until they are cleared: another task's workspace needs them again (WEB-U-802). */
   const held = useRef(new Map<string, File>());
-  /** The workspace each held file went into. */
-  const places = useRef(new Map<string, string>());
   const running = useRef<{ key: string; controller: AbortController } | null>(
     null,
   );
@@ -211,52 +209,6 @@ export function useAttachments(
     setRefused(0);
     setItems([]);
   }
-  /**
-   * Uploads the held files, in the order they were added, to the task that now exists; answers every uploaded path,
-   * or null when one failed (it shows as failed, and the others stay uploaded for a retry). A message sent again to
-   * another task takes them there too, unless both work in one workspace.
-   */
-  async function uploadHeld(
-    id: string,
-    workspace = id,
-  ): Promise<string[] | null> {
-    const paths: string[] = [];
-    let failed = false;
-    for (const item of items) {
-      const file = held.current.get(item.key);
-      if (
-        item.status === "done" &&
-        item.path &&
-        (!file || places.current.get(item.key) === workspace)
-      ) {
-        paths.push(item.path);
-        continue;
-      }
-      if (!file) continue;
-      change(item.key, { status: "uploading", loaded: 0, error: null });
-      try {
-        const stored = await upload(id, file, {
-          onProgress: (loaded) => change(item.key, { loaded }),
-        });
-        places.current.set(item.key, workspace);
-        change(item.key, {
-          status: "done",
-          name: stored.name,
-          size: stored.size,
-          loaded: stored.size,
-          path: stored.path,
-        });
-        paths.push(stored.path);
-      } catch (error) {
-        failed = true;
-        change(item.key, {
-          status: "failed",
-          error: error instanceof ApiError ? error.code : "network",
-        });
-      }
-    }
-    return failed ? null : paths;
-  }
   return {
     items,
     limit,
@@ -265,11 +217,13 @@ export function useAttachments(
     adopt,
     remove,
     clear,
-    uploadHeld,
     paths: items.flatMap((item) =>
       item.status === "done" && item.path ? [item.path] : [],
     ),
     uploading: items.some((item) => item.status === "uploading"),
     failed: items.some((item) => item.status === "failed"),
+    /** For the files held for a new task (use-held-attachments.ts). */
+    change,
+    fileOf: (key: string) => held.current.get(key),
   };
 }

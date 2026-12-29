@@ -277,6 +277,50 @@ for (const width of [390, 1280] as const)
     );
   });
 
+for (const width of [390, 1280] as const)
+  test(`WEB-U-841 a long lead title leaves room for the helper and its files at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    await page.goto("/");
+    const id = await leadIdFromList(page);
+    const path = `/api/v1/conversations/${encodeURIComponent(id)}`;
+    const title =
+      "Report on Q3: compare sales across regions, check the figures against the ledger and prepare a summary for the quarterly meeting";
+    const renamed = await page.request.patch(path, {
+      headers: { "Idempotency-Key": randomUUID() },
+      data: { title },
+    });
+    expect(renamed.ok()).toBe(true);
+    const team = await page.request.get(`${path}/team`);
+    expect(team.ok()).toBe(true);
+    const { helpers } = (await team.json()) as {
+      helpers: { name: string; conversation: string }[];
+    };
+    const writer = helpers.find((helper) => helper.name === "writer");
+    expect(writer).toBeDefined();
+    await page.goto(`/c/${encodeURIComponent(writer!.conversation)}`);
+
+    const place = page.locator("p.helper-of");
+    await expect(place).toHaveText(`Helper of ${title} · writer`);
+    const leadLink = place.getByRole("link", { name: title });
+    await expect(leadLink).toHaveAttribute("title", title);
+    await expect(leadLink).toBeVisible();
+    await expect(place.getByText("· writer")).toBeInViewport();
+    const mode = page.getByText("Own copy", { exact: true });
+    await expect(mode).toBeVisible();
+    const first = await place.boundingBox();
+    const second = await mode.boundingBox();
+    expect(first && second && second.y >= first.y + first.height).toBe(true);
+    for (const box of [first, second]) {
+      expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+
 // A pass over the pages before 17.0: a team line is one line ending in "…", so a long report never widens the lead's
 // transcript; before, every turn grew to that line's width and the end note ran off a phone's screen.
 for (const width of [390, 1280] as const)

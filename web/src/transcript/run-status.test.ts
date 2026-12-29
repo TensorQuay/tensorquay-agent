@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { english } from "../i18n/translate";
 import { frame, ready, runId } from "../test/frames";
 
+import { present } from "./present";
 import { apply, applyAt, emptyTranscript } from "./reducer";
-import { isWorking, runEnded, runPresentation } from "./run-status";
+import { isWorking, runActive, runEnded, runPresentation } from "./run-status";
+import type { Transcript } from "./types";
 
 describe("WEB-U-001 human run and environment status", () => {
   it("uses recorded completion time and a live elapsed time while working", () => {
@@ -194,6 +196,27 @@ describe("WEB-U-068 sandbox recovery in the run status", () => {
     }
   });
 
+  // "Killed" is most likely the memory, but a guess, and a message does bring the task back (WEB-E2E-299, 27 Dec 2026).
+  it("still says that a message tries again, where the reason is a guess", () => {
+    const told = applyAt(
+      emptyTranscript(),
+      {
+        type: "error",
+        code: "sandbox_failed",
+        cause: "killed",
+        message: "",
+        retryable: false,
+      } as never,
+      T0,
+    );
+    expect(told.banner).toEqual({ failureOf: "start_killed" });
+    const state = applyAt(told, lost("failed", 5, null), T0);
+    expect(state.banner).toEqual({ failureOf: "start_killed" });
+    expect(runPresentation(state, T0).environment).toBe(
+      "Environment stopped 5 times. Send a message to try again.",
+    );
+  });
+
   it("forgets the recovery once the environment is back, or a notice carries none", () => {
     const lostOnce = applyAt(emptyTranscript(), lost("destroyed", 2, 15), T0);
     expect(applyAt(lostOnce, ready, T0).recovery).toBeNull();
@@ -295,5 +318,69 @@ describe("WEB-U-414 a replayed run the stored status says ended never reads Work
     expect(
       runPresentation(replaying, now, english, "running", null, after),
     ).toMatchObject({ label: "Working… · 4 min 46 s" });
+  });
+});
+
+// WEB-U-869 (found on 28 Dec 2026 by WEB-E2E-299): the environment of a run was gone and none came after it. The page
+// said "The agent stopped while starting. Send a message to try again", and beside it "Working…", its seconds rising.
+describe("WEB-U-869 a run whose environment is gone for good isn't shown as working", () => {
+  const T0 = Date.parse("2026-12-28T02:45:09Z");
+  const open = [
+    frame(1, { type: "run.started", run_id: runId }),
+    frame(2, { type: "step.started", step: 1, attempt: 1 }),
+    frame(3, {
+      type: "tool.call",
+      call_id: "call-1",
+      name: "shell",
+      arguments: { command: "sleep 60" },
+    }),
+    frame(4, { type: "tool.start", call_id: "call-1" }),
+  ].reduce(apply, emptyTranscript());
+  const state = (
+    sandbox: Transcript["sandbox"],
+    losses?: number,
+  ): Transcript => ({
+    ...open,
+    sandbox,
+    recovery: losses ? { losses, seconds: null, from: null, at: null } : null,
+  });
+
+  it("reads Stopped, on a page that saw it and on one opened later", () => {
+    expect(open.run.status).toBe("running");
+    for (const gone of [state("failed"), state("failed", 5)]) {
+      expect(runActive(gone)).toBe(false);
+      expect(runPresentation(gone, T0)).toMatchObject({
+        word: "Stopped",
+        elapsed: null,
+      });
+      // It has not ended: its person can still stop it.
+      expect(isWorking(gone)).toBe(true);
+    }
+    expect(runPresentation(state("failed", 5), T0).environment).toBe(
+      "Environment stopped 5 times. Send a message to try again.",
+    );
+  });
+
+  it("has no line that counts on", () => {
+    const [turn] = present(state("failed"));
+    expect(turn).toMatchObject({
+      halted: true,
+      activityLabel: "Stopped",
+      liveTool: null,
+    });
+    expect(turn?.activities.map(({ tool }) => tool.status)).toEqual([
+      "interrupted",
+    ]);
+  });
+
+  it("works on while the next environment comes, and once it is there", () => {
+    for (const sandbox of ["busy", "ready", "destroyed"] as const) {
+      expect(runPresentation(state(sandbox), T0).word).toBe("Working…");
+      expect(present(state(sandbox))[0]).toMatchObject({
+        halted: false,
+        activityLabel: "Working…",
+      });
+    }
+    expect(runActive(state("creating"))).toBe(true);
   });
 });

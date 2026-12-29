@@ -55,6 +55,13 @@ export async function tabWalk(
   let first: string | null = null;
   for (let index = 0; index < stops; index++) {
     await page.keyboard.press("Tab");
+    // Safari's engine brings the stop into view only in a later frame; it is looked at once it stands still.
+    await page.evaluate(
+      () =>
+        new Promise<void>((drawn) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => drawn())),
+        ),
+    );
     const stop = await page.evaluate(() => {
       const element = document.activeElement as HTMLElement | null;
       if (!element || element === document.body) return null;

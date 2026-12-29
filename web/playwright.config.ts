@@ -2,6 +2,70 @@ import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://localhost:3100";
 
+/**
+ * What Firefox and Safari's engine are tried with, before a release (`TQA_E2E_BROWSER=firefox` or `webkit`; UI-GUIDELINES
+ * names both as supported): the main things a person does. The other files use what only Chromium has (its DevTools, a phone's page, the clipboard's
+ * permission, pictures compared by the pixel) or look at one detail.
+ */
+const MAIN = [
+  "a11y-audit",
+  "accounts",
+  "admin",
+  "app-csp",
+  "channel-chat",
+  "conversation",
+  "files",
+  "files-split",
+  "held",
+  "kept-draft",
+  "languages",
+  "leaving",
+  "models",
+  "navigation-narrow",
+  "once-only",
+  "page-sheet-previews",
+  "password-reset",
+  "previews",
+  "proxy-restart",
+  "queue",
+  "screen",
+  "server-lost",
+  "start",
+  "teams",
+  "transcript",
+  "unsent-text",
+  "workspaces",
+];
+/** Safari's engine, tried with more: how it scrolls, and what stands on a line (first tried on 28 Dec 2026). */
+const WEBKIT = [
+  ...MAIN,
+  "screen-late",
+  "screen-steady",
+  "transcript-scrollbar",
+  "waiting-block",
+];
+const files = (names: string[]) =>
+  names.map((name) => `**/e2e/${name}.spec.ts`);
+
+function project() {
+  const browser = process.env.TQA_E2E_BROWSER ?? "chromium";
+  if (browser === "chromium")
+    return { name: "chromium", use: { browserName: "chromium" as const } };
+  if (browser === "firefox")
+    return {
+      name: "firefox",
+      testMatch: files(MAIN),
+      use: { browserName: "firefox" as const },
+    };
+  if (browser === "webkit")
+    return {
+      name: "webkit",
+      testMatch: files(WEBKIT),
+      use: { browserName: "webkit" as const },
+    };
+  throw new Error("TQA_E2E_BROWSER must be chromium, firefox or webkit");
+}
+
 export default defineConfig({
   testDir: "./e2e",
   // The fake front's responses keep the gateway's contract; a drift fails the run (e2e/front/contract.mjs).
@@ -13,7 +77,6 @@ export default defineConfig({
         "full-stack.spec.ts",
         "ux-invariants.spec.ts",
         "environment-stack.spec.ts",
-        "approval-stack.spec.ts",
         "queue-stack.spec.ts",
         "egress-stack.spec.ts",
         "admin-stack.spec.ts",
@@ -42,7 +105,7 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [project()],
   webServer: [
     {
       command:

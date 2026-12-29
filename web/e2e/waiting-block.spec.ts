@@ -326,3 +326,58 @@ test.describe("WEB-E2E-199 an edit left or overtaken loses no message and sends 
     ).toHaveCount(1);
   });
 });
+
+// WEB-E2E-370: a waiting message that came with files is changed: its files come back as chips, one is taken away, one is
+// added, and the agent gets the new words with exactly the files that were left, once.
+test("WEB-E2E-370 a waiting message with files is changed, its files with it", async ({
+  page,
+}) => {
+  await working(page);
+  const file = (name: string) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(`${name}\n`),
+  });
+  const choose = page.getByLabel("Choose files to attach");
+  const chips = page
+    .getByRole("form", { name: "Message composer" })
+    .getByRole("list", { name: "Attached files" });
+  await choose.setInputFiles([file("prices.txt"), file("old.txt")]);
+  await expect(chips.locator('[data-status="done"]')).toHaveCount(2);
+  await wait(page, "Read both files.");
+  await expect(chips).toHaveCount(0);
+
+  await waiting(page)
+    .getByRole("button", { name: /^Edit: Read both files\./ })
+    .click();
+  await expect(box(page)).toHaveValue("Read both files.");
+  await expect(chips.getByRole("listitem")).toHaveCount(2);
+  await chips
+    .getByRole("listitem")
+    .filter({ hasText: "old.txt" })
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await choose.setInputFiles([file("new.txt")]);
+  await expect(chips.locator('[data-status="done"]')).toHaveCount(2);
+  await box(page).fill("Read the prices and the new file.");
+  await box(page).press("Enter");
+  await expect(waiting(page).getByRole("listitem")).toHaveCount(1);
+  await expect(waiting(page)).toContainText(
+    "Read the prices and the new file.",
+  );
+
+  await finish(page);
+  await expect(lastTurn(page)).toContainText(
+    "Read the prices and the new file.",
+  );
+  await expect(lastTurn(page)).toContainText("prices.txt");
+  await expect(lastTurn(page)).toContainText("new.txt");
+  await expect(lastTurn(page)).not.toContainText("old.txt");
+  await expect(
+    page
+      .getByRole("article", { name: "Your message" })
+      .filter({ hasText: "Read both files." }),
+  ).toHaveCount(0);
+  await expect(chips).toHaveCount(0);
+  await expect(box(page)).toHaveValue("");
+});

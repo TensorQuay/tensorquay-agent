@@ -54,14 +54,17 @@ const created = task(
   "0195d8c0-0000-7000-8000-0000000000f1",
 );
 
-function start() {
+function start(
+  made = () => Response.json(created, { status: 201 }),
+  offered = () => [reviewer],
+) {
   const gateway = fakeGateway({
     "GET /api/v1/auth/me": () => Response.json(me),
     "GET /api/v1/models": () => Response.json(models),
     "GET /api/v1/templates": () => Response.json(templates),
     "GET /api/v1/workspaces": () => Response.json({ items: [] }),
-    "GET /api/v1/profiles": () => Response.json({ items: [reviewer] }),
-    "POST /api/v1/conversations": () => Response.json(created, { status: 201 }),
+    "GET /api/v1/profiles": () => Response.json({ items: offered() }),
+    "POST /api/v1/conversations": made,
     [`POST /api/v1/conversations/${created.id}/messages`]: () =>
       Response.json(
         {
@@ -191,4 +194,116 @@ describe("WEB-U-703 a new task's Thinking level", () => {
     expect(body).toMatchObject({ profile: reviewer.id });
     expect(body).not.toHaveProperty("reasoning_level");
   });
+});
+
+// F310 (27 Dec 2026): the gateway answers a workspace that isn't shared any more with the same 403 as somebody else's
+// task. No task was made, so nothing is said of one.
+describe("WEB-U-845 a new task on a workspace that is no longer shared", () => {
+  it("says that it is the workspace, and what to ask its owner for", async () => {
+    start(() =>
+      Response.json(
+        {
+          error: {
+            code: "forbidden",
+            message: "Private diagnostic",
+            retryable: false,
+          },
+        },
+        { status: 403 },
+      ),
+    );
+    await screen.findByRole("button", { name: "Thinking: Medium" });
+    send("Hello");
+    expect(
+      await screen.findByText(
+        /You can no longer edit this workspace, so this task can't run here\. Ask the workspace's owner for Can edit\./,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/belongs to somebody else/)).toBeNull();
+  });
+});
+
+// WEB-U-865 (found on 28 Dec 2026 by WEB-E2E-374): an agent profile or an environment that was deleted while New task
+// stood open is a code of its own for the gateway, and the page said that it didn't recognise the reason.
+describe("WEB-U-865 a new task from something deleted meanwhile", () => {
+  it.each([
+    [
+      "an agent profile",
+      422,
+      "unknown_reference",
+      [{ field: "profile", reason: "unknown_reference" }],
+      /This agent profile can't be used now\. Choose another one\./,
+    ],
+    [
+      "an environment",
+      422,
+      "unknown_template",
+      [],
+      /This environment is no longer available\. Choose another environment\./,
+    ],
+  ] as const)(
+    "names %s and says to choose another",
+    async (_, status, code, details, words) => {
+      start(() =>
+        Response.json(
+          {
+            error: {
+              code,
+              message: "Private diagnostic",
+              retryable: false,
+              details,
+            },
+          },
+          { status },
+        ),
+      );
+      await screen.findByRole("button", { name: "Thinking: Medium" });
+      send("Hello");
+      expect(await screen.findByText(words)).toBeVisible();
+      expect(screen.queryByText(/doesn't recognise/)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["deleted", 422, "unknown_reference"],
+    ["no longer usable", 409, "profile_unusable"],
+  ] as const)(
+    "never starts without the agent profile that is %s",
+    async (_, status, code) => {
+      let gone = false;
+      const { calls } = start(
+        () => {
+          gone = true;
+          return Response.json(
+            {
+              error: {
+                code,
+                message: "Private diagnostic",
+                retryable: false,
+                details: [{ field: "profile", reason: "unknown_reference" }],
+              },
+            },
+            { status },
+          );
+        },
+        () => (gone ? [] : [reviewer]),
+      );
+      await addFromPlus("Agent profile…");
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: /^Reviewer/ }),
+      );
+      send("Hello");
+      // The list was read again: the profile is no longer in it, and still what the person chose.
+      await screen.findByRole("button", { name: "Agent: Unavailable" });
+      const asked = () =>
+        calls.filter((call) => call.url === "/api/v1/conversations");
+      fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
+      await waitFor(() => expect(asked()).toHaveLength(2));
+      expect(asked()[1]?.body).toMatchObject({ profile: reviewer.id });
+      expect(
+        await screen.findByText(/This agent profile can't be used now\./),
+      ).toBeVisible();
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
 });

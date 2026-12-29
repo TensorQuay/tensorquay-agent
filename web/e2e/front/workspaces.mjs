@@ -219,7 +219,7 @@ export async function workspaceRoute(
     if (method === "POST") {
       const input = await read();
       if (!validName(input.name)) {
-        refuse(400, "bad_request", "Invalid name.");
+        refuse(400, "invalid_request", "Invalid name.");
         return true;
       }
       const workspace = {
@@ -260,7 +260,7 @@ export async function workspaceRoute(
   if (action === "/fork" && method === "POST") {
     const input = await read();
     if (!validName(input.name)) {
-      refuse(400, "bad_request", "Invalid name.");
+      refuse(400, "invalid_request", "Invalid name.");
       return true;
     }
     if (workspace.state !== "ready") {
@@ -293,7 +293,7 @@ export async function workspaceRoute(
   if (action === "" && method === "PATCH") {
     const input = await read();
     if (input.name !== undefined && !validName(input.name)) {
-      refuse(400, "bad_request", "Invalid name.");
+      refuse(400, "invalid_request", "Invalid name.");
       return true;
     }
     if (input.name !== undefined) record.name = input.name.trim();

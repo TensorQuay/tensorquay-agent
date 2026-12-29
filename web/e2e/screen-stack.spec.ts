@@ -465,6 +465,18 @@ async function cue(word: string): Promise<string> {
   return answer.slice(word.length + 1);
 }
 
+/**
+ * Puts the keyboard in the form the run left open: its Name field is the page's first, so a click on the page, then
+ * Tab, with a person's pause between the two. The desktop's browser may take a click a tenth of a second after it was
+ * made, and the keys behind it at once. A Tab pressed right after the click then puts the cursor in the field, a letter
+ * goes in, and the late click takes the focus away again (27 Dec 2026: "b" of "before").
+ */
+async function intoTheForm(page: Page, picture: Locator) {
+  await picture.click();
+  await page.waitForTimeout(1_000);
+  await page.keyboard.press("Tab");
+}
+
 // WEB-E2E-204 (GW-I-502 on the real stack; ADR-0039 §6, amended 19 Dec 2026): the driver's `bridge` case. The person
 // holds the screen and types in the fixture form's field; the driver cuts the desktop's bridge from inside the
 // sandbox, which keeps running. During the wait the picture stays as last seen, the panel says it reconnects and that
@@ -511,9 +523,7 @@ test("WEB-E2E-204 a Take over kept through a desktop screen that stops answering
       { message: "the desktop's first frame", timeout: 30_000 },
     )
     .toBe(255);
-  // The run left the form open; its Name field is the page's first: a click on the page, then Tab.
-  await picture.click();
-  await page.keyboard.press("Tab");
+  await intoTheForm(page, picture);
   await page.keyboard.type("before", { delay: 30 });
   expect(await cue("typed"), "typed before the cut").toBe("before");
   checked.push("control");
@@ -633,11 +643,10 @@ test("WEB-E2E-267 a desktop held longer than a sign-in lasts", async ({
   await expect(
     page.getByText("Do the form steps again.").first(),
   ).toBeVisible();
-  // The run left the form open; its Name field is the page's first: a click on the page, then Tab.
-  await panel
-    .getByRole("application", { name: words("screen.pictureControl") })
-    .click();
-  await page.keyboard.press("Tab");
+  await intoTheForm(
+    page,
+    panel.getByRole("application", { name: words("screen.pictureControl") }),
+  );
   await page.keyboard.type("before", { delay: 30 });
   expect(await cue("typed")).toBe("before");
   checked.push("control");

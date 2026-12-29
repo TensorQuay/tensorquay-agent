@@ -23,7 +23,7 @@ def as_text(made):
     """A reply with its calls written as text."""
     said = [event["text"] if event["type"] == "text" else "```tqa_call\n{}\n```".format(
         json.dumps({"name": event["name"], "arguments": event["arguments"]})) for event in made["events"]]
-    return reply([{"type": "text", "text": "\n".join(said)}])
+    return {**{key: made[key] for key in ("when",) if key in made}, **reply([{"type": "text", "text": "\n".join(said)}])}
 
 
 def answer(text):
@@ -61,6 +61,8 @@ class Story:
     places: int = 1
     # A Desktop, and a model that sees and, where its protocol can carry sound, hears.
     desktop: bool = False
+    # How the scripted model picks its reply: in the order the requests arrive, or by the replies the history already has.
+    select: str = "arrival"
     # Findings that the story itself plants.
     planted: tuple = ()
 
@@ -71,9 +73,9 @@ class Story:
         if text:
             # The scripted model gives its summary to every request without tools, which on such a route are all; so a
             # summary's request gets the next reply, which is none, and the runtime's own summary stands in.
-            return {"model": "fixture", "select": "arrival", "responses": [as_text(reply) for reply in self.text_replies or self.replies],
+            return {"model": "fixture", "select": self.select, "responses": [as_text(reply) for reply in self.text_replies or self.replies],
                     "by_model": self.by_model}
-        return {"model": "fixture", "select": "arrival", "responses": self.replies,
+        return {"model": "fixture", "select": self.select, "responses": self.replies,
                 "by_model": self.by_model, "summary": answer(json.dumps(SUMMARY))}
 
 
@@ -132,9 +134,11 @@ def l4(text):
         done = (stack.workspace_file(conversation, "filed.txt") or "").count("filed")
         said = [f"it was done {done} times"] if done != 1 else []
         return said + ([f"{runs} runs for 2 messages"] if runs != 2 else [])
-    return Story(window=64_000, max_output=4096, summaries=0, after=after,
-                 replies=[answer("Ready."), file_it, filed, file_it, filed],
-                 messages=["Hello. A list comes next.", killed])
+    # By the history, not by arrival: a microVM may ask before it dies, and the next one asks the same again.
+    hello = "Hello. A list comes next."
+    return Story(window=64_000, max_output=4096, summaries=0, after=after, select="prompt",
+                 replies=[{**one, "when": hello} for one in (answer("Ready."), file_it, filed)],
+                 messages=[hello, killed])
 
 
 # What the person tells on the way: (what, first word, last word or None). The first message of a task is never summed
@@ -590,10 +594,42 @@ def l11():
         "你好。我们一起检查一份很长的报告。", *texts, *[f"请检查第{number}部分。" for number in range(1, 7)], "我最开始说了什么？"])
 
 
+def l15(first=30 * 1024, reads=7, later=6):
+    """E2E-LONG-019. The first message is a long one, and the work on it is summed up while it still goes on. Then come
+    messages with few, large turns between them: the next summary is due while hardly a turn can be left out."""
+    rule = "The code word is HERON."
+
+    def soon(text):
+        # A stuck task never ends its run: five minutes show it.
+        return lambda stack, conversation, name: stack.say(conversation, text, 300)
+
+    def after(stack, conversation, frames):
+        events = [frame.get("event") or {} for frame in frames]
+        kinds = [event.get("type") for event in events]
+        parts = [event for event in events if event.get("type") == "compaction"]
+        ends = [event["through_seq"] for event in parts]
+        if ends != sorted(set(ends)):
+            yield f"a summary doesn't end behind the one before it: {ends}"
+        if "compaction" not in kinds[:kinds.index("run.completed")]:
+            yield "test: the first message's own run made no summary"
+        elif parts[0].get("first_message_filed"):
+            yield "the first message was cut while the agent worked on it"
+        if not any(event.get("first_message_filed") for event in parts):
+            yield "no summary filed the long first message"
+        if rule not in (stack.history(conversation) or ""):
+            yield "the history file doesn't hold the first message whole"
+    return Story(window=32_000, max_output=4096, summaries=3, after=after,
+                 replies=[command(f"1.{step}", 110) for step in range(1, reads + 1)]
+                 + [answer(f"Done with {number}.") for number in range(later + 1)],
+                 messages=[f"Work through this list. {rule}\n" + paste(first)]
+                 + [soon(f"List {number}.\n" + paste(40 * 1024, f"list {number}, " + "entry {}: shelf {}, box {}, checked"))
+                    for number in range(1, later + 1)])
+
+
 def hello():
     """No story: a task to look at the page with."""
     return Story(window=64_000, max_output=4096, summaries=0, replies=[answer("Hello.")], messages=["Hello."])
 
 
-STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
+STORIES = {"hello": hello(), "l8": l8(), "l9": l9(), "l11": l11(), "l3": l3(), "l5": l5(), "l6": l6(), "l7": l7(), "l14": l14(), "l15": l15(), "l1": l1(), "l1-short": l1(4, 4), "l2": l2(), "l4": l4(paste(64_000, CODE)),
            "l4-lines": l4(paste(60 * 1024))}

@@ -312,6 +312,12 @@ async fn gw_i_110_caps_links_and_paths_are_refused_naming_the_file_and_nothing_i
                 (status, (json!(code), path)),
                 "{files:?}: {answer}"
             );
+            if code == "upload_too_large" {
+                assert_eq!(
+                    answer["error"]["message"],
+                    "large.bin: larger than one file may be: at most 2 KB a file"
+                );
+            }
         }
         let many: Vec<String> = (0..33).map(|n| format!("f{n}.txt")).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();

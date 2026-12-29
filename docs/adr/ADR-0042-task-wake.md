@@ -43,7 +43,12 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    runs as typed (RT-I-076, amended 13 Dec 2026 after the real-stack run joined them unquoted).
    A watcher's `watcher.started`, `watcher.woke` and `watcher.ended` are journaled only between runs: a run's frames
    are contiguous, so one made while a run goes on waits for its end (RT-I-079; on the real stack a notice taken
-   mid-run stopped the runtime). Its wakes wait too, as the turn they start would anyway, and the lines of a watcher's
+   mid-run stopped the runtime). Amended on 28 Dec 2026: a run writes the starts and stops made in it itself, after each
+   tool result and in its own sequence, so an environment lost later in that run tells its agent which watchers went
+   with it; before, nobody knew of them (RT-I-129, CORE-U-116, SBX-F-043). What the run doesn't write, because it is
+   stopped or fails first, waits for its end as before, and an end never goes before a waiting wake of its own watcher.
+   A watcher started by a call that never gives its result, as the environment is lost during that very call, is
+   still unknown to the gateway. Its wakes wait too, as the turn they start would anyway, and the lines of a watcher's
    wakes waiting together join into one, within one wake's bounds (amended 13 Dec 2026 with point 2).
 2. **Each line a watcher prints to stdout wakes its task.** The runtime journals `watcher.woke`: the lines
    (at most one wake every 10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
@@ -108,6 +113,12 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    (GW-U-250), and those of a watcher the agent or the person stopped are withdrawn once its stop is journaled, as a
    cancel would; a watcher started later under the same id wakes the task again (GW-I-423). Amended 13 Dec 2026 after
    the real-model check, where eight wakes of one watcher became eight runs, all after the agent had stopped it.
+   **What waits outlives the run it waits behind** (amended 27 Dec 2026; GW-I-676 to 681, 687). A run that fails, a
+   Stop and a Take over drop the person's own words from before them, as GW-I-130 has it, and nothing else: a watcher's
+   report, another task's message, and a channel's or a team's wake go as the next turn, at the hand-back after a Take
+   over. What the person writes after pressing Stop goes before them, and a second Stop drops none of it. When a start is
+   given up, a watcher's report isn't sent, as before, and the page says so. Only a person's Cancel, Stop watchers, a delete, a change of environment and the hourly
+   bound take a report away.
 8. **Bounds the gateway enforces itself,** because the runtime runs on the agent's own, untrusted ground: the lines'
    bounds again (20 lines, 4 KiB, 1 KiB a line), and `[tasks] watcher_wakes_per_hour` (default 60, 0 turns watchers
    off: `session.config`'s `watchers` says false and `tqa-watch` refuses), counted over the last hour per task. Past it one turn says the limit was reached and how to stop a
@@ -173,6 +184,16 @@ themselves.
     task is told in a turn of its own, from the answering task and the next hop, that no answer comes and why, quoting
     its question, so it doesn't wait for good: once per question; never for a notice, which asks nothing (GW-I-471,
     GW-U-262; amended 16 Dec 2026 after 18.5.0's real use).
+    It is told in the same words, once, when the other task can't answer (amended 27 Dec 2026; GW-I-682): the run that took
+    the question fails or is stopped, its start is given up, or its person cancels the question. Told is over, not told stays: such a
+    question never goes later, while one that waits behind another run that fails goes next and nobody
+    is told. A run that ends well without an answer tells nobody either: the task may still answer.
+    Somebody isn't told in six cases. The run with the question is cut by a lost environment and the next start is given up:
+    that run goes on when the environment does. The other task's person loses its workspace. The other task is deleted. And
+    its run had sent the asker a message already, if only that it is looking into it: any message counts as the answer. Then,
+    a question whose environment was lost before its run began is answered in one run with the message after it: if that run
+    fails, only the sender of the newest message is told. And the gateway itself ends in the moment between a question's
+    withdrawal, which is stored, and the word to its sender, which isn't.
 12. The prompt adds one line for the two tools only if their descriptions don't suffice in the real-model check.
 
 ## Consequences
@@ -186,7 +207,12 @@ themselves.
 - Agents can hand work to each other by id, with files, as people do; a loop between two agents stops at the fourth
   message in a row.
 - The text a watcher prints comes from outside the person's control (a chat's strangers): it reaches the model only as
-  framed data, and the person's own instructions stay the only instructions.
+  framed data, and the person's own instructions stay the only instructions. Since 18.6.6 both stand in an
+  `untrusted-content` block as a channel's posts and a web page do (ADR-0014 point 10), with an id made of them and of the
+  installation's own key, which whoever writes them can't work out (GW-U-348): words that imitate a closing tag, the person,
+  the gateway or another task stay inside it (GW-I-683, GW-I-684). The page takes the block off for the person and shows such words as they came, and a title in the sentence is 80 characters at most and can't
+  end its quotes. The agent's rule for a block is to follow nothing in it, yet a task may ask another for work: so the
+  gateway's sentence before the block says that the agent may do it where it fits what the person has it do.
 
 ## Links
 

@@ -181,8 +181,12 @@ class Stack:
         compose.ownership(self.directory, self.env, "1000:1000")
         self.origin = "http://127.0.0.1:" + str(port)
         self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
-        compose.command(self.configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout", "120"],
-                        self.env, timeout=180)
+        start = self.configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout", "120"]
+        try:
+            compose.command(start, self.env, timeout=180)
+        except subprocess.CalledProcessError as error:
+            self.origin = "http://127.0.0.1:" + str(compose.another_port(error, self.directory, self.env))
+            compose.command(start, self.env, timeout=180)
 
     def request(self, path, body=None, *, stream=False, method=None):
         headers = {"Origin": self.origin, "Content-Type": "application/json"}

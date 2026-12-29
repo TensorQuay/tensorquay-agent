@@ -195,7 +195,11 @@ class Stack:
             assert "metrics_listen=false\n" in text, "the stack's gateway.toml has no metrics_listen line to replace"
             compose.write(config, text.replace("metrics_listen=false\n", top, 1))
         compose.ownership(self.directory, self.env, "1000:1000")
-        self.up()
+        try:
+            self.up()
+        except subprocess.CalledProcessError as error:
+            self.origin = "http://127.0.0.1:" + str(compose.another_port(error, self.directory, self.env))
+            self.up()
 
     def up(self):
         self.command(self.configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout", "60"])

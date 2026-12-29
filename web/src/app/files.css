@@ -402,12 +402,17 @@ button.file-open:hover {
 .file-pdf-page .textLayer br::selection {
   background: transparent;
 }
+/* An empty element behind the text, over the whole page only while its text is being marked (pdf-selection.ts). */
 .file-pdf-page .textLayer .endOfContent {
   position: absolute;
   inset: 100% 0 0;
+  z-index: 0;
   display: block;
   user-select: none;
   cursor: default;
+}
+.file-pdf-page .textLayer.selecting .endOfContent {
+  top: 0;
 }
 .file-preview-actions {
   display: flex;

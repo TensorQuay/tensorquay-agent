@@ -275,6 +275,25 @@ describe("WEB-U-606 every catalogue keeps to its own script", () => {
   });
 });
 
+// WEB-U-847: the line under a connector call sends the person to the Keys page, whose button must have the same name.
+describe("WEB-U-847 a task and the Keys page have one word for a key", () => {
+  it.each(LOCALE_FILES)("%s", (name) => {
+    const { messages } = JSON.parse(
+      readFileSync(join(LOCALES, name), "utf8"),
+    ) as { messages: Record<string, string> };
+    const said = (key: string) =>
+      (messages[key] ?? "").replace("{connector}", "{name}").toLowerCase();
+    expect(said("activity.connectorCredential")).toContain(
+      said("credentials.addName"),
+    );
+    expect(said("activity.connectorCredentialRejected")).toContain(
+      said("credentials.token"),
+    );
+    expect(said("credentials.addName")).not.toBe("");
+    expect(said("credentials.token")).not.toBe("");
+  });
+});
+
 // WEB-U-656: every language has each hand-back sentence and the panel's reconnecting line, each with the time where
 // English has it. Its script and French spacing are WEB-U-606's and WEB-U-612's.
 describe("WEB-U-656 the hand-back sentences in every language", () => {

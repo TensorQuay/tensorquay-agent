@@ -45,6 +45,11 @@ export type LineHelper = { name: string; conversation: string; state: string };
 const WITHOUT_CODE: readonly (readonly [RegExp, MessageKey])[] = [
   // copy-lint: not user copy (the gateway's stored sentences)
   [/couldn't start: the copy of the lead task's files/, "team.noticeNoCopy"],
+  [/couldn't start: the server restarted while/, "team.noticeCopyRestart"],
+  [
+    /couldn't start: the lead task's files are too large/,
+    "team.noticeCopyTooLarge",
+  ],
   [/couldn't start: its brief couldn't reach it/, "team.noticeNoBrief"],
   [/failed: its sandbox stopped \d+ times/, "team.noticeSandboxStops"],
 ];

@@ -121,6 +121,13 @@ impl Messages {
         }
     }
 
+    /// Whether a tool is called: only then may something have been done when no answer comes.
+    pub(crate) fn calls_a_tool(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| method(message) == Some("tools/call"))
+    }
+
     /// The methods, for the metric label: the first message's method, or `batch`.
     pub(crate) fn label(&self) -> &'static str {
         if self.batch {

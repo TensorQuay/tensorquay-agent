@@ -1,5 +1,6 @@
 //! GW-I-633: a message is known as one whatever its size: also where the events' table holds only the place of its file.
-use super::{messages, unanswered_files};
+//! GW-I-698: a run's end is looked at by its place, whatever has begun since.
+use super::{cut_short, messages, unanswered_files};
 use crate::{GatewayConfig, storage::Storage};
 use sqlx::PgPool;
 use std::{
@@ -65,12 +66,15 @@ async fn record(
     kept: Kept,
 ) -> Result<()> {
     let run = match &event {
-        Event::RunStarted { run_id } | Event::RunCompleted { run_id } => Some(run_id.clone()),
+        Event::RunStarted { run_id }
+        | Event::RunCompleted { run_id }
+        | Event::RunCancelled { run_id } => Some(run_id.clone()),
         _ => None,
     };
     let lifecycle = match &event {
         Event::RunStarted { .. } => Some("run.started"),
         Event::RunCompleted { .. } => Some("run.completed"),
+        Event::RunCancelled { .. } => Some("run.cancelled"),
         _ => None,
     };
     let frame = ServerFrame::Event {
@@ -248,5 +252,35 @@ async fn gw_i_633_a_pass_takes_no_other_event_for_a_message(pool: PgPool) -> Res
         unanswered_files(&mut connection, &storage, &[long, ended]).await?,
         [long]
     );
+    Ok(())
+}
+
+// TEST: GW-I-698
+/// A question's run is stopped, and the next message's run has begun before anyone looks: the question is still found by the
+/// place of its run's end. Without that place only the last run counts.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_698_a_run_cut_short_is_found_after_the_next_one_began(pool: PgPool) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let storage = storage(root.path()).await?;
+    let task = task(&pool).await?;
+    let (first, second): (tqa_types::RunId, tqa_types::RunId) = ("r-1".parse()?, "r-2".parse()?);
+    let started = |run_id: &tqa_types::RunId| Event::RunStarted {
+        run_id: run_id.clone(),
+    };
+    for (seq, event) in [
+        (1, message()),
+        (2, started(&first)),
+        (3, Event::RunCancelled { run_id: first }),
+        (4, message()),
+        (5, started(&second)),
+    ] {
+        record(&pool, &storage, (task, seq), event, Kept::InTable).await?;
+    }
+    let mut connection = pool.acquire().await?;
+    let found = cut_short(&mut connection, &storage, task, (Some(3), 60.0)).await?;
+    assert_eq!(found.map(|cut| (cut.seq, cut.failed)), Some((1, false)));
+    let last = cut_short(&mut connection, &storage, task, (None, 60.0)).await?;
+    assert!(last.is_none(), "the last run goes on");
     Ok(())
 }

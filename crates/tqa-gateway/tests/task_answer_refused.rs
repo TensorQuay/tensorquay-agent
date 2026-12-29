@@ -222,7 +222,13 @@ async fn gw_i_471_who_asked_is_told_that_the_answer_was_refused(pool: PgPool) ->
         );
         assert_eq!(warehouse.takes(f).await?.hop, 1);
         assert_eq!(warehouse.sends(f, &shop.id, ("9", "a-4")).await?.0, SENT);
-        assert!(shop.takes(f).await?.text.ends_with("\n\n9"));
+        // Its words alone in their block (GW-I-683).
+        assert!(
+            shop.takes(f)
+                .await?
+                .text
+                .contains("\">\n9\n</untrusted-content id=")
+        );
         Ok(())
     }))
     .await

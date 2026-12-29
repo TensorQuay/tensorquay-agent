@@ -1,0 +1,398 @@
+{
+  "model": "fixture",
+  "select": "prompt",
+  "responses": [
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "Here is the first half of the answer, "
+        },
+        {
+          "type": "text",
+          "text": "and here is the second half."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo once >> count.txt && wc -l < count.txt"
+          },
+          "split_into": 4
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "The command ran."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "This comes slowly, "
+        },
+        {
+          "type": "text",
+          "text": "piece by piece, "
+        },
+        {
+          "type": "text",
+          "text": "to its end."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "I waited for the overloaded server."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "I waited for the server that was away."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Bad moments",
+      "events": [
+        {
+          "type": "text",
+          "text": "Now the server answers again."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 1: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 1 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 1 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 2: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 2 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 2 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 3: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 3 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 3 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 4: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 4 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 4 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 5: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 5 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 5 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 6: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 6 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 6 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "reasoning",
+          "text": "Thought 7: this needs a command."
+        },
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo step 7 >> steps.txt && wc -l < steps.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "Every model in turn",
+      "events": [
+        {
+          "type": "text",
+          "text": "Step 7 is written down."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "An engine chooses",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo first >> engine.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "An engine chooses",
+      "events": [
+        {
+          "type": "tool_call",
+          "name": "shell",
+          "arguments": {
+            "command": "echo second >> engine.txt"
+          },
+          "split_into": 1
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "when": "An engine chooses",
+      "events": [
+        {
+          "type": "text",
+          "text": "Three models worked on this."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    }
+  ]
+}

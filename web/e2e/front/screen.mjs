@@ -690,7 +690,13 @@ export const CAPS_RUN = "Act on the desktop past its caps";
 /** A desktop run that stays open (no end), for states shown over an active run (a sandbox given up, WEB-U-311). */
 export const OPEN_RUN = "Keep working on the desktop";
 
-/** Scripted runs made of tool calls, by message text: each call `[name, arguments, failure code or null, content]`. */
+/** A run that lacks the person's keys: a connector left out at its start, a connector's call, a push (WEB-E2E-314). */
+export const KEYS_RUN = "Work without my keys";
+
+/**
+ * Scripted runs made of tool calls, by message text: each call `[name, arguments, failure code or null, content]`, and its
+ * status where it failed without such a code; `starts` are the run's events before its first step.
+ */
 const SCRIPTED = {
   [CAPS_RUN]: {
     open: false,
@@ -716,20 +722,49 @@ const SCRIPTED = {
     ],
   },
   [OPEN_RUN]: { open: true, calls: [] },
+  [KEYS_RUN]: {
+    open: false,
+    starts: [
+      {
+        type: "mcp.server",
+        name: "ledger",
+        state: "disabled",
+        tools: 0,
+        reason: "connector_credential_missing",
+      },
+    ],
+    calls: [
+      [
+        "mcp.tracker.create",
+        {},
+        null,
+        "connector_credential_missing: the person has no key for tracker",
+        "error",
+      ],
+      [
+        "git_push",
+        { branch: "work", remote: "https://git.example.invalid/team/demo.git" },
+        null,
+        "git_push_credential_required: no key is set up for this address",
+        "error",
+      ],
+    ],
+  },
 };
 export const scriptedRun = (text) => text in SCRIPTED;
 
 /** A scripted run's events, numbered from 1, as `desktopFrames`: one step per call, ended unless the run stays open. */
 export function scriptedFrames(run, text, frame) {
-  const { open, calls } = SCRIPTED[text];
+  const { open, calls, starts = [] } = SCRIPTED[text];
   const events = [
     [{ type: "message.user", text, attachments: [] }, null],
     [{ type: "run.started", run_id: run }, null],
+    ...starts.map((event) => [event, null]),
   ];
-  calls.forEach(([name, args, failure, content], index) => {
+  calls.forEach(([name, args, failure, content, ended], index) => {
     const step = index + 1;
     const call_id = `scripted-${step}`;
-    const status = failure ? "error" : "ok";
+    const status = ended ?? (failure ? "error" : "ok");
     events.push(
       [{ type: "step.started", step, attempt: 1 }, step],
       [{ type: "tool.call", call_id, name, arguments: args }, step],

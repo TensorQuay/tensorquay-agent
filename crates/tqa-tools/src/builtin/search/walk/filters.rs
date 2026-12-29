@@ -3,6 +3,7 @@ use super::Options;
 use crate::{MAX_PATH_BYTES, MAX_PATH_COMPONENTS, ToolError, WorkspaceRoot};
 use globset::{Glob, GlobMatcher};
 use std::{
+    borrow::Cow,
     fs,
     path::{Path, PathBuf},
 };
@@ -10,10 +11,14 @@ use std::{
 /// Tasks' own files: their histories, spilled results and notes, and also people's digests and the shell's home. The runtime
 /// keeps an ignore file of `*` there for git, and a project may leave the folder out itself.
 const PRIVATE: &str = ".tqa";
+/// In [`PRIVATE`], where each person of the workspace has a folder of their finished tasks' digests (ADR-0041).
+const DIGESTS: [&str; 2] = ["memory", "tasks"];
+/// What makes a part of a glob mean more than the one it spells.
+const WILD: [char; 5] = ['*', '?', '[', '{', '\\'];
 
 pub(super) struct Filters {
-    /// Where the walk begins: the workspace, or the one entry of [`PRIVATE`] that is named, whose own ignore files hold but
-    /// none above it (TOOL-U-182). `None` when that entry isn't there or is a link.
+    /// Where the walk begins: the workspace, or the one entry of [`PRIVATE`] that is named, or the one person's
+    /// digests, whose own ignore files hold but none above it (TOOL-U-182). `None` when that isn't there or is a link.
     pub(super) start: Option<PathBuf>,
     root: PathBuf,
     target: PathBuf,
@@ -30,20 +35,19 @@ impl Filters {
             .strip_prefix(workspace.path())
             .map_err(|_| ToolError::PathOutsideWorkspace)?;
         let glob = options.glob.map(|glob| from_root(workspace, glob));
-        let start = match inside_private(relative.to_str().unwrap_or_default(), "/path")? {
+        let glob = glob.as_deref();
+        let inside = match inside_private(relative.to_str().unwrap_or_default(), &[], "/path")
+            .map_err(|refused| refused.said(options.own_digests))?
+        {
             None if relative.as_os_str().is_empty() => {
-                match inside_private(glob.unwrap_or_default(), "/glob")? {
-                    Some(name) if name.contains(['*', '?', '[', '{', '\\']) => {
-                        return Err(unnamed("/glob"));
-                    }
-                    name => name,
-                }
+                inside_private(glob.unwrap_or_default(), &WILD, "/glob")
+                    .map_err(|refused| refused.said(options.own_digests))?
             }
-            name => name,
+            named => named,
         };
-        let start = match start {
+        let start = match inside {
             None => Some(workspace.path().to_path_buf()),
-            Some(name) => entry(&workspace.path().join(PRIVATE), name),
+            Some(names) => entry(workspace.path(), &names),
         };
         let mut dots = Vec::new();
         for part in relative
@@ -89,6 +93,10 @@ impl Filters {
                 "search path exceeds bounds or contains control characters".into(),
             ));
         }
+        // Named, the walk begins inside it; a search of the workspace never goes in, with an ignore file there or without.
+        if self.start.as_ref() == Some(&self.root) && relative.starts_with(PRIVATE) {
+            return Ok(false);
+        }
         if relative
             .iter()
             .filter_map(|part| part.to_str())
@@ -107,42 +115,91 @@ impl Filters {
         })
     }
 }
-/// A pattern that names [`PRIVATE`] as a path may: from `./` or from the workspace's full path. Any other is as it was.
-fn from_root<'a>(workspace: &WorkspaceRoot, glob: &'a str) -> &'a str {
+/// A pattern that names [`PRIVATE`] as a path may: from `./` or from the workspace's full path, with `.` or nothing between
+/// two slashes, and a folder alone for the files in it. Any other is as it was.
+fn from_root<'a>(workspace: &WorkspaceRoot, glob: &'a str) -> Cow<'a, str> {
     let root = workspace.path().to_str().unwrap_or_default();
     let mut bare = glob
         .strip_prefix(root)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .unwrap_or(glob);
+        .filter(|rest| rest.starts_with('/'))
+        .map_or(glob, |rest| rest.trim_start_matches('/'));
     while let Some(rest) = bare.strip_prefix("./") {
-        bare = rest;
+        bare = rest.trim_start_matches('/');
     }
-    if bare.split('/').next() == Some(PRIVATE) {
-        bare
-    } else {
-        glob
+    if bare.split('/').next() != Some(PRIVATE) {
+        return glob.into();
+    }
+    let mut plain = parts(bare).collect::<Vec<_>>().join("/");
+    if workspace.path().join(&plain).is_dir() {
+        plain.push_str("/**");
+    }
+    plain.into()
+}
+fn parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+}
+/// Why a search in [`PRIVATE`] is refused, and for which argument. An empty answer would read as "it was never said".
+enum Refused<'a> {
+    /// The folder alone, with every task's and every person's files: searching all of it is never meant.
+    All(&'a str),
+    /// The digests of everyone in the workspace.
+    Digests(&'a str),
+}
+impl Refused<'_> {
+    /// What the agent is told to name instead: `own` is its person's folder of digests.
+    fn said(&self, own: Option<&str>) -> ToolError {
+        match self {
+            Self::All(argument) => ToolError::invalid(
+                argument,
+                "name the file or folder inside .tqa, for example your history file",
+            ),
+            Self::Digests(argument) => {
+                let folder = format!("{PRIVATE}/{}", DIGESTS.join("/"));
+                let yours = own.map_or_else(String::new, |own| {
+                    format!(", for example your own person's, {folder}/{own}")
+                });
+                ToolError::invalid(
+                    argument,
+                    &format!("name one person's folder in {folder}{yours}"),
+                )
+            }
+        }
     }
 }
-/// The entry of [`PRIVATE`] that `path`, relative to the workspace, names. The folder alone is refused: an empty answer would
-/// read as "it was never said", and searching all of it is never meant.
-fn inside_private<'a>(path: &'a str, argument: &str) -> Result<Option<&'a str>, ToolError> {
-    let mut parts = path.split('/').filter(|part| !part.is_empty());
+/// The entry of [`PRIVATE`] that `path`, relative to the workspace, names, as the folders on the way to it; for the digests
+/// that is one person's folder. A part that holds one of `wild` names nothing.
+fn inside_private<'a>(
+    path: &'a str,
+    wild: &[char],
+    argument: &'a str,
+) -> Result<Option<Vec<&'a str>>, Refused<'a>> {
+    let mut parts = parts(path);
     if parts.next() != Some(PRIVATE) {
         return Ok(None);
     }
-    parts.next().map(Some).ok_or_else(|| unnamed(argument))
+    let mut named = || parts.next().filter(|part| !part.contains(wild));
+    let name = named().ok_or(Refused::All(argument))?;
+    if name != DIGESTS[0] {
+        return Ok(Some(vec![PRIVATE, name]));
+    }
+    let within = named().ok_or(Refused::Digests(argument))?;
+    if within != DIGESTS[1] {
+        return Ok(Some(vec![PRIVATE, name, within]));
+    }
+    let person = named().ok_or(Refused::Digests(argument))?;
+    Ok(Some(vec![PRIVATE, name, within, person]))
 }
-fn unnamed(argument: &str) -> ToolError {
-    ToolError::invalid(
-        argument,
-        "name the file or folder inside .tqa, for example your history file",
-    )
-}
-/// `name` in `folder`, when neither is a link.
-fn entry(folder: &Path, name: &str) -> Option<PathBuf> {
-    let path = folder.join(name);
-    let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| !found.is_symlink());
-    (name != "." && name != ".." && real(folder) && real(&path)).then_some(path)
+/// What `names` lead to from `folder`, when none of them is a link.
+fn entry(folder: &Path, names: &[&str]) -> Option<PathBuf> {
+    let mut path = folder.to_path_buf();
+    for name in names {
+        path.push(name);
+        if *name == ".." || fs::symlink_metadata(&path).map_or(true, |found| found.is_symlink()) {
+            return None;
+        }
+    }
+    Some(path)
 }
 fn compile(pattern: &str) -> Result<GlobMatcher, ToolError> {
     Glob::new(pattern)

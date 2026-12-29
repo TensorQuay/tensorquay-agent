@@ -420,6 +420,57 @@ async fn gw_i_428_a_busy_sandbox_that_is_lost_wakes_the_task_too(pool: PgPool) -
     .await
 }
 
+// TEST: GW-I-695
+/// Since 18.6.6 a run writes its own watchers' starts and stops: the page lists them during it, and a sandbox lost in
+/// that very run tells the task once of the one still running.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_695_a_sandbox_lost_in_the_run_that_started_its_watcher_tells_the_task(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, LIFETIME_CONFIG, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        let run_id: tqa_types::RunId = "long".parse()?;
+        let in_run = |frame: ServerFrame| match frame {
+            ServerFrame::Event { seq, ts, event, .. } => ServerFrame::Event {
+                seq,
+                run_id: Some(run_id.clone()),
+                step: Some(1),
+                ts,
+                event,
+            },
+            other => other,
+        };
+        let run = Event::RunStarted {
+            run_id: run_id.clone(),
+        };
+        runtime.send(&now_at(1, run)?).await?;
+        let first = started(2, "w1", "tail -f old.log")?;
+        runtime.send(&in_run(first)).await?;
+        let second = started(3, "w2", "tail -f chat.log")?;
+        runtime.send(&in_run(second)).await?;
+        let stopped = ended(4, "w1", WatcherEndReason::StoppedByAgent)?;
+        runtime.send(&in_run(stopped)).await?;
+        f.until_sequence(&task.id, 4).await?;
+        assert_eq!(listed(f, &task.id, &cookie).await?, ["w2"]);
+        lose(f, runtime).await?;
+        let (text, origin) = first_end_turn(f, &task.id).await?;
+        assert_eq!(origin, Some(from("w2")), "{text}");
+        assert!(
+            text.contains("tail -f chat.log") && !text.contains("old.log"),
+            "{text}"
+        );
+        assert_eq!(listed(f, &task.id, &cookie).await?, Vec::<String>::new());
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(end_turns(f, &task.id).await?.len(), 1);
+        Ok(())
+    })
+    .await
+}
+
 // TEST: GW-I-428
 /// The turn waits behind the run resumed in the new sandbox, whose own first watcher is w1 too: stopping that one
 /// withdraws no turn of the old sandbox's end (review of #272: GW-I-423's withdrawal matched the watcher's id alone).

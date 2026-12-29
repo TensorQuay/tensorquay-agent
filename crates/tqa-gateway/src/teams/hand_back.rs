@@ -37,6 +37,18 @@ impl Why<'_> {
     }
 }
 
+const fn wait_sentence(reason: QueueReason) -> &'static str {
+    match reason {
+        QueueReason::DesktopSessions => "It was waiting for a free Desktop.",
+        QueueReason::Slot => "It was waiting for a slot.",
+        QueueReason::Workspace => "It was waiting for its turn on the files.",
+        QueueReason::OwnLimit => "It was waiting for one of the person's tasks to finish.",
+        QueueReason::OwnSandbox => {
+            "It was waiting for another idle environment of the same person to close to make room."
+        }
+    }
+}
+
 /// The most files a hand-back looks at in one copy, and the most it names that it couldn't attach.
 const SCANNED: usize = 1000;
 const NAMED: usize = 20;
@@ -74,6 +86,7 @@ pub(crate) async fn at_share(state: &State, team: Uuid) -> Result<(), GatewayErr
         Ok(())
     })
     .await?;
+    // A cancellation can move the queue. Read every helper's wait before the first one.
     let mut waits = Vec::new();
     for helper in &helpers {
         // A missing observation must never delay or prevent a stop.
@@ -83,6 +96,8 @@ pub(crate) async fn at_share(state: &State, team: Uuid) -> Result<(), GatewayErr
         {
             waits.push((*helper, reason));
         }
+    }
+    for helper in &helpers {
         // One cancel that fails leaves the others to stop; its run then ends on the relay's refusal.
         if let Err(error) = super::stop::cancel_member(state, *helper).await {
             tracing::warn!(member = %helper, code = error.code(), "a helper's run wasn't cancelled at its share");
@@ -190,13 +205,8 @@ async fn one(state: &State, helper: &Helper, why: Why<'_>) -> Result<u64, Gatewa
         if let Why::Share(waits) = why
             && let Some((_, reason)) = waits.iter().find(|(id, _)| *id == helper.conversation)
         {
-            text.push_str(match reason {
-                QueueReason::DesktopSessions => " It was waiting for a free Desktop.",
-                QueueReason::Slot => " It was waiting for a slot.",
-                QueueReason::Workspace => " It was waiting for its turn on the files.",
-                QueueReason::OwnLimit => " It was waiting for one of the person's tasks to finish.",
-                QueueReason::OwnSandbox => " It was waiting for its previous sandbox to close.",
-            });
+            text.push(' ');
+            text.push_str(wait_sentence(*reason));
         }
     } else if !helper.own_copy {
         text.push_str(
@@ -347,6 +357,32 @@ async fn changed(
 /// Whether a directory is one of [`SKIPPED`].
 fn skipped(name: &std::ffi::OsStr) -> bool {
     name.to_str().is_some_and(|name| SKIPPED.contains(&name))
+}
+
+// TEST: GW-U-340
+#[test]
+fn gw_u_340_the_hand_back_explains_each_known_wait() {
+    for (reason, sentence) in [
+        (
+            QueueReason::DesktopSessions,
+            "It was waiting for a free Desktop.",
+        ),
+        (QueueReason::Slot, "It was waiting for a slot."),
+        (
+            QueueReason::Workspace,
+            "It was waiting for its turn on the files.",
+        ),
+        (
+            QueueReason::OwnLimit,
+            "It was waiting for one of the person's tasks to finish.",
+        ),
+        (
+            QueueReason::OwnSandbox,
+            "It was waiting for another idle environment of the same person to close to make room.",
+        ),
+    ] {
+        assert_eq!(wait_sentence(reason), sentence);
+    }
 }
 
 /// One walk of a copy for [`changed`].

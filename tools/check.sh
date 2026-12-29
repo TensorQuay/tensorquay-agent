@@ -82,7 +82,7 @@ if [[ "$kvm" == true ]]; then
     run_gate G-13-beside python3 deploy/firecracker/stack.py beside
     # Watchers and task messages in microVMs (SBX-F-042, ADR-0042).
     run_gate G-13-watchers python3 deploy/firecracker/stack_watchers.py
-    # Their limits, failures and ends on the real stack (SBX-F-043): three installations, ~15 min.
+    # Their limits, failures and ends on the real stack (SBX-F-043): four installations, ~25 min.
     run_gate G-13-edges python3 deploy/firecracker/stack_edges.py all
     # An upgrade that moves a built-in to a newer image gets its microVM root filesystem built at the start (GW-I-407).
     run_gate G-13-rootfs-after-upgrade python3 deploy/firecracker/stack.py rootfs-after-upgrade
@@ -100,7 +100,7 @@ fi
 
 run_gate G-01 cargo fmt --all --check
 run_gate G-02 cargo clippy --workspace --all-targets -- -D warnings
-run_gate G-03 env TQA_TEST_DEADLINE_SCALE=4 cargo nextest run --workspace
+run_gate G-03 env TQA_TEST_DEADLINE_SCALE=4 cargo nextest run --workspace --retries 0
 # A runner whose disk holds one workspace build at a time (CI's: G-03's alone is 39 GB without debug information)
 # sets TQA_CHECK_LOW_DISK=1: G-03's build goes once its tests are done. The coverage gates build into their own
 # directory (llvm-cov-target), and the two small builds after them (G-08, G-09-catalog) start again.
@@ -130,6 +130,8 @@ run_gate G-05-zip python3 tools/check-zip-reads.py
 # G-05-chrono (ADR-0017 point 9, 17 Nov 2026): chrono's unmaintained advisory is ignored only while no crate of ours
 # depends on it; its users stay oxidize-pdf and rmcp.
 run_gate G-05-chrono tools/check-chrono-users.sh
+# TK-U-068: the tool that names the gateway's contracts that passed only on their second try on GitHub.
+run_gate TK-U-flaky python3 -m unittest tools/test_flaky_tests.py
 # G-05-images (SEC-030, ADR-0017): third-party images in the compose files are on the approved list, pinned, licensed.
 run_gate G-05-images-unit python3 -m unittest tools/test_check_images.py
 run_gate G-05-images python3 tools/check-images.py
@@ -149,6 +151,10 @@ run_gate DEPLOY-U env -u TQA_DOCKER_TESTS PYTHONPATH=deploy/tests python3 -m uni
 run_gate DEPLOY-U-e2e env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e -p 'test_*.py'
 run_gate DEPLOY-U-e2e-cmp env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/cmp -p 'test_*.py'
 run_gate DEPLOY-U-e2e-live env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/live -p 'test_*.py'
+# The two evaluations' own tests, each by its folder: discovery from tests/e2e goes only into packages, so until 27 Dec
+# 2026 these 20 files ran nowhere (their modules share names, so they can't be one run).
+run_gate DEPLOY-U-e2e-teams env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/teams_eval -p 'test_*.py'
+run_gate DEPLOY-U-e2e-grounding env -u TQA_DOCKER_TESTS python3 -m unittest discover -s tests/e2e/grounding_eval -p 'test_*.py'
 run_gate DEPLOY-U-images env -u TQA_DOCKER_TESTS python3 -m unittest discover -s images/runtime -p 'test_*.py'
 run_gate DEPLOY-U-rootfs env -u TQA_DOCKER_TESTS python3 -m unittest discover -s images/rootfs -p 'test_*.py'
 run_gate DEPLOY-U-testkit env -u TQA_DOCKER_TESTS python3 -m unittest discover -s crates/tqa-testkit/scripts -p 'test_*.py'

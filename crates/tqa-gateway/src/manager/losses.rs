@@ -67,6 +67,8 @@ pub(super) struct Losses {
     failing: Option<Failing>,
     /// Why the latest lost sandbox ended, where that is known.
     why: Option<StartCause>,
+    /// A replacement was begun, and nothing became of it yet.
+    starting: bool,
 }
 
 impl Losses {
@@ -118,6 +120,7 @@ impl Losses {
     pub(super) fn replaced(&mut self, now: Duration) {
         self.pending = None;
         self.replaced.push_back(now);
+        self.starting = true;
     }
 
     /// The losses counted in the window, for the notices: the replacements started.
@@ -165,9 +168,15 @@ impl Losses {
         }
     }
 
-    /// The replacement started: its creates no longer fail.
+    /// The replacement started, or was counted as a loss itself: its creates no longer fail.
     pub(super) fn created(&mut self) {
         self.failing = None;
+        self.starting = false;
+    }
+
+    /// How often the sandbox stopped, when the worker ends with a replacement that didn't start: that one counts too.
+    pub(super) fn unstarted(&self) -> Option<u32> {
+        self.starting.then(|| self.count().saturating_add(1))
     }
 }
 

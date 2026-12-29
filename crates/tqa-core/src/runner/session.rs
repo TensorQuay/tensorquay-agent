@@ -232,7 +232,15 @@ impl<'a> Execution<'a> {
     ) -> Result<RunOutcome, Stop> {
         let run_id = self.run_id()?;
         let content = match &failure {
-            Some((ErrorCode::Budget, reason)) => format!("stopped: {reason}"),
+            // In words: the reason may be a code of the page's.
+            Some((ErrorCode::Budget, reason)) => format!(
+                "stopped: {}",
+                match reason.as_str() {
+                    "budget.wall_clock" => "the run ran out of time",
+                    "budget.output_tokens" => "the run reached its output limit",
+                    reason => reason,
+                }
+            ),
             Some(_) => "stopped: the run failed".into(),
             None => "stopped: the run was cancelled".into(),
         };
@@ -243,7 +251,12 @@ impl<'a> Execution<'a> {
             .filter(|call| call.result.is_none())
             .collect::<Vec<_>>();
         for call in calls {
-            self.close_call(&call, ToolStatus::Cancelled, &content)
+            // A tool's own words of a stop never get here: the run is over before they come.
+            let words = match tqa_tools::in_doubt(&call.name) {
+                Some(words) if call.started => format!("{content}. {words}"),
+                _ => content.clone(),
+            };
+            self.close_call(&call, ToolStatus::Cancelled, &words)
                 .await?;
         }
         self.context.run_id = Some(run_id.clone());

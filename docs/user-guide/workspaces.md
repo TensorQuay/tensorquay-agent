@@ -16,7 +16,8 @@ The page keeps your filter and sort in its address, so a reload or the browser's
 the workspaces are a table; on a phone, cards. Each workspace shows:
 
 - its state: **In use** (with the task using it), or **Idle** with when it was last used;
-- its size against its quota, marked **almost full** when it nears the limit;
+- its size against its quota, marked **almost full** when it nears the limit. For a workspace in a microVM this counts all
+  of its disk that was ever used, so removing files doesn't lower it; such a task still runs as long as its files fit;
 - for a shared workspace, the owner and your access (**Can edit** or **Can view**);
 - a **Copy** badge on a copy, naming the workspace it was copied from.
 
@@ -31,7 +32,7 @@ phone each workspace is a card with an **Open** button.
 |---|---|
 | **Open** | Shows only this workspace's tasks in the sidebar ("Workspace: …"); remove the filter to see all tasks again |
 | **New task here** | Starts a new task on this workspace; not on one you can only view |
-| **Make a copy** | Copies the files into a new workspace you own; tasks in the copy do not change the original |
+| **Make a copy** | Copies the files into a new workspace you own; tasks in the copy do not change the original. Your copies are made one after another, so one you ask for while another is made takes longer |
 | **Share** | Gives other people access (see [Sharing](sharing.md)); owners only |
 | **Rename** | Makes the name editable where it is: type the new one (1 to 100 characters) and press Enter, or Escape to keep the old one; owners only |
 | **Delete** | Deletes the workspace; owners only (see below) |

@@ -42,28 +42,57 @@ pub(crate) fn shown(history: &History, message: &Message) -> Message {
         .iter()
         .flat_map(|compacted| &compacted.summary.key_paths)
         .find(|path| is_history_path(path));
-    let place = path.map_or_else(|| "the task's history file".to_owned(), Clone::clone);
-    let (words, files) = message
-        .text
+    let place = path.map_or("the task's history file", String::as_str);
+    let mut cut = message.clone();
+    if let Some(text) = without_middle(&message.text, place) {
+        cut.text = text;
+    }
+    cut
+}
+
+/// `text`'s beginning, a note that says what is left out and that `place` has the whole of it, and its end with its list of
+/// files; `None` for one too short to leave anything out.
+fn without_middle(text: &str, place: &str) -> Option<String> {
+    // A list of files that stands in somebody else's block is part of their words, not the message's own (CTX-U-039).
+    let (words, files) = text
         .rfind(FILES)
-        .map_or((message.text.as_str(), ""), |at| message.text.split_at(at));
+        .map(|at| text.split_at(at))
+        .filter(|(words, files)| around(words, files).0.is_empty())
+        .unwrap_or((text, ""));
     let (head, tail) = (
         floor(words, BEGINNING),
         ceil(words, words.len().saturating_sub(END)),
     );
     if head >= tail {
-        return message.clone();
+        return None;
     }
-    let mut cut = message.clone();
-    cut.text = format!(
-        "{}\n\n[{} of this message's {} bytes are left out here. The whole of it is the first section of {place}: search it (grep, \
-         then read_file) before answering about it, and never guess.]\n\n{}{files}",
+    let (closed, opened) = around(&words[..head], &words[tail..]);
+    Some(format!(
+        "{}{closed}\n\n[{} of this message's {} bytes are left out here. The whole of it is the first section of {place}: search it (grep, \
+         then read_file) before answering about it, and never guess.]\n\n{opened}{}{files}",
         &words[..head],
         tail - head,
         words.len(),
         &words[tail..],
-    );
-    cut
+    ))
+}
+
+/// The tags that end a block of somebody else's words before the note above and open it again after it, when the cut falls
+/// inside one: in it, the note would be as little to follow as they are. The first that is open at the cut and ends after it
+/// is the outermost: one that its words hold stands behind it.
+fn around(head: &str, tail: &str) -> (String, String) {
+    const OPENING: &str = "<untrusted-content source=\"";
+    head.match_indices(OPENING)
+        .filter(|(at, _)| *at == 0 || head.as_bytes().get(at - 1) == Some(&b'\n'))
+        .find_map(|(at, _)| {
+            let tag = head.get(at..)?.lines().next()?;
+            let (_, id) = tag.strip_suffix("\">")?.rsplit_once(" id=\"")?;
+            let end = format!("</untrusted-content id=\"{id}\">");
+            let hex = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+            (hex && !head.contains(&end) && tail.contains(&end))
+                .then(|| (format!("\n{end}"), format!("{tag}\n")))
+        })
+        .unwrap_or_default()
 }
 
 /// The last character boundary at or before `at`.
@@ -83,3 +112,7 @@ fn ceil(text: &str, at: usize) -> usize {
     }
     at
 }
+
+#[cfg(test)]
+#[path = "first_message_tests.rs"]
+mod tests;

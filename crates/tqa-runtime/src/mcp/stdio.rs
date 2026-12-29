@@ -95,7 +95,10 @@ pub enum McpCallError {
     /// The run was cancelled; the server was told to cancel.
     #[error("MCP call cancelled")]
     Cancelled,
-    /// The server exited or closed its output.
+    /// The server had exited before the call: it never got it.
+    #[error("MCP server gone")]
+    Gone,
+    /// The server exited or closed its output during the call.
     #[error("MCP server exited")]
     Crashed,
     /// The server answered with a protocol error, bounded.
@@ -288,11 +291,7 @@ impl StdioServer {
         timeout: Duration,
         cancel: &CancellationToken,
     ) -> Result<CallOutput, McpCallError> {
-        let _slot = self
-            .calls
-            .acquire()
-            .await
-            .map_err(|_| McpCallError::Crashed)?;
+        let _slot = self.calls.acquire().await.map_err(|_| McpCallError::Gone)?;
         let mut params = CallToolRequestParams::new(tool.to_owned());
         params.arguments = arguments.as_object().cloned();
         let request = ClientRequest::CallToolRequest(CallToolRequest::new(params));
@@ -301,7 +300,10 @@ impl StdioServer {
             .peer()
             .send_cancellable_request(request, PeerRequestOptions::no_options())
             .await
-            .map_err(classify)?;
+            .map_err(|error| match classify(error) {
+                McpCallError::Crashed => McpCallError::Gone,
+                other => other,
+            })?;
         let peer = self.service.peer().clone();
         let id = handle.id.clone();
         let outcome = tokio::select! {

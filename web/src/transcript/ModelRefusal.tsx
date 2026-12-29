@@ -7,11 +7,7 @@ import { useModels } from "../conversations/use-models";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 
-import {
-  failureSentence,
-  notSentMessage,
-  requestFailureMessage,
-} from "./action-failure";
+import { failureSentence, notSentMessage } from "./action-failure";
 
 const CHECK: Readonly<Record<string, MessageKey>> = {
   reasoning: "refuse.modelLevelsNext",
@@ -25,11 +21,12 @@ const CHECK: Readonly<Record<string, MessageKey>> = {
  */
 export function ModelRefusal({
   error,
-  message,
+  words,
   again = false,
 }: {
   error: ApiError;
-  message: string | undefined;
+  /** What the refusal says to anybody. */
+  words: string;
   again?: boolean;
 }) {
   const t = useT();
@@ -39,8 +36,7 @@ export function ModelRefusal({
   // The model's name, which may have dots of its own, then its setting.
   const at = error.details[0]?.field ?? "";
   const dot = at.lastIndexOf(".");
-  if (!admin || dot < 1)
-    return again && message ? message : notSentMessage(message, t);
+  if (!admin || dot < 1) return words;
   const model = at.slice(0, dot);
   const next = CHECK[at.slice(dot + 1)] ?? "refuse.modelCheckNext";
   const why = failureSentence({ reason: "refuse.modelSettings", next }, t);
@@ -52,19 +48,5 @@ export function ModelRefusal({
         {t("refuse.modelOpen", { model: name })}
       </Link>
     </>
-  );
-}
-
-/** The same refusal of a message sent again, over the conversation: its card or its place in the bar says "Not sent". */
-export function ModelRefusedAgain({ error }: { error: ApiError }) {
-  const t = useT();
-  return (
-    <p role="alert" className="error-message type-small">
-      <ModelRefusal
-        again
-        error={error}
-        message={requestFailureMessage(error, t)}
-      />
-    </p>
   );
 }

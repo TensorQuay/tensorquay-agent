@@ -204,6 +204,13 @@ describe("WEB-U-016 every failure in plain words", () => {
       "The task's environment ran out of memory",
       "Start a new task in the same workspace, or ask an administrator to give this environment more memory.",
     ],
+    // WEB-U-846: ended by the system, and the engine didn't say why; the memory is a guess, and a message brings the task
+    // back (WEB-U-870).
+    [
+      "start_killed",
+      "The task's environment was ended by the system, most likely because it ran out of memory",
+      "Send a message to try again; if it happens again, start a new task in the same workspace, or ask an administrator to give this environment more memory.",
+    ],
     [
       "start_history",
       "This task has grown too long for the agent to go on with it",

@@ -73,6 +73,12 @@ async fn run(
     send(socket, Message::Text(config.into()), state, registration).await?;
     // Notify existing client streams before receiving this registration's durable replay.
     super::session::ready(state, conversation).await?;
+    // The last run may have ended with a question of another task's, and the gateway stopped before it told that task.
+    state.tasks.spawn(crate::task_messages::run_ended(
+        Arc::clone(state),
+        conversation.clone(),
+        None,
+    ));
     // A wake stored while its turn wasn't made goes now (review of #270, round 2).
     if revision >= tqa_types::WATCHERS_REVISION {
         state.tasks.spawn(crate::watchers::recover(
@@ -154,12 +160,25 @@ async fn inbound(
                     outcome.renewed.unwrap_or(Ok(())),
                 )
             }
-            super::Received::Transition { sandbox, completed } => {
+            super::Received::Transition {
+                sandbox,
+                completed,
+                cut,
+            } => {
                 // A completed run may be the task's first: it may then get a short title (GW-I-138).
                 if completed {
                     crate::relay::title::after_first_run(state, conversation);
                     // With long-term memory on, the task's digest (ADR-0041), in the background.
                     crate::files::digest::after_run(state, conversation);
+                }
+                if cut.is_some() {
+                    // Another task may wait for this run's answer (GW-I-682), also when the next run has begun by the time
+                    // that is looked for (GW-I-698).
+                    state.tasks.spawn(crate::task_messages::run_ended(
+                        Arc::clone(state),
+                        conversation.clone(),
+                        cut,
+                    ));
                 }
                 // A lifecycle event is journaled, so the conversation already has history.
                 super::session::notice(state, conversation, sandbox, true)

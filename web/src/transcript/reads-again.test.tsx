@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { emptyTranscript } from "./reducer";
 import { useHeldMessages } from "./use-held";
 import { useWatchers } from "./use-watchers";
 
@@ -16,7 +17,11 @@ function Watching({ task = TASK, change }: { task?: string; change: number }) {
   return <p>{watchers.map((watcher) => watcher.command).join(",")}</p>;
 }
 function Waiting({ task = TASK, change }: { task?: string; change: number }) {
-  const { held } = useHeldMessages(task, change, true);
+  const { held } = useHeldMessages(
+    task,
+    { ...emptyTranscript(), heldVersion: change },
+    true,
+  );
   return <p>{held.map((message) => message.text).join(",")}</p>;
 }
 
@@ -176,7 +181,7 @@ describe("WEB-U-641 a waiting message that is cancelled or dismissed", () => {
     async (_, status, code, notice, gone) => {
       let done = false;
       function Cancelling() {
-        const list = useHeldMessages(TASK, 0, true);
+        const list = useHeldMessages(TASK, emptyTranscript(), true);
         return (
           <>
             <p>{list.held.map((message) => message.text).join(",")}</p>

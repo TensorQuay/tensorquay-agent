@@ -10,8 +10,8 @@ import { forgetFailedParts } from "./part";
 import { toastStore } from "./toast-store";
 
 /**
- * The translated fallback a failed panel shows in place of its content. `gone`: why its code failed to load once more
- * after a try. A page left open over an upgrade asks for files the new version no longer has, so trying again can't help:
+ * The translated fallback a failed panel shows in place of its content. `gone`: why its code failed to load, if
+ * that was it. A page left open over an upgrade asks for files the new version no longer has, so trying again can't help:
  * once the server says that the file is gone, the button reloads the page instead (WEB-U-744).
  */
 export function PanelFailure({

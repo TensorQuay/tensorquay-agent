@@ -1,0 +1,10 @@
+# WEB-E2E-336 to 339: watchers in everyday life (deploy/tests/demo_watching.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/watching.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/watching.json
+        target: /scenarios/watching.json
+        read_only: true
+        bind: {create_host_path: false}

@@ -28,6 +28,7 @@ pub(super) fn run(
             path: &args.path,
             glob: args.glob.as_deref(),
             file_type: args.file_type.as_deref(),
+            own_digests: args.person.as_deref(),
         },
         cancel,
         started,

@@ -1673,6 +1673,12 @@
             },
             "runtime_revision": {
               "type": "boolean"
+            },
+            "image_present_asked": {
+              "type": "boolean"
+            },
+            "runtime_revision_asked": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -3256,6 +3262,9 @@
           "type": "string",
           "format": "date-time"
         },
+        "taken": {
+          "const": false
+        },
         "team_wake": {
           "type": "object",
           "additionalProperties": false,
@@ -3357,6 +3366,10 @@
           "items": {
             "$ref": "#/definitions/QueuedMessage"
           }
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -4040,6 +4053,7 @@
         "conversation",
         "name",
         "role",
+        "workspace",
         "state",
         "can_stop",
         "position",

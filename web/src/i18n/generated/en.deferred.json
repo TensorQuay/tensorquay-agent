@@ -32,6 +32,7 @@
     "capability.label": "Capabilities: {names}",
     "environment.runActive": "Stop the current run before changing the environment.",
     "environment.unknown": "This environment is no longer available. Choose another environment.",
+    "environment.desktopDocker": "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
     "environment.uncertain": "The environment change could not be confirmed. Retry the switch.",
     "environment.failed": "The environment could not be changed. Try again.",
     "list.searching": "Searching tasks",
@@ -154,7 +155,6 @@
     "workspaces.forkTitle": "Copy “{name}”",
     "workspaces.forkIntro": "The copy gets its own files. Tasks in the copy don’t change the original.",
     "workspaces.copyName": "{name} (copy)",
-    "workspaces.forked": "Copied into “{name}”",
     "workspaces.startInFork": "Start a task in the copy",
     "environment.setByProfile": "This task's agent profile sets its environment."
   }

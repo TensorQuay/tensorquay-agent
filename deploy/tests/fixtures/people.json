@@ -1,0 +1,28 @@
+{
+  "model": "fixture",
+  "select": "prompt",
+  "responses": [
+    {"when": "Say that you are here", "events": [{"type": "text", "text": "I am here."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer in the channel for me", "events": [{"type": "text", "text": "I am ready for the channel."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer in the channel for me", "events": [{"type": "tool_call", "name": "channel_read", "arguments": {"channel": "CHANNEL_OF_answers", "since": 0}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer in the channel for me", "events": [{"type": "tool_call", "name": "channel_post", "arguments": {"channel": "CHANNEL_OF_answers", "type": "text", "text": "We open at nine on Monday."}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Answer in the channel for me", "events": [{"type": "text", "text": "I answered in the channel."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read the lists people post", "events": [{"type": "text", "text": "I am ready for the lists."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read the lists people post", "events": [{"type": "tool_call", "name": "channel_read", "arguments": {"channel": "CHANNEL_OF_files", "since": 0}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read the lists people post", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "cat uploads/*prices.txt"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read the lists people post", "events": [{"type": "tool_call", "name": "channel_post", "arguments": {"channel": "CHANNEL_OF_files", "type": "text", "text": "I have read the price list."}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read the lists people post", "events": [{"type": "text", "text": "I read the file and said so in the channel."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Write the shop's handbook", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "echo 'The shop opens at nine.' > handbook.txt"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Write the shop's handbook", "wait_ms": 600000, "events": [{"type": "text", "text": "Held until you press Stop."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read what my colleague wrote", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "cat handbook.txt"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Read what my colleague wrote", "events": [{"type": "text", "text": "I read my colleague's handbook."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep the shared files going", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "tqa-watch sh -c 'while :; do date +%s >> watcher-beats.txt; sleep 1; done'"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep the shared files going", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "while :; do date +%s >> run-beats.txt; sleep 1; done", "timeout_ms": 600000}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep the shared files going", "events": [{"type": "text", "text": "I am back at work."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep my own files going", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "tqa-watch sh -c 'while :; do date +%s >> watcher-beats.txt; sleep 1; done'"}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep my own files going", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "while :; do date +%s >> run-beats.txt; sleep 1; done", "timeout_ms": 600000}, "split_into": 1}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Keep my own files going", "events": [{"type": "text", "text": "I am back at work."}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}},
+    {"when": "Count what I use", "events": [{"type": "tool_call", "name": "shell", "arguments": {"command": "true"}, "split_into": 1}], "usage": {"prompt_tokens": 4321, "completion_tokens": 123}},
+    {"when": "Count what I use", "events": [{"type": "text", "text": "Counted."}], "usage": {"prompt_tokens": 5000, "completion_tokens": 77}}
+  ]
+}

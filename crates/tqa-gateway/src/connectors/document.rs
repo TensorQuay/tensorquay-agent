@@ -97,6 +97,19 @@ pub(crate) struct ConnectorDocument {
     pub ca_file: Option<PathBuf>,
 }
 
+impl crate::settings::file_only::FileOnly for ConnectorDocument {
+    fn address(&self) -> &str {
+        &self.url
+    }
+    fn settings(&self) -> (bool, Option<&PathBuf>) {
+        (self.insecure_http, self.ca_file.as_ref())
+    }
+    fn set(&mut self, insecure_http: bool, ca_file: Option<PathBuf>) {
+        self.insecure_http = insecure_http;
+        self.ca_file = ca_file;
+    }
+}
+
 const fn default_timeout() -> u32 {
     DEFAULT_CALL_TIMEOUT_SECONDS
 }

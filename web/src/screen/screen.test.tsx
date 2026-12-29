@@ -405,7 +405,7 @@ describe("WEB-U-242 the Screen panel", () => {
     );
     expect(
       screen.getByText(
-        "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. You can paste in; nothing is copied out.",
+        "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. Nothing is copied between your computer and the desktop.",
       ),
     ).toBeVisible();
     expect(
@@ -422,7 +422,7 @@ describe("WEB-U-242 the Screen panel", () => {
       name: "The agent's desktop, live, you have control",
     });
     expect(desktop).toHaveAccessibleDescription(
-      "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. You can paste in; nothing is copied out.",
+      "Keys go to the desktop while it has focus; press Escape twice to give the keyboard back to the page. Nothing is copied between your computer and the desktop.",
     );
     const handBack = screen.getByRole("button", { name: "Hand back" });
     handBack.focus();

@@ -9,8 +9,9 @@ import { afterStart } from "./stack-start";
 import { focused, reviewOutput, tabTo as sharedTabTo } from "./ux-capture";
 
 // The UX review of the night's web changes (UI-GUIDELINES §17): screenshots in light and dark at 1280
-// and 1024 of each state on the real stack, and a keyboard-only walkthrough note. It captures; it does not gate. The
-// driver (web_connector.py --ux) seeds the connectors, the refused default and one task per state.
+// and 1024 of each state on the real stack, and a keyboard-only walkthrough note. Each state is judged too (WEB-E2E-291,
+// WEB-E2E-292). The driver (web_connector.py --ux) seeds the connectors, the refused default and one task per state,
+// and reads each refused call's stored code afterwards.
 test.skip(!process.env.TQA_UX_REVIEW_DIR, "Requires the UX review stack");
 test.describe.configure({ mode: "serial" });
 // A failure keeps its trace and screenshot; the driver points the output at a private evidence folder.
@@ -76,6 +77,12 @@ test.beforeAll(async () => {
   );
 });
 
+/** A refused call is the step's, not the task's: the agent's own answer follows, once, and the person can write on. */
+async function wentOn(page: Page, answer: string) {
+  await expect(page.locator(".markdown-answer")).toHaveText([answer]);
+  await expect(page.getByLabel("Message", { exact: true })).toBeEnabled();
+}
+
 /** Whether the task's stream has reported the connector ready: its tools are registered for the run. Connectors start
  * after run.started, so "Working…" alone does not mean the connector is in the task. */
 async function watchReady(page: Page, connector: string) {
@@ -102,24 +109,20 @@ async function watchReady(page: Page, connector: string) {
 // The task starts with the person's credential (a connector that cannot start is left out of the task); its first
 // model call is held 60 s (the driver's credential scenario). Once the connector is ready the credential is removed,
 // so the call itself finds none.
-test("connector refusal: credential missing", async ({ page }) => {
+test("WEB-E2E-291 connector refusal: credential missing", async ({ page }) => {
   test.setTimeout(4 * RUN_MS);
   await signIn(page);
   const token = (
     await readFile(env("TQA_CONNECTOR_TOKEN_FILE"), "utf8")
   ).trim();
   await page.goto("/settings/keys");
-  await page
-    .getByRole("button", { name: "Add your credential for tracker" })
-    .click();
+  await page.getByRole("button", { name: "Add your key for tracker" }).click();
   await page
     .getByRole("dialog")
     .getByLabel("Header value", { exact: true })
     .fill(token);
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByText("Saved your credential for tracker."),
-  ).toBeVisible();
+  await expect(page.getByText("Saved your key for tracker.")).toBeVisible();
   const watch = await watchReady(page, "tracker");
   await ask(page, "credential", "File the crash in the tracker.");
   await expect(page.getByLabel("Run status")).toHaveText(/^Working…/, {
@@ -136,38 +139,53 @@ test("connector refusal: credential missing", async ({ page }) => {
   // Remove is in the row's menu on Keys, as the fake-front credentials spec does it.
   await rowMenu(
     page,
-    "More actions for your tracker credential",
-    "Remove your credential for tracker",
+    "More actions for your tracker key",
+    "Remove your key for tracker",
   );
   await page
-    .getByRole("dialog", { name: "Remove your credential for tracker?" })
-    .getByRole("button", { name: "Remove credential" })
+    .getByRole("dialog", { name: "Remove your key for tracker?" })
+    .getByRole("button", { name: "Remove key" })
     .click();
-  await expect(
-    page.getByText("Removed your credential for tracker."),
-  ).toBeVisible();
+  await expect(page.getByText("Removed your key for tracker.")).toBeVisible();
   await page.goto(`/c/${tasks().credential}`);
-  const line = await activity(page, /Add your credential for tracker/);
+  const line = await activity(page, /Add your key for tracker/);
+  await wentOn(page, "The tracker needs your credential first.");
   await capture(page, "activity-credential", line);
 });
 
-test("connector refusal: unreachable", async ({ page }) => {
+test("WEB-E2E-291 connector refusal: the call arrived and the connection broke", async ({
+  page,
+}) => {
   test.setTimeout(4 * RUN_MS);
   await signIn(page);
   await ask(page, "offline", "File it in the offline tracker.");
-  const line = await activity(page, /offline could not be reached/);
-  await capture(page, "activity-unreachable", line);
+  const line = await activity(
+    page,
+    /offline was reached, but its answer was lost; it may have done what was asked/,
+  );
+  await wentOn(page, "The offline tracker did not answer.");
+  await capture(page, "activity-answer-lost", line);
 });
 
-test("connector refusal: timeout", async ({ page }) => {
+test("WEB-E2E-291 connector refusal: timeout", async ({ page }) => {
   test.setTimeout(4 * RUN_MS);
   await signIn(page);
   await ask(page, "slow", "Wait on the slow connector.");
   const line = await activity(page, /slow did not answer in time/);
+  await wentOn(page, "The slow connector timed out.");
   await capture(page, "activity-timeout", line);
 });
 
-test("refused default: Environments banner and Status row", async ({
+test("WEB-E2E-291 connector refusal: unreachable", async ({ page }) => {
+  test.setTimeout(4 * RUN_MS);
+  await signIn(page);
+  await ask(page, "gone", "File it in the tracker that is gone.");
+  const line = await activity(page, /gone could not be reached/);
+  await wentOn(page, "Nobody was there to file it.");
+  await capture(page, "activity-unreachable", line);
+});
+
+test("WEB-E2E-292 refused default: Environments banner and Status row", async ({
   page,
 }) => {
   test.setTimeout(4 * RUN_MS);
@@ -196,18 +214,26 @@ test("refused default: Environments banner and Status row", async ({
   await capture(page, "status-default-environment", status);
 });
 
-test("new task: default not offered, then no environment at all", async ({
+test("WEB-E2E-292 new task: default not offered, then no environment at all", async ({
   page,
 }) => {
   test.setTimeout(4 * RUN_MS);
   await signIn(page);
   await page.goto("/");
   // New task's model and environment are its composer's pickers (the UI standard's composer).
+  // Offered are the driver's two and the Desktop that every installation has: the first by name is chosen.
+  const environment = page.getByRole("button", {
+    name: "Environment: Desktop",
+  });
+  await expect(environment).toBeVisible();
+  await environment.click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(3);
   await expect(
-    page.getByRole("button", { name: "Environment: Minimal" }),
-  ).toBeVisible();
+    page.getByRole("menuitemradio", { name: /Legacy tools/ }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await capture(page, "composer-default-not-offered");
-  // Turn the two offered environments off (neither is the default), as an administrator would.
+  // Turn the three offered environments off (neither is the default), as an administrator would.
   const list = (await (
     await page.request.get("/api/v1/admin/templates")
   ).json()) as {
@@ -222,7 +248,7 @@ test("new task: default not offered, then no environment at all", async ({
     }[];
   };
   for (const item of list.items.filter((entry) =>
-    ["minimal", "workstation"].includes(entry.name),
+    ["desktop", "minimal", "workstation"].includes(entry.name),
   )) {
     const response = await page.request.put(
       `/api/v1/admin/templates/${item.name}`,
@@ -246,10 +272,19 @@ test("new task: default not offered, then no environment at all", async ({
     expect(response.status(), await response.text()).toBe(200);
   }
   await page.goto("/");
+  // The person is the administrator: shown where to look, never told to ask one (WEB-U-317).
   await expect(
     page.getByText(
-      "No environments are available. Ask your administrator to configure one.",
+      "No environments are available yet: see Settings › Administration › Environments.",
     ),
   ).toBeVisible();
+  await expect(page.getByText(/Ask your administrator/)).toHaveCount(0);
+  // Nothing could run what is written here, so the box takes no text (it says why above).
+  await expect(page.getByLabel("Message", { exact: true })).not.toBeEditable();
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
   await capture(page, "composer-no-environments");
+  await page.getByRole("link", { name: "Open Environments" }).click();
+  await expect(page).toHaveURL(/\/settings\/environments$/);
 });

@@ -5,7 +5,7 @@ import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
 import { loadedTurns, preloadTurns } from "./turns-loader";
-import type { Transcript } from "./types";
+import type { ChangedFiles, Transcript } from "./types";
 
 /** What the transcript view renders: a transcript and what its turns may open or send. */
 export type TranscriptViewProps = {
@@ -16,7 +16,9 @@ export type TranscriptViewProps = {
   conversationId?: string;
   templateNames?: Readonly<Record<string, string>>;
   /** Files each run changed, from its recorded changes (use-changed-files); absent ones use the tool count. */
-  changedFiles?: Readonly<Record<string, readonly string[]>>;
+  changedFiles?: ChangedFiles;
+  /** Reads a run's changes again, when they couldn't be read (WEB-U-824). */
+  onReadChanges?: (run: string) => Promise<void>;
   /** Opens the files panel on its Changes tab (a finished turn's "Open changes"). */
   onOpenChanges?: () => void;
   /** Puts a follow-up in the message box. */

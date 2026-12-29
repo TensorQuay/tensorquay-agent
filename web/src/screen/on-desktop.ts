@@ -1,3 +1,4 @@
+import { halted } from "../transcript/run-status";
 import type { Transcript } from "../transcript/types";
 
 /**
@@ -26,13 +27,19 @@ export function actedOnDesktop(transcript: Transcript): boolean {
   );
 }
 
-/** Whether the agent is acting on the desktop right now: a `computer` call running (a UX review before 17.0). */
+/**
+ * Whether the agent is acting on the desktop right now: a `computer` call running (a UX review before 17.0), in an
+ * environment that isn't gone for good (WEB-U-874).
+ */
 export function actingOnDesktop(transcript: Transcript): boolean {
-  return transcript.items.some(
-    (item) =>
-      item.kind === "step" &&
-      Object.values(item.tools).some(
-        (tool) => tool.name === "computer" && tool.status === "running",
-      ),
+  return (
+    !halted(transcript) &&
+    transcript.items.some(
+      (item) =>
+        item.kind === "step" &&
+        Object.values(item.tools).some(
+          (tool) => tool.name === "computer" && tool.status === "running",
+        ),
+    )
   );
 }

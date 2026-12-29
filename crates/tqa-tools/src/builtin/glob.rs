@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 /// Finds sorted workspace files with stateless continuation and scan progress.
 pub struct Glob {
     spec: ToolSpec,
+    person: Option<String>,
 }
 impl Glob {
     /// Constructs the ignore-aware glob schema.
@@ -28,7 +29,15 @@ impl Glob {
                 json!({"type":"object","required":["pattern","max_results","cursor"],"additionalProperties":false,"properties":{"pattern":{"type":"string"},"max_results":{"type":["integer","null"],"minimum":1,"maximum":4_294_967_295_u64},"cursor":{"type":["string","null"],"description":super::CURSOR}}}),
                 true,
             ),
+            person: None,
         }
+    }
+    /// The run's own person, as the folder of their finished tasks' digests is named: a search of everyone's is told to
+    /// name that one instead.
+    #[must_use]
+    pub fn for_person(mut self, person: Option<String>) -> Self {
+        self.person = person;
+        self
     }
 }
 impl Default for Glob {
@@ -72,6 +81,7 @@ impl Tool for Glob {
         // Glob only lists paths, so it gets its own, shorter time budget; the shared walker and budget read it here.
         let mut resources = cx.clone();
         resources.limits.search_max_elapsed = cx.limits.glob_max_elapsed;
+        let person = self.person.clone();
         file_io::run(cx, move |cancel| {
             let started = resources.clock.now();
             let walked = walk::collect(
@@ -80,6 +90,7 @@ impl Tool for Glob {
                     path: ".",
                     glob: Some(&args.pattern),
                     file_type: None,
+                    own_digests: person.as_deref(),
                 },
                 cancel,
                 started,

@@ -228,6 +228,13 @@ pub(super) fn close_open_calls(frames: &[ServerFrame]) -> Vec<(EventContext, Eve
 fn interrupted(call: &journal::Call) -> String {
     if call.started && call.name == "git_push" {
         tqa_tools::ToolError::from(tqa_types::GitPushFailure::OutcomeUnknown).model_message()
+    } else if call.started
+        && let Some(words) = tqa_tools::in_doubt(&call.name)
+    {
+        format!("the sandbox stopped while this tool ran. {words}")
+    } else if call.started && call.name == "shell" {
+        // It can have done anything, and half of it.
+        "the sandbox stopped while this command ran; it may have run in part: check before you run it again".into()
     } else {
         "the sandbox stopped while this tool ran; it may be retried".into()
     }

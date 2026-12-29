@@ -8,6 +8,8 @@ real model.
 Usage (published or built images):
   TQA_DOCKER_TESTS=1 TQA_GATEWAY_IMAGE=... TQA_WEB_IMAGE=... TQA_RUNTIME_IMAGE=... TQA_FAKE_MODEL_IMAGE=... \\
   python3 deploy/tests/long_e2e.py --output DIR [--stories l2] [--protocols chat,responses,messages] [--keep]
+  --backend firecracker (a KVM host, TQA_VMM_IMAGE, TQA_FC_KERNEL_DIR; deploy/firecracker): every task in a microVM. Not for
+  the stories that reach into the environment (l5, l14), need a Desktop (l10) or change its image (l7).
 
 `--keep` leaves the installation up, with a file KEEP in its folder that says whose it is and how to remove it.
 """
@@ -49,14 +51,18 @@ AS_TEXT = ("text", "summed")
 RUN_SECONDS = 1800
 PAGE = 200
 CUT_SECONDS = 75
+# A guest's kernel writes what a program wrote after 30 s at the latest (dirty_expire_centisecs), and its journal 5 s later.
+WRITTEN_SECONDS = 40
+# Stories that reach into the environment through the engine, need a Desktop, or change the environment's image.
+DOCKER_ONLY = ("l5", "l7", "l10", "l14")
 ENDED = ("run.completed", "run.failed", "run.cancelled")
 
 
 class LongStack(Stack):
     """The soak's installation with a recorder, and a scripted model and a route for each story and protocol."""
 
-    def __init__(self, directory, env, output, tasks):
-        super().__init__(directory, env, output)
+    def __init__(self, directory, env, output, tasks, backend="docker"):
+        super().__init__(directory, env, output, backend)
         self.tasks, self.hold_lock, self.sent = tasks, threading.Lock(), {}
         self.journals, self.since = {}, {}
         self.records = output / "requests"
@@ -166,12 +172,31 @@ class LongStack(Stack):
 
     def workspace_file(self, conversation, path):
         """A file of the task's workspace as it stands, or None."""
+        if self.backend == "firecracker":
+            return self.image_file(conversation, path)
         boxes = self.sandbox_ids(conversation)
         if not boxes:
             print(f"no environment to read {path} from", flush=True)
             return None
         done = compose.command(["docker", "exec", boxes[0], "sh", "-c",
                                 f"cat '/workspace/{path}' 2>/dev/null || true"], self.env, capture=True, timeout=30)
+        return done.stdout or None
+
+    def image_file(self, conversation, path):
+        """The same from a microVM's disk image, read from outside once its kernel has written what it still held. What the
+        guest's journal holds isn't in its place yet, and debugfs reads only the places: a copy's journal is replayed."""
+        time.sleep(WRITTEN_SECONDS)
+        workspace = self.request(f"/api/v1/conversations/{conversation}")["workspace_id"]
+        # The copy of a disk that is being written can be torn; a whole one passes the check.
+        script = ("for try in 1 2 3; do cp --sparse=always \"/w/$1.ext4\" /tmp/i && debugfs -w -R jr /tmp/i >/dev/null 2>&1 "
+                  "&& e2fsck -fn /tmp/i >/dev/null 2>&1 && break; sleep 5; done; debugfs -R \"cat /$2\" /tmp/i")
+        done = compose.command(
+            ["docker", "run", "--rm", "--user", "0:0", "--network", "none", "--tmpfs", "/tmp:size=3g", "-v",
+             f"{self.directory}/storage/workspaces:/w:ro", "--entrypoint", "sh", self.images["vmm"], "-c", script, "-",
+             workspace, path], self.env, capture=True, timeout=180)
+        told = [line for line in done.stderr.splitlines() if line and not line.startswith("debugfs ") and "not found" not in line]
+        if told:
+            print(f"{path} read from the microVM's disk: {told[:3]}", flush=True)
         return done.stdout or None
 
     def history(self, conversation):
@@ -353,10 +378,13 @@ def main(argv=None):
     parser.add_argument("--stories", default="l2")
     parser.add_argument("--protocols", default="chat,responses,messages")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--backend", choices=("docker", "firecracker"), default="docker")
     options = parser.parse_args(argv)
     require(os.environ.get("TQA_DOCKER_TESTS") == "1", "long conversations need Docker: set TQA_DOCKER_TESTS=1")
     tasks = {f"{story}-{protocol}": (STORIES[story], protocol)
              for story in options.stories.split(",") for protocol in options.protocols.split(",")}
+    barred = sorted(set(DOCKER_ONLY) & set(options.stories.split(","))) if options.backend == "firecracker" else []
+    require(not barred, f"{', '.join(barred)} can't run on microVMs: see --help")
     compose.teardown_on_signals()
     options.output.mkdir(parents=True, mode=0o700)
     env = os.environ.copy()
@@ -366,7 +394,8 @@ def main(argv=None):
     temporary = tempfile.TemporaryDirectory(prefix="tqa-long-", dir=options.output, delete=not options.keep)
     directory = Path(temporary.name).resolve() / "installation"
     directory.mkdir(mode=0o700)
-    stack, failure, results = LongStack(directory, env, options.output.resolve(), tasks), None, []
+    stack = LongStack(directory, env, options.output.resolve(), tasks, options.backend)
+    failure, results = None, []
     try:
         stack.prepare(rehearsal=True, slots=min(max(sum(story.places for story, _ in tasks.values()), 4), POOL_SANDBOXES // 2))
         print(f"up: {stack.origin} project {env['COMPOSE_PROJECT_NAME']} images {json.dumps(stack.images)}", flush=True)

@@ -70,6 +70,21 @@ fn frame(name: &str, workspace: WorkspaceMode, consistent: bool) -> String {
     )
 }
 
+/// Why `copy` wasn't made, for the lead: each says what it can do (GW-I-668); the page knows these sentences by their words
+/// (WEB-U-735, WEB-U-834).
+fn no_copy(copy: Uuid) -> &'static str {
+    use crate::workspaces::line::{Cut, why_cut};
+    match why_cut(copy) {
+        Some(Cut::Restart) => {
+            "the server restarted while the lead task's files were copied; start it again"
+        }
+        Some(Cut::TooLarge) => {
+            "the lead task's files are too large for a copy; start it on the lead's own files"
+        }
+        None => "the copy of the lead task's files couldn't be made",
+    }
+}
+
 /// Sends `member`'s first turn when it is due: the member is still starting and its workspace is ready. A copy still
 /// being made sends nothing yet; a failed one fails the member and tells the lead.
 ///
@@ -78,7 +93,7 @@ fn frame(name: &str, workspace: WorkspaceMode, consistent: bool) -> String {
 pub(crate) async fn send(state: &State, member: Uuid) -> Result<(), GatewayError> {
     let Some(row) = sqlx::query!(
         "SELECT m.name, m.role, m.workspace, m.state, m.round, m.team_id, t.channel_id, t.owner_id, \
-         w.state AS workspace_state, \
+         w.id AS copy, w.state AS workspace_state, \
          w.fork_consistent FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
          JOIN conversations c ON c.id = m.conversation_id JOIN workspaces w ON w.id = c.workspace_id \
          WHERE m.conversation_id = $1",
@@ -93,7 +108,7 @@ pub(crate) async fn send(state: &State, member: Uuid) -> Result<(), GatewayError
         return Ok(());
     }
     if row.workspace_state != "ready" {
-        let why = "the copy of the lead task's files couldn't be made";
+        let why = no_copy(row.copy);
         return failed(state, (member, row.channel_id), (&row.name, why)).await;
     }
     // Its round's brief: the first assign in round 1, the latest once brought back.
@@ -268,9 +283,10 @@ pub(crate) const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_se
 const START_LIMIT_MINUTES: i32 = 10;
 
 /// Every member still starting whose first turn isn't stored gets it now: one a restart or a failed send cut short. The
-/// key makes a turn already sent a replay. One still without its turn ten minutes after it was
-/// started fails, with a `member_failed` notice to the lead, so no member waits forever. A copy still being made is
-/// left to the copy's end; one a restart cut short failed at start-up (`workspaces::upkeep::recover`), so its member
+/// key makes a turn already sent a replay. One still without its turn ten minutes after it was started, or after its own
+/// copy was there, fails, with a `member_failed` notice to the lead, so no member waits forever. A copy still being made
+/// or waiting in line is left to the copy's end, however long that takes, and one this server doesn't make fails after the
+/// ten minutes (GW-I-669); one a restart cut short failed at start-up (`workspaces::upkeep::recover`), so its member
 /// fails with a notice too, and a brought-back helper's fresh copy then decides its old one, as a copy's end does.
 /// A member whose first turn is stored but who is still marked starting (a failure between
 /// the two) is marked as the send would have: queued while its turn waits, else working. Runs at start-up, then every [`SWEEP_EVERY`]; nothing while agent teams are off.
@@ -310,10 +326,12 @@ pub(crate) async fn sweep(state: &State) -> Result<(), GatewayError> {
     .await?;
     let due = sqlx::query!(
         "SELECT m.conversation_id, m.name, t.channel_id, \
-         COALESCE((SELECT r.started_at FROM agent_team_rounds r WHERE r.team_id = m.team_id \
-         AND r.round = m.round AND m.round > 1), m.created_at) \
+         w.id AS copy, w.state = 'forking' AS \"forking!\", GREATEST(COALESCE((SELECT r.started_at FROM agent_team_rounds r \
+         WHERE r.team_id = m.team_id AND r.round = m.round AND m.round > 1), m.created_at), \
+         CASE WHEN m.workspace = 'own_copy' AND w.state <> 'forking' THEN w.updated_at END) \
          < CURRENT_TIMESTAMP - make_interval(mins => $1) AS \"overdue!\" \
          FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
+         JOIN conversations c ON c.id = m.conversation_id JOIN workspaces w ON w.id = c.workspace_id \
          WHERE m.state = 'starting' AND NOT EXISTS (SELECT 1 FROM idempotency i \
          WHERE i.conversation_id = m.conversation_id AND i.key = CASE WHEN m.round > 1 \
          THEN 'team-round:' || m.conversation_id::text || ':' || m.round \
@@ -324,6 +342,13 @@ pub(crate) async fn sweep(state: &State) -> Result<(), GatewayError> {
     .await?;
     for member in due {
         let id = member.conversation_id;
+        if member.forking {
+            // Ended by its copy, unless this server makes none for it.
+            if member.overdue && !state.copies.makes(member.copy) {
+                crate::workspaces::fork::given_up(state, member.copy).await;
+            }
+            continue;
+        }
         let outcome = if member.overdue {
             let why = "its brief couldn't reach it within 10 minutes";
             failed(state, (id, member.channel_id), (&member.name, why)).await

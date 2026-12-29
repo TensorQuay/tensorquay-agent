@@ -6,10 +6,12 @@ import { Button } from "../ui/Button";
 import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import { notSentMessage } from "./action-failure";
-import { ModelRefusal } from "./ModelRefusal";
+import { RefusedModel } from "./RefusedModel";
 
-const isTooLong = (error: Error | null | undefined) =>
-  error instanceof ApiError && error.code === "body_too_large";
+/** Refusals that the same message meets again, however often it is sent. */
+const isForGood = (error: Error | null | undefined) =>
+  error instanceof ApiError &&
+  ["body_too_large", "desktop_needs_docker"].includes(error.code);
 
 /** Keeps an unconfirmed prompt visible, including an explicit retry after failure. */
 export function OptimisticMessage({
@@ -62,7 +64,7 @@ export function OptimisticMessage({
           {failed ? (
             error instanceof ApiError &&
             error.code === "model_settings_invalid" ? (
-              <ModelRefusal error={error} message={message} />
+              <RefusedModel error={error} words={notSentMessage(message, t)} />
             ) : (
               notSentMessage(message, t)
             )
@@ -71,8 +73,8 @@ export function OptimisticMessage({
           )}
         </p>
       )}
-      {/* Too long stays too long: Retry could only fail again (WEB-U-816). */}
-      {failed && onRetry && !isTooLong(error) && (
+      {/* Too long stays too long, and no Desktop comes up here: Retry could only fail again (WEB-U-816, WEB-U-845). */}
+      {failed && onRetry && !isForGood(error) && (
         <MessageAction onClick={onRetry} onGone={onGone}>
           {t(files ? "composer.sendAgain" : "prompt.retry")}
         </MessageAction>

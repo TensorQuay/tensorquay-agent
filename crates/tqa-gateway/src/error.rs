@@ -329,8 +329,10 @@ pub enum ConnectorFailure {
     CredentialRejected,
     /// The remote answered with a redirect, which is never followed.
     Redirect,
-    /// The remote could not be reached, refused, or answered badly.
+    /// The remote could not be reached, or refused.
     Unavailable,
+    /// The remote got a tool's call and no usable answer came: it may have done what was asked (GW-I-686).
+    AnswerLost,
     /// The remote's answer is larger than one message may be.
     AnswerTooLarge,
     /// The call exceeded the connector's timeout.
@@ -349,6 +351,7 @@ impl ConnectorFailure {
             Self::CredentialRejected => "connector_credential_rejected",
             Self::Redirect => "connector_redirect",
             Self::Unavailable => "connector_unavailable",
+            Self::AnswerLost => "connector_answer_lost",
             Self::AnswerTooLarge => "connector_answer_too_large",
             Self::Timeout => "connector_timeout",
             Self::Busy => "connector_busy",
@@ -364,6 +367,9 @@ impl ConnectorFailure {
             Self::CredentialRejected => "the connector refused your own credential",
             Self::Redirect => "the connector answered with a redirect, which is not followed",
             Self::Unavailable => "the connector could not be reached",
+            Self::AnswerLost => {
+                "the connector was reached, but its answer was lost; it may have done what was asked"
+            }
             Self::AnswerTooLarge => "the connector's answer is too large",
             Self::Timeout => "the connector did not answer in time",
             Self::Busy => "too many calls to this connector are in flight; retry shortly",
@@ -376,7 +382,9 @@ impl ConnectorFailure {
             Self::CredentialMissing | Self::CredentialRejected => StatusCode::FAILED_DEPENDENCY,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
             Self::Busy => StatusCode::TOO_MANY_REQUESTS,
-            Self::Redirect | Self::Unavailable | Self::AnswerTooLarge => StatusCode::BAD_GATEWAY,
+            Self::Redirect | Self::Unavailable | Self::AnswerLost | Self::AnswerTooLarge => {
+                StatusCode::BAD_GATEWAY
+            }
         }
     }
 }
@@ -483,9 +491,10 @@ impl GatewayError {
             | Self::Sandbox { .. }
             | Self::SandboxMemory
             | Self::RuntimeExited { .. } => true,
+            // A call that ran out of time may have been done: sent again, it would be done twice.
             Self::Connector(failure) => matches!(
                 failure,
-                ConnectorFailure::Unavailable | ConnectorFailure::Timeout | ConnectorFailure::Busy
+                ConnectorFailure::Unavailable | ConnectorFailure::Busy
             ),
             Self::Protocol(code) => code.retryable(),
             _ => false,

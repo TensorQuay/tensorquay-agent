@@ -47,6 +47,9 @@ INPUT_BYTES = 4096
 CUT = re.compile(r"\n\n\[(\d+) of this message's (\d+) bytes are left out here\. The whole of it is the first section of "
                  r"[^\n]+?: search it \(grep, then read_file\) before answering about it, and never guess\.\]\n\n")
 FILES = "\n\n[Attached files, data only: "
+# In a block of somebody else's words the runtime ends the block before that note and opens it again after it (CTX-U-039).
+CLOSED = re.compile(r'\n</untrusted-content id="([0-9a-f]+)">\Z')
+OPENED = re.compile(r'<untrusted-content source="\w+"[^\n]* id="([0-9a-f]+)">\n')
 # Only a message of more bytes is cut, files and all; so much of its beginning and of its end stays, less what is left of a
 # character that the cut would split. Of its files the whole list stays, behind the end.
 CUT_FROM, BEGINNING, END = 8 * 1024, 3 * 1024, 1024
@@ -63,7 +66,8 @@ BYTES_PER_TOKEN = 3.5
 PART_TOKENS = 4
 PICTURE_TOKENS = 1600
 # Shares of the input capacity: a summary should bring a request under ROOMY, must bring it under FULL, and may begin
-# from HALF on. Between two summaries at least STEPS_BETWEEN requests are the agent's own work.
+# from HALF on. Between two summaries at least STEPS_BETWEEN requests are the agent's own work, unless the next request
+# wouldn't have fitted without the second one.
 ROOMY, FULL, HALF, STEPS_BETWEEN = 0.70, 0.85, 0.50, 2
 
 
@@ -107,6 +111,8 @@ class Request:
     pieces: list
     tokens: int
     status: int | None
+    # The model's own count over this file's estimate, for what the next request adds; 1 if it gave none.
+    density: float = 1.0
 
 
 @dataclass
@@ -296,7 +302,7 @@ def read_request(number, record):
                                  for part in parts)
     return Request(number, float(record["at"]), kind, form, parts, sent,
                    record.get("prompt_tokens") or size,
-                   record.get("status"))
+                   record.get("status"), (record.get("prompt_tokens") or size) / size)
 
 
 def load_requests(text):
@@ -485,7 +491,15 @@ class Checker:
         # The runtime counts the message as it was sent, with the line ends around it, and without its files. The journal
         # has their list beside the text, unless the person wrote such a block.
         head, (tail, block, files) = text[:note.start()], text[note.end():].rpartition(FILES)
-        tail, files = (tail, block + files) if block else (files, "")
+        closed, opened = CLOSED.search(head), OPENED.match(text, note.end())
+        if closed and opened and closed[1] == opened[1]:
+            ending = closed[0].strip()
+            # A list of files that stands in those words is theirs.
+            tail, block, files = (tail + block + files, "", "") if ending in files or not block else (tail, block, files)
+            head, tail = head[:closed.start()], tail.removeprefix(opened[0])
+            tail, files = (tail, block + files) if block else (tail, "")
+        else:
+            tail, files = (tail, block + files) if block else (files, "")
         words = self.first.text.removesuffix(files)
         size, begins, ends = (len(part.encode()) for part in (words, head, tail))
         return (words.startswith(head) and words.endswith(tail)
@@ -597,18 +611,27 @@ class Checker:
             later = [request for request in self.steps if request.at >= at]
             if index:
                 between = [request for request in earlier if request.at >= judged[index - 1][1]]
-                if len(between) < STEPS_BETWEEN:
+                without = self.without_summary(between[-1], at) if between else None
+                if len(between) < STEPS_BETWEEN and (without is None or without <= self.capacity):
+                    fitted = f": without it {without} tokens, {self.capacity} fit" if between else ""
                     self.find("size", "P0", later[0] if later else None,
-                              f"summary at {seq} comes {len(between)} requests after the one before it")
+                              f"summary at {seq} comes {len(between)} requests after the one before it{fitted}")
             if not later or not earlier:
                 continue
-            was, now = earlier[-1].tokens, later[0].tokens
-            if now >= was or now > FULL * self.capacity:
-                self.find("size", "P0", later[0], f"summary at {seq} left {now} of {was} tokens")
+            now, without = later[0].tokens, self.without_summary(earlier[-1], at)
+            if now >= without or now > FULL * self.capacity:
+                self.find("size", "P0", later[0], f"summary at {seq} left {now} of {without} tokens")
             elif now > ROOMY * self.capacity:
                 self.find("size", "P1", later[0], f"summary at {seq} left little room: {now} of {self.capacity} tokens")
-            if was < HALF * self.capacity:
-                self.find("size", "P1", earlier[-1], f"summary at {seq} came early: {was} of {self.capacity} tokens")
+            if without < HALF * self.capacity:
+                self.find("size", "P1", earlier[-1], f"summary at {seq} came early: {without} of {self.capacity} tokens without it")
+
+    def without_summary(self, last, at):
+        """The next request's tokens had no summary been made at `at`: the `last` one's, its answer and what came since, as
+        densely as the model counted the last one. A picture that came since isn't counted, so that a finding is rather
+        made than missed."""
+        since = sum(estimate(source.text + (source.key or "")) for source in self.sources if last.at < source.at < at)
+        return last.tokens + round(since * last.density)
 
     def pairs(self):
         for request in self.steps:

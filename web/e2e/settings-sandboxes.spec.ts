@@ -322,6 +322,56 @@ for (const width of [1440, 1280, 1024, 768, 390])
     await capture(page, `sandboxes-long-owners-${width}`);
   });
 
+// Found on 28 Dec 2026 on a real installation: an address that left the state a sliver of its line stood its note one
+// letter to a line, with the pill over the ⋯. Addresses of every length up to the whole line are tried, one after another.
+test("WEB-E2E-343 a phone card's state keeps room for its words beside an owner address of any length", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto("/settings/sandboxes");
+  const row = page
+    .getByRole("table", { name: "Running sandboxes" })
+    .getByRole("row")
+    .filter({ hasText: "Kept on" })
+    .first();
+  await expect(row).toBeVisible();
+  const wrong = await row.evaluate((element) => {
+    const name = element.querySelector(".cell-whole");
+    const note = element.querySelector(".sandboxes-detail");
+    const pill = element.querySelector(".status-pill");
+    const more = element.querySelector(".data-cell-action button");
+    if (!name || !note || !pill || !more) return ["the card's parts"];
+    // The note most rows of a real installation have; the fake front's rows have other ones.
+    note.textContent = "Stops in about 10 min";
+    const line = Number.parseFloat(getComputedStyle(note).lineHeight);
+    const found: string[] = [];
+    for (let length = 14; length <= 44; length += 1) {
+      name.textContent = `${"m".repeat(length - 13)}@example.test`;
+      const at = `${String(length)} letters`;
+      const [words, state, button] = [note, pill, more].map((part) =>
+        part.getBoundingClientRect(),
+      ) as [DOMRect, DOMRect, DOMRect];
+      const lines = Math.round(words.height / line);
+      if (lines > 2) found.push(`${at}: the note takes ${String(lines)} lines`);
+      if (
+        state.right > button.left + 0.5 &&
+        state.left < button.right &&
+        state.bottom > button.top + 0.5 &&
+        state.top < button.bottom
+      )
+        found.push(`${at}: the state lies over the button`);
+      if (button.right > element.getBoundingClientRect().right + 0.5)
+        found.push(`${at}: the button is outside the card`);
+    }
+    // For the picture, the address it was found with.
+    name.textContent = "sandboxes-member@example.invalid";
+    return found;
+  });
+  expect(wrong).toEqual([]);
+  await capture(page, "sandboxes-card-state-390", { fullPage: true });
+});
+
 // WEB-U-775 (found by WEB-E2E-119 on 25 Dec 2026): a State note stands whole on one line, so a long one turns the table
 // into cards, and one that wraps makes its row higher than the others. The watching row's does neither, nor does the
 // Limits page's new note, in any language: some are much longer than English.

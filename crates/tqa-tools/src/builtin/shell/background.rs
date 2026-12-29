@@ -31,9 +31,7 @@ impl BackgroundEnvironment {
         }
         command.env("HOME", &self.home);
         if let Some(bundle) = &self.ca_bundle {
-            for name in super::CA_BUNDLE_VARIABLES {
-                command.env(name, bundle);
-            }
+            super::trust(command, bundle);
         }
         if let Some(proxy) = &self.proxy {
             super::proxy_variables(command, proxy);

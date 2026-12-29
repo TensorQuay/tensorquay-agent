@@ -270,3 +270,27 @@ describe("WEB-U-807 a wake says when it really goes while the desktop is taken o
     expect(texts()[1]).toBe(`${GOES}From task Invoices C`);
   });
 });
+
+// WEB-U-857: a full workspace on Docker takes no report until there is room (GW-I-691). "Goes when it finishes" was wrong.
+describe("WEB-U-857 a report that waits for room says why, and what helps", () => {
+  it("names the full workspace instead of the run, and can be cancelled", () => {
+    const onCancel = vi.fn().mockResolvedValue("removed");
+    render(
+      composer({
+        held: [
+          { ...wake("1", "Anna: are you open?"), cause: "workspace_quota" },
+          wake("2", "Anna: hello?"),
+        ],
+        onCancel,
+      }),
+    );
+    expect(texts()).toEqual([
+      "Watcher w4 The workspace is full. Ask the agent to delete what you don't need. Anna: are you open?",
+      `${GOES}Watcher w4 Anna: hello?`,
+    ]);
+    const [first] = rows();
+    if (!first) throw new Error("no row");
+    fireEvent.click(within(first).getByRole("button"));
+    expect(onCancel).toHaveBeenCalledWith("1");
+  });
+});

@@ -3890,7 +3890,7 @@
             }
           },
           "409": {
-            "description": "run_active: an active run prevents switching; template_unavailable: the template exists but is not offered now (disabled, not yet verified, or refused by a check); no change is applied",
+            "description": "run_active: an active run prevents switching; template_unavailable: the template exists but is not offered now (disabled, not yet verified, or refused by a check); desktop_needs_docker: a Desktop runs in Docker only, and this workspace is a microVM's, or no Docker runs here; no change is applied",
             "content": {
               "application/json": {
                 "schema": {
@@ -12089,7 +12089,7 @@
             }
           },
           "502": {
-            "description": "connector_unavailable, connector_redirect or connector_answer_too_large",
+            "description": "connector_unavailable (never reached, or refused), connector_redirect, connector_answer_lost (it got the call and may have done it) or connector_answer_too_large",
             "content": {
               "application/json": {
                 "schema": {
@@ -26085,6 +26085,14 @@
               "runtime_revision": {
                 "type": "boolean",
                 "description": "The configured runtime image's protocol revision label meets the gateway's floor (ADR-0026)."
+              },
+              "image_present_asked": {
+                "type": "boolean",
+                "description": "Only there, and false, when the engine couldn't be asked for the image: image_present is false then, and is no problem of its own."
+              },
+              "runtime_revision_asked": {
+                "type": "boolean",
+                "description": "Only there, and false, when there was no image to read the revision of: runtime_revision is false then, and is no problem of its own."
               }
             },
             "required": [
@@ -29683,12 +29691,16 @@
           "cause": {
             "type": "string",
             "maxLength": 64,
-            "description": "Why the environment didn't start, beside a reason of sandbox_failed or runtime_start_failed, when more is known: memory (it ran out of memory; a new task in the same workspace, or more memory, helps) or history (the task's history is over the runtime's limit; a new task in the same workspace goes on). An open list: a later version may name more, and a client that doesn't know the word goes by the reason."
+            "description": "Why the environment didn't start, beside a reason of sandbox_failed or runtime_start_failed, when more is known: memory (it ran out of memory; a new task in the same workspace, or more memory, helps), killed (the system ended it, most likely because it ran out of memory; the same helps) or history (the task's history is over the runtime's limit; a new task in the same workspace goes on). On a `held` message, workspace_quota: it waits for room in its full workspace and goes once there is some. An open list: a later version may name more, and a client that doesn't know the word goes by the reason."
           },
           "sent_at": {
             "type": "string",
             "format": "date-time",
             "description": "When a sent message went out."
+          },
+          "taken": {
+            "const": false,
+            "description": "Present on a sent message that no run has taken yet: it was handed to the task's sandbox, which may still be starting, or was lost and is being replaced. It is on its way, can't be cancelled, and goes to the next sandbox if this one ends without it. Absent once it is in the task's events."
           },
           "team_wake": {
             "type": "object",
@@ -29802,6 +29814,11 @@
             "items": {
               "$ref": "#/components/schemas/QueuedMessage"
             }
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The sequence of the task's last event when the list was read, 0 before the first. A message listed as waiting, or as sent and not taken, is in no event up to it; a client whose events don't reach it yet catches up before it goes by the list. Absent from an older gateway."
           }
         },
         "required": [
@@ -31184,6 +31201,7 @@
           "conversation",
           "name",
           "role",
+          "workspace",
           "state",
           "can_stop",
           "position",

@@ -6,7 +6,7 @@ tasks are listed in the sidebar, grouped by when they were last active, newest f
 
 ## Find a task
 The sidebar groups your tasks into **Today**, **Yesterday**, **Previous 7 days** and **Older**, eight at a time;
-**Show more** shows the rest of a group. Once you have eight tasks or more, **Search** under **New task** (or `Ctrl K`,
+**Show more** shows eight more of a group. The list goes back 1,000 tasks; search finds older ones. Once you have eight tasks or more, **Search** under **New task** (or `Ctrl K`,
 `⌘K` on a Mac) opens **Search tasks**: it finds every task whose title contains what you type, however old. Choosing
 one opens it; Escape closes the search.
 
@@ -42,9 +42,9 @@ title in the task header (or choose **Rename task** in its … menu, or in the t
 clicking elsewhere saves it, Escape keeps the old one. A name you choose stays.
 
 Text you haven't sent stays in its message box while this browser tab is open, for up to 12 hours: you can open another
-task and come back, or reload the page. If you're signed out while you write, sign in again in the same tab and it's
-there. Attached files aren't kept, and **Sign out** removes the text. To start over on New task with an empty box,
-choose **New task** again.
+task and come back, or reload the page. So does a paste too long for one message, up to a million characters. If you're
+signed out while you write, sign in again in the same tab and it's there. Attached files aren't kept, and **Sign out**
+removes the text. To start over on New task with an empty box, choose **New task** again.
 
 If the page says "No model routes are available. Ask your administrator to configure one." or "No environments are
 available. Ask your administrator to configure one.", ask your administrator. An administrator is shown where to fix it
@@ -76,7 +76,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Not sent. …** | Your message didn't reach the task; it says what happened and what to do. Your text stays in the message box to send again. When the environment couldn't start, it stays in the conversation instead, with its files: choose **Send again** or **Dismiss** there |
 | **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room. It takes a second or two on a quiet computer, and up to a minute or more on a busy one |
 | **Working…** | The agent is working; the elapsed time is shown |
-| **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead |
+| **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead. Tasks that watch something keep their place, so if it takes long, ask an administrator |
 | **Waiting for one of your own tasks to finish. You have as many running as allowed.** | An administrator sets how many tasks one person may run at once; this one starts when another of yours ends |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |
 | **Done**, **Stopped**, **Failed: …** | The run ended; a failed run says why |
@@ -91,9 +91,12 @@ stops replacing it; send a message to try again, and the run carries on where it
 While the agent works, each thing it does appears as one line in plain words, such as "Read …" for a page or a file,
 "Edited …" or "Ran a command: …", with a mark when a step failed or was interrupted; a command that didn't succeed
 says so. A line appears as soon as its step starts, with a small turning mark while it runs, and then says how long it
-took. While a command runs, its open line shows its latest output as it comes. Point at a page's line for its whole address, and select a line to see its output and **Details**. When the
+took. A command's output is there once the command has ended. Point at a page's line for its whole address, and select a line to see its output and **Details**. When the
 run ends, its lines fold under one line such as "Worked for 2 s · read 2 pages, ran 1 command"; select it to see them
 again. A line you opened yourself stays open, and so does its group. The answer itself is shown as formatted text, with code blocks and tables.
+One command may take two minutes, or up to ten when the agent asks for it; then it is stopped, with everything it started.
+For work that takes longer, such as a big build or a long test, ask the agent to run it as a
+[watcher](watchers-and-task-messages.md): it goes on after the agent's turn, and wakes the task when it ends.
 The last line says what the agent is doing now and for how long. While a step runs it names the step, such as
 "Reading README.md…" or "Running the tests… · 12 s". While the model thinks before its next step, it says "Thinking…",
 such as "Thinking… · 92 s"; when the model shares its thinking, it shows under that line as it comes, and selecting the
@@ -109,7 +112,8 @@ you typed it. Each answer ends with when and how: "Answered 10:47", "Stopped 10:
 your own time zone; one from another day names the day. Point at a time, or move to it with the keyboard, for the whole
 moment.
 
-Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing); point at it for
+Under the answer, a short line says what the task wrote ("No files changed" when it wrote nothing). "What changed
+couldn't be read" means that the files are there but the list of them didn't come: **Try again** asks for it. Point at the line for
 how long the task took, its steps, the commands it ran and the tokens it used. When it wrote one file, the line names
 it, and **Open** shows it in the files panel. When it made two files the panel can show, such as a chart and a
 brief, a button opens each (**Open the chart**, or the file by name); otherwise **Open changes** opens the
@@ -132,16 +136,42 @@ sent after you left is back in its message box, and a notice says so too.
 
 You can also write your next message while the agent works: choose **Send after this** (or press Enter). It waits until
 the agent finishes, in the **Waiting to send** block over the message box; if several wait, they go together as one
-message, and the block shows them as the agent will get them. You, or the task's owner, can remove one with its ✕
-until then. To change one of yours, click it: it goes back into the message box with its files, and keeps waiting as
+message, and the block shows them as the agent will get them. You can remove one with its ✕
+until then. To change one, click it: it goes back into the message box with its files, and keeps waiting as
 written until you send the edit, which then waits at the end of the line. If the agent finishes first, it gets the
 message as written, and when you send the edit the page says so; send it again to make it a new message. To send
 the waiting messages without waiting, choose **Stop and send now**: the run stops, as **Stop** does, and they go out at
 once as the agent's next instruction; what the agent already did is kept. If the run fails or you stop it with
-**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. What you write after pressing **Stop** goes to the agent next. Everyone working in the task sees what waits, even after a reload or from another browser.
+**Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. What you write after pressing **Stop** goes to the agent next. You see what waits in every tab and on every device of yours, also after a reload.
 While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
-message yet. Your message shows in the task with **Cancel** until it starts, also after a reload; cancelling it takes it
-back and the task stops waiting. If it had just started, the page says "It had already started." and the agent gets it.
+message yet. While the task waits for a free slot, your message shows in the task with **Cancel**, also after a reload;
+cancelling it takes it back and the task stops waiting. Once the environment starts, the agent gets the message: use
+**Stop** when it begins to work. If the slot came just before you pressed Cancel, the page says "It had already
+started."
+
+## Long messages and long tasks
+<!-- Tests: WEB-U-815, WEB-U-816, GW-I-640, CORE-E-044, CORE-E-047, CORE-E-049, GW-I-642, GW-I-643, E2E-LONG-001, E2E-LONG-003. -->
+One message can hold 64 KiB of text: about 65,000 letters of English, or about 21,000 characters of Chinese or Japanese.
+Past that, the page says so beside the message box, "The message is too long", and sends nothing; your text stays in the
+box while the page is open. Shorten it, or attach it as a file, which the agent reads piece by piece.
+
+A text within that limit can still be more than the model takes in, for example a long list of numbers. The task then stops
+with "The conversation is too long for the model" and says what helps. Your next message is answered as usual.
+
+A task can go on for days and weeks. A model reads only so much at a time, so from time to time the earlier part is
+summarised, and the transcript says **Earlier steps summarised**. That changes what the model reads, not what is kept:
+
+- The transcript still shows everything, from the first message on.
+- What you wrote is kept word for word in a file the agent can read, and the summary tells it where. A very long result of a
+  command is kept there with only a part of its text.
+- After a summary the agent may need a hint to look something up. If an answer seems to miss something you said, ask it to
+  look in the task's history. If you change your mind about something, say so in a new message: the later one counts.
+
+After weeks of work a task can grow too long to go on. It then says "The task's environment ran out of memory" or "This
+task has grown too long for the agent to go on with it". Start a new task in the same workspace: the files are still
+there. An administrator can give the environment [more memory](../admin-guide/settings-environments.md), which helps
+with the first of the two. In a very long task, ask the agent now and then to write what matters into a file, so that a
+new task can go on from it.
 
 ## Change the model, the environment or how much the agent thinks
 The task's **Model** and **Environment** are small pickers in the task header, right of the title and the run status.
@@ -165,10 +195,10 @@ Some events appear as a short notice in the transcript:
 | Notice | Meaning |
 |---|---|
 | Switched to … (… unavailable) | The model was unavailable, so the agent continued on a fallback model your administrator set up |
-| Earlier steps summarised | A long task was summarised so the model can keep working on it |
+| Earlier steps summarised | A long task was summarised so the model can keep working on it. Nothing you wrote is lost: see [Long messages and long tasks](#long-messages-and-long-tasks) |
 | Resumed after the environment restarted | The environment was replaced; the agent continued from where it was |
 | Blocked network access to … | The agent tried to reach a host that is not on the installation's allow-list. An administrator sees it under Settings › Internet access, **Recently refused**, and can allow it there |
-| The run stopped: this workspace went too far over its storage quota. … | The workspace is full. Your next message still goes through: ask the agent what can go, and say what it may delete. Watchers, channels and other tasks start no run here until there is room |
+| The run stopped: this workspace went too far over its storage quota. … | The workspace is full. Your next message still goes through: ask the agent what can go, and say what it may delete. Watchers, channels and other tasks start no run here until there is room; what a watcher reports meanwhile waits above the message box, and goes to the agent then |
 
 When the model server has a brief problem, the agent tries again by itself. While it works, its steps say what
 happened in plain words, for example that the model took too long to answer and the agent is trying again. Once the

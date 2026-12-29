@@ -1,6 +1,7 @@
 //! GW-I-064: on a microVM install a fork copies the workspace's block image (ARCHITECTURE §4.6) without mounting it:
 //! byte for byte, sparse, private, sized by its allocation; a workspace never started forks empty; a fork taken while
-//! a sandbox runs is marked inconsistent; one over the quota fails and leaves nothing.
+//! a sandbox runs is marked inconsistent; one whose image ever took more than the workspace's limit is copied all the same
+//! (GW-I-689), and one whose image is a link fails and leaves nothing.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -166,23 +167,16 @@ async fn gw_i_064_a_fork_of_a_running_workspace_is_marked_inconsistent(pool: PgP
 
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_064_a_fork_over_the_quota_fails_and_leaves_nothing(pool: PgPool) -> TestResult {
+async fn gw_i_064_a_fork_is_bounded_by_the_image_not_by_the_quota(pool: PgPool) -> TestResult {
     let config = firecracker("[workspaces]\nquota_bytes=1048576\n");
     support::run_configured(pool, None, &config, async |f| {
         let (_, cookie) = f.admin().await?;
         let source = workspace(f, &cookie).await?;
         write_image(&image(f, &source))?;
         let (_, settled) = fork(f, &cookie, &source).await?;
-        assert_eq!(settled["state"], "failed", "{settled}");
+        assert_eq!(settled["state"], "ready", "{settled}");
         let copy = image(f, settled["id"].as_str().ok_or("id")?);
-        assert!(
-            !copy.exists() && !copy.with_extension("").exists(),
-            "nothing left behind"
-        );
-        let left: Vec<_> = std::fs::read_dir(copy.parent().ok_or("parent")?)?
-            .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
-            .collect();
-        assert_eq!(left.len(), 1, "only the source image: {left:?}");
+        assert_eq!(std::fs::read(&copy)?, std::fs::read(image(f, &source))?);
         Ok(())
     })
     .await
@@ -200,7 +194,12 @@ async fn gw_i_064_a_source_image_that_is_a_link_is_never_followed(pool: PgPool) 
         std::os::unix::fs::symlink(&target, image(f, &source))?;
         let (_, settled) = fork(f, &cookie, &source).await?;
         assert_eq!(settled["state"], "failed", "{settled}");
-        assert!(!image(f, settled["id"].as_str().ok_or("id")?).exists());
+        let copy = image(f, settled["id"].as_str().ok_or("id")?);
+        assert!(!copy.exists() && !copy.with_extension("").exists());
+        let left: Vec<_> = std::fs::read_dir(copy.parent().ok_or("parent")?)?
+            .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+            .collect();
+        assert_eq!(left.len(), 1, "only the source's own link: {left:?}");
         Ok(())
     })
     .await

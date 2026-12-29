@@ -201,6 +201,12 @@ export function fakeLimits({
   gone?: string[];
 } = {}) {
   const store = new Map(limits.map((item) => [item.key, { ...item }]));
+  /** The places one person or the Desktops may take: as in the gateway, there are never fewer in all. */
+  const taken = () =>
+    Math.max(
+      store.get("admission.per_user")?.value ?? 0,
+      store.get("desktop.max_sessions")?.value ?? 0,
+    );
   let settings = teams && { ...teams };
   const teamWrites: TeamSettings[] = [];
   const replies = new Map<string, Limit>();
@@ -246,6 +252,8 @@ export function fakeLimits({
         value > Math.min(slots, perUser) - 1
       )
         return out("limit_order");
+      if (key === "admission.slots" && value < taken())
+        return out("limit_order");
       const item = {
         ...existing,
         value,
@@ -265,6 +273,12 @@ export function fakeLimits({
       if (!existing) return Promise.reject(refuse(400, "invalid_request"));
       if (existing.version !== version)
         return Promise.reject(refuse(409, "conflict"));
+      if (key === "admission.slots" && existing.default < taken())
+        return Promise.reject(
+          refuse(400, "invalid_request", [
+            { field: "value", reason: "limit_order" },
+          ]),
+        );
       const item = {
         ...existing,
         value: existing.default,

@@ -343,7 +343,10 @@ export function useTeamPage({
       place?.role === "member" && place.helper_state === "stopped"
         ? t("team.stoppedUnstarted")
         : null,
-    // The team's data is in, and a lead's messages too: the words above are the layer's answer (WEB-U-404).
-    known: team.data !== undefined && (!lead || messages.data !== undefined),
+    // The words above are the layer's answer (WEB-U-404): a lead's once its team and messages are in; a helper's at
+    // once, as they come from its own record and its page doesn't read the team (WEB-U-859).
+    known: lead
+      ? team.data !== undefined && messages.data !== undefined
+      : place?.role === "member",
   };
 }

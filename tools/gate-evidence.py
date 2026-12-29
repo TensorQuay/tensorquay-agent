@@ -49,7 +49,6 @@ HOST_OS = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform
 WEB_DEMO_SUITES = {
     "full-stack.spec.ts": ("basic", ()),
     "environment-stack.spec.ts": ("environment", ()),
-    "approval-stack.spec.ts": ("approvals", ("WEB-U-003",)),
     "queue-stack.spec.ts": ("queue", ()),
     "egress-stack.spec.ts": ("egress", ("SEC-001",)),
     "ux-invariants.spec.ts": ("ux", ()),
@@ -609,8 +608,7 @@ test("WEB-E2E-004 second", () => {});
                     run_id(root, "WEB-E2E-004", refs)
 
     def test_security_browser_ids_use_one_owned_suite_and_keep_other_evidence(self):
-        for identifier, suite, browser in (("WEB-U-003", "approvals", "approval"),
-                                            ("SEC-001", "egress", "egress")):
+        for identifier, suite, browser in (("SEC-001", "egress", "egress"),):
             refs = [Reference("web/e2e/" + browser + ".spec.ts", 1,
                               identifier + " case ${width} ${colorScheme}"),
                     Reference("web/e2e/" + browser + "-stack.spec.ts", 2,
@@ -628,8 +626,7 @@ test("WEB-E2E-004 second", () => {});
                 rust.assert_called_once_with(root, [refs[4]], False)
 
     def test_owned_security_browser_suites_require_docker_and_propagate_failure(self):
-        for identifier, path in (("WEB-U-003", "web/e2e/approval-stack.spec.ts"),
-                                 ("SEC-001", "web/e2e/egress-stack.spec.ts")):
+        for identifier, path in (("SEC-001", "web/e2e/egress-stack.spec.ts"),):
             refs = [Reference(path, 1, identifier + " case ${width}")]
             for enabled in (None, "0", "1"):
                 environment = {} if enabled is None else {"TQA_DOCKER_TESTS": enabled}
@@ -740,7 +737,7 @@ class RoutingEvidenceTests(unittest.TestCase):
 
     def test_all_stack_specs_use_their_owned_suite_once(self):
         cases = {"full-stack": "basic", "environment-stack": "environment",
-                 "approval-stack": "approvals", "queue-stack": "queue", "egress-stack": "egress",
+                 "queue-stack": "queue", "egress-stack": "egress",
                  "ux-invariants": "ux"}
         for name, suite in cases.items():
             refs = [Reference("web/e2e/" + name + ".spec.ts", line, "E2E-ENV-010 case") for line in (1, 2)]

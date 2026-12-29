@@ -36,7 +36,7 @@ export function AllHelpers({
   helpers: readonly HelperView[];
   /** The page's minute clock, for how long the current step has taken; without it, no step is said. */
   now?: number;
-  /** What the whole team has used, for each helper's share. */
+  /** What the whole team has used in all its rounds, as a helper's own tokens count them, for each helper's share. */
   spent?: number;
   /** The team's exact figures (the share used and when it ends), which the strip keeps in a tooltip. */
   budget?: string;

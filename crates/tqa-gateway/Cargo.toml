@@ -22,6 +22,8 @@ base64 = "=0.22.1"
 chacha20poly1305 = { version = "=0.11.0", features = ["zeroize"] }
 axum = { version = "=0.8.9", features = ["ws", "macros", "http2"] }
 axum-extra = { version = "=0.12.6", default-features = false, features = ["cookie", "typed-header"] }
+# Sees the page proxy open a connection (GW-I-651); already in the lock file via axum.
+tower = { version = "=0.5.3", features = ["util"] }
 tower-http = { version = "=0.6.11", features = ["trace", "limit", "cors"] }
 tokio = { version = "=1.53.3", features = ["fs", "io-util", "macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 tokio-util = { version = "=0.7.19", features = ["rt"] }
@@ -86,7 +88,6 @@ rustls-webpki = "=0.103.16"
 rustls-pki-types = "=1.15.1"
 proptest = "=1.11.0"
 tokio = { version = "=1.53.3", features = ["test-util"] }
-tower = { version = "=0.5.3", features = ["util"] }
 
 [lints]
 workspace = true

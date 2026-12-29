@@ -376,6 +376,24 @@ async fn copy_directory(state: &State, copy: Uuid) -> Result<(), GatewayError> {
     Ok(())
 }
 
+/// Makes `copy`'s directory. A helper brought back with a fresh copy lets go of its old one's sandbox first (ADR-0034's
+/// rounds amendment, A3).
+async fn ready_for_copy(
+    state: &State,
+    copy: Uuid,
+    brought_back: Option<Uuid>,
+) -> Result<(), GatewayError> {
+    copy_directory(state, copy).await?;
+    if let Some(helper) = brought_back
+        && let Ok(helper) = helper.to_string().parse()
+    {
+        state
+            .manager
+            .retire_for_switch(&helper, crate::manager::Teardown::WorkspaceDeleted)?;
+    }
+    Ok(())
+}
+
 /// Takes the lead's row before its workspace, as a message to the lead does: the copy holds the workspace, which that
 /// message wants after the row. The other way round each would wait for the other, and one was refused (GW-I-533).
 async fn hold_lead(connection: &mut sqlx::PgConnection, lead: Uuid) -> Result<(), GatewayError> {
@@ -466,18 +484,13 @@ pub(crate) async fn start(
         tracing::warn!(member = %member, code = error.code(), "a helper's first turn wasn't sent");
     }
     if let Some((source, copy, quota)) = fork {
-        copy_directory(&state, copy).await?;
-        // A helper brought back with a fresh copy lets go of its old one's sandbox first (ADR-0034's rounds amendment,
-        // A3).
-        if let Some((helper, _)) = replaced
-            && let Ok(helper) = helper.to_string().parse()
-        {
-            state
-                .manager
-                .retire_for_switch(&helper, crate::manager::Teardown::WorkspaceDeleted)?;
+        // The start is stored and answered for: a copy that can't begin fails, and the lead is told.
+        if let Err(error) = ready_for_copy(&state, copy, replaced.map(|(helper, _)| helper)).await {
+            crate::workspaces::fork::not_made(&state, copy, &error);
+            return Ok(answer);
         }
         // Its old copy is decided when the copy ends, never before (GW-I-553: `bring_back::fresh_copy_ended`).
-        crate::workspaces::fork::copy(&state, (source, copy), quota).await?;
+        crate::workspaces::fork::copy(&state, (source, copy), quota).await;
     }
     Ok(answer)
 }
