@@ -50,6 +50,14 @@ export async function bootstrap(page: Page) {
   expect((await page.request.get("/api/v1/auth/me")).status()).toBe(200);
 }
 
+/**
+ * What Chromium logs for a request that was in flight when the host's network changed: Docker adds and removes a
+ * sandbox's network as tasks start and stop. It says nothing of the page, which asks again; a suite that counts the
+ * page's own errors keeps these apart.
+ */
+export const NETWORK_CHANGED =
+  "Failed to load resource: net::ERR_NETWORK_CHANGED";
+
 /** A wrong token gets web-owned copy; a separate context keeps the expected 401 out of the strict log. */
 async function rejectsWrongSetupToken(page: Page) {
   const browser = page.context().browser();
@@ -60,7 +68,10 @@ async function rejectsWrongSetupToken(page: Page) {
   const probe = await context.newPage();
   const logged: string[] = [];
   probe.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()))
+    if (
+      ["error", "warning"].includes(message.type()) &&
+      message.text() !== NETWORK_CHANGED
+    )
       logged.push(message.text());
   });
   probe.on("pageerror", (error) => logged.push(error.message));
