@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { capture } from "./evidence";
 
@@ -116,4 +116,23 @@ export async function liveWithoutNote(page: Page, browserName: Engine) {
   await expect(page.locator(NOTE)).toBeHidden();
   await expect(page.getByText(SAID)).toHaveCount(0);
   await capture(page, `page-not-live-live-${browserName}`);
+}
+
+/**
+ * Opens a form of a page nobody is signed in to, for the suites' own sign-in. One lost script file leaves its button off (Docker
+ * changes the machine's networks beside the browser: ERR_NETWORK_CHANGED), and after 10 s the page offers to load it again:
+ * they take that link, as a person would, once, and the report says so. A page that is lost again fails there.
+ */
+export async function opensLive(page: Page, path: string) {
+  await page.goto(path);
+  const live = page.locator('button[type="submit"]:enabled').first();
+  const again = page.locator(NOTE).getByRole("link", { name: RELOAD });
+  await expect(live.or(again).first()).toBeVisible({ timeout: 30_000 });
+  if (!(await again.isVisible())) return;
+  test.info().annotations.push({
+    type: "a script file was lost",
+    description: `${path} was loaded again by its own link (WEB-U-643)`,
+  });
+  await again.click();
+  await expect(live).toBeVisible({ timeout: 30_000 });
 }

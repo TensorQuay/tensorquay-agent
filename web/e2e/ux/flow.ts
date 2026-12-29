@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 import { chooseModel } from "../model";
+import { opensLive } from "../page-not-live";
 import { afterStart } from "../stack-start";
 
 import { humanChrome } from "./chrome";
@@ -35,7 +36,7 @@ export async function bootstrap(page: Page) {
   const required = ((await state.json()) as { required: boolean }).required;
   // A restarted worker may see an existing administrator; prove it is this installation's account.
   if (!required) return signIn(page);
-  await page.goto("/login");
+  await opensLive(page, "/login");
   await expect(page).toHaveURL(/\/setup$/);
   await rejectsWrongSetupToken(page);
   await page.getByLabel("Email", { exact: true }).fill(email);
@@ -143,7 +144,7 @@ export async function signedIn(page: Page) {
 }
 
 export async function signIn(page: Page) {
-  await page.goto("/login");
+  await opensLive(page, "/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page
     .getByLabel("Password", { exact: true })
