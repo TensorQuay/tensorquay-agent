@@ -188,7 +188,7 @@ describe("WEB-U-018 persisted environment selection", () => {
     [
       409,
       "desktop_needs_docker",
-      "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
+      "A Desktop can't run in this task: Desktops run only in Docker, and this task doesn't. Keep this environment, or choose a Desktop in a new task.",
     ],
   ] as const)(
     "keeps the current selection on %s and maps the error code",

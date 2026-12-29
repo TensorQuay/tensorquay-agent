@@ -101,7 +101,8 @@ async fn brain_ready(
 /// disk's image ever took, which freeing files never lowers, and the image is its own hard limit.
 ///
 /// # Errors
-/// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, those of [`brain_ready`].
+/// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, `409 desktop_needs_docker`, those of
+/// [`brain_ready`].
 async fn run_ready(
     state: &State,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -125,7 +126,29 @@ async fn run_ready(
     {
         return Err(GatewayError::Conflict("workspace_quota"));
     }
+    // One that was switched to a Desktop before that was refused, or whose environment has become one since (GW-I-743).
+    if person && desktop_in_microvm(transaction, conversation).await? {
+        return Err(GatewayError::Conflict("desktop_needs_docker"));
+    }
     brain_ready(state, transaction, conversation, wake).await
+}
+
+/// Whether the task's environment has a desktop, which no microVM starts, and its files are in one.
+async fn desktop_in_microvm(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    conversation: uuid::Uuid,
+) -> Result<bool, GatewayError> {
+    if !in_microvm(transaction, conversation).await? {
+        return Ok(false);
+    }
+    match crate::environments::binding(&mut **transaction, conversation).await {
+        Ok(environment) => Ok(environment
+            .capabilities
+            .contains(&tqa_types::Capability::Desktop)),
+        // What an environment that is gone means, its start says.
+        Err(GatewayError::UnknownTemplate) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether the task's workspace is a microVM's image.

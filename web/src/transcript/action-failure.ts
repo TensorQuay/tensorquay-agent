@@ -80,10 +80,10 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.environment",
     next: "refuse.environmentNext",
   },
-  // Where only microVMs run, no environment has a screen: sending it again never helps, another environment does.
+  // The task's files are in a microVM, or only microVMs run here: sending it again never helps, another environment does.
   desktop_needs_docker: {
     reason: "refuse.desktopDocker",
-    next: "refuse.environmentNext",
+    next: "refuse.desktopNext",
   },
   profile_unusable: { reason: "refuse.profile", next: "refuse.profileNext" },
   model_settings_invalid: {

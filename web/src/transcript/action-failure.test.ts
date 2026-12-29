@@ -104,7 +104,7 @@ describe("WEB-U-236 every error a person can meet in its own words", () => {
       "This task belongs to somebody else. Tasks can't be shared; a workspace can.",
     );
     expect(words("desktop_needs_docker")).toBe(
-      "A Desktop needs a Docker environment, and this installation starts none for this task. Choose another environment.",
+      "A Desktop can't run in this task: Desktops run only in Docker, and this task doesn't. Choose another environment here, or a Desktop in a new task.",
     );
   });
 
