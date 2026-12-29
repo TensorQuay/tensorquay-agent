@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.5 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.6 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -510,7 +510,7 @@ release made it":
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
 its gateway doesn't start:
 
-- **From 18.6.5 to 18.6.4, or from either to 18.6.3** there is none.
+- **From 18.6.6 to 18.6.5 or 18.6.4, or from any of them to 18.6.3** there is none.
 - **From 18.6.3 or later to a release before 18.6.3** it is the section `[server]` in `gateway.toml`, if you named
   a proxy there. Take the whole section out before the earlier gateway starts; with it, that gateway's log says "server:
   unknown field". Without it, everyone who comes through the proxy shares one limit for sign-ins again.
@@ -1114,6 +1114,17 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.6: a task in a microVM is not switched to a Desktop
+No migration, no new setting. If you come from a release before 18.6.5, read the notes below too.
+
+- **It works at once,** also for tasks that are open; no task needs a new environment for it. Load the pages again that were
+  open during the upgrade: until then they show the earlier words.
+- **If a task in a microVM was switched to a Desktop and no longer answers,** choose another environment for it, such as
+  Workstation, and send your message again. Its files and its conversation are all there. For a Desktop, start a new task
+  with a new workspace: it runs in Docker by itself.
+- **To go back to 18.6.5** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release). There, such a task can be switched to a Desktop again.
 
 ### 18.6.5: what a run changed, also with thousands of files, and much that is mended
 No migration, no new setting. If you come from a release before 18.6.4, read the notes below too.
