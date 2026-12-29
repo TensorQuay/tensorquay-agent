@@ -1,5 +1,5 @@
 //! HTML parsing runs off the async executor with bounded input and cooperative reads.
-use super::{TEXT_BYTES, charset, file_io, transport::Page};
+use super::{TEXT_BYTES, charset, file_io, links, transport::Page};
 use crate::{ToolError, ToolOutput};
 use std::io::{self, Read};
 use tokio_util::sync::CancellationToken;
@@ -28,7 +28,9 @@ pub(super) fn render(page: &Page, cancel: &CancellationToken) -> Result<ToolOutp
             bytes: source.as_bytes(),
             cancel,
         };
-        let converter = html2text::config::plain();
+        let converter = html2text::config::with_decorator(links::Decorator::new())
+            .do_decorate()
+            .link_footnotes(true);
         let parsed = converter.parse_html(input);
         file_io::cancelled(cancel)?;
         let document = parsed.map_err(|_| ToolError::Io("HTML parsing failed".into()))?;

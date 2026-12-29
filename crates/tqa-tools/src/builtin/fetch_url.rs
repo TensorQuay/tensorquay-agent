@@ -1,5 +1,6 @@
 //! GET-only fetch: every destination enters the authenticated policy-proxy tunnel.
 mod charset;
+mod links;
 mod text;
 #[cfg(test)]
 mod tls_tests;
