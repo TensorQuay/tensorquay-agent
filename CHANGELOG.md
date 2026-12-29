@@ -7,8 +7,8 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## 18.6.5 (29 December 2026)
 
-A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried those that had never been
-tried on a real installation, and mended what turned up. A watcher's report no longer gets lost when the workspace is full or
+A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried many of those that
+had never been tried on a real installation, and mended what turned up. A watcher's report no longer gets lost when the workspace is full or
 a run has failed, an agent is told when a connector's call may have been done although its answer got lost, large workspaces
 are copied without the server running out of memory, and what a run changed is shown also when it wrote thousands of files. Typing Chinese,
 Japanese or Korean no longer sends or saves half a word. No database migration, no new setting and no protocol change (revision 18, as in 18.6.4). Most of it works at once; the
