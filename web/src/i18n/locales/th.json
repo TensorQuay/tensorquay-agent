@@ -906,6 +906,8 @@
     "team.memberGone": "{name} เสร็จสิ้นไปแล้ว",
     "team.answerLater": "ข้อความของทีมเต็มสำหรับวันนี้ ลองใหม่อีกครั้งภายหลัง",
     "team.helperOf": "ผู้ช่วยของ {lead} · {name}",
+    "team.ownCopy": "สำเนาของตนเอง",
+    "team.onLeadFiles": "ใช้ไฟล์ของผู้นำ",
     "team.answerAlready": "คำถามนี้ได้รับคำตอบแล้ว",
     "team.answerStopped": "ทีมหยุดแล้ว ดังนั้นหัวหน้าจะไม่ได้รับคำตอบนี้",
     "team.answerUnknown": "คำถามนี้ไม่เปิดรับคำตอบอีกต่อไป",

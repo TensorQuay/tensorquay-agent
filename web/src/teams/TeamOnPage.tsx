@@ -18,7 +18,7 @@ import { endView, messageView, teamView } from "./binding";
 import { stopTeam } from "./requests";
 import { StopHelperDialog, StopTeamDialog } from "./StopDialogs";
 import type { HelperView } from "./team-view";
-import { budgetLine, endedLine } from "./team-words";
+import { budgetLine, endedLine, helperWorkspaceWords } from "./team-words";
 import { TeamEndNote } from "./TeamEndNote";
 import { type LineHelper, TeamMessageLine } from "./TeamMessageLine";
 import { TeamStrip } from "./TeamStrip";
@@ -196,19 +196,27 @@ export function StopTeam({
 export function HelperOf({ team }: { team: ConversationTeam }) {
   const t = useT();
   if (team.role !== "member" || !team.lead) return null;
+  const workspace = helperWorkspaceWords(team.workspace, t);
   const lead = team.lead.title ?? t("task.untitled");
   const [before, after] = t("team.helperOf", {
     lead: LEAD_MARK,
     name: team.name ?? "",
   }).split(LEAD_MARK);
   return (
-    <p className="helper-of type-small muted">
-      {before && <span className="helper-of-words">{before}</span>}
-      <Link href={`/c/${team.lead.id}`} className="helper-of-lead" title={lead}>
-        {lead}
-      </Link>
-      {after && <span className="helper-of-words">{after}</span>}
-    </p>
+    <>
+      <p className="helper-of type-small muted">
+        {before && <span className="helper-of-words">{before}</span>}
+        <Link
+          href={`/c/${team.lead.id}`}
+          className="helper-of-lead"
+          title={lead}
+        >
+          {lead}
+        </Link>
+        {after && <span className="helper-of-words">{after}</span>}
+      </p>
+      {workspace && <span className="type-small muted">{workspace}</span>}
+    </>
   );
 }
 /** Where the lead's link goes in the sentence, whatever the language's word order. */

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.conversation_id AS task, t.id, t.state, t.round, t.lead_conversation, c.title AS \"title?\", m.name, m.state AS helper_state, m.failed_run FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id JOIN conversations c ON c.id = t.lead_conversation WHERE m.conversation_id = ANY($1) AND c.state <> 'deleted'",
+  "query": "SELECT m.conversation_id AS task, t.id, t.state, t.round, t.lead_conversation, c.title AS \"title?\", m.name, m.workspace, m.state AS helper_state, m.failed_run FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id JOIN conversations c ON c.id = t.lead_conversation WHERE m.conversation_id = ANY($1) AND c.state <> 'deleted'",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,17 @@
       },
       {
         "ordinal": 7,
+        "name": "workspace",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_team_members",
+            "name": "workspace"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "helper_state",
         "type_info": "Text",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "failed_run",
         "type_info": "Bool",
         "origin": {
@@ -117,8 +128,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "1b18330f2bda28135b05451b765f1a714a4f976cba12f6cc0481278eaedaf729"
+  "hash": "8a965308c930ca0213c82dfaa234edbc788e3b05bd1172a017879542bff4fa45"
 }

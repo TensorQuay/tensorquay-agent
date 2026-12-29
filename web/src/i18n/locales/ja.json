@@ -906,6 +906,8 @@
     "team.memberGone": "{name} はすでに完了していました。",
     "team.answerLater": "チームのメッセージは本日満杯です。後でもう一度お試しください。",
     "team.helperOf": "{lead} のヘルパー · {name}",
+    "team.ownCopy": "専用のコピー",
+    "team.onLeadFiles": "リードのファイルを使用",
     "team.answerAlready": "この質問にはすでに回答済みです。",
     "team.answerStopped": "チームは停止しているため、リーダーはこの回答を受け取れません。",
     "team.answerUnknown": "この質問はもう開かれていません。",

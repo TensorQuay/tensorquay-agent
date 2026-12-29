@@ -187,6 +187,7 @@ async fn gw_i_106_the_first_start_makes_the_team_and_a_member_task(pool: PgPool)
         assert_eq!(uuid(&second["member"]["workspace_id"])?, lead_workspace);
         // It waits for the lead's sandbox to hand over the files, and the answer says so.
         assert_eq!(second["member"]["state"], "queued");
+        assert_eq!(second["member"]["reason"], "workspace");
         assert!(second["member"].get("consistent").is_none(), "no copy, nothing to call consistent");
         assert!(second["seq"].as_i64() > Some(seq));
         Ok(())

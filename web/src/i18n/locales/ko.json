@@ -906,6 +906,8 @@
     "team.memberGone": "{name}이(가) 이미 완료되었습니다.",
     "team.answerLater": "오늘 팀 메시지 용량이 가득 찼습니다. 나중에 다시 시도하세요.",
     "team.helperOf": "{lead}의 헬퍼 · {name}",
+    "team.ownCopy": "별도 사본",
+    "team.onLeadFiles": "리더의 파일 사용",
     "team.answerAlready": "이 질문은 이미 답장이 되었습니다.",
     "team.answerStopped": "팀이 중지되었으므로 리드가 이 답장을 받지 못합니다.",
     "team.answerUnknown": "이 질문은 더 이상 열려 있지 않습니다.",

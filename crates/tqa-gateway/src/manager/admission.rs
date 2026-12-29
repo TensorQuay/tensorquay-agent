@@ -492,6 +492,20 @@ impl SandboxManager {
         Ok(())
     }
 
+    /// The last published wait, without a database lookup (also used just before cancelling a queued helper).
+    pub(crate) fn published_position(
+        &self,
+        id: &ConversationId,
+    ) -> Result<Option<QueuePosition>, GatewayError> {
+        Ok(self
+            .admission
+            .published
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            .get(id)
+            .copied())
+    }
+
     /// The position of a waiting conversation, for a stream that opens now.
     ///
     /// # Errors
@@ -501,14 +515,8 @@ impl SandboxManager {
         id: &ConversationId,
     ) -> Result<Option<QueuePosition>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
-        if let Some(position) = self
-            .admission
-            .published
-            .lock()
-            .map_err(|_| GatewayError::StoreUnavailable)?
-            .get(id)
-        {
-            return Ok(Some(*position));
+        if let Some(position) = self.published_position(id)? {
+            return Ok(Some(position));
         }
         let engines = self.enabled_engines();
         let per_user = self.services.settings.current().limits.per_user;

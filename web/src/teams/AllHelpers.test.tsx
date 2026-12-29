@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { helper, team } from "../test/teams";
+
 import { AllHelpers } from "./AllHelpers";
+import { teamView } from "./binding";
 import type { HelperView } from "./team-view";
 
 const push = vi.fn();
@@ -25,6 +28,86 @@ const helpers: HelperView[] = [
     canStop: true,
   },
 ];
+
+describe("WEB-U-840 why a helper is queued", () => {
+  it.each([
+    ["desktop_sessions", "own_copy", null, /waiting for a free desktop/i],
+    ["desktop_sessions", "my_files", null, /waiting for a free desktop/i],
+    [
+      "workspace",
+      "my_files",
+      null,
+      /waiting for its turn on the lead's files/i,
+    ],
+    ["own_sandbox", "own_copy", null, /Starting…/],
+    ["own_limit", "own_copy", 1, /waiting for one of your own tasks/i],
+    ["slot", "my_files", 3, /Waiting for a slot \(2 ahead\)/],
+    ["future_reason", "own_copy", 1, /Waiting for a slot \(next\)/],
+    [
+      "future_reason",
+      "my_files",
+      null,
+      /waiting for its turn on the lead's files/i,
+    ],
+  ] as const)("%s with %s", (reason, workspace, position, expected) => {
+    // Start at the team response: a fix in the formatter alone must not make this pass.
+    const queued = {
+      ...helper(1, "editor", {
+        state: "queued",
+        activity: null,
+        tokens: 0,
+        workspace,
+        position,
+      }),
+      reason,
+    };
+    const view = teamView(team({ helpers: [queued] }));
+    render(
+      <AllHelpers helpers={view.helpers} onClose={vi.fn()} onStop={vi.fn()} />,
+    );
+    const row = screen.getByRole("listitem");
+    expect(row).toHaveTextContent(expected);
+    expect(row).not.toHaveTextContent("future_reason");
+    if (reason === "desktop_sessions") {
+      expect(row).not.toHaveTextContent(
+        /waiting for a slot|waiting for its turn/i,
+      );
+    }
+  });
+
+  it("does not keep the Desktop wait after the helper starts", () => {
+    const running = { ...helper(1, "editor"), reason: "desktop_sessions" };
+    const view = teamView(team({ helpers: [running] }));
+    render(
+      <AllHelpers helpers={view.helpers} onClose={vi.fn()} onStop={vi.fn()} />,
+    );
+    const row = screen.getByRole("listitem");
+    expect(row).toHaveTextContent("Working…");
+    expect(row).not.toHaveTextContent(/desktop/i);
+  });
+});
+
+describe("WEB-U-841 a helper's files in All helpers", () => {
+  it("names each mode independently of state, without guessing an absent mode", () => {
+    render(
+      <AllHelpers
+        helpers={[
+          { ...helpers[0]!, workspace: "own_copy" },
+          { ...helpers[1]!, workspace: "my_files" },
+          { name: "Editor", conversation: "editor", state: "working" },
+        ]}
+        onClose={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+    const [copy, shared, older] = screen.getAllByRole("listitem");
+    expect(copy).toHaveTextContent(/own copy/i);
+    expect(copy).not.toHaveTextContent(/lead's files/i);
+    expect(shared).toHaveTextContent(/lead's files/i);
+    expect(shared).not.toHaveTextContent(/own copy/i);
+    expect(older).not.toHaveTextContent(/own copy|lead's files/i);
+  });
+});
 
 // WEB-U-221 (UI-GUIDELINES §13b): All helpers is a side sheet: one row per helper, its state in words, its last
 // message in one muted line, Open, and ⋯ with Stop helper. No forms in the sheet.

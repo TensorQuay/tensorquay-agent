@@ -20,6 +20,25 @@ const waiting = apply(emptyTranscript(), {
   queue: { ahead: 0, reason: "workspace" },
 });
 
+// WEB-U-840: the helper's page already gets the reason in its own queue, independently of the team read.
+describe("WEB-U-840 a helper's own run status", () => {
+  it.each([
+    ["desktop_sessions", /waiting for a free desktop/i],
+    ["own_limit", /waiting for one of your own tasks/i],
+    ["own_sandbox", /Starting…/],
+    ["workspace", /waiting for its turn on the lead's files/i],
+    ["slot", /waiting for a free slot/i],
+  ] as const)("explains %s", (reason, words) => {
+    const queued = apply(emptyTranscript(), {
+      ...ready,
+      sandbox: { backend: "docker", state: "queued" },
+      queue: { ahead: 0, reason },
+    });
+    render(<RunStatus transcript={queued} team="member" />);
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+});
+
 describe("WEB-U-393 a team's turn on the lead's files, in words", () => {
   it("says a lead waits for a helper to finish with the files, short in the header", () => {
     const whole = "Waiting for a helper to finish with the files";

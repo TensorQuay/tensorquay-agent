@@ -5,6 +5,13 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## Unreleased
 
+### Fixed
+
+- **A helper waiting for a free Desktop says so instead of saying it needs a slot.** The helper page and
+  **All helpers** say whose files it uses. If the budget stops a helper before it starts, the lead learns what it
+  was waiting for when known. [#344](https://github.com/TensorQuay/tensorquay-agent/issues/344), GW-U-340,
+  GW-I-670–673, TOOL-U-190, WEB-U-840 and WEB-U-841.
+
 ## 18.6.5 (29 December 2026)
 
 A fix release, for everyone on 18.6.4. Before it we listed the product's functions one by one, tried many of those that
