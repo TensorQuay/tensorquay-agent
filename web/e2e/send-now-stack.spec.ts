@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { clearTasks, release } from "./queue-stack";
 import { afterStart, budget } from "./stack-start";
-import { bootstrap, signIn } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 test.skip(
   !process.env.TQA_STACK_URL,
@@ -12,7 +12,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   const page = await browser.newPage({ baseURL });
   try {
-    await bootstrap(page);
+    await signedIn(page);
   } finally {
     await page.close();
   }
@@ -26,7 +26,7 @@ test("WEB-E2E-155 Stop and send now stops the run and the waiting message goes o
   page,
 }) => {
   test.setTimeout(budget(2, 90_000));
-  await signIn(page);
+  await signedIn(page);
   await clearTasks(page);
   const input = page.getByRole("textbox", { name: "Message" });
   const waiting = page.getByRole("list", {
@@ -98,7 +98,7 @@ test("WEB-E2E-198 the waiting block: ✕, an edit and Stop and send now on the r
   page,
 }) => {
   test.setTimeout(budget(2, 90_000));
-  await signIn(page);
+  await signedIn(page);
   await clearTasks(page);
   const input = page.getByRole("textbox", { name: "Message" });
   const block = page.getByRole("region", { name: "Waiting to send" });

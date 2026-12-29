@@ -9,12 +9,13 @@ import {
   stop,
 } from "./queue-stack";
 import { afterStart, budget } from "./stack-start";
-import { bootstrap, signIn } from "./ux/flow";
+import { signedIn } from "./ux/flow";
 
 // WEB-E2E-377 (found by a reading on 28 Dec 2026): a message whose answer was cut had arrived and waited for a place. Its
 // person cancelled it and sent the same words again: the gateway answers the used-up key with the cancelled message, and
 // the page took that for its own message's acceptance, emptied the box, and nothing ever went out. On the real gateway,
 // with the queue suite's one slot; the cut is the browser's own, after the gateway has answered, until the page gives up.
+// The session is the suite's, as in send-now-stack: with their own sign-ins the suite went past ten a minute (429).
 
 test.skip(
   !process.env.TQA_STACK_URL,
@@ -26,7 +27,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   if (!baseURL) throw new Error("The driver must supply the stack origin");
   const page = await browser.newPage({ baseURL });
   try {
-    await bootstrap(page);
+    await signedIn(page);
   } finally {
     await page.close();
   }
@@ -78,7 +79,7 @@ test("WEB-E2E-377 a cancelled message sent again goes out, from the task's box",
   context,
 }) => {
   test.setTimeout(budget(3, 120_000));
-  await signIn(page);
+  await signedIn(page);
   await clearTasks(page);
   const words = "Wait for a free slot: order the chairs.";
   const blocker = await context.newPage();
@@ -133,7 +134,7 @@ test("WEB-E2E-377 and a new task's first message, cancelled in another tab", asy
   context,
 }) => {
   test.setTimeout(budget(2, 120_000));
-  await signIn(page);
+  await signedIn(page);
   await clearTasks(page);
   const words = "Wait for a free slot: order the tables.";
   const blocker = await context.newPage();

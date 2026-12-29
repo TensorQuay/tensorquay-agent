@@ -10,7 +10,8 @@ import { signedIn } from "./ux/flow";
 // long history, three times, and the fourth goes on. The driver (deploy/tests/demo_task_page_starts.py) fills the history,
 // freezes the idle environment, ends it once the message was handed to it, and leaves each of the next three too little memory; the gateway starts them after 0, 5 and
 // 15 s and the good one after 45 (manager/losses.rs). All that time the message sent meanwhile is on the page once, and the
-// page never says Done. On 18.6.4 it was gone between two starts.
+// page that sent it never says Done. A second tab, opened in the middle, may for under half a second while the long history
+// arrives (0.14 s on 29 Dec 2026, on a slow runner; the message stands there). On 18.6.4 it was gone between two starts.
 
 test.skip(!process.env.TQA_STACK_URL, "Requires the owned task-page stack");
 
@@ -20,6 +21,8 @@ const FIRST_ANSWER = "The first environment is ready.";
 const MESSAGE = "Answer after three failed starts.";
 const ANSWER = "The fourth environment started, and here is the answer.";
 const EVERY_MS = 100;
+/** How long a second tab may say Done in all while the history arrives; the fault itself lasted 0.7 s and more. */
+const BLINK_MS = 500;
 /** The waits before the four starts. */
 const WAITS_MS = 65_000;
 
@@ -100,6 +103,18 @@ async function seen(page: Page) {
   return looks.slice(looks.findIndex(({ times }) => times > 0));
 }
 
+/** How long the header said Done in all, in the looks before `until`: from each such look to the next look. */
+function saidDone(looks: Look[], until: number) {
+  let total = 0;
+  let since: number | null = null;
+  for (const { at, status } of looks) {
+    if (at >= until) break;
+    if (since !== null) total += at - since;
+    since = /^Done/.test(status) ? at : null;
+  }
+  return total;
+}
+
 /** The looks in a row that say the same, as one line each: what a failure shows. */
 const story = (looks: Look[]) =>
   looks
@@ -177,11 +192,9 @@ test("WEB-E2E-278 a message stays on the page through three failed starts and a 
     // Counted, so that a failure shows the story and not a thousand looks.
     const without = looks.filter(({ times }) => times !== 1);
     expect(without.length, `${told}\nlooks without the message once`).toBe(0);
-    const done = looks.filter(
-      ({ at, status }) => at < answered - 1_000 && /^Done/.test(status),
-    );
-    expect(done.length, `${told}\nlooks that said Done before the answer`).toBe(
-      0,
-    );
+    const done = saidDone(looks, answered - 1_000);
+    const words = `${told}\nhow long it said Done in all before the answer, in ms`;
+    if (tab === page) expect(done, words).toBe(0);
+    else expect(done, words).toBeLessThan(BLINK_MS);
   }
 });
