@@ -36,3 +36,10 @@ patchedDependencies:
   # renderkid call on it; the patch is that one export line, as domutils 3 had it. It goes once cheerio and renderkid
   # take domutils 4 themselves.
   domutils@4.1.2: patches/domutils@4.1.2.patch
+auditConfig:
+  ignoreGhsas:
+    # GHSA-8hjf-fpv2-qp3w (high, 30 Dec 2026): html-minifier-terser takes time that grows with the square of long runs of
+    # one character. No fixed release exists. Through @docusaurus/core and its webpack plugins: the build minifies only the
+    # pages it has just made from this repository's own documents, and nothing of it reaches a reader. The entry goes when a
+    # fix ships and the lockfile takes it.
+    - GHSA-8hjf-fpv2-qp3w
