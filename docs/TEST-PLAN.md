@@ -3175,6 +3175,12 @@ picomatch --prod` names nothing: the built web app doesn't load it, and every pa
 own. No patched version is published, so it is listed in `pnpm.auditConfig.ignoreGhsas` beside the one above; remove
 the entry when a fix ships and the lockfile takes it.
 
+**An advisory in the docs site's build with no fix** (SEC-008; 30 Dec 2026). `html-minifier-terser` <= 8.0.0,
+GHSA-8hjf-fpv2-qp3w (high: quadratic time on long runs of one character), reached only in `site/`, through
+`@docusaurus/core` and its webpack plugins. The build minifies the pages it has made from this repository's own documents;
+the web app doesn't have the package at all (`web/pnpm-lock.yaml`). No patched version is published, so it is listed in
+`site/pnpm-workspace.yaml` under `auditConfig.ignoreGhsas`; remove the entry when a fix ships and the lockfile takes it.
+
 **A task's environment didn't start on a saturated host** (WEB-E2E-018, the stack's ux suite, "UX 1024 light"; 3 Oct
 2026). Working as designed; recorded for the busy-host starts the next release promises.
 - *Symptom.* The first message read "Not sent: the environment could not start" (`sandbox_failed`) after "Starting…".
