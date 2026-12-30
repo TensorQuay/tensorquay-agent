@@ -231,7 +231,7 @@ def project(base, owner, agent):
     print('in-place edit: denied, granted, owner edit and Git OK, original UID/GID/mode intact, denied', flush=True)
 
 
-def mapped_project(base, owner, agent):
+def mapped_project(base, owner, agent, mount_idmap=None):
     # Try the same edit and replacement on a fresh project with no ACL changes.
     folder = base / 'project'
     folder.rename(base / 'acl-result')
@@ -246,7 +246,10 @@ def mapped_project(base, owner, agent):
     mapping = f'u:{uid}:{mapped_uid}:1 g:{gid}:{mapped_gid}:1'
     paths = [folder, folder / 'tracked', folder / 'atomic']
     original = [metadata(path) for path in paths]
-    run('mount', '--bind', '-o', 'X-mount.idmap=' + mapping, folder, target)
+    if mount_idmap is None:
+        run('mount', '--bind', '-o', 'X-mount.idmap=' + mapping, folder, target)
+    else:
+        mount_idmap(folder, target, uid, gid, mapped_uid, mapped_gid)
     try:
         require(metadata(target)[:2] == (mapped_uid, mapped_gid), 'mapping not active')
         require(trial(base, agent, 'mapped-edit'), 'mapped edit')
@@ -277,7 +280,8 @@ def main():
                 'worker requires systemd')
         print(json.dumps(worker(Path(__file__).parent, sys.argv[2])))
         return
-    require(sys.argv[1:] == ['--disposable-vm'], 'only run in a disposable VM with --disposable-vm')
+    extra = sys.argv[1:] == ['--disposable-vm', '--isolation']
+    require(extra or sys.argv[1:] == ['--disposable-vm'], 'only run in a disposable VM with --disposable-vm')
     require(os.getuid() == 0 and Path('/proc/1/comm').read_text().strip() == 'systemd', 'requires systemd VM')
     require(sp.run(['systemd-detect-virt', '--container', '--quiet'], timeout=5).returncode == 1,
             'refusing a container')
@@ -304,7 +308,15 @@ def main():
         project(base, *users)
         together(base, users, False)
         together(base, users, True)
-        mapped_project(base, *users)
+        if extra:
+            import runpy
+            # Load only the companion shipped beside this script, not a module from the working directory.
+            companion = Path(__file__).resolve().with_name('isolation.py')
+            isolation = runpy.run_path(str(companion))
+            isolation['probe'](base, users, companion)
+            mapped_project(base, *users, mount_idmap=isolation['mount_idmap'])
+        else:
+            mapped_project(base, *users)
     print('Completed feasibility trials; review observations separately, not product acceptance')
 
 
