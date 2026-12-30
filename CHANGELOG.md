@@ -10,6 +10,11 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 - **A fetched page can't hide terminal commands in a link's address (TOOL-U-194, RUSTSEC-2026-0736).** The library that turns a web
   page into text (html2text, now 0.17.5) passed control characters in a link's address on. They went to the agent's model and the
   task's page, neither of which is a terminal. They are now percent-coded; ordinary addresses are listed as before.
+- **One malformed message no longer ends the agent's reading of a Desktop's screen (G-05, RUSTSEC-2026-0740).** A program running
+  on the Desktop could cut the agent off that way from what windows say about their buttons and text, until the environment
+  started anew, or make the agent's process use far too much memory. Such a message is now ignored, and the agent goes on reading.
+  Only tasks with a Desktop are concerned, and only programs in the task's own environment could do it. Published on
+  29 December 2026; `zbus` is 6.10.0 now.
 
 ## 18.6.6 (30 December 2026)
 
